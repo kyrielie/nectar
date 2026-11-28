@@ -1186,6 +1186,14 @@ final class ArticleViewController: UIViewController, SurfacePaletteNavigationBar
 							self.present(safariVC, animated: true)
 						}
 					}
+				},
+				onOpenSeries: { [weak self] entry in
+					guard let self else { return }
+					self.dismiss(animated: true) {
+						Task { @MainActor [weak self] in
+							await self?.coordinator?.openAO3SeriesTimeline(for: entry, article: article)
+						}
+					}
 				}
 			)
 		)

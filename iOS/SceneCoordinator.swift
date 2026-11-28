@@ -1918,16 +1918,13 @@ struct SidebarItemNode: Hashable, Sendable {
 
 	func openAO3SeriesTimeline(for entry: ArticleSeriesEntry, article: Article) async {
 		guard let account = article.account else { return }
-		if let ao3ID = entry.ao3ID, !ao3ID.isEmpty {
-			_ = await AO3SeriesNavigator.stubImportSeries(
-				ao3SeriesID: ao3ID,
-				seriesName: entry.name,
-				feedID: article.feedID,
-				account: account
-			)
-		}
 		let smartFeed = SmartFeed(delegate: AO3SeriesFeedDelegate(seriesEntry: entry, account: account, preferredFeedID: article.feedID))
+		rootSplitViewController.show(.supplementary)
 		setTimelineFeed(smartFeed, animated: true)
+		if let ao3ID = entry.ao3ID, !ao3ID.isEmpty {
+			_ = await AO3SeriesNavigator.stubImportSeries(ao3SeriesID: ao3ID, seriesName: entry.name, feedID: article.feedID, account: account)
+			setTimelineFeed(smartFeed, animated: false)
+		}
 	}
 
 	func importTheme(filename: String) {

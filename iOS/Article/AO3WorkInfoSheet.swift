@@ -136,12 +136,14 @@ struct AO3WorkInfoSheet: View {
 	@StateObject private var model: AO3WorkInfoViewModel
 	private weak var coordinator: SceneCoordinator?
 	private let onOpenURL: (URL) -> Void
+	private let onOpenSeries: ((ArticleSeriesEntry) -> Void)?
 	@Environment(\.dismiss) private var dismiss
 
-	init(article: Article, coordinator: SceneCoordinator?, onOpenURL: @escaping (URL) -> Void) {
+	init(article: Article, coordinator: SceneCoordinator?, onOpenURL: @escaping (URL) -> Void, onOpenSeries: ((ArticleSeriesEntry) -> Void)? = nil) {
 		_model = StateObject(wrappedValue: AO3WorkInfoViewModel(article: article))
 		self.coordinator = coordinator
 		self.onOpenURL = onOpenURL
+		self.onOpenSeries = onOpenSeries
 	}
 
 	private var article: Article { model.article }
@@ -410,11 +412,15 @@ struct AO3WorkInfoSheet: View {
 					}
 					Spacer()
 					Button("View Series") {
-						let currentArticle = article
-						let activeCoordinator = coordinator
-						dismiss()
-						Task { @MainActor in
-							await activeCoordinator?.openAO3SeriesTimeline(for: entry, article: currentArticle)
+						if let onOpenSeries {
+							onOpenSeries(entry)
+						} else {
+							let currentArticle = article
+							let activeCoordinator = coordinator
+							dismiss()
+							Task { @MainActor in
+								await activeCoordinator?.openAO3SeriesTimeline(for: entry, article: currentArticle)
+							}
 						}
 					}
 					.buttonStyle(.bordered)
