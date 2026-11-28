@@ -7,6 +7,7 @@
 
 import SwiftUI
 import AppChrome
+import ArticleTheming
 import HexColor
 
 @MainActor final class ColorPaletteSettingsModel: ObservableObject {
@@ -64,104 +65,172 @@ import HexColor
 struct ColorPaletteSettingsView: View {
 
 	@StateObject private var model = ColorPaletteSettingsModel()
+	@Environment(\.surfacePaletteObserver) private var surfaceObserver
+	@Environment(\.colorScheme) private var environmentColorScheme
+	@State private var previewColorScheme: ColorScheme = .light
+	@State private var didInitializePreviewScheme = false
+
+	private var accentTint: Color {
+		surfaceObserver?.accentColor ?? .accentColor
+	}
 
 	var body: some View {
 		Form {
-			Section {
-				ForEach(UserInterfaceColorPalette.allCases, id: \.self) { palette in
-					SettingsSelectionRow(
-						title: String(describing: palette),
-						isSelected: model.userInterfaceColorPalette == palette
-					) {
-						model.userInterfaceColorPalette = palette
-					}
-				}
-			}
-			.surfacePaletteRowBackground()
-
-			Section {
-				ForEach(ToolbarStyle.allCases, id: \.self) { style in
-					SettingsSelectionRow(
-						title: style.description,
-						isSelected: model.toolbarStyle == style
-					) {
-						model.toolbarStyle = style
-					}
-				}
-			} footer: {
-				Text("Default: the top navigation bar and bottom toolbar use plain system appearance. Blend: both bars match the current work's background color. Tinted: both bars pick up the Surface Palette's tint color.", comment: "Toolbar style picker footer")
-			}
-			.surfacePaletteRowBackground()
-
-			Section {
-				ForEach(SurfacePalette.allCases, id: \.self) { palette in
-					SettingsSelectionRow(
-						title: palette.description,
-						isSelected: model.surfaceTint == palette
-					) {
-						model.surfaceTint = palette
-					}
-				}
-			} header: {
-				Text("Surface Palette", comment: "Surface palette section header")
-			}
-			.surfacePaletteRowBackground()
-
-			Section {
-				SurfacePalettePreviewView(surfaceTint: model.surfaceTint, toolbarStyle: model.toolbarStyle)
-			} header: {
-				Text("Preview", comment: "Surface palette preview section header")
-			}
-			.surfacePaletteRowBackground()
+			interfaceStyleSection
+			toolbarStyleSection
+			surfacePaletteSection
+			previewSection
 		}
 		.surfacePaletteListBackground()
 		.navigationTitle(Text("Color Palette", comment: "Color Palette navigation title"))
 		.navigationBarTitleDisplayMode(.inline)
+		.onAppear {
+			if !didInitializePreviewScheme {
+				previewColorScheme = environmentColorScheme
+				didInitializePreviewScheme = true
+			}
+		}
+		.onChange(of: environmentColorScheme) { newValue in
+			previewColorScheme = newValue
+		}
+	}
+
+	private var interfaceStyleSection: some View {
+		Section {
+			ForEach(UserInterfaceColorPalette.allCases, id: \.self) { palette in
+				SettingsSelectionRow(
+					title: String(describing: palette),
+					isSelected: model.userInterfaceColorPalette == palette,
+					tint: accentTint
+				) {
+					model.userInterfaceColorPalette = palette
+				}
+			}
+		}
+		.surfacePaletteRowBackground()
+	}
+
+	private var toolbarStyleSection: some View {
+		Section {
+			ForEach(ToolbarStyle.allCases, id: \.self) { style in
+				SettingsSelectionRow(
+					title: style.description,
+					isSelected: model.toolbarStyle == style,
+					tint: accentTint
+				) {
+					model.toolbarStyle = style
+				}
+			}
+		} footer: {
+			Text("Default: the top navigation bar and bottom toolbar use plain system appearance. Blend: both bars match the current work's background color. Tinted: both bars pick up the Surface Palette's tint color.", comment: "Toolbar style picker footer")
+		}
+		.surfacePaletteRowBackground()
+	}
+
+	private var surfacePaletteSection: some View {
+		Section {
+			ForEach(SurfacePalette.allCases, id: \.self) { palette in
+				SettingsSelectionRow(
+					title: palette.description,
+					isSelected: model.surfaceTint == palette,
+					tint: accentTint
+				) {
+					model.surfaceTint = palette
+				}
+			}
+		} header: {
+			Text("Surface Palette", comment: "Surface palette section header")
+		}
+		.surfacePaletteRowBackground()
+	}
+
+	private var previewSection: some View {
+		Section {
+			Toggle(isOn: Binding(
+				get: { previewColorScheme == .dark },
+				set: { previewColorScheme = $0 ? .dark : .light }
+			)) {
+				Label {
+					Text("Preview Dark Mode", comment: "Surface palette preview dark mode toggle")
+				} icon: {
+					Image(systemName: previewColorScheme == .dark ? "moon" : "sun.max")
+				}
+			}
+
+			SurfacePalettePreviewView(
+				surfaceTint: model.surfaceTint,
+				toolbarStyle: model.toolbarStyle,
+				previewColorScheme: previewColorScheme
+			)
+		} header: {
+			Text("Preview", comment: "Surface palette preview section header")
+		}
+		.surfacePaletteRowBackground()
 	}
 }
 
-private struct SurfacePalettePreviewView: View {
+struct SurfacePalettePreviewView: View {
 	let surfaceTint: SurfacePalette
 	let toolbarStyle: ToolbarStyle
+	let previewColorScheme: ColorScheme
 
-	@Environment(\.colorScheme) private var colorScheme
-
-	private var traitCollection: UITraitCollection {
-		UITraitCollection(userInterfaceStyle: colorScheme == .dark ? .dark : .light)
+	static func barPreviewColors(
+		surfaceTint: SurfacePalette,
+		toolbarStyle: ToolbarStyle,
+		isDark: Bool,
+		articleResolvedColors: (background: UIColor, text: UIColor)? = nil
+	) -> (background: UIColor, foreground: UIColor) {
+		switch toolbarStyle {
+		case .system:
+			return (.systemBackground, .label)
+		case .tinted:
+			let hexSet = isDark ? surfaceTint.darkHexSet : surfaceTint.lightHexSet
+			let bg = hexSet.flatMap { UIColor(cssHex: $0.navigationBarBackground) } ?? .systemBackground
+			let fg = hexSet.flatMap { UIColor(cssHex: $0.navigationBarTint) } ?? .label
+			return (bg, fg)
+		case .blend:
+			let resolved = articleResolvedColors ?? ArticleResolvedColors.current(isDark: isDark)
+			return (resolved.background, resolved.text)
+		}
 	}
 
-	private var navBarColors: (background: Color, dot: Color?) {
-		let hexSet = colorScheme == .dark ? surfaceTint.darkHexSet : surfaceTint.lightHexSet
-		let isTinted = toolbarStyle == .tinted
-		let bg = (isTinted ? hexSet?.navigationBarBackground : nil).flatMap { UIColor(cssHex: $0) } ?? .systemBackground
-		let tint = (isTinted ? hexSet?.navigationBarTint : nil).flatMap { UIColor(cssHex: $0) } ?? .label
-		return (Color(uiColor: bg), Color(uiColor: tint))
+	private var isDark: Bool {
+		previewColorScheme == .dark
+	}
+
+	private var traitCollection: UITraitCollection {
+		UITraitCollection(userInterfaceStyle: isDark ? .dark : .light)
 	}
 
 	var body: some View {
 		let traits = traitCollection
-		let navColors = navBarColors
+		let barColors = Self.barPreviewColors(surfaceTint: surfaceTint, toolbarStyle: toolbarStyle, isDark: isDark)
 
 		VStack(spacing: 12) {
-			HStack(spacing: 12) {
+			HStack(spacing: 10) {
+				SurfaceSwatchItem(
+					background: Color(uiColor: barColors.background),
+					dot: Color(uiColor: barColors.foreground),
+					caption: NSLocalizedString("Nav Bar", comment: "Surface palette preview: nav bar swatch caption")
+				)
+				SurfaceSwatchItem(
+					background: Color(uiColor: barColors.background),
+					dot: Color(uiColor: barColors.foreground),
+					caption: NSLocalizedString("Bottom Bar", comment: "Surface palette preview: bottom bar swatch caption")
+				)
 				SurfaceSwatchItem(
 					background: Color(uiColor: Assets.Colors.barBackground(for: traits)),
 					dot: Color(uiColor: Assets.Colors.vibrantText(for: traits)),
 					caption: NSLocalizedString("Search Bar", comment: "Surface palette preview: search bar swatch caption")
 				)
-				SurfaceSwatchItem(
-					background: navColors.background,
-					dot: navColors.dot,
-					caption: NSLocalizedString("Nav Bar", comment: "Surface palette preview: nav bar swatch caption")
-				)
+			}
+
+			HStack(spacing: 10) {
 				SurfaceSwatchItem(
 					background: Color(uiColor: Assets.Colors.fullScreenBackground(for: traits)),
 					dot: nil,
 					caption: NSLocalizedString("Full Screen", comment: "Surface palette preview: full screen swatch caption")
 				)
-			}
-
-			HStack(spacing: 12) {
 				SurfaceSwatchItem(
 					background: Color(uiColor: Assets.Colors.settingsBackground(for: traits)),
 					dot: nil,

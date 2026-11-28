@@ -4,11 +4,11 @@ A roadmap for reducing the storage footprint and transfer duration of Nectar's f
 device backup archives (`.zip`). 
 
 > [!NOTE]
-> **Status: Partially Implemented (Phases 1 & 2 Complete; Phase 3 Open).**
-> Phase 1 (`stripSearchIndexFromSnapshot` in `ArticlesDatabaseFullSnapshotExport.swift`)
-> and Phase 2 (migrating `contentHTML` from Base64 `TEXT` to native SQLite `BLOB` in
-> `ArticlesDatabase` schema version 2) are implemented. Phase 3 (`FeedSettings.db`
-> stale cache pruning) remains open.
+> **Status: Complete (Phases 1–3 Implemented).**
+> Phase 1 (`stripSearchIndexFromSnapshot` in `ArticlesDatabaseFullSnapshotExport.swift`),
+> Phase 2 (`contentHTML` native SQLite `BLOB` in `ArticlesDatabase` schema version 2),
+> and Phase 3 (`FeedSettings.db` stale cache pruning in `FeedSettingsDatabase.exportSnapshot`)
+> are all implemented.
 
 ---
 

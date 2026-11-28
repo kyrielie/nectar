@@ -55,7 +55,10 @@ chosen.
 ## Export (`BackupManager.exportBackup(includeSettings:)`)
 
 1. For each `AccountManager.shared.accounts`: copy `Subscriptions.opml`
-   and `FeedSettings.db` as-is; write `DB.sqlite3` via
+   as-is; export `FeedSettings.db` via `account.exportFeedSettingsSnapshot(toPath:)`
+   (`VACUUM INTO`, then on the exported copy only delete orphaned `feedID` rows,
+   clear HTTP Conditional-GET / Cache-Control columns for feeds inactive $>90$
+   days, and `VACUUM`); write `DB.sqlite3` via
    `account.exportFullSnapshot(toPath:)` (`ArticlesDatabaseFullSnapshotExport`'s
    `VACUUM INTO`, see `database.md`) — atomic, consistent, and the only
    export path that includes `bookState`. After `VACUUM INTO`,

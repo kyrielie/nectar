@@ -368,35 +368,75 @@ private struct ToolbarFunctionRow: View {
 	}
 }
 
-private struct ToolbarPreviewView: View {
+enum ToolbarPreviewItem: Equatable {
+	case function(ToolbarFunction)
+	case prevArticle
+	case nextArticle
+	case overflow
+
+	@MainActor var icon: UIImage? {
+		switch self {
+		case .function(let function): return function.icon
+		case .prevArticle: return Assets.Images.prevArticle
+		case .nextArticle: return Assets.Images.nextArticle
+		case .overflow: return Assets.Images.command
+		}
+	}
+}
+
+struct ToolbarPreviewView: View {
 	let activeBar: ToolbarBar
 	let barFunctions: [ToolbarFunction]
 	let hasOverflowItems: Bool
 
-	private var previewIcons: [UIImage] {
-		var icons = [UIImage]()
-		for function in barFunctions {
-			if function == .prevNext {
-				if activeBar == .top {
-					icons.append(Assets.Images.nextArticle)
-					icons.append(Assets.Images.prevArticle)
+	/// Returns items in visual left-to-right order matching `ArticleViewController`:
+	/// `.top` mirrors `UINavigationItem.rightBarButtonItems` (trailing-to-leading, so
+	/// reversed for left-to-right `HStack`, placing `.overflow` on the far right);
+	/// `.bottom` matches `UIToolbar` left-to-right with `.overflow` appended on the right.
+	static func orderedPreviewItems(
+		activeBar: ToolbarBar,
+		barFunctions: [ToolbarFunction],
+		hasOverflowItems: Bool
+	) -> [ToolbarPreviewItem] {
+		switch activeBar {
+		case .top:
+			var rightBarItems = [ToolbarPreviewItem]()
+			if hasOverflowItems {
+				rightBarItems.append(.overflow)
+			}
+			for function in barFunctions {
+				if function == .prevNext {
+					rightBarItems.append(.nextArticle)
+					rightBarItems.append(.prevArticle)
 				} else {
-					icons.append(Assets.Images.prevArticle)
-					icons.append(Assets.Images.nextArticle)
+					rightBarItems.append(.function(function))
 				}
-			} else if let icon = function.icon {
-				icons.append(icon)
 			}
-		}
-		if hasOverflowItems {
-			switch activeBar {
-			case .top:
-				icons.insert(Assets.Images.command, at: 0)
-			case .bottom:
-				icons.append(Assets.Images.command)
+			return Array(rightBarItems.reversed())
+		case .bottom:
+			var bottomItems = [ToolbarPreviewItem]()
+			for function in barFunctions {
+				if function == .prevNext {
+					bottomItems.append(.prevArticle)
+					bottomItems.append(.nextArticle)
+				} else {
+					bottomItems.append(.function(function))
+				}
 			}
+			if hasOverflowItems {
+				bottomItems.append(.overflow)
+			}
+			return bottomItems
 		}
-		return icons
+	}
+
+	private var previewIcons: [UIImage] {
+		Self.orderedPreviewItems(
+			activeBar: activeBar,
+			barFunctions: barFunctions,
+			hasOverflowItems: hasOverflowItems
+		)
+		.compactMap(\.icon)
 	}
 
 	var body: some View {

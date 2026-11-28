@@ -127,16 +127,21 @@ Indexes: `articles(feedID, datePublished, articleID)`,
 
 `ArticlesDatabase.init` runs `tableCreationStatements` via
 `runCreateStatements`. On a fresh install (`user_version == 0`), it stamps
-`PRAGMA user_version = 3` and returns immediately. Version **1** was the
+`PRAGMA user_version = 4` and returns immediately. Version **1** was the
 original public baseline; version **2** upgraded `contentHTML` and
 `pendingUpdateContentHTML` to native SQLite `BLOB` (saving ~33% Base64 storage
 inflation) and upgraded `search` from FTS4 to FTS5. Version **3** added
 normalized `tags` and `article_tags` tables (`ArticleTagIndexer`) for faceted
-local library search and tag autocomplete. For existing version 1 databases,
+local library search and tag autocomplete. Version **4** added
+`tags.normalizedName` (`TagNormalizer`: NFKC, whitespace collapse, case +
+diacritic folding), `ignoreRules`, and `hiddenArticles` for display-only tag
+and metadata filtering. For existing version 1 databases,
 migration drops the legacy FTS4 `search` table, recreates it using FTS5, and sets
 `searchRowID = NULL` on articles so `indexUnindexedArticles()` reindexes them cleanly;
 for existing version 2 databases, migration backfills `tags` and `article_tags`
-inside a single transaction via `ArticleTagIndexer.backfillAllArticles(in:)`.
+inside a single transaction via `ArticleTagIndexer.backfillAllArticles(in:)`;
+for existing version 3 databases, migration backfills `tags.normalizedName` via
+`ArticleTagIndexer.backfillNormalizedNames(in:)`.
 
 ### Columns Inventory
 
@@ -297,12 +302,18 @@ articles via `SQLiteIDList` (`json_each(?)`). Async search paths attach a
 recreating `search`, clearing `searchRowID`, and kicking off
 `indexUnindexedArticles()`.
 
-### Normalized tags & faceted library search
+### Normalized tags, tag blocklist & faceted library search
 
-`ArticleTagIndexer.swift` maintains normalized `tags(tagID, name, category)` and
+`ArticleTagIndexer.swift` maintains normalized `tags(tagID, name, normalizedName, category)` and
 `article_tags(articleID, tagID)` tables (plus an `AFTER DELETE ON articles`
-trigger) synced on `saveNewArticles` and tag-touching `saveUpdatedArticle`
-updates. `ArticlesTable+LibrarySearch.swift` compiles `LibrarySearchState`
+trigger) synced on `saveNewArticles`, tag-touching `saveUpdatedArticle`
+updates, `AmbrosiaSQLiteImportTable`, and `BackupSQLiteImportTable`.
+`TagIgnoreEvaluator.swift` maintains `ignoreRules` and the derived
+`hiddenArticles` table for display-only tag/metadata hiding: user-facing
+fetch, count, and search queries apply `TagIgnoreEvaluator.visibleArticlePredicateSQL`
+(keeping starred, loved, `readingProgress > 0`, and annotated works visible),
+while internal/sync/storage/`articleIDs`/`bookKeys`/`includeHidden: true` tag
+suggestions remain unfiltered. `ArticlesTable+LibrarySearch.swift` compiles `LibrarySearchState`
 queries (combining optional FTS5 `search` matches with tag include/exclude
 clauses, completion/crossover/language/word-count filters, and custom sort
 orders) and powers fandom-scoped tag prefix autocomplete (`fetchTagSuggestions`)
@@ -356,8 +367,9 @@ for the AO3 Works Needing Attention screen; returned newest first by
 `fetchAO3AttentionInfo(limit:)`, which selects only `hasPending` and never
 loads `pendingUpdateContentHTML`, and unlike the storage query it includes
 articles with no stored `contentHTML`), and `RetentionStyle` (`.feedBased`
-for Local/iCloud accounts vs. `.syncSystem` for accounts whose sync service
-defines retention).
+for the single local `.onMyMac` account vs. `.syncSystem`, which is retained
+from upstream NetNewsWire though all external sync backends are removed; see
+`module-layout.md`).
 
 ## Other databases
 
@@ -375,6 +387,7 @@ they describe account/feed configuration rather than article content.
 
 ## Design conventions across all of these
 
+- **`RetentionStyle` & Data Safety:** `Account` uses `.feedBased` retention, so `cleanupDatabaseAtStartup` does **not** run `deleteOldArticles()`. In addition, `Account.updateAsync(feed:parsedFeed:isPartial:)` (`shouldPreserveAllArticles`) forces `deleteOlder: false` for all Ambrosia feeds and AO3/fanfiction feeds (complementing `AmbrosiaSQLiteTransferFetcher` and `AO3SearchFeedRefresher` / `AO3ChapterFetcher`, which are already purely additive/upsert), while ordinary RSS/Atom feeds retain `deleteOlder: !isPartial` pruning.
 - **Additive-only migrations.** No database in this codebase ever drops or
   renames a column in place; every schema change is a new nullable (or
   `DEFAULT`-guarded) column behind a `containsColumn` check, run

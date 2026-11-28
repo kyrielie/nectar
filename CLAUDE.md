@@ -96,6 +96,13 @@ Automated test runs on push/PR in GitHub Actions are disabled; `.github/workflow
   or via the bounded, opt-in `AO3PrefetchQueue` (max 20 works, 5s delay). Never
   add bulk AO3 scraping to background refresh cycles (see `refresh-throttling.md`
   and `ao3-direct-feed-ingestion.md`).
+- **Single-account invariant.** Nectar ships a single local account in
+  production (`AccountManager.shared.defaultAccount`, `AccountType.onMyMac` —
+  see `module-layout.md`). Upstream `AccountManager.shared.sortedAccounts`
+  loops and `createAccount(type:)` remain in legacy/shared code and tests
+  (`TestAccountManager`), so `ArticlesDatabase` is still keyed per-account on
+  disk, but new features do not need multi-account fan-out or sync-backend
+  branching.
 - **Plans are local working material.** Keep active plans in the
   gitignored `plans/` directory and completed plans in `docs/plans/finished/`.
   Put durable behavior and decisions in the tracked topic docs; don't cite

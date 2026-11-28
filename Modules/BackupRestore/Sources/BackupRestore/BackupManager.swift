@@ -146,12 +146,12 @@ public enum BackupManager {
 				try FileManager.default.copyItem(atPath: opmlSource, toPath: destinationFolder.appendingPathComponent("Subscriptions.opml").path)
 			}
 
-			// FeedSettings.db -- copied as-is (Correction 6: not all of this
-			// file's columns are disposable cache, so it's included verbatim
-			// rather than selectively).
+			// FeedSettings.db -- exported via VACUUM INTO with orphaned rows
+			// and stale (>90d) HTTP cache headers pruned on the copy only.
 			let feedSettingsSource = (account.dataFolder as NSString).appendingPathComponent("FeedSettings.db")
 			if FileManager.default.fileExists(atPath: feedSettingsSource) {
-				try FileManager.default.copyItem(atPath: feedSettingsSource, toPath: destinationFolder.appendingPathComponent("FeedSettings.db").path)
+				let feedSettingsDestination = destinationFolder.appendingPathComponent("FeedSettings.db").path
+				try account.exportFeedSettingsSnapshot(toPath: feedSettingsDestination)
 			}
 
 			// DB.sqlite3 -- a full, atomic, consistent snapshot (VACUUM

@@ -16,6 +16,7 @@ enum SettingsDestination: Hashable {
 	case ao3Account
 	case ao3WorksNeedingAttention
 	case ao3IgnoreList
+	case tagBlocklist
 	case timelineLayout
 	case articleTheme
 	case toolbars
@@ -573,6 +574,14 @@ struct SettingsView: View {
 				}
 			}
 
+			NavigationLink(value: SettingsDestination.tagBlocklist) {
+				Label {
+					Text("Tag & Metadata Blacklist", comment: "Tag & Metadata Blacklist")
+				} icon: {
+					SettingsIconBadge(systemImage: "eye.slash.fill", color: .red)
+				}
+			}
+
 			Toggle(isOn: $model.showLastUpdatedLabel) {
 				Label {
 					Text(NSLocalizedString("Show Last Updated Label", comment: "Show Last Updated Label"))
@@ -828,6 +837,8 @@ struct SettingsView: View {
 			})
 		case .ao3IgnoreList:
 			AO3IgnoreListView()
+		case .tagBlocklist:
+			TagBlocklistView()
 		case .timelineLayout:
 			TimelineCustomizerView()
 		case .articleTheme:

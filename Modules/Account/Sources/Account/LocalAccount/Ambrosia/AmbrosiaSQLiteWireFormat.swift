@@ -12,5 +12,5 @@
 //  compatibility handling -- a mismatch means a build/version skew bug.
 //
 enum AmbrosiaSQLiteWireFormat {
-	static let version: Int32 = 1
+	static let version: Int32 = 2
 }

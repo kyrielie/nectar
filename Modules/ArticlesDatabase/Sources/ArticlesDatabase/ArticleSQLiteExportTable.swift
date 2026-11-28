@@ -84,16 +84,19 @@ enum ArticleSQLiteExportTable {
 
 	private static func copyItems(feedIDs: Set<String>?, database: FMDatabase) throws {
 
-		var articlesWhereClause = ""
+		var whereClauses = [TagIgnoreEvaluator.visibleArticlePredicateSQL]
 		var articlesArgs = [Any]()
-		if let feedIDs, let filter = SQLiteIDList.clause(column: "feedID", strings: feedIDs) {
-			articlesWhereClause = "WHERE \(filter.sql)"
+		if let feedIDs, let filter = SQLiteIDList.clause(column: "articles.feedID", strings: feedIDs) {
+			whereClauses.append(filter.sql)
 			articlesArgs = [filter.parameter]
 		}
+		let articlesWhereClause = "WHERE " + whereClauses.joined(separator: " AND ")
 
 		let createArticlesSQL = """
 		CREATE TABLE \(attachedSchemaName).articles AS
-		SELECT * FROM articles \(articlesWhereClause);
+		SELECT articles.* FROM articles
+		INNER JOIN statuses ON statuses.articleID = articles.articleID
+		\(articlesWhereClause);
 		"""
 		guard database.executeUpdate(createArticlesSQL, withArgumentsIn: articlesArgs) else {
 			throw ArticleSQLiteExportError.exportFailed("articles export: \(database.lastErrorMessage() ?? "unknown error")")

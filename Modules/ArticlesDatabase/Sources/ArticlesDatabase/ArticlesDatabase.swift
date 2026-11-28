@@ -124,7 +124,8 @@ public struct ArticleAttentionInfo: Sendable {
 	/// Version 1 is the pristine public v1.0 baseline.
 	/// Version 2 upgrades search from FTS4 to FTS5 and stores contentHTML as BLOB.
 	/// Version 3 adds normalized `tags` and `article_tags` tables and backfills them.
-	nonisolated private static let currentSchemaVersion: UInt32 = 3
+	/// Version 4 adds `tags.normalizedName`, `ignoreRules`, and `hiddenArticles`.
+	nonisolated private static let currentSchemaVersion: UInt32 = 4
 
 	public init(databaseFilePath: String, accountID: String, retentionStyle: RetentionStyle) {
 		Self.logger.debug("Articles Database init \(accountID, privacy: .public)")
@@ -163,6 +164,11 @@ public struct ArticleAttentionInfo: Sendable {
 			if existingVersion < 3 && Self.isTableEmpty("tags", in: database) && !Self.isTableEmpty("articles", in: database) {
 				Self.logger.debug("ArticlesDatabase: backfilling normalized tags")
 				ArticleTagIndexer.backfillAllArticles(in: database)
+			}
+
+			if existingVersion < 4 {
+				Self.logger.debug("ArticlesDatabase: backfilling tags.normalizedName")
+				ArticleTagIndexer.backfillNormalizedNames(in: database)
 			}
 
 			database.setUserVersion(Self.currentSchemaVersion)
@@ -776,7 +782,8 @@ public struct ArticleAttentionInfo: Sendable {
 		prefix: String,
 		limit: Int = 25,
 		feedIDs: Set<String>,
-		scopedFandoms: Set<String> = []
+		scopedFandoms: Set<String> = [],
+		includeHidden: Bool = false
 	) async -> [TagSuggestion] {
 		await withCheckedContinuation { continuation in
 			articlesTable.fetchTagSuggestionsAsync(
@@ -784,7 +791,8 @@ public struct ArticleAttentionInfo: Sendable {
 				prefix: prefix,
 				limit: limit,
 				feedIDs: feedIDs,
-				scopedFandoms: scopedFandoms
+				scopedFandoms: scopedFandoms,
+				includeHidden: includeHidden
 			) { suggestions in
 				continuation.resume(returning: suggestions)
 			}
@@ -795,6 +803,99 @@ public struct ArticleAttentionInfo: Sendable {
 		await withCheckedContinuation { continuation in
 			articlesTable.fetchAvailableLanguagesAsync(feedIDs: feedIDs) { languages in
 				continuation.resume(returning: languages)
+			}
+		}
+	}
+
+	// MARK: - Tag Ignore Rules
+
+	public func fetchTagIgnoreRulesAsync() async -> [TagIgnoreRule] {
+		await withCheckedContinuation { continuation in
+			queue.runInDatabase { database in
+				let rules = TagIgnoreEvaluator.fetchIgnoreRules(in: database)
+				DispatchQueue.main.async {
+					continuation.resume(returning: rules)
+				}
+			}
+		}
+	}
+
+	public func addTagIgnoreRuleAsync(kind: ArticleTagCategory, value: String, label: String? = nil) async -> TagIgnoreRule? {
+		await withCheckedContinuation { continuation in
+			queue.runInTransaction { database in
+				let rule = TagIgnoreEvaluator.addIgnoreRule(kind: kind, value: value, label: label, in: database)
+				DispatchQueue.main.async {
+					continuation.resume(returning: rule)
+				}
+			}
+		}
+	}
+
+	public func removeTagIgnoreRuleAsync(ruleID: String) async {
+		await withCheckedContinuation { continuation in
+			queue.runInTransaction { database in
+				TagIgnoreEvaluator.removeIgnoreRule(ruleID: ruleID, in: database)
+				DispatchQueue.main.async {
+					continuation.resume()
+				}
+			}
+		}
+	}
+
+	public func removeTagIgnoreRuleAsync(kind: ArticleTagCategory, value: String) async {
+		await withCheckedContinuation { continuation in
+			queue.runInTransaction { database in
+				TagIgnoreEvaluator.removeIgnoreRule(kind: kind, value: value, in: database)
+				DispatchQueue.main.async {
+					continuation.resume()
+				}
+			}
+		}
+	}
+
+	public func clearAllTagIgnoreRulesAsync() async {
+		await withCheckedContinuation { continuation in
+			queue.runInTransaction { database in
+				TagIgnoreEvaluator.clearAllIgnoreRules(in: database)
+				DispatchQueue.main.async {
+					continuation.resume()
+				}
+			}
+		}
+	}
+
+	public func hiddenArticleCountAsync() async -> Int {
+		await withCheckedContinuation { continuation in
+			queue.runInDatabase { database in
+				let count = TagIgnoreEvaluator.hiddenArticleCount(in: database)
+				DispatchQueue.main.async {
+					continuation.resume(returning: count)
+				}
+			}
+		}
+	}
+
+	public func tagIgnoreImpactAsync(kind: ArticleTagCategory, value: String) async -> TagIgnoreImpact {
+		await withCheckedContinuation { continuation in
+			queue.runInDatabase { database in
+				let impact = TagIgnoreEvaluator.impactOfRule(kind: kind, value: value, in: database)
+				DispatchQueue.main.async {
+					continuation.resume(returning: impact)
+				}
+			}
+		}
+	}
+
+	public func hiddenArticleIDsAsync(among articleIDs: Set<String>) async -> Set<String> {
+		guard !articleIDs.isEmpty else {
+			return Set()
+		}
+		return await withCheckedContinuation { continuation in
+			queue.runInDatabase { database in
+				let hidden = TagIgnoreEvaluator.hiddenArticleIDs(among: articleIDs, in: database)
+				DispatchQueue.main.async {
+					continuation.resume(returning: hidden)
+				}
 			}
 		}
 	}
@@ -1189,6 +1290,8 @@ private extension ArticlesDatabase {
 			CREATE INDEX if not EXISTS annotations_bookKey_index on annotations(bookKey);
 			""")
 		database.executeStatements(ArticleTagIndexer.tableCreationStatements)
+		ensureColumns([("normalizedName", "TEXT NOT NULL DEFAULT ''")], in: "tags", database: database)
+		database.executeStatements("CREATE INDEX if not EXISTS tags_category_normalizedName_index on tags(category, normalizedName);")
 		if isTableEmpty("tags", in: database) && !isTableEmpty("articles", in: database) {
 			ArticleTagIndexer.backfillAllArticles(in: database)
 		}

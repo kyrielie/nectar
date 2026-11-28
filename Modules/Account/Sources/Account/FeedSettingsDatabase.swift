@@ -12,6 +12,20 @@ import RSDatabaseObjC
 import RSWeb
 import Articles
 
+enum FeedSettingsSnapshotExportError: Error, CustomStringConvertible {
+	case destinationAlreadyExists(String)
+	case vacuumIntoFailed(String)
+
+	var description: String {
+		switch self {
+		case .destinationAlreadyExists(let path):
+			return "FeedSettings snapshot export: destination already exists at \(path)"
+		case .vacuumIntoFailed(let detail):
+			return "FeedSettings snapshot export: VACUUM INTO failed (\(detail))"
+		}
+	}
+}
+
 enum FeedSettingsRestoreError: Error, CustomStringConvertible {
 	case attachFailed(String)
 	case mergeFailed(String)
@@ -296,7 +310,58 @@ final class FeedSettingsDatabase: Sendable {
 		}
 	}
 
-	// MARK: - Backup/restore merge
+	// MARK: - Backup/restore snapshot & merge
+
+	/// Exports `FeedSettings.db` via `VACUUM INTO` and prunes orphaned rows and
+	/// stale HTTP Conditional-GET / Cache-Control columns on the exported copy
+	/// only (never mutating the live database).
+	func exportSnapshot(toPath destinationPath: String, activeFeedIDs: Set<String>, staleCutoff: Date = Date().addingTimeInterval(-90 * 86400)) throws {
+		if FileManager.default.fileExists(atPath: destinationPath) {
+			throw FeedSettingsSnapshotExportError.destinationAlreadyExists(destinationPath)
+		}
+
+		nonisolated(unsafe) var exportError: Error?
+		queue.runInDatabaseSync { database in
+			guard database.executeUpdate("VACUUM INTO ?;", withArgumentsIn: [destinationPath]) else {
+				exportError = FeedSettingsSnapshotExportError.vacuumIntoFailed(database.lastErrorMessage() ?? "unknown error")
+				return
+			}
+		}
+
+		if let exportError {
+			Self.logger.error("FeedSettingsDatabase: exportSnapshot failed: \(String(describing: exportError), privacy: .public)")
+			throw exportError
+		}
+
+		try Self.pruneExportedSnapshot(atPath: destinationPath, activeFeedIDs: activeFeedIDs, staleCutoff: staleCutoff)
+	}
+
+	private static func pruneExportedSnapshot(atPath path: String, activeFeedIDs: Set<String>, staleCutoff: Date) throws {
+		guard let snapshot = FMDatabase(path: path), snapshot.open() else {
+			try? FileManager.default.removeItem(atPath: path)
+			throw FeedSettingsSnapshotExportError.vacuumIntoFailed("could not open exported snapshot for pruning")
+		}
+		defer { snapshot.close() }
+
+		if activeFeedIDs.isEmpty {
+			snapshot.executeStatements("DELETE FROM feedSettings;")
+		} else if let filter = SQLiteIDList.clause(column: "feedID", strings: activeFeedIDs) {
+			snapshot.executeUpdate("DELETE FROM feedSettings WHERE NOT (\(filter.sql));", withArgumentsIn: [filter.parameter])
+		}
+
+		let clearStaleCacheSQL = """
+		UPDATE feedSettings
+		SET conditionalGetInfoLastModified = NULL,
+		    conditionalGetInfoEtag = NULL,
+		    conditionalGetInfoDate = NULL,
+		    cacheControlInfoDateCreated = NULL,
+		    cacheControlInfoMaxAge = NULL,
+		    lastResponseCode = NULL
+		WHERE lastCheckDate IS NOT NULL AND lastCheckDate < ?;
+		"""
+		snapshot.executeUpdate(clearStaleCacheSQL, withArgumentsIn: [staleCutoff.timeIntervalSince1970])
+		snapshot.executeStatements("VACUUM;")
+	}
 
 	/// Backup/restore plan, Correction 6: `INSERT OR IGNORE` keyed on
 	/// `feedURL` -- an existing local row always wins, the backup's row only

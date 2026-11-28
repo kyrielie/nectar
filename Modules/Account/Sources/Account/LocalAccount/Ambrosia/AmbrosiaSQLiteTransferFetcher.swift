@@ -231,15 +231,18 @@ enum AmbrosiaSQLiteTransferFetcher {
 		}
 	}
 
-	/// Appends/replaces the `page` query parameter on `baseURL`. `page == 1`
-	/// is sent with no `page` parameter at all (matching the server's
-	/// `?? 1` default), consistent with every existing Ambrosia route.
-	private static func url(for baseURL: URL, page: Int) -> URL {
-		guard page > 1, var components = URLComponents(url: baseURL, resolvingAgainstBaseURL: false) else {
+	/// Appends/replaces `wire_version` (always) and `page` (when `page > 1`)
+	/// on `baseURL`. `page == 1` omits `page` (matching the server's `?? 1`
+	/// default), while `wire_version=2` opts into the v2 SQLite `items` schema.
+	static func url(for baseURL: URL, page: Int) -> URL {
+		guard var components = URLComponents(url: baseURL, resolvingAgainstBaseURL: false) else {
 			return baseURL
 		}
-		var items = (components.queryItems ?? []).filter { $0.name != "page" }
-		items.append(URLQueryItem(name: "page", value: String(page)))
+		var items = (components.queryItems ?? []).filter { $0.name != "page" && $0.name != "wire_version" }
+		items.append(URLQueryItem(name: "wire_version", value: String(AmbrosiaSQLiteWireFormat.version)))
+		if page > 1 {
+			items.append(URLQueryItem(name: "page", value: String(page)))
+		}
 		components.queryItems = items
 		return components.url ?? baseURL
 	}

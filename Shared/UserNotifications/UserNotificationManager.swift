@@ -38,13 +38,18 @@ import UserNotifications
 	}
 
 	@objc func accountDidDownloadArticles(_ note: Notification) {
-		guard let articles = note.userInfo?[Account.UserInfoKey.newArticles] as? Set<Article> else {
+		guard let articles = note.userInfo?[Account.UserInfoKey.newArticles] as? Set<Article>,
+			  !articles.isEmpty else {
 			return
 		}
 
-		for article in articles {
-			if !article.status.read, let feed = article.feed, feed.newArticleNotificationsEnabled {
-				sendNotification(feed: feed, article: article)
+		let candidateIDs = Set(articles.map(\.articleID))
+		Task { @MainActor in
+			let hiddenIDs = await AccountManager.shared.defaultAccount.hiddenArticleIDsAsync(among: candidateIDs)
+			for article in articles where !hiddenIDs.contains(article.articleID) {
+				if !article.status.read, let feed = article.feed, feed.newArticleNotificationsEnabled {
+					sendNotification(feed: feed, article: article)
+				}
 			}
 		}
 	}

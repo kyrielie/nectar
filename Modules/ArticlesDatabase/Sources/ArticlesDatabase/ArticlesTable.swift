@@ -285,11 +285,13 @@ final class ArticlesTable: DatabaseTable, Sendable {
 		// pendingUpdateContentHTML is only tested for null, never selected,
 		// so a large pending body is not read into memory for the list.
 		let query = """
-		select articleID, title, bookKey, pendingUpdateDetectedAt, wordCountRegressionFlaggedAt, ao3ConfirmedMissingAt, \
-		(pendingUpdateContentHTML is not null) as hasPending \
+		select articles.articleID, articles.title, articles.bookKey, articles.pendingUpdateDetectedAt, articles.wordCountRegressionFlaggedAt, articles.ao3ConfirmedMissingAt, \
+		(articles.pendingUpdateContentHTML is not null) as hasPending \
 		from articles \
-		where pendingUpdateContentHTML is not null or wordCountRegressionFlaggedAt is not null or ao3ConfirmedMissingAt is not null \
-		order by coalesce(pendingUpdateDetectedAt, wordCountRegressionFlaggedAt, ao3ConfirmedMissingAt) desc \
+		inner join statuses on statuses.articleID = articles.articleID \
+		where \(TagIgnoreEvaluator.visibleArticlePredicateSQL) \
+		and (articles.pendingUpdateContentHTML is not null or articles.wordCountRegressionFlaggedAt is not null or articles.ao3ConfirmedMissingAt is not null) \
+		order by coalesce(articles.pendingUpdateDetectedAt, articles.wordCountRegressionFlaggedAt, articles.ao3ConfirmedMissingAt) desc \
 		limit ?;
 		"""
 		guard let resultSet = database.executeQuery(query, withArgumentsIn: [limit]) else {
@@ -842,7 +844,7 @@ final class ArticlesTable: DatabaseTable, Sendable {
 				DispatchQueue.main.async { completion(UnreadCountDictionary()) }
 				return
 			}
-			let sql = "select distinct feedID, count(*) from articles natural join statuses where \(filter.sql) and read=0 group by feedID;"
+			let sql = "select distinct feedID, count(*) from articles natural join statuses where \(TagIgnoreEvaluator.visibleArticlePredicateSQL) and \(filter.sql) and read=0 group by feedID;"
 
 			guard let resultSet = database.executeQuery(sql, withArgumentsIn: [filter.parameter]) else {
 				DispatchQueue.main.async {
@@ -879,7 +881,7 @@ final class ArticlesTable: DatabaseTable, Sendable {
 		}
 
 		queue.runInDatabase { database in
-			let sql = "select count(*) from articles natural join statuses where \(filter.sql) and dateArrived > ? and read=0;"
+			let sql = "select count(*) from articles natural join statuses where \(TagIgnoreEvaluator.visibleArticlePredicateSQL) and \(filter.sql) and dateArrived > ? and read=0;"
 			let unreadCount = self.numberWithSQLAndParameters(sql, [filter.parameter, since], in: database)
 
 			DispatchQueue.main.async {
@@ -895,7 +897,7 @@ final class ArticlesTable: DatabaseTable, Sendable {
 		}
 
 		queue.runInDatabase { database in
-			let sql = "select count(*) from articles natural join statuses where \(filter.sql) and read=0 and starred=1;"
+			let sql = "select count(*) from articles natural join statuses where \(TagIgnoreEvaluator.visibleArticlePredicateSQL) and \(filter.sql) and read=0 and starred=1;"
 			let unreadCount = self.numberWithSQLAndParameters(sql, [filter.parameter], in: database)
 
 			DispatchQueue.main.async {
@@ -911,7 +913,7 @@ final class ArticlesTable: DatabaseTable, Sendable {
 		}
 
 		queue.runInDatabase { database in
-			let sql = "select count(*) from articles natural join statuses where \(filter.sql) and read=0 and loved=1;"
+			let sql = "select count(*) from articles natural join statuses where \(TagIgnoreEvaluator.visibleArticlePredicateSQL) and \(filter.sql) and read=0 and loved=1;"
 			let unreadCount = self.numberWithSQLAndParameters(sql, [filter.parameter], in: database)
 
 			DispatchQueue.main.async {
@@ -929,7 +931,7 @@ final class ArticlesTable: DatabaseTable, Sendable {
 		}
 
 		queue.runInDatabase { database in
-			let sql = "select count(*) from articles natural join statuses where \(filter.sql) and dateArrived > ?;"
+			let sql = "select count(*) from articles natural join statuses where \(TagIgnoreEvaluator.visibleArticlePredicateSQL) and \(filter.sql) and dateArrived > ?;"
 			let count = self.numberWithSQLAndParameters(sql, [filter.parameter, cutoffDate], in: database)
 
 			DispatchQueue.main.async {
@@ -945,7 +947,7 @@ final class ArticlesTable: DatabaseTable, Sendable {
 		}
 
 		queue.runInDatabase { database in
-			let sql = "select count(*) from articles natural join statuses where \(filter.sql) and starred=1;"
+			let sql = "select count(*) from articles natural join statuses where \(TagIgnoreEvaluator.visibleArticlePredicateSQL) and \(filter.sql) and starred=1;"
 			let count = self.numberWithSQLAndParameters(sql, [filter.parameter], in: database)
 
 			DispatchQueue.main.async {
@@ -961,7 +963,7 @@ final class ArticlesTable: DatabaseTable, Sendable {
 		}
 
 		queue.runInDatabase { database in
-			let sql = "select count(*) from articles natural join statuses where \(filter.sql) and loved=1;"
+			let sql = "select count(*) from articles natural join statuses where \(TagIgnoreEvaluator.visibleArticlePredicateSQL) and \(filter.sql) and loved=1;"
 			let count = self.numberWithSQLAndParameters(sql, [filter.parameter], in: database)
 
 			DispatchQueue.main.async {
@@ -977,7 +979,7 @@ final class ArticlesTable: DatabaseTable, Sendable {
 		}
 
 		queue.runInDatabase { database in
-			let sql = "select count(*) from articles natural join statuses where \(filter.sql) and read=1;"
+			let sql = "select count(*) from articles natural join statuses where \(TagIgnoreEvaluator.visibleArticlePredicateSQL) and \(filter.sql) and read=1;"
 			let count = self.numberWithSQLAndParameters(sql, [filter.parameter], in: database)
 
 			DispatchQueue.main.async {
@@ -1942,13 +1944,18 @@ nonisolated extension ArticlesTable {
 		return articles
 	}
 
-	func fetchArticlesWithWhereClause(_ database: FMDatabase, whereClause: String, parameters: [AnyObject]) -> Set<Article> {
-		let sql = "select * from articles natural join statuses where \(whereClause);"
+	func fetchArticlesWithWhereClause(_ database: FMDatabase, whereClause: String, parameters: [AnyObject], includeHidden: Bool = false) -> Set<Article> {
+		let sql: String
+		if includeHidden {
+			sql = "select * from articles natural join statuses where \(whereClause);"
+		} else {
+			sql = "select * from articles natural join statuses where \(TagIgnoreEvaluator.visibleArticlePredicateSQL) and \(whereClause);"
+		}
 		return articlesWithSQL(sql, parameters, database)
 	}
 
 	func fetchArticleCountsWithWhereClause(_ database: FMDatabase, whereClause: String, parameters: [AnyObject]) -> Int {
-		let sql = "select count(*) from articles natural join statuses where \(whereClause);"
+		let sql = "select count(*) from articles natural join statuses where \(TagIgnoreEvaluator.visibleArticlePredicateSQL) and \(whereClause);"
 		guard let resultSet = database.executeQuery(sql, withArgumentsIn: parameters) else {
 			return 0
 		}
@@ -2001,10 +2008,10 @@ nonisolated extension ArticlesTable {
 		let sql: String
 		let searchParameters: [AnyObject]
 		if let filterClause {
-			sql = "select \(selectColumns) from search join articles on articles.searchRowID = search.rowid where search match ? and \(filterClause.sql) order by bm25(search) limit 500;"
+			sql = "select \(selectColumns) from search join articles on articles.searchRowID = search.rowid join statuses on statuses.articleID = articles.articleID where search match ? and \(TagIgnoreEvaluator.visibleArticlePredicateSQL) and \(filterClause.sql) order by bm25(search) limit 500;"
 			searchParameters = [sqlSearchString as AnyObject, filterClause.parameter as AnyObject]
 		} else {
-			sql = "select \(selectColumns) from search join articles on articles.searchRowID = search.rowid where search match ? order by bm25(search) limit 500;"
+			sql = "select \(selectColumns) from search join articles on articles.searchRowID = search.rowid join statuses on statuses.articleID = articles.articleID where search match ? and \(TagIgnoreEvaluator.visibleArticlePredicateSQL) order by bm25(search) limit 500;"
 			searchParameters = [sqlSearchString as AnyObject]
 		}
 		guard let resultSet = database.executeQuery(sql, withArgumentsIn: searchParameters) else {
@@ -2193,7 +2200,7 @@ nonisolated extension ArticlesTable {
 		guard let filter = SQLiteIDList.clause(column: DatabaseKey.articleID, strings: articleIDs) else {
 			return Set<Article>()
 		}
-		return fetchArticlesWithWhereClause(database, whereClause: filter.sql, parameters: [filter.parameter as AnyObject])
+		return fetchArticlesWithWhereClause(database, whereClause: filter.sql, parameters: [filter.parameter as AnyObject], includeHidden: true)
 	}
 
 	/// Direct `bookKey in (...)` match only -- no pre-migration
@@ -2210,7 +2217,7 @@ nonisolated extension ArticlesTable {
 		guard let filter = SQLiteIDList.clause(column: DatabaseKey.bookKey, strings: bookKeys) else {
 			return Set<Article>()
 		}
-		return fetchArticlesWithWhereClause(database, whereClause: filter.sql, parameters: [filter.parameter as AnyObject])
+		return fetchArticlesWithWhereClause(database, whereClause: filter.sql, parameters: [filter.parameter as AnyObject], includeHidden: true)
 	}
 
 	func fetchArticles(ao3SeriesID: String, _ database: FMDatabase) -> Set<Article> {
@@ -2219,7 +2226,7 @@ nonisolated extension ArticlesTable {
 			return Set<Article>()
 		}
 		let pattern = "%\"ao3ID\":\"\(trimmed)\"%"
-		let candidates = fetchArticlesWithWhereClause(database, whereClause: "\(DatabaseKey.series) LIKE ?", parameters: [pattern as AnyObject])
+		let candidates = fetchArticlesWithWhereClause(database, whereClause: "\(DatabaseKey.series) LIKE ?", parameters: [pattern as AnyObject], includeHidden: true)
 		return candidates.filter { article in
 			article.series?.contains(where: { $0.ao3ID == trimmed }) == true
 		}
@@ -2404,6 +2411,7 @@ nonisolated extension ArticlesTable {
 		// count so it can be compared against `articles.count` to see
 		// whether every row that should have landed on disk actually did.
 		var failedArticleIDs = [String]()
+		var savedArticleIDs = Set<String>()
 		var totalChanges = 0
 		for article in articles {
 			let dictionary = article.databaseDictionary()
@@ -2411,11 +2419,13 @@ nonisolated extension ArticlesTable {
 			if didSucceed {
 				totalChanges += Int(database.changes())
 				ArticleTagIndexer.syncTags(for: article, in: database)
+				savedArticleIDs.insert(article.articleID)
 			} else {
 				failedArticleIDs.append(article.articleID)
 				Self.logger.warning("ArticlesTable: saveNewArticles insert failed for articleID \(article.articleID, privacy: .public) -- \(database.lastErrorMessage(), privacy: .public)")
 			}
 		}
+		TagIgnoreEvaluator.evaluateHiddenArticles(forArticleIDs: savedArticleIDs, in: database)
 		Self.logger.info("ArticlesTable: saveNewArticles attempted=\(articles.count, privacy: .public) totalChanges=\(totalChanges, privacy: .public) failed=\(failedArticleIDs.count, privacy: .public)")
 	}
 
@@ -2473,6 +2483,7 @@ nonisolated extension ArticlesTable {
 			]
 			if !Set(changesDictionary.keys).isDisjoint(with: tagKeys) {
 				ArticleTagIndexer.syncTags(for: updatedArticle, in: database)
+				TagIgnoreEvaluator.evaluateHiddenArticles(forArticleIDs: Set([updatedArticle.articleID]), in: database)
 			}
 		}
 

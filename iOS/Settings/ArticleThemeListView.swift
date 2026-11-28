@@ -29,10 +29,12 @@ struct ArticleThemeListView: View {
 				model: model,
 				onDeleteTap: { isDeleteCurrentThemeAlertPresented = true }
 			)
+			.surfacePaletteRowBackground()
 			ArticleThemePreviewSection(
 				model: model,
 				previewColorScheme: $previewColorScheme
 			)
+			.surfacePaletteRowBackground()
 			Section {
 				NavigationLink {
 					ArticleThemeOverridesView(model: model, isResetAlertPresented: $isResetAlertPresented)
@@ -47,6 +49,7 @@ struct ArticleThemeListView: View {
 			} footer: {
 				Text("Override fonts, spacing, margins, creator styles, and colors for the active theme.", comment: "Customize Theme row footer")
 			}
+			.surfacePaletteRowBackground()
 
 			if model.activeOverrideCount > 0 {
 				Section {
@@ -56,6 +59,7 @@ struct ArticleThemeListView: View {
 						Text("Reset to Theme Default", comment: "Reset to Theme Default button")
 					}
 				}
+				.surfacePaletteRowBackground()
 			}
 		}
 		.surfacePaletteListBackground()
@@ -108,7 +112,9 @@ private struct ArticleThemeOverridesView: View {
 	var body: some View {
 		Form {
 			ArticleThemeTypographySection(model: model)
+				.surfacePaletteRowBackground()
 			ArticleThemeColorsSection(model: model)
+				.surfacePaletteRowBackground()
 			if model.activeOverrideCount > 0 {
 				Section {
 					Button(role: .destructive) {
@@ -117,8 +123,10 @@ private struct ArticleThemeOverridesView: View {
 						Text("Reset to Theme Default", comment: "Reset to Theme Default button")
 					}
 				}
+				.surfacePaletteRowBackground()
 			}
 		}
+		.surfacePaletteListBackground()
 		.navigationTitle(Text("Customize Theme", comment: "Customize Theme navigation title"))
 		.navigationBarTitleDisplayMode(.inline)
 	}

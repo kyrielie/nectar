@@ -46,7 +46,8 @@ struct AmbrosiaSQLiteImportAsymmetryTests {
 		  date_published REAL, date_modified REAL, authors_json TEXT, tags_json TEXT,
 		  word_count INTEGER, chapter_current INTEGER, chapter_total INTEGER, is_complete INTEGER,
 		  fandoms_json TEXT, relationships_json TEXT, characters_json TEXT, ratings_json TEXT,
-		  warnings_json TEXT, categories_json TEXT, series_json TEXT,
+		  warnings_json TEXT, categories_json TEXT, additional_tags_json TEXT, series_json TEXT,
+		  kudos INTEGER, is_restricted INTEGER, ao3_language TEXT, collections_json TEXT,
 		  is_anthology INTEGER, ao3_series_id TEXT, series_name TEXT, ao3_work_id TEXT,
 		  content_html TEXT, is_finished INTEGER, is_read_later INTEGER, is_liked INTEGER,
 		  reading_progress REAL
@@ -70,7 +71,7 @@ struct AmbrosiaSQLiteImportAsymmetryTests {
 	@Test("importing a .sqlite transfer for an already-read bookKey does not seed the new row as read")
 	func sqliteImportDoesNotSeedFromExistingBookState() async throws {
 		let db = TestFixtures.makeDatabase()
-		let wireFormatVersion: Int32 = 1
+		let wireFormatVersion: Int32 = 2
 
 		// Mark a book read via the ordinary feed-based path.
 		let feedItem = TestFixtures.makeParsedItem(

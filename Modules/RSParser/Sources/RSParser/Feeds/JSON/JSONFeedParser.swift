@@ -80,8 +80,13 @@ public struct JSONFeedParser {
 		// fields, but this is the feed read path rather than the live chapter fetch.
 		static let ambrosiaCommentCount = "comment_count"
 		static let ambrosiaKudosCount = "kudos_count"
+		static let ambrosiaKudos = "kudos"
 		static let ambrosiaBookmarkCount = "bookmark_count"
 		static let ambrosiaHitCount = "hit_count"
+		static let ambrosiaAO3Language = "ao3_language"
+		static let ambrosiaCollections = "collections"
+		static let ambrosiaAdditionalTags = "additional_tags"
+		static let ambrosiaIsRestricted = "is_restricted"
 
 		// Read-state identity fields (see LocalFeedServer's JSONFeedAmbrosiaExtension).
 		static let ambrosiaAO3WorkID = "ao3_work_id"
@@ -236,19 +241,39 @@ private extension JSONFeedParser {
 		let ambrosia = parseAmbrosiaExtension(itemDictionary[Key.ambrosia] as? JSONDictionary)
 		if dateModified == nil { dateModified = ambrosia.dateModified }
 
-		return ParsedItem(syncServiceID: nil, uniqueID: uniqueID, feedURL: feedURL, url: url, externalURL: externalURL, title: title, language: language, contentHTML: contentHTML, contentText: contentText, markdown: nil, summary: summary, imageURL: imageURL, bannerImageURL: bannerImageURL, datePublished: datePublished, dateModified: dateModified, authors: authors, tags: tags, attachments: attachments, isAmbrosiaItem: ambrosia.isAmbrosiaItem, wordCount: ambrosia.wordCount, chapterCurrent: ambrosia.chapterCurrent, chapterTotal: ambrosia.chapterTotal, isComplete: ambrosia.isComplete, fandoms: ambrosia.fandoms, relationships: ambrosia.relationships, characters: ambrosia.characters, ratings: ambrosia.ratings, warnings: ambrosia.warnings, categories: ambrosia.categories, series: ambrosia.series, commentCount: ambrosia.commentCount, kudosCount: ambrosia.kudosCount, bookmarkCount: ambrosia.bookmarkCount, hitCount: ambrosia.hitCount, ao3WorkID: ambrosia.ao3WorkID, isAnthology: ambrosia.isAnthology, ao3SeriesID: ambrosia.ao3SeriesID, seriesName: ambrosia.bookSeriesName)
+		return ParsedItem(syncServiceID: nil, uniqueID: uniqueID, feedURL: feedURL, url: url, externalURL: externalURL, title: title, language: language, contentHTML: contentHTML, contentText: contentText, markdown: nil, summary: summary, imageURL: imageURL, bannerImageURL: bannerImageURL, datePublished: datePublished, dateModified: dateModified, authors: authors, tags: tags, attachments: attachments, isAmbrosiaItem: ambrosia.isAmbrosiaItem, wordCount: ambrosia.wordCount, chapterCurrent: ambrosia.chapterCurrent, chapterTotal: ambrosia.chapterTotal, isComplete: ambrosia.isComplete, fandoms: ambrosia.fandoms, relationships: ambrosia.relationships, characters: ambrosia.characters, ratings: ambrosia.ratings, warnings: ambrosia.warnings, categories: ambrosia.categories, additionalTags: ambrosia.additionalTags, series: ambrosia.series, commentCount: ambrosia.commentCount, kudosCount: ambrosia.kudosCount, bookmarkCount: ambrosia.bookmarkCount, hitCount: ambrosia.hitCount, isRestricted: ambrosia.isRestricted, ao3Language: ambrosia.ao3Language, collections: ambrosia.collections, ao3WorkID: ambrosia.ao3WorkID, isAnthology: ambrosia.isAnthology, ao3SeriesID: ambrosia.ao3SeriesID, seriesName: ambrosia.bookSeriesName)
 	}
 
 	private struct AmbrosiaExtensionParsing {
 		let wordCount: Int?; let chapterCurrent: Int?; let chapterTotal: Int?; let isComplete: Bool?
-		let fandoms: [String]?; let relationships: [String]?; let characters: [String]?; let ratings: [String]?; let warnings: [String]?; let categories: [String]?
+		let fandoms: [String]?; let relationships: [String]?; let characters: [String]?; let ratings: [String]?; let warnings: [String]?; let categories: [String]?; let additionalTags: [String]?
 		let series: [ParsedSeriesEntry]?; let dateModified: Date?; let commentCount: Int?; let kudosCount: Int?; let bookmarkCount: Int?; let hitCount: Int?
+		let isRestricted: Bool?; let ao3Language: String?; let collections: [ParsedCollectionEntry]?
 		let ao3WorkID: String?; let isAnthology: Bool?; let ao3SeriesID: String?; let bookSeriesName: String?; let dateBookmarked: Date?; let isAmbrosiaItem: Bool; let bookKey: String?
 	}
 
 	private static func parseAmbrosiaExtension(_ ambrosia: JSONDictionary?) -> AmbrosiaExtensionParsing {
-		guard let ambrosia else { return AmbrosiaExtensionParsing(wordCount: nil, chapterCurrent: nil, chapterTotal: nil, isComplete: nil, fandoms: nil, relationships: nil, characters: nil, ratings: nil, warnings: nil, categories: nil, series: nil, dateModified: nil, commentCount: nil, kudosCount: nil, bookmarkCount: nil, hitCount: nil, ao3WorkID: nil, isAnthology: nil, ao3SeriesID: nil, bookSeriesName: nil, dateBookmarked: nil, isAmbrosiaItem: false, bookKey: nil) }
-		return AmbrosiaExtensionParsing(wordCount: ambrosia[Key.ambrosiaWordCount] as? Int, chapterCurrent: ambrosia[Key.ambrosiaChapterCurrent] as? Int, chapterTotal: ambrosia[Key.ambrosiaChapterTotal] as? Int, isComplete: ambrosia[Key.ambrosiaIsComplete] as? Bool, fandoms: ambrosia[Key.ambrosiaFandoms] as? [String], relationships: ambrosia[Key.ambrosiaRelationships] as? [String], characters: ambrosia[Key.ambrosiaCharacters] as? [String], ratings: ambrosia[Key.ambrosiaRatings] as? [String], warnings: ambrosia[Key.ambrosiaWarnings] as? [String], categories: ambrosia[Key.ambrosiaCategories] as? [String], series: parseAmbrosiaSeries(ambrosia), dateModified: parseDate(ambrosia[Key.ambrosiaDateModified] as? String), commentCount: ambrosia[Key.ambrosiaCommentCount] as? Int, kudosCount: ambrosia[Key.ambrosiaKudosCount] as? Int, bookmarkCount: ambrosia[Key.ambrosiaBookmarkCount] as? Int, hitCount: ambrosia[Key.ambrosiaHitCount] as? Int, ao3WorkID: ambrosia[Key.ambrosiaAO3WorkID] as? String, isAnthology: ambrosia[Key.ambrosiaIsAnthology] as? Bool, ao3SeriesID: ambrosia[Key.ambrosiaAO3SeriesID] as? String, bookSeriesName: ambrosia[Key.ambrosiaBookSeriesName] as? String, dateBookmarked: nil, isAmbrosiaItem: true, bookKey: nil)
+		guard let ambrosia else { return AmbrosiaExtensionParsing(wordCount: nil, chapterCurrent: nil, chapterTotal: nil, isComplete: nil, fandoms: nil, relationships: nil, characters: nil, ratings: nil, warnings: nil, categories: nil, additionalTags: nil, series: nil, dateModified: nil, commentCount: nil, kudosCount: nil, bookmarkCount: nil, hitCount: nil, isRestricted: nil, ao3Language: nil, collections: nil, ao3WorkID: nil, isAnthology: nil, ao3SeriesID: nil, bookSeriesName: nil, dateBookmarked: nil, isAmbrosiaItem: false, bookKey: nil) }
+		return AmbrosiaExtensionParsing(wordCount: ambrosia[Key.ambrosiaWordCount] as? Int, chapterCurrent: ambrosia[Key.ambrosiaChapterCurrent] as? Int, chapterTotal: ambrosia[Key.ambrosiaChapterTotal] as? Int, isComplete: ambrosia[Key.ambrosiaIsComplete] as? Bool, fandoms: ambrosia[Key.ambrosiaFandoms] as? [String], relationships: ambrosia[Key.ambrosiaRelationships] as? [String], characters: ambrosia[Key.ambrosiaCharacters] as? [String], ratings: ambrosia[Key.ambrosiaRatings] as? [String], warnings: ambrosia[Key.ambrosiaWarnings] as? [String], categories: ambrosia[Key.ambrosiaCategories] as? [String], additionalTags: ambrosia[Key.ambrosiaAdditionalTags] as? [String], series: parseAmbrosiaSeries(ambrosia), dateModified: parseDate(ambrosia[Key.ambrosiaDateModified] as? String), commentCount: ambrosia[Key.ambrosiaCommentCount] as? Int, kudosCount: ambrosia[Key.ambrosiaKudos] as? Int ?? ambrosia[Key.ambrosiaKudosCount] as? Int, bookmarkCount: ambrosia[Key.ambrosiaBookmarkCount] as? Int, hitCount: ambrosia[Key.ambrosiaHitCount] as? Int, isRestricted: ambrosia[Key.ambrosiaIsRestricted] as? Bool, ao3Language: ambrosia[Key.ambrosiaAO3Language] as? String, collections: parseAmbrosiaCollections(ambrosia), ao3WorkID: ambrosia[Key.ambrosiaAO3WorkID] as? String, isAnthology: ambrosia[Key.ambrosiaIsAnthology] as? Bool, ao3SeriesID: ambrosia[Key.ambrosiaAO3SeriesID] as? String, bookSeriesName: ambrosia[Key.ambrosiaBookSeriesName] as? String, dateBookmarked: nil, isAmbrosiaItem: true, bookKey: nil)
+	}
+
+	static func parseAmbrosiaCollections(_ ambrosia: JSONDictionary?) -> [ParsedCollectionEntry]? {
+		guard let raw = ambrosia?[Key.ambrosiaCollections] else {
+			return nil
+		}
+		if let names = raw as? [String] {
+			return names.map { ParsedCollectionEntry(name: $0, slug: nil) }
+		}
+		if let dicts = raw as? JSONArray {
+			let entries = dicts.compactMap { entry -> ParsedCollectionEntry? in
+				guard let name = entry["name"] as? String else {
+					return nil
+				}
+				return ParsedCollectionEntry(name: name, slug: entry["slug"] as? String)
+			}
+			return entries
+		}
+		return nil
 	}
 
 	static func parseAmbrosiaSeries(_ ambrosia: JSONDictionary?) -> [ParsedSeriesEntry]? {

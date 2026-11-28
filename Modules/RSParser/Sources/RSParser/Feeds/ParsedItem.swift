@@ -55,6 +55,7 @@ public struct ParsedItem: Hashable, Sendable {
 	public let ratings: [String]?
 	public let warnings: [String]?
 	public let categories: [String]?
+	public let additionalTags: [String]?
 	public let series: [ParsedSeriesEntry]?
 
 	// AO3 Work Header stats (Comments/Kudos/Bookmarks/Hits), read off AO3's
@@ -186,6 +187,7 @@ public struct ParsedItem: Hashable, Sendable {
 	            ratings: [String]? = nil,
 	            warnings: [String]? = nil,
 	            categories: [String]? = nil,
+	            additionalTags: [String]? = nil,
 	            series: [ParsedSeriesEntry]? = nil,
 	            commentCount: Int? = nil,
 	            kudosCount: Int? = nil,
@@ -228,6 +230,7 @@ public struct ParsedItem: Hashable, Sendable {
 		self.ratings = ratings
 		self.warnings = warnings
 		self.categories = categories
+		self.additionalTags = additionalTags
 		self.series = series
 		self.commentCount = commentCount
 		self.kudosCount = kudosCount

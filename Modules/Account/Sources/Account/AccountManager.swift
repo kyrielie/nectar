@@ -481,7 +481,8 @@ import ActivityLog
 		category: ArticleTagCategory?,
 		prefix: String,
 		limit: Int = 25,
-		scopedFandoms: Set<String> = []
+		scopedFandoms: Set<String> = [],
+		includeHidden: Bool = false
 	) async -> [TagSuggestion] {
 		precondition(Thread.isMainThread)
 		guard activeAccounts.count > 0 else {
@@ -493,7 +494,8 @@ import ActivityLog
 				category: category,
 				prefix: prefix,
 				limit: limit,
-				scopedFandoms: scopedFandoms
+				scopedFandoms: scopedFandoms,
+				includeHidden: includeHidden
 			)
 			for suggestion in suggestions {
 				let key = "\(suggestion.category.rawValue)\u{0000}\(suggestion.name)"

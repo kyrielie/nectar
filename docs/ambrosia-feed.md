@@ -21,15 +21,16 @@ what Ambrosia currently emits, not what Nectar's article schema can store.
 Missing fields remain unknown on an imported article until Nectar obtains
 them from an AO3 listing or work-page request.
 
-| AO3 field | JSON Feed (`_ambrosia` / item fields) | SQLite transfer (`items`) | Notes |
+| AO3 field | JSON Feed (`_ambrosia` / item fields) | SQLite transfer (`items`, `?wire_version=2`) | Notes |
 |---|---|---|---|
-| AO3 display language | Missing | Missing | Ambrosia extracts it from EPUB metadata, but neither transfer exports it. Nectar stores AO3's display name separately from feed language. |
-| AO3 collection memberships | Missing | Missing | Ambrosia extracts these, but neither transfer exports them. Nectar stores `{name, slug}` entries; these are distinct from Ambrosia's user-defined library collections. |
+| AO3 display language | `ao3_language` | `ao3_language` | Mapped into `ParsedItem.ao3Language` / `Article.language`. |
+| AO3 collection memberships | `collections` | `collections_json` | Supports `[String]` (mapped with `slug: nil`) and `[{name, slug}]`. |
 | Multiple AO3 series memberships | `series` array | `series_json` array | Supported as a list; do not collapse this to a single series name or ID. |
 | Completion and chapter counts | `is_complete`, `chapter_current`, `chapter_total` | `is_complete`, `chapter_current`, `chapter_total` | Present in both formats. |
 | Crossover marker | No dedicated field | No dedicated field | Derivable from more than one entry in `fandoms`; no separate boolean is needed unless a consumer needs a stable serialized flag. |
-| Work statistics (comments, kudos, bookmarks, hits) | Missing | Missing | The current Ambrosia builders do not export these counts, even where extraction has some of them. Nectar can fetch them from AO3. |
-| Structured freeform/additional tags | Not a distinct field; merged into JSON Feed `tags` | Not a distinct column | The SQLite importer does not map `tags_json` into `Article.additionalTags`. Nectar can recover structured groups from a later AO3 fetch. |
+| Work statistics (kudos; comments/bookmarks/hits) | `kudos` (or `kudos_count`) / `comment_count`, `bookmark_count`, `hit_count` | `kudos` | Ambrosia v2 emits `kudos` on both routes; `JSONFeedParser` also accepts `kudos_count`, `comment_count`, `bookmark_count`, `hit_count`. |
+| Structured freeform/additional tags | `additional_tags` | `additional_tags_json` | Author-ordered freeform tags, separate from merged top-level JSON Feed `tags`. |
+| Archive lock | `is_restricted` | `is_restricted` | Tri-state boolean (`nil` when absent). |
 | Bookmark date | Missing | Missing | This is specific to AO3 bookmark-listing rows, not the work's publication/update dates. |
 
 Ambrosia's own library collections (`collections` / `collection_members`)
@@ -134,8 +135,10 @@ dedicated, versioned binary protocol, not RSS/JSON Feed parsing at all.
 
 ### Wire format versioning
 
-`AmbrosiaSQLiteWireFormat.version` (currently `1`) must match the
+`AmbrosiaSQLiteWireFormat.version` (currently `2`) must match the
 `PRAGMA user_version` Ambrosia stamps into every `.sqlite` file it writes.
+`AmbrosiaSQLiteTransferFetcher` appends `wire_version=2` to `.sqlite` requests
+so Ambrosia serves the v2 `items` schema (defaulting to `wire_version=1` when omitted).
 `AmbrosiaSQLiteImportTable.readWireFormatVersion(atPath:)` opens the
 downloaded file standalone (a bare `sqlite3_open`, not through the app's own
 `DatabaseQueue`) and checks this **before** attaching it to the app
@@ -218,6 +221,8 @@ live connection, `ArticlesDatabase.queue` is exposed as `internal` (not
 `private`) specifically for `AmbrosiaSQLiteImportTable` — the one
 deliberate exception to "everything goes through `articlesTable`" in that
 module (see `database.md`).
+
+2. **Pagination & data safety (`deleteOlder`):** Ambrosia's SQLite transfer (`AmbrosiaSQLiteTransferFetcher` / `AmbrosiaSQLiteImportTable`) is purely additive/upsert and never prunes older items. On the JSON/XML feed refresh path (`LocalAccountRefresher` → `Account.updateAsync(feed:parsedFeed:isPartial:)`), `Account.shouldPreserveAllArticles` forces `deleteOlder: false` whenever a feed or its items are Ambrosia-sourced (`isAmbrosiaItem`) or AO3/fanfiction-sourced, so archived works are never auto-deleted even if removed from an upstream feed.
 
 ## Feed identity and LAN re-pairing
 

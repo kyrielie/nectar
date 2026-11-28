@@ -155,7 +155,7 @@ extension Article {
 		// Set has none of its own, and an unstable order would make every
 		// refetch look like a change to changesFrom even when the tags
 		// themselves didn't change.
-		let additionalTags = parsedItem.tags.map { $0.sorted() }
+		let additionalTags = parsedItem.additionalTags ?? parsedItem.tags.map { $0.sorted() }
 
 		self.init(accountID: accountID, articleID: parsedItem.syncServiceID, feedID: feedID, uniqueID: parsedItem.uniqueID, title: parsedItem.title, contentHTML: parsedItem.contentHTML, contentText: parsedItem.contentText, markdown: parsedItem.markdown, url: parsedItem.url, externalURL: parsedItem.externalURL, summary: parsedItem.summary, imageURL: parsedItem.imageURL, datePublished: datePublished, dateModified: dateModified, authors: authors, wordCount: parsedItem.wordCount, chapterCurrent: parsedItem.chapterCurrent, chapterTotal: parsedItem.chapterTotal, isComplete: parsedItem.isComplete, fandoms: parsedItem.fandoms, relationships: parsedItem.relationships, characters: parsedItem.characters, ratings: parsedItem.ratings, warnings: parsedItem.warnings, categories: parsedItem.categories, additionalTags: additionalTags, series: series, commentCount: parsedItem.commentCount, kudosCount: parsedItem.kudosCount, bookmarkCount: parsedItem.bookmarkCount, hitCount: parsedItem.hitCount, isRestricted: parsedItem.isRestricted, language: parsedItem.ao3Language, collections: parsedItem.collections?.map { ArticleCollectionEntry(name: $0.name, slug: $0.slug) }, dateBookmarked: parsedItem.dateBookmarked, lastPrefaceFetchDate: parsedItem.lastPrefaceFetchDate, isAmbrosiaItem: parsedItem.isAmbrosiaItem, bookKey: parsedItem.bookKey, status: status)
 	}

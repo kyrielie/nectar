@@ -32,6 +32,7 @@ public extension Notification.Name {
 	static let AccountDidDownloadArticles = Notification.Name(rawValue: "AccountDidDownloadArticles")
 	static let AccountStateDidChange = Notification.Name(rawValue: "AccountStateDidChange")
 	static let StatusesDidChange = Notification.Name(rawValue: "StatusesDidChange")
+	static let TagIgnoreRulesDidChange = Notification.Name(rawValue: "TagIgnoreRulesDidChange")
 	/// Posted when an article's reading-progress percentage is saved. Deliberately
 	/// separate from `StatusesDidChange` -- readingProgress isn't a syncable
 	/// ArticleStatus.Key, and it's saved on every scroll tick, so folding it into
@@ -917,6 +918,12 @@ public enum FetchType {
 		try database.exportFullSnapshot(toPath: destinationPath)
 	}
 
+	/// Backup/restore: exports `FeedSettings.db` via `VACUUM INTO` and prunes
+	/// orphaned rows and stale HTTP cache headers on the exported copy only.
+	public func exportFeedSettingsSnapshot(toPath destinationPath: String) throws {
+		try feedSettingsDatabase.exportSnapshot(toPath: destinationPath, activeFeedIDs: flattenedFeedsIDs)
+	}
+
 	/// Backup/restore: pass-through to
 	/// ArticlesDatabase.importBackupSnapshot(backupDatabasePath:) -- the
 	/// non-destructive articles/statuses/bookState/annotations merge, same
@@ -1027,19 +1034,68 @@ public enum FetchType {
 		category: ArticleTagCategory?,
 		prefix: String,
 		limit: Int = 25,
-		scopedFandoms: Set<String> = []
+		scopedFandoms: Set<String> = [],
+		includeHidden: Bool = false
 	) async -> [TagSuggestion] {
 		await database.fetchTagSuggestionsAsync(
 			category: category,
 			prefix: prefix,
 			limit: limit,
 			feedIDs: flattenedFeedsIDs,
-			scopedFandoms: scopedFandoms
+			scopedFandoms: scopedFandoms,
+			includeHidden: includeHidden
 		)
 	}
 
 	public func fetchAvailableLanguagesAsync() async -> [String] {
 		await database.fetchAvailableLanguagesAsync(feedIDs: flattenedFeedsIDs)
+	}
+
+	// MARK: - Tag Ignore Rules
+
+	public func fetchTagIgnoreRulesAsync() async -> [TagIgnoreRule] {
+		await database.fetchTagIgnoreRulesAsync()
+	}
+
+	@discardableResult
+	public func addTagIgnoreRuleAsync(kind: ArticleTagCategory, value: String, label: String? = nil) async -> TagIgnoreRule? {
+		let rule = await database.addTagIgnoreRuleAsync(kind: kind, value: value, label: label)
+		if rule != nil {
+			notifyTagIgnoreRulesChanged()
+		}
+		return rule
+	}
+
+	public func removeTagIgnoreRuleAsync(ruleID: String) async {
+		await database.removeTagIgnoreRuleAsync(ruleID: ruleID)
+		notifyTagIgnoreRulesChanged()
+	}
+
+	public func removeTagIgnoreRuleAsync(kind: ArticleTagCategory, value: String) async {
+		await database.removeTagIgnoreRuleAsync(kind: kind, value: value)
+		notifyTagIgnoreRulesChanged()
+	}
+
+	public func clearAllTagIgnoreRulesAsync() async {
+		await database.clearAllTagIgnoreRulesAsync()
+		notifyTagIgnoreRulesChanged()
+	}
+
+	public func hiddenArticleCountAsync() async -> Int {
+		await database.hiddenArticleCountAsync()
+	}
+
+	public func tagIgnoreImpactAsync(kind: ArticleTagCategory, value: String) async -> TagIgnoreImpact {
+		await database.tagIgnoreImpactAsync(kind: kind, value: value)
+	}
+
+	public func hiddenArticleIDsAsync(among articleIDs: Set<String>) async -> Set<String> {
+		await database.hiddenArticleIDsAsync(among: articleIDs)
+	}
+
+	private func notifyTagIgnoreRulesChanged() {
+		_fetchAllUnreadCounts()
+		NotificationCenter.default.postOnMainThread(name: .TagIgnoreRulesDidChange, object: self, userInfo: nil)
 	}
 
 	/// Account-wide, no feed/folder scoping -- deliberately not a
@@ -1182,6 +1238,8 @@ public enum FetchType {
 	///   When true, `deleteOlder` pruning is skipped for this refresh -- an
 	///   item missing only because its page failed to fetch must not be
 	///   mistaken for an item the server actually removed from the feed.
+	///   Ambrosia and AO3/fanfiction feeds also always skip `deleteOlder`
+	///   pruning so archived works are never auto-deleted on refresh.
 	@discardableResult
 	func updateAsync(feed: Feed, parsedFeed: ParsedFeed, isPartial: Bool = false) async -> ArticleChanges {
 		precondition(Thread.isMainThread)
@@ -1192,7 +1250,32 @@ public enum FetchType {
 			return ArticleChanges()
 		}
 
-		return await updateAsync(feedID: feed.feedID, parsedItems: parsedItems, deleteOlder: !isPartial)
+		let preserveAllArticles = Self.shouldPreserveAllArticles(feed: feed, parsedFeed: parsedFeed)
+		return await updateAsync(feedID: feed.feedID, parsedItems: parsedItems, deleteOlder: !isPartial && !preserveAllArticles)
+	}
+
+	/// Returns `true` for Ambrosia and AO3/fanfiction feeds so `deleteOlder`
+	/// pruning is never run against them, even on a non-partial refresh.
+	/// Ordinary RSS/Atom feeds return `false` and retain `deleteOlder` pruning.
+	static func shouldPreserveAllArticles(feed: Feed, parsedFeed: ParsedFeed) -> Bool {
+		if feed.isAO3SearchResultsFeed {
+			return true
+		}
+		if let url = URL(string: feed.url), AO3Link.isAO3Host(url) {
+			return true
+		}
+		if let homePageURL = feed.homePageURL, let url = URL(string: homePageURL), AO3Link.isAO3Host(url) {
+			return true
+		}
+		return parsedFeed.items.contains { item in
+			if item.isAmbrosiaItem || item.ao3WorkID != nil {
+				return true
+			}
+			if let link = item.externalURL ?? item.url, let url = URL(string: link), AO3Link.isAO3Host(url) {
+				return true
+			}
+			return false
+		}
 	}
 
 	public func updateAsync(feedID: String, parsedItems: Set<ParsedItem>, deleteOlder: Bool = true) async -> ArticleChanges {

@@ -35,6 +35,7 @@ extension ArticlesTable {
 		limit: Int,
 		feedIDs: Set<String>,
 		scopedFandoms: Set<String> = [],
+		includeHidden: Bool = false,
 		_ completion: @escaping @Sendable ([TagSuggestion]) -> Void
 	) {
 		queue.runInDatabase { database in
@@ -44,6 +45,7 @@ extension ArticlesTable {
 				limit: limit,
 				feedIDs: feedIDs,
 				scopedFandoms: scopedFandoms,
+				includeHidden: includeHidden,
 				database
 			)
 			DispatchQueue.main.async {
@@ -90,6 +92,7 @@ extension ArticlesTable {
 
 		whereClauses.append(feedFilter.sql)
 		parameters.append(feedFilter.parameter as AnyObject)
+		whereClauses.append(TagIgnoreEvaluator.visibleArticlePredicateSQL)
 
 		appendTagFilterClauses(for: state, whereClauses: &whereClauses, parameters: &parameters)
 		appendScalarFilterClauses(for: state, whereClauses: &whereClauses, parameters: &parameters)
@@ -98,8 +101,8 @@ extension ArticlesTable {
 			? "articles.articleID, snippet(search, 1, char(30), char(31), '…', 24), snippet(search, 0, char(30), char(31), '…', 24)"
 			: "articles.articleID"
 		let fromClause = useFTS
-			? "search join articles on articles.searchRowID = search.rowid"
-			: "articles"
+			? "search join articles on articles.searchRowID = search.rowid join statuses on statuses.articleID = articles.articleID"
+			: "articles join statuses on statuses.articleID = articles.articleID"
 		let orderByClause = Self.orderBySQL(for: state.sort, useFTS: useFTS)
 		let sql = "select \(selectColumns) from \(fromClause) where \(whereClauses.joined(separator: " and ")) order by \(orderByClause) limit 500;"
 
@@ -145,6 +148,7 @@ extension ArticlesTable {
 		limit: Int,
 		feedIDs: Set<String>,
 		scopedFandoms: Set<String> = [],
+		includeHidden: Bool = false,
 		_ database: FMDatabase
 	) -> [TagSuggestion] {
 		guard limit > 0,
@@ -154,6 +158,10 @@ extension ArticlesTable {
 
 		var whereClauses = [feedFilter.sql]
 		var parameters: [AnyObject] = [feedFilter.parameter as AnyObject]
+
+		if !includeHidden {
+			whereClauses.append(TagIgnoreEvaluator.visibleArticlePredicateSQL)
+		}
 
 		if let category {
 			whereClauses.append("t.category = ?")
@@ -179,11 +187,13 @@ extension ArticlesTable {
 
 		parameters.append(NSNumber(value: limit))
 
+		let statusesJoin = includeHidden ? "" : "join statuses on statuses.articleID = articles.articleID"
 		let sql = """
 		select t.name, t.category, count(distinct at.articleID) as articleCount
 		from tags t
 		join article_tags at on at.tagID = t.tagID
 		join articles on articles.articleID = at.articleID
+		\(statusesJoin)
 		where \(whereClauses.joined(separator: " and "))
 		group by t.tagID
 		order by articleCount desc, t.name asc
@@ -209,10 +219,10 @@ extension ArticlesTable {
 	}
 
 	func fetchAvailableLanguages(feedIDs: Set<String>, _ database: FMDatabase) -> [String] {
-		guard let feedFilter = SQLiteIDList.clause(column: "feedID", strings: feedIDs) else {
+		guard let feedFilter = SQLiteIDList.clause(column: "articles.feedID", strings: feedIDs) else {
 			return []
 		}
-		let sql = "select distinct language from articles where \(feedFilter.sql) and language is not null and trim(language) != '' order by language collate nocase asc;"
+		let sql = "select distinct articles.language from articles join statuses on statuses.articleID = articles.articleID where \(TagIgnoreEvaluator.visibleArticlePredicateSQL) and \(feedFilter.sql) and articles.language is not null and trim(articles.language) != '' order by articles.language collate nocase asc;"
 		guard let resultSet = database.executeQuery(sql, withArgumentsIn: [feedFilter.parameter as AnyObject]) else {
 			return []
 		}

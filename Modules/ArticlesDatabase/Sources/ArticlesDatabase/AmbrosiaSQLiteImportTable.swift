@@ -18,6 +18,7 @@
 //
 
 import Foundation
+import Articles
 import RSParser
 import os
 import RSDatabase
@@ -316,51 +317,18 @@ enum AmbrosiaSQLiteImportTable {
 		// existed, which made every `.sqlite` transfer import throw. Dropping
 		// it here matches the ordinary path's existing (silent) behavior.
 		//
-		// No `additionalTags`/`t.additional_tags_json` column here either, but
-		// for a different reason than the above: `Article.additionalTags` does
-		// exist now (added alongside AO3ChapterHTMLExtractor's work-page
-		// metadata parsing -- freeform "Additional Tags" fandom/relationship/
-		// etc. sibling), it's just that Ambrosia's wire format has nothing to
-		// copy it from. Confirmed against the Wire Contract: Ambrosia only
-		// ever includes freeform tags baked into `content_html`'s rendered
-		// prose, never as a structured field on `items` the way fandoms_json/
-		// relationships_json/etc. are -- there is no `additional_tags_json`
-		// column on the transfer file to read. Leaving this column out of the
-		// bulk INSERT is therefore not a gap to backfill here: an Ambrosia-
-		// imported article gets additionalTags populated the same way a
-		// native-AO3-feed stub does, from AO3FetchPolicy.rebuildParsedItem's
-		// live-page metadata on its first successful chapter fetch (AO3 is
-		// already the source of truth there -- see AO3ChapterHTMLExtractor's
-		// AO3WorkPageMetadata and rebuildParsedItem's always-overwrite
-		// behavior). Until that first fetch happens, additionalTags is nil on
-		// import, same gap fandoms/ratings/etc. already have on this path and
-		// already accept.
-		// datePublished/dateModified are deliberately left out of this bulk
-		// INSERT...SELECT, the same way contentHTML is: the wire format sends
-		// date_published/date_modified as ISO 8601 TEXT (see the Wire Contract),
-		// but the local `articles`
-		// table's datePublished/dateModified columns hold numeric
-		// timeIntervalSince1970 values -- every other write path gets that
-		// conversion for free because FMDB's dictionary/positional binding
-		// converts a Swift `Date` to a double before it ever reaches SQLite
-		// (see FMDatabase.bindObject:toColumn:inStatement:). A raw
-		// SELECT-and-copy of the TEXT column skips that conversion entirely:
-		// SQLite's TEXT-to-REAL coercion on read parses only the leading
-		// digit run of an ISO 8601 string (e.g. "2024-01-15T10:30:00Z" ->
-		// 2024.0), so every date silently became a bogus ~1970 timestamp
-		// (see logicalDatePublished's fallback in Shared/Extensions/
-		// ArticleUtilities.swift, and MainTimelineCellData, which read
-		// whatever ends up in these columns). Parsed and written per row by
-		// copyParsedDates below, using RSParser.DateParser -- the same parser
-		// JSONFeedParser uses for date_published/date_modified on the
-		// ordinary HTTP JSON Feed path -- so both import routes produce the
-		// same Date value from the same wire string.
+		// v2 wire format (`?wire_version=2`) adds `ao3_language`, `collections_json`,
+		// `kudos`, `additional_tags_json`, and `is_restricted`. `collections_json`
+		// is normalized per-row in `copyNormalizedCollections` below because
+		// Ambrosia emits `[String]` while `articles.collections` stores
+		// `[ArticleCollectionEntry]` JSON.
 		let insertArticlesSQL = """
 		INSERT OR REPLACE INTO articles (
 		  articleID, feedID, uniqueID, title, url, externalURL, summary,
 		  authors,
 		  wordCount, chapterCurrent, chapterTotal, isComplete,
-		  fandoms, relationships, characters, ratings, warnings, categories, series,
+		  fandoms, relationships, characters, ratings, warnings, categories, additionalTags, series,
+		  kudosCount, isRestricted, language,
 		  isAmbrosiaItem, bookKey
 		)
 		SELECT
@@ -368,7 +336,8 @@ enum AmbrosiaSQLiteImportTable {
 		  t.authors_json,
 		  t.word_count, t.chapter_current, t.chapter_total, t.is_complete,
 		  t.fandoms_json, t.relationships_json, t.characters_json, t.ratings_json,
-		  t.warnings_json, t.categories_json, t.series_json,
+		  t.warnings_json, t.categories_json, t.additional_tags_json, t.series_json,
+		  t.kudos, t.is_restricted, t.ao3_language,
 		  1, \(bookKeySQLExpression)
 		FROM \(attachedSchemaName).items AS t;
 		"""
@@ -378,6 +347,7 @@ enum AmbrosiaSQLiteImportTable {
 
 		try Self.copyCompressedContentHTML(database: database)
 		try Self.copyParsedDates(database: database)
+		try Self.copyNormalizedCollections(database: database)
 
 		// Status field mapping, from the Wire Contract:
 		//   is_read_later    -> starred
@@ -399,6 +369,9 @@ enum AmbrosiaSQLiteImportTable {
 		guard database.executeUpdate(insertStatusesSQL, withArgumentsIn: [Date().timeIntervalSince1970]) else {
 			throw AmbrosiaSQLiteImportError.importFailed("statuses insert: \(database.lastErrorMessage() ?? "unknown error")")
 		}
+
+		ArticleTagIndexer.backfillArticles(articleIDs: incomingIDs, in: database)
+		TagIgnoreEvaluator.evaluateHiddenArticles(forArticleIDs: incomingIDs, in: database)
 
 		return (incomingIDs.subtracting(existingIDsBeforeImport), incomingIDs.intersection(existingIDsBeforeImport))
 	}
@@ -458,6 +431,37 @@ enum AmbrosiaSQLiteImportTable {
 			guard database.executeUpdate("UPDATE articles SET datePublished = ?, dateModified = ? WHERE articleID = ?;", withArgumentsIn: [datePublished as Any, dateModified as Any, id]) else {
 				resultSet.close()
 				throw AmbrosiaSQLiteImportError.importFailed("date update: \(database.lastErrorMessage() ?? "unknown error")")
+			}
+		}
+		resultSet.close()
+	}
+
+	/// Normalizes `collections_json` (either `[String]` from Ambrosia v2 or
+	/// `[ArticleCollectionEntry]`) into `[ArticleCollectionEntry]` JSON in `articles.collections`.
+	private static func copyNormalizedCollections(database: FMDatabase) throws {
+		guard let resultSet = database.executeQuery("SELECT id, collections_json FROM \(attachedSchemaName).items;", withArgumentsIn: []) else {
+			throw AmbrosiaSQLiteImportError.importFailed("collections read: \(database.lastErrorMessage() ?? "unknown error")")
+		}
+
+		let encoder = JSONEncoder()
+		let decoder = JSONDecoder()
+		while resultSet.next() {
+			guard let id = resultSet.swiftString(forColumn: "id") else {
+				continue
+			}
+			var normalizedJSON: String?
+			if let rawJSON = resultSet.swiftString(forColumn: "collections_json"), !rawJSON.isEmpty, let data = rawJSON.data(using: .utf8) {
+				if let entries = try? decoder.decode([ArticleCollectionEntry].self, from: data),
+				   let encoded = try? encoder.encode(entries) {
+					normalizedJSON = String(data: encoded, encoding: .utf8)
+				} else if let names = try? decoder.decode([String].self, from: data),
+						  let encoded = try? encoder.encode(names.map { ArticleCollectionEntry(name: $0, slug: nil) }) {
+					normalizedJSON = String(data: encoded, encoding: .utf8)
+				}
+			}
+			guard database.executeUpdate("UPDATE articles SET collections = ? WHERE articleID = ?;", withArgumentsIn: [normalizedJSON as Any, id]) else {
+				resultSet.close()
+				throw AmbrosiaSQLiteImportError.importFailed("collections update: \(database.lastErrorMessage() ?? "unknown error")")
 			}
 		}
 		resultSet.close()

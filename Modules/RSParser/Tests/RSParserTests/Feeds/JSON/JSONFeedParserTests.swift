@@ -143,4 +143,54 @@ import RSParser
 		#expect(withoutExtension.bookmarkCount == nil)
 		#expect(withoutExtension.hitCount == nil)
 	}
+
+	@Test func ambrosiaV2MetadataFields() throws {
+		let json = """
+		{
+		  "version": "https://jsonfeed.org/version/1.1",
+		  "title": "Ambrosia Feed",
+		  "items": [
+		    {
+		      "id": "ambrosia-book-101",
+		      "title": "Test Work",
+		      "content_html": "<p>Hello</p>",
+		      "_ambrosia": {
+		        "ao3_language": "English",
+		        "collections": ["Summer Bang 2025", "Fandom Classics"],
+		        "kudos": 9001,
+		        "additional_tags": ["Slow Burn", "Hurt/Comfort"],
+		        "is_restricted": true
+		      }
+		    },
+		    {
+		      "id": "ambrosia-book-102",
+		      "title": "Legacy Kudos Key",
+		      "content_html": "<p>World</p>",
+		      "_ambrosia": {
+		        "kudos_count": 77,
+		        "collections": [{"name": "Named Collection", "slug": "named_collection"}],
+		        "is_restricted": false
+		      }
+		    }
+		  ]
+		}
+		"""
+		let data = ParserData(url: "http://ambrosia.local:8420/feed/library.json", data: Data(json.utf8))
+		let parsedFeed = try #require(try FeedParser.parse(data))
+
+		let first = try #require(parsedFeed.items.first { $0.uniqueID == "ambrosia-book-101" })
+		#expect(first.ao3Language == "English")
+		#expect(first.kudosCount == 9001)
+		#expect(first.additionalTags == ["Slow Burn", "Hurt/Comfort"])
+		#expect(first.isRestricted == true)
+		#expect(first.collections == [
+			ParsedCollectionEntry(name: "Summer Bang 2025", slug: nil),
+			ParsedCollectionEntry(name: "Fandom Classics", slug: nil)
+		])
+
+		let second = try #require(parsedFeed.items.first { $0.uniqueID == "ambrosia-book-102" })
+		#expect(second.kudosCount == 77)
+		#expect(second.isRestricted == false)
+		#expect(second.collections == [ParsedCollectionEntry(name: "Named Collection", slug: "named_collection")])
+	}
 }

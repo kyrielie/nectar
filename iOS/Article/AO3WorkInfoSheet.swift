@@ -9,6 +9,7 @@
 import SwiftUI
 import UIKit
 import Articles
+import ArticlesDatabase
 import Account
 import AO3Kit
 import RSParser
@@ -267,25 +268,25 @@ struct AO3WorkInfoSheet: View {
 	private var tagsSection: some View {
 		Section("Tags & Metadata") {
 			if let ratings = article.ratings, !ratings.isEmpty {
-				tagRow(label: "Rating", tags: ratings)
+				tagRow(label: "Rating", category: .rating, tags: ratings)
 			}
 			if let warnings = article.warnings, !warnings.isEmpty {
-				tagRow(label: "Archive Warnings", tags: warnings)
+				tagRow(label: "Archive Warnings", category: .warning, tags: warnings)
 			}
 			if let categories = article.categories, !categories.isEmpty {
-				tagRow(label: "Category", tags: categories)
+				tagRow(label: "Category", category: .category, tags: categories)
 			}
 			if let fandoms = article.fandoms, !fandoms.isEmpty {
-				tagRow(label: "Fandoms", tags: fandoms)
+				tagRow(label: "Fandoms", category: .fandom, tags: fandoms)
 			}
 			if let relationships = article.relationships, !relationships.isEmpty {
-				tagRow(label: "Relationships", tags: relationships)
+				tagRow(label: "Relationships", category: .relationship, tags: relationships)
 			}
 			if let characters = article.characters, !characters.isEmpty {
-				tagRow(label: "Characters", tags: characters)
+				tagRow(label: "Characters", category: .character, tags: characters)
 			}
 			if let additionalTags = article.additionalTags, !additionalTags.isEmpty {
-				tagRow(label: "Additional Tags", tags: additionalTags)
+				tagRow(label: "Additional Tags", category: .freeform, tags: additionalTags)
 			}
 			if let language = article.language, !language.isEmpty {
 				LabeledContent("Language", value: language)
@@ -416,7 +417,7 @@ struct AO3WorkInfoSheet: View {
 		}
 	}
 
-	private func tagRow(label: String, tags: [String]) -> some View {
+	private func tagRow(label: String, category: ArticleTagCategory, tags: [String]) -> some View {
 		VStack(alignment: .leading, spacing: 6) {
 			Text(label)
 				.font(.caption.weight(.semibold))
@@ -432,6 +433,15 @@ struct AO3WorkInfoSheet: View {
 						.font(.caption)
 						.buttonStyle(.bordered)
 						.controlSize(.mini)
+						.contextMenu {
+							Button(role: .destructive) {
+								Task {
+									await AccountManager.shared.defaultAccount.addTagIgnoreRuleAsync(kind: category, value: tag)
+								}
+							} label: {
+								Label("Blacklist \"\(tag)\"", systemImage: "eye.slash")
+							}
+						}
 					}
 				}
 			}

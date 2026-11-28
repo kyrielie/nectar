@@ -407,6 +407,7 @@ struct SidebarItemNode: Hashable, Sendable {
 		NotificationCenter.default.addObserver(self, selector: #selector(updateNavigationBarSubtitles(_:)), name: .progressInfoDidChange, object: CombinedRefreshProgress.shared)
 		NotificationCenter.default.addObserver(self, selector: #selector(updateNavigationBarSubtitles(_:)), name: .AccountLibraryReachabilityDidChange, object: nil)
 		NotificationCenter.default.addObserver(self, selector: #selector(savedSearchesDidChange(_:)), name: .SavedSearchesDidChange, object: nil)
+		NotificationCenter.default.addObserver(self, selector: #selector(tagIgnoreRulesDidChange(_:)), name: .TagIgnoreRulesDidChange, object: nil)
 
 		NotificationCenter.default.addObserver(forName: UserDefaults.didChangeNotification, object: nil, queue: .main) { [weak self] _ in
 			Task { @MainActor in
@@ -703,6 +704,11 @@ struct SidebarItemNode: Hashable, Sendable {
 			return
 		}
 		queueRebuildBackingStores()
+	}
+
+	@objc func tagIgnoreRulesDidChange(_ note: Notification) {
+		queueRebuildBackingStores()
+		refreshTimeline(resetScroll: false)
 	}
 
 	@objc func statusesDidChange(_ note: Notification) {

@@ -95,10 +95,14 @@ enum BackupSQLiteImportTable {
 
 			database.beginTransaction()
 			do {
+				let newlyMergedArticleIDs = Self.findNewArticleIDs(database: database)
 				try Self.mergeArticles(database: database)
 				try Self.mergeStatuses(database: database)
 				try Self.mergeBookState(database: database)
 				try Self.mergeAnnotations(database: database)
+				try Self.mergeIgnoreRules(database: database)
+				ArticleTagIndexer.backfillArticles(articleIDs: newlyMergedArticleIDs, in: database)
+				TagIgnoreEvaluator.rebuildAllHiddenArticles(in: database)
 				database.commit()
 			} catch {
 				importError = error
@@ -429,6 +433,49 @@ enum BackupSQLiteImportTable {
 		"""
 		guard database.executeUpdate(mergeConflictsSQL, withArgumentsIn: []) else {
 			throw BackupSQLiteImportError.importFailed("annotations merge-conflicts: \(database.lastErrorMessage() ?? "unknown error")")
+		}
+	}
+
+	// MARK: - ignoreRules
+
+	private static func findNewArticleIDs(database: FMDatabase) -> Set<String> {
+		let sql = """
+		SELECT b.articleID
+		FROM \(attachedSchemaName).articles AS b
+		LEFT JOIN articles AS local ON local.articleID = b.articleID
+		WHERE local.articleID IS NULL;
+		"""
+		guard let resultSet = database.executeQuery(sql, withArgumentsIn: []) else {
+			return Set()
+		}
+		defer { resultSet.close() }
+		var ids = Set<String>()
+		while resultSet.next() {
+			if let articleID = resultSet.swiftString(forColumnIndex: 0) {
+				ids.insert(articleID)
+			}
+		}
+		return ids
+	}
+
+	private static func mergeIgnoreRules(database: FMDatabase) throws {
+		let checkSQL = "SELECT 1 FROM \(attachedSchemaName).sqlite_master WHERE type = 'table' AND name = 'ignoreRules' LIMIT 1;"
+		guard let resultSet = database.executeQuery(checkSQL, withArgumentsIn: []) else {
+			return
+		}
+		let hasIgnoreRules = resultSet.next()
+		resultSet.close()
+		guard hasIgnoreRules else {
+			return
+		}
+
+		let insertSQL = """
+		INSERT OR IGNORE INTO ignoreRules (ruleID, kind, value, normalizedValue, label, createdAt)
+		SELECT b.ruleID, b.kind, b.value, b.normalizedValue, b.label, b.createdAt
+		FROM \(attachedSchemaName).ignoreRules AS b;
+		"""
+		guard database.executeUpdate(insertSQL, withArgumentsIn: []) else {
+			throw BackupSQLiteImportError.importFailed("ignoreRules merge: \(database.lastErrorMessage() ?? "unknown error")")
 		}
 	}
 }

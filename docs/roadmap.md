@@ -26,11 +26,13 @@ AO3 request coordination (Track A batch import pacing and Phases 1–5 coordinat
 hardening, caller consolidation, and `DownloadSession` 429 synchronization) is
 now complete.
 
-The remaining active items from partially implemented blueprints are:
+The remaining active item from partially implemented blueprints is:
 1. **Normalized `tags` / `article_tags` tables** (`plan-storage-and-parsing-optimization.md`,
    best paired with `plan-persistent-library-search-and-filters.md`)
-2. **`FeedSettings.db` stale cache pruning** during backup export (Phase 3 of
-   `docs/backup-size-optimization-plan.md`).
+
+(`FeedSettings.db` stale cache pruning during backup export — Phase 3 of
+`docs/backup-size-optimization-plan.md` — and Ambrosia Transfer v2 parity are
+now complete.)
 
 Beyond those cleanup/optimization items, the open feature proposals (such as the
 faceted AO3 search builder, persistent library search & AO3-style filters, or

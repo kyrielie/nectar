@@ -633,7 +633,12 @@ import os
 				}
 				if !candidates.isEmpty {
 					Task {
-						await AO3PrefetchQueue.shared.enqueue(candidates)
+						let candidateIDs = Set(candidates.map(\.articleID))
+						let hiddenIDs = await feed.account?.hiddenArticleIDsAsync(among: candidateIDs) ?? Set()
+						let visibleCandidates = candidates.filter { !hiddenIDs.contains($0.articleID) }
+						if !visibleCandidates.isEmpty {
+							await AO3PrefetchQueue.shared.enqueue(visibleCandidates)
+						}
 					}
 				}
 			}

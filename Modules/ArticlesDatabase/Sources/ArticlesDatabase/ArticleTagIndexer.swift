@@ -36,16 +36,74 @@ public struct TagSuggestion: Sendable, Hashable, Identifiable {
 	}
 }
 
+public struct TagIgnoreRule: Codable, Sendable, Hashable, Identifiable {
+	public var id: String { ruleID }
+	public let ruleID: String
+	public let kind: ArticleTagCategory
+	public let value: String
+	public let normalizedValue: String
+	public let label: String?
+	public let createdAt: Date
+
+	public init(
+		ruleID: String = UUID().uuidString,
+		kind: ArticleTagCategory,
+		value: String,
+		normalizedValue: String? = nil,
+		label: String? = nil,
+		createdAt: Date = Date()
+	) {
+		self.ruleID = ruleID
+		self.kind = kind
+		self.value = value
+		self.normalizedValue = normalizedValue ?? TagNormalizer.normalize(value)
+		self.label = label
+		self.createdAt = createdAt
+	}
+}
+
+public struct TagIgnoreImpact: Sendable, Hashable {
+	public let totalCount: Int
+	public let unreadCount: Int
+
+	public init(totalCount: Int, unreadCount: Int) {
+		self.totalCount = totalCount
+		self.unreadCount = unreadCount
+	}
+}
+
+public enum TagNormalizer {
+	/// Normalizes tag/author strings identically for `tags.normalizedName` and
+	/// `ignoreRules.normalizedValue`: Unicode NFKC, whitespace collapse, and
+	/// deterministic case + diacritic folding.
+	public static func normalize(_ raw: String) -> String {
+		let compatibility = raw.precomposedStringWithCompatibilityMapping
+		let collapsed = compatibility
+			.components(separatedBy: .whitespacesAndNewlines)
+			.filter { !$0.isEmpty }
+			.joined(separator: " ")
+		return collapsed.folding(
+			options: [.caseInsensitive, .diacriticInsensitive],
+			locale: Locale(identifier: "en_US_POSIX")
+		)
+	}
+}
+
 enum ArticleTagIndexer {
 
 	private static let logger = Logger(subsystem: Bundle.main.bundleIdentifier!, category: "ArticleTagIndexer")
 
 	nonisolated static let tableCreationStatements = """
-	CREATE TABLE if not EXISTS tags (tagID INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, category TEXT NOT NULL, UNIQUE(name, category));
+	CREATE TABLE if not EXISTS tags (tagID INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, normalizedName TEXT NOT NULL DEFAULT '', category TEXT NOT NULL, UNIQUE(name, category));
 	CREATE TABLE if not EXISTS article_tags (articleID TEXT NOT NULL, tagID INTEGER NOT NULL, PRIMARY KEY (articleID, tagID), FOREIGN KEY (articleID) REFERENCES articles(articleID) ON DELETE CASCADE, FOREIGN KEY (tagID) REFERENCES tags(tagID) ON DELETE CASCADE);
 	CREATE INDEX if not EXISTS article_tags_tagID_index on article_tags(tagID);
 	CREATE INDEX if not EXISTS tags_category_name_index on tags(category, name);
 	CREATE TRIGGER if not EXISTS articles_after_delete_trigger_delete_article_tags AFTER DELETE ON articles BEGIN DELETE FROM article_tags WHERE articleID = OLD.articleID; END;
+	CREATE TABLE if not EXISTS ignoreRules (ruleID TEXT PRIMARY KEY, kind TEXT NOT NULL, value TEXT NOT NULL, normalizedValue TEXT NOT NULL, label TEXT, createdAt REAL NOT NULL, UNIQUE(kind, normalizedValue));
+	CREATE INDEX if not EXISTS ignoreRules_kind_normalizedValue_index on ignoreRules(kind, normalizedValue);
+	CREATE TABLE if not EXISTS hiddenArticles (articleID TEXT PRIMARY KEY, ruleID TEXT NOT NULL, FOREIGN KEY (articleID) REFERENCES articles(articleID) ON DELETE CASCADE, FOREIGN KEY (ruleID) REFERENCES ignoreRules(ruleID) ON DELETE CASCADE);
+	CREATE INDEX if not EXISTS hiddenArticles_ruleID_index on hiddenArticles(ruleID);
+	CREATE TRIGGER if not EXISTS articles_after_delete_trigger_delete_hidden_articles AFTER DELETE ON articles BEGIN DELETE FROM hiddenArticles WHERE articleID = OLD.articleID; END;
 	"""
 
 	nonisolated static func syncTags(for article: Article, in database: FMDatabase) {
@@ -67,9 +125,10 @@ enum ArticleTagIndexer {
 			guard seen.insert(dedupKey).inserted else {
 				continue
 			}
+			let normalizedName = TagNormalizer.normalize(name)
 			database.executeUpdate(
-				"INSERT OR IGNORE INTO tags (name, category) VALUES (?, ?);",
-				withArgumentsIn: [name, category.rawValue]
+				"INSERT OR IGNORE INTO tags (name, normalizedName, category) VALUES (?, ?, ?);",
+				withArgumentsIn: [name, normalizedName, category.rawValue]
 			)
 			guard let resultSet = database.executeQuery(
 				"SELECT tagID FROM tags WHERE name = ? AND category = ? LIMIT 1;",
@@ -88,9 +147,54 @@ enum ArticleTagIndexer {
 		}
 	}
 
+	nonisolated static func backfillNormalizedNames(in database: FMDatabase) {
+		guard let resultSet = database.executeQuery("SELECT tagID, name FROM tags;", withArgumentsIn: []) else {
+			return
+		}
+		var updates = [(tagID: Int64, normalizedName: String)]()
+		while resultSet.next() {
+			let tagID = resultSet.longLongInt(forColumnIndex: 0)
+			guard let name = resultSet.string(forColumnIndex: 1) else {
+				continue
+			}
+			updates.append((tagID: tagID, normalizedName: TagNormalizer.normalize(name)))
+		}
+		resultSet.close()
+
+		guard !updates.isEmpty else {
+			return
+		}
+		let startedTransaction = !database.inTransaction()
+		if startedTransaction {
+			database.beginTransaction()
+		}
+		for item in updates {
+			database.executeUpdate(
+				"UPDATE tags SET normalizedName = ? WHERE tagID = ?;",
+				withArgumentsIn: [item.normalizedName, item.tagID]
+			)
+		}
+		if startedTransaction {
+			database.commit()
+		}
+		logger.info("ArticleTagIndexer: backfilled normalizedName for \(updates.count, privacy: .public) tags")
+	}
+
 	nonisolated static func backfillAllArticles(in database: FMDatabase) {
 		let sql = "SELECT articleID, fandoms, relationships, characters, additionalTags, ratings, warnings, categories, authors FROM articles;"
-		guard let resultSet = database.executeQuery(sql, withArgumentsIn: []) else {
+		backfillArticles(query: sql, arguments: [], in: database)
+	}
+
+	nonisolated static func backfillArticles(articleIDs: Set<String>, in database: FMDatabase) {
+		guard let filter = SQLiteIDList.clause(column: "articleID", strings: articleIDs) else {
+			return
+		}
+		let sql = "SELECT articleID, fandoms, relationships, characters, additionalTags, ratings, warnings, categories, authors FROM articles WHERE \(filter.sql);"
+		backfillArticles(query: sql, arguments: [filter.parameter], in: database)
+	}
+
+	nonisolated private static func backfillArticles(query sql: String, arguments: [Any], in database: FMDatabase) {
+		guard let resultSet = database.executeQuery(sql, withArgumentsIn: arguments) else {
 			return
 		}
 		var rows = [(articleID: String, pairs: [(ArticleTagCategory, String)])]()
@@ -107,9 +211,7 @@ enum ArticleTagIndexer {
 			appendJSONStrings(resultSet.string(forColumnIndex: 6), category: .warning, into: &pairs)
 			appendJSONStrings(resultSet.string(forColumnIndex: 7), category: .category, into: &pairs)
 			appendAuthorNames(resultSet.string(forColumnIndex: 8), into: &pairs)
-			if !pairs.isEmpty {
-				rows.append((articleID: articleID, pairs: pairs))
-			}
+			rows.append((articleID: articleID, pairs: pairs))
 		}
 		resultSet.close()
 

@@ -11,7 +11,7 @@ import SwiftUI
 import Account
 import ArticlesDatabase
 
-private enum LibraryTagSelectionState {
+enum LibraryTagSelectionState {
 	case clear
 	case included
 	case excluded
@@ -469,7 +469,7 @@ private struct LibraryTagPickerView: View {
 	}
 }
 
-private struct LibraryFilterTagChip: View {
+struct LibraryFilterTagChip: View {
 	let name: String
 	let selectionState: LibraryTagSelectionState
 	let onTap: () -> Void
@@ -495,7 +495,7 @@ private struct LibraryFilterTagChip: View {
 	}
 }
 
-private struct TagChipFlowLayout: Layout {
+struct TagChipFlowLayout: Layout {
 	var spacing: CGFloat = 6
 	var rowSpacing: CGFloat = 6
 

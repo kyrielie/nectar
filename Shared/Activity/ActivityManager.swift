@@ -22,6 +22,7 @@ import Images
 	private var selectingActivity: NSUserActivity?
 	private var readingActivity: NSUserActivity?
 	private var readingArticle: Article?
+	private var pendingReadingArticleID: String?
 
 	var stateRestorationActivity: NSUserActivity {
 		// State restoration is now handled via UserDefaults (AppDefaults.selectedSidebarItem and AppDefaults.selectedArticle).
@@ -85,14 +86,26 @@ import Images
 		invalidateReading()
 		invalidateNextUnread()
 
-		guard let article = article else { return }
-		readingActivity = makeReadArticleActivity(sidebarItem: feed, article: article)
+		guard let article = article else {
+			pendingReadingArticleID = nil
+			return
+		}
 
-		#if os(iOS)
-		updateReadArticleSearchAttributes(with: article)
-		#endif
+		let articleID = article.articleID
+		pendingReadingArticleID = articleID
+		Task { @MainActor in
+			let hiddenIDs = await AccountManager.shared.defaultAccount.hiddenArticleIDsAsync(among: [articleID])
+			guard self.pendingReadingArticleID == articleID, !hiddenIDs.contains(articleID) else {
+				return
+			}
+			self.readingActivity = self.makeReadArticleActivity(sidebarItem: feed, article: article)
 
-		donate(readingActivity!)
+			#if os(iOS)
+			self.updateReadArticleSearchAttributes(with: article)
+			#endif
+
+			self.donate(self.readingActivity!)
+		}
 	}
 
 	func invalidateReading() {

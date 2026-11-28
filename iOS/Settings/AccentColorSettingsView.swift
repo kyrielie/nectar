@@ -119,6 +119,7 @@ struct AccentColorSettingsView: View {
 			.surfacePaletteRowBackground()
 
 			Section {
+				AccentUIControlsPreview(accentColor: model.accentColor)
 				BadgeColorPalettePreviewRepresentable(
 					accentColor: model.accentColor,
 					badgeColorMode: model.badgeColorMode
@@ -132,6 +133,57 @@ struct AccentColorSettingsView: View {
 		.surfacePaletteListBackground()
 		.navigationTitle(Text("Accent Color", comment: "Accent Color navigation title"))
 		.navigationBarTitleDisplayMode(.inline)
+	}
+}
+
+private struct AccentUIControlsPreview: View {
+	let accentColor: AccentColor
+
+	private static let defaultPrimary = UIColor(named: "primaryAccentColor") ?? .systemBlue
+	private static let defaultSecondary = UIColor(named: "secondaryAccentColor") ?? .systemTeal
+
+	private var primary: Color {
+		Color(uiColor: accentColor.primaryHex.flatMap { UIColor(cssHex: $0) } ?? Self.defaultPrimary)
+	}
+
+	private var secondary: Color {
+		Color(uiColor: accentColor.secondaryHex.flatMap { UIColor(cssHex: $0) } ?? Self.defaultSecondary)
+	}
+
+	var body: some View {
+		HStack(spacing: 16) {
+			HStack(spacing: 6) {
+				Circle()
+					.fill(primary)
+					.frame(width: 10, height: 10)
+				Text("Unread", comment: "Accent color preview: unread indicator label")
+					.font(.subheadline)
+					.foregroundStyle(.primary)
+			}
+
+			Spacer(minLength: 8)
+
+			Label {
+				Text("Action", comment: "Accent color preview: primary action label")
+			} icon: {
+				Image(systemName: "star.fill")
+			}
+			.font(.subheadline.weight(.medium))
+			.foregroundStyle(primary)
+
+			HStack(spacing: 5) {
+				Circle()
+					.fill(secondary)
+					.frame(width: 8, height: 8)
+				Text("Secondary", comment: "Accent color preview: secondary accent label")
+					.font(.caption.weight(.medium))
+					.foregroundStyle(secondary)
+			}
+			.padding(.horizontal, 8)
+			.padding(.vertical, 4)
+			.background(secondary.opacity(0.14), in: Capsule())
+		}
+		.padding(.vertical, 4)
 	}
 }
 

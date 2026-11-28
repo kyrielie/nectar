@@ -84,4 +84,66 @@ import RSDatabaseObjC
 		XCTAssertEqual(row?.ao3SearchFetchedPages, Set(1...2))
 		XCTAssertNil(row?.ao3SearchTotalPages)
 	}
+
+	func testExportSnapshotPrunesOrphansAndStaleHTTPCachesOnCopyOnly() throws {
+		let feedSettingsDB = FeedSettingsDatabase(databasePath: databasePath)
+		let now = Date()
+		let staleDate = now.addingTimeInterval(-100 * 86400)
+		let recentDate = now.addingTimeInterval(-5 * 86400)
+
+		// Seed three rows directly via FMDatabase: active stale, active recent, and orphaned.
+		let seedDB = FMDatabase(path: databasePath)!
+		XCTAssertTrue(seedDB.open())
+		let insertSQL = """
+		INSERT INTO feedSettings (
+		  feedURL, feedID, editedName,
+		  conditionalGetInfoLastModified, conditionalGetInfoEtag, conditionalGetInfoDate,
+		  cacheControlInfoDateCreated, cacheControlInfoMaxAge, lastCheckDate, lastResponseCode
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+		"""
+		XCTAssertTrue(seedDB.executeUpdate(insertSQL, withArgumentsIn: [
+			"https://example.com/stale", "feed-stale", "Stale Custom Name",
+			"Mon, 01 Jan 2024 00:00:00 GMT", "\"etag-stale\"", staleDate.timeIntervalSince1970,
+			staleDate.timeIntervalSince1970, 3600.0, staleDate.timeIntervalSince1970, 200
+		]))
+		XCTAssertTrue(seedDB.executeUpdate(insertSQL, withArgumentsIn: [
+			"https://example.com/recent", "feed-recent", "Recent Custom Name",
+			"Tue, 02 Jan 2024 00:00:00 GMT", "\"etag-recent\"", recentDate.timeIntervalSince1970,
+			recentDate.timeIntervalSince1970, 3600.0, recentDate.timeIntervalSince1970, 304
+		]))
+		XCTAssertTrue(seedDB.executeUpdate(insertSQL, withArgumentsIn: [
+			"https://example.com/orphan", "feed-orphan", "Orphan Feed",
+			"Wed, 03 Jan 2024 00:00:00 GMT", "\"etag-orphan\"", staleDate.timeIntervalSince1970,
+			staleDate.timeIntervalSince1970, 3600.0, staleDate.timeIntervalSince1970, 200
+		]))
+		seedDB.close()
+
+		let exportPath = FileManager.default.temporaryDirectory
+			.appendingPathComponent("FeedSettingsExport-\(UUID().uuidString).sqlite3").path
+		defer { try? FileManager.default.removeItem(atPath: exportPath) }
+
+		try feedSettingsDB.exportSnapshot(toPath: exportPath, activeFeedIDs: ["feed-stale", "feed-recent"])
+
+		let exportedDB = FeedSettingsDatabase(databasePath: exportPath)
+		let exportedRows = exportedDB.allRows()
+		XCTAssertNil(exportedRows["https://example.com/orphan"])
+
+		let staleRow = try XCTUnwrap(exportedRows["https://example.com/stale"])
+		XCTAssertEqual(staleRow.editedName, "Stale Custom Name")
+		XCTAssertNil(staleRow.conditionalGetInfo)
+		XCTAssertNil(staleRow.conditionalGetInfoDate)
+		XCTAssertNil(staleRow.cacheControlInfo)
+		XCTAssertNil(staleRow.lastResponseCode)
+
+		let recentRow = try XCTUnwrap(exportedRows["https://example.com/recent"])
+		XCTAssertEqual(recentRow.editedName, "Recent Custom Name")
+		XCTAssertNotNil(recentRow.conditionalGetInfo)
+		XCTAssertNotNil(recentRow.cacheControlInfo)
+		XCTAssertEqual(recentRow.lastResponseCode, 304)
+
+		// Live database remains untouched.
+		let liveRows = feedSettingsDB.allRows()
+		XCTAssertNotNil(liveRows["https://example.com/orphan"])
+		XCTAssertNotNil(liveRows["https://example.com/stale"]?.conditionalGetInfo)
+	}
 }

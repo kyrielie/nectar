@@ -1,0 +1,213 @@
+//
+//  TagBlacklistTests.swift
+//  ArticlesDatabaseTests
+//
+
+import Foundation
+import Testing
+import RSParser
+import Articles
+@testable import ArticlesDatabase
+
+@Suite("Tag Blocklist & Visibility Filtering")
+@MainActor
+struct TagBlocklistTests {
+
+	private static let feedID = "https://archiveofourown.org/tags/test/feed.atom"
+	private static let feedURL = "https://archiveofourown.org/tags/test/works"
+
+	private func insertSampleArticle(
+		into db: ArticlesDatabase,
+		id: String,
+		title: String,
+		fandoms: [String] = ["Fandom A"],
+		additionalTags: [String] = ["Fluff"],
+		language: String = "English",
+		starred: Bool = false,
+		loved: Bool = false,
+		read: Bool = false
+	) async -> Article? {
+		let now = Date()
+		let item = ParsedItem(
+			syncServiceID: id,
+			uniqueID: id,
+			feedURL: Self.feedURL,
+			url: "https://archiveofourown.org/works/\(id)",
+			externalURL: nil,
+			title: title,
+			language: language,
+			contentHTML: "<p>\(title) body</p>",
+			contentText: "\(title) body",
+			markdown: nil,
+			summary: nil,
+			imageURL: nil,
+			bannerImageURL: nil,
+			datePublished: now,
+			dateModified: now,
+			authors: [ParsedAuthor(name: "Author One", url: nil, avatarURL: nil, emailAddress: nil)],
+			tags: Set(additionalTags),
+			attachments: nil,
+			wordCount: 1000,
+			chapterCurrent: 1,
+			chapterTotal: 1,
+			isComplete: true,
+			fandoms: fandoms,
+			ao3Language: language,
+			ao3WorkID: id
+		)
+		_ = await db.updateAsync(parsedItems: [item], feedID: Self.feedID, deleteOlder: false)
+		let fetched = await db.fetchArticlesAsync(articleIDs: [id])
+		guard let article = fetched.first else {
+			return nil
+		}
+		if starred {
+			_ = try? await db.markAsync(articleIDs: [id], statusKey: .starred, flag: true)
+		}
+		if loved {
+			_ = try? await db.markAsync(articleIDs: [id], statusKey: .loved, flag: true)
+		}
+		if read {
+			_ = try? await db.markAsync(articleIDs: [id], statusKey: .read, flag: true)
+		}
+		return article
+	}
+
+	@Test func tagNormalizerFoldsUnicodeCaseDiacriticsAndWhitespace() {
+		#expect(TagNormalizer.normalize("  Café  \t au\nLait ") == "cafe au lait")
+		#expect(TagNormalizer.normalize("ＡＢＣ") == "abc")
+		#expect(TagNormalizer.normalize("Major Character Death") == "major character death")
+		#expect(TagNormalizer.normalize("   ") == "")
+	}
+
+	@Test func leakGuardAcrossPublicFetchAndCountAPIs() async {
+		let db = TestFixtures.makeDatabase()
+		_ = await insertSampleArticle(
+			into: db,
+			id: "1001",
+			title: "Visible Work",
+			fandoms: ["Good Fandom"],
+			additionalTags: ["Fluff"],
+			language: "English",
+			read: false
+		)
+		_ = await insertSampleArticle(
+			into: db,
+			id: "1002",
+			title: "Hidden Work",
+			fandoms: ["Bad Fandom"],
+			additionalTags: ["Major Character Death"],
+			language: "French",
+			read: false
+		)
+		_ = await insertSampleArticle(
+			into: db,
+			id: "1003",
+			title: "Hidden Read Work",
+			fandoms: ["Bad Fandom"],
+			additionalTags: ["Angst"],
+			language: "German",
+			read: true
+		)
+
+		let rule = await db.addTagIgnoreRuleAsync(kind: .freeform, value: "major character death")
+		let fandomRule = await db.addTagIgnoreRuleAsync(kind: .fandom, value: "bad fandom")
+		#expect(rule != nil)
+		#expect(fandomRule != nil)
+
+		let feedIDs: Set<String> = [Self.feedID]
+
+		// User-facing fetches exclude hidden works
+		let allVisible = await db.fetchArticlesAsync(feedID: Self.feedID)
+		#expect(allVisible.map(\.articleID) == ["1001"])
+
+		let unread = await db.fetchUnreadArticlesAsync(feedIDs: feedIDs, limit: nil)
+		#expect(unread.map(\.articleID) == ["1001"])
+
+		let read = await db.fetchedReadArticlesAsync(feedIDs: feedIDs, limit: nil)
+		#expect(read.isEmpty)
+
+		let readCount = await db.fetchReadArticlesCountAsync(feedIDs: feedIDs)
+		#expect(readCount == 0)
+
+		let today = await db.fetchTodayArticlesAsync(feedIDs: feedIDs, limit: nil)
+		#expect(today.map(\.articleID) == ["1001"])
+
+		let counts = await db.fetchArticleCountsAsync(feedIDs: feedIDs)
+		#expect(counts.totalCount == 1)
+		#expect(counts.unreadCount == 1)
+
+		let allUnread = await db.fetchAllUnreadCountsAsync()
+		#expect(allUnread?[Self.feedID] == 1)
+
+		let feedUnread = await db.fetchUnreadCountsAsync(feedIDs: feedIDs)
+		#expect(feedUnread[Self.feedID] == 1)
+
+		let todayUnread = await db.fetchUnreadCountForTodayAsync(feedIDs: feedIDs)
+		#expect(todayUnread == 1)
+
+		let searchState = LibrarySearchState(query: "Work")
+		let searchMatches = await db.fetchArticleSearchMatchesAsync(for: searchState, feedIDs: feedIDs)
+		#expect(searchMatches.map(\.article.articleID) == ["1001"])
+
+		let visibleTags = await db.fetchTagSuggestionsAsync(category: .fandom, prefix: "", limit: 50, feedIDs: feedIDs, includeHidden: false)
+		#expect(visibleTags.map(\.name) == ["Good Fandom"])
+
+		let allTagsIncludingHidden = await db.fetchTagSuggestionsAsync(category: .fandom, prefix: "", limit: 50, feedIDs: feedIDs, includeHidden: true)
+		#expect(Set(allTagsIncludingHidden.map(\.name)) == Set(["Good Fandom", "Bad Fandom"]))
+
+		let languages = await db.fetchAvailableLanguagesAsync(feedIDs: feedIDs)
+		#expect(languages == ["English"])
+
+		// Internal ID-batch and bookKey lookups remain unfiltered
+		let byIDs = await db.fetchArticlesAsync(articleIDs: ["1001", "1002", "1003"])
+		#expect(byIDs.count == 3)
+
+		let byBookKeys = await db.fetchArticlesAsync(bookKeys: ["ao3-work:1002"])
+		#expect(byBookKeys.map(\.articleID) == ["1002"])
+
+		// Removing rules restores visibility
+		await db.clearAllTagIgnoreRulesAsync()
+		let restored = await db.fetchArticlesAsync(feedID: Self.feedID)
+		#expect(restored.count == 3)
+	}
+
+	@Test func protectedWorksRemainVisible() async {
+		let db = TestFixtures.makeDatabase()
+		_ = await insertSampleArticle(
+			into: db,
+			id: "2001",
+			title: "Starred Hidden",
+			fandoms: ["Blocked Fandom"],
+			starred: true
+		)
+		_ = await insertSampleArticle(
+			into: db,
+			id: "2002",
+			title: "Loved Hidden",
+			fandoms: ["Blocked Fandom"],
+			loved: true
+		)
+		let progressWork = await insertSampleArticle(
+			into: db,
+			id: "2003",
+			title: "Progress Hidden",
+			fandoms: ["Blocked Fandom"]
+		)
+		if let progressWork {
+			await db.saveReadingProgressAsync(0.4, articleID: progressWork.articleID)
+		}
+		_ = await insertSampleArticle(
+			into: db,
+			id: "2004",
+			title: "Plain Hidden",
+			fandoms: ["Blocked Fandom"]
+		)
+
+		_ = await db.addTagIgnoreRuleAsync(kind: .fandom, value: "Blocked Fandom")
+
+		let visible = await db.fetchArticlesAsync(feedID: Self.feedID)
+		#expect(Set(visible.map(\.articleID)) == Set(["2001", "2002", "2003"]))
+		let hiddenCount = await db.hiddenArticleCountAsync()
+		#expect(hiddenCount == 1)
+	}
+}

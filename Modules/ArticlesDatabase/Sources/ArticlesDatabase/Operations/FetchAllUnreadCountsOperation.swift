@@ -37,7 +37,7 @@ import RSDatabaseObjC
 nonisolated private extension FetchAllUnreadCountsOperation {
 
 	func fetchUnreadCounts(_ database: FMDatabase) -> UnreadCountDictionary? {
-		let sql = "select distinct feedID, count(*) from articles natural join statuses where read=0 group by feedID;"
+		let sql = "select distinct feedID, count(*) from articles natural join statuses where \(TagIgnoreEvaluator.visibleArticlePredicateSQL) and read=0 group by feedID;"
 
 		guard let resultSet = database.executeQuery(sql, withArgumentsIn: nil) else {
 			return nil

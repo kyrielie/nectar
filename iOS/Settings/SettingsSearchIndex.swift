@@ -68,6 +68,15 @@ enum SettingsSearchIndex {
 			badgeColor: .indigo,
 			destination: .timelineLayout
 		),
+		SettingsSearchItem(
+			id: "tag-blacklist",
+			title: NSLocalizedString("Tag & Metadata Blacklist", comment: "Tag & Metadata Blacklist"),
+			breadcrumb: ["Timeline"],
+			keywords: ["tag", "blacklist", "mute", "hide", "filter", "fandom", "relationship", "character", "rating", "warning", "author"],
+			systemImage: "eye.slash.fill",
+			badgeColor: .red,
+			destination: .tagBlocklist
+		),
 
 		// Reader
 		SettingsSearchItem(

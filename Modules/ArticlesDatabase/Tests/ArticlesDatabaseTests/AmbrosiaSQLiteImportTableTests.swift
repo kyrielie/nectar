@@ -23,7 +23,7 @@ import RSDatabaseObjC
 @MainActor
 struct AmbrosiaSQLiteImportTableTests {
 
-	private static let wireFormatVersion: Int32 = 1
+	private static let wireFormatVersion: Int32 = 2
 
 	private struct ItemRow {
 		let id: String
@@ -93,7 +93,8 @@ struct AmbrosiaSQLiteImportTableTests {
 		  authors_json TEXT, tags_json TEXT,
 		  word_count INTEGER, chapter_current INTEGER, chapter_total INTEGER, is_complete INTEGER,
 		  fandoms_json TEXT, relationships_json TEXT, characters_json TEXT, ratings_json TEXT,
-		  warnings_json TEXT, categories_json TEXT, series_json TEXT,
+		  warnings_json TEXT, categories_json TEXT, additional_tags_json TEXT, series_json TEXT,
+		  ao3_language TEXT, collections_json TEXT, kudos INTEGER, is_restricted INTEGER,
 		  is_read_later INTEGER NOT NULL DEFAULT 0, is_liked INTEGER NOT NULL DEFAULT 0,
 		  is_finished INTEGER NOT NULL DEFAULT 0, reading_progress REAL\(contentHTMLColumn)
 		);
@@ -289,5 +290,48 @@ struct AmbrosiaSQLiteImportTableTests {
 		}
 
 		#expect(db.fetchArticles(articleIDs: ["book-1"]).isEmpty)
+	}
+
+	// MARK: - 7. v2 metadata parity fields
+
+	@Test("v2 transfer imports ao3_language, collections_json, kudos, additional_tags_json, and is_restricted")
+	func v2MetadataParityFieldsImportCorrectly() throws {
+		let db = TestFixtures.makeDatabase()
+		let path = try makeTransferFile(rows: [ItemRow(id: "book-v2")])
+		defer { try? FileManager.default.removeItem(atPath: path) }
+
+		guard let transferDB = FMDatabase(path: path), transferDB.open() else {
+			Issue.record("could not reopen transfer file")
+			return
+		}
+		let updated = transferDB.executeUpdate(
+			"""
+			UPDATE items
+			SET ao3_language = ?, collections_json = ?, kudos = ?, additional_tags_json = ?, is_restricted = ?
+			WHERE id = ?;
+			""",
+			withArgumentsIn: [
+				"English",
+				"[\"Winter Exchange\",\"Best of 2025\"]",
+				420,
+				"[\"Slow Burn\",\"Mutual Pining\"]",
+				1,
+				"book-v2"
+			]
+		)
+		transferDB.close()
+		#expect(updated)
+
+		_ = try db.importAmbrosiaSQLiteTransfer(temporaryFilePath: path, feedID: "sqlite-feed", wireFormatVersion: Self.wireFormatVersion)
+
+		let article = try #require(db.fetchArticles(articleIDs: ["book-v2"]).first)
+		#expect(article.language == "English")
+		#expect(article.kudosCount == 420)
+		#expect(article.isRestricted == true)
+		#expect(article.additionalTags == ["Slow Burn", "Mutual Pining"])
+		#expect(article.collections == [
+			ArticleCollectionEntry(name: "Winter Exchange", slug: nil),
+			ArticleCollectionEntry(name: "Best of 2025", slug: nil)
+		])
 	}
 }
