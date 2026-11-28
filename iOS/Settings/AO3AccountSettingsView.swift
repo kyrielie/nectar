@@ -18,7 +18,6 @@ struct AO3AccountSettingsView: View {
 	@State private var isShowingChallengeSolver = false
 
 	var onShowWorksNeedingAttention: () -> Void = {}
-	var onShowIgnoreList: () -> Void = {}
 
 	var body: some View {
 		Form {
@@ -59,6 +58,7 @@ struct AO3AccountSettingsView: View {
 						isShowingLogin = true
 					} label: {
 						Text(NSLocalizedString("Sign In to AO3", comment: "AO3 sign in button"))
+							.foregroundStyle(.primary)
 							.frame(maxWidth: .infinity)
 					}
 				}
@@ -69,7 +69,7 @@ struct AO3AccountSettingsView: View {
 			}
 
 			Section {
-				Toggle(NSLocalizedString("Fetch AO3 Updates for Library Works", comment: "Ambrosia AO3 updates toggle label"), isOn: $model.isAmbrosiaUpdatesEnabled)
+				Toggle(NSLocalizedString("Fetch updates for ambrosia feed works", comment: "Ambrosia AO3 updates toggle label"), isOn: $model.isAmbrosiaUpdatesEnabled)
 				Picker(NSLocalizedString("Check for Updates", comment: "AO3 preface refetch cadence picker label"), selection: $model.refetchInterval) {
 					ForEach(AO3PrefaceRefetchInterval.allCases, id: \.self) { interval in
 						Text(interval.description).tag(interval)
@@ -105,20 +105,8 @@ struct AO3AccountSettingsView: View {
 							.foregroundStyle(.tertiary)
 					}
 				}
-				Button {
-					onShowIgnoreList()
-				} label: {
-					HStack {
-						Text(NSLocalizedString("Ignored Works and Authors", comment: "AO3 settings: ignore list row title"))
-							.foregroundStyle(.primary)
-						Spacer()
-						Image(systemName: "chevron.right")
-							.font(.footnote.weight(.semibold))
-							.foregroundStyle(.tertiary)
-					}
-				}
 			} header: {
-				Text(NSLocalizedString("Works and Authors", comment: "AO3 settings: works and authors section header"))
+				Text(NSLocalizedString("Works Needing Attention", comment: "AO3 settings: works needing attention section header"))
 			}
 
 			Section {
@@ -132,6 +120,7 @@ struct AO3AccountSettingsView: View {
 					isShowingChallengeSolver = true
 				} label: {
 					Text(NSLocalizedString("Verify Browser Access", comment: "AO3 Cloudflare challenge button"))
+						.foregroundStyle(.primary)
 						.frame(maxWidth: .infinity)
 				}
 			} header: {

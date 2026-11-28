@@ -18,6 +18,7 @@ extension ArticleTagCategory {
 		case .warning: return "Archive Warnings"
 		case .category: return "Categories"
 		case .author: return "Authors"
+		case .work: return "Works"
 		}
 	}
 }
@@ -85,33 +86,40 @@ struct TagBlocklistView: View {
 
 	private var categoriesSection: some View {
 		Section("Categories") {
-			ForEach(ArticleTagCategory.allCases, id: \.self) { category in
+			ForEach(ArticleTagCategory.allCases.filter { $0 != .work || rules.contains { $0.kind == .work } }, id: \.self) { category in
 				let categoryRules = rules.filter { $0.kind == category }
 				VStack(alignment: .leading, spacing: 8) {
-					NavigationLink {
-						TagBlocklistPickerView(
-							category: category,
-							rules: categoryRules,
-							onAdd: { value in
-								await account.addTagIgnoreRuleAsync(kind: category, value: value)
-								await reload()
-							},
-							onRemove: { rule in
-								await account.removeTagIgnoreRuleAsync(ruleID: rule.ruleID)
-								await reload()
-							}
-						)
-					} label: {
+					if category == .work {
 						LabeledContent(category.filterDisplayTitle) {
-							Text(categoryRules.isEmpty ? "None" : "\(categoryRules.count)")
+							Text("\(categoryRules.count)")
 								.foregroundStyle(.secondary)
+						}
+					} else {
+						NavigationLink {
+							TagBlocklistPickerView(
+								category: category,
+								rules: categoryRules,
+								onAdd: { value in
+									await account.addTagIgnoreRuleAsync(kind: category, value: value)
+									await reload()
+								},
+								onRemove: { rule in
+									await account.removeTagIgnoreRuleAsync(ruleID: rule.ruleID)
+									await reload()
+								}
+							)
+						} label: {
+							LabeledContent(category.filterDisplayTitle) {
+								Text(categoryRules.isEmpty ? "None" : "\(categoryRules.count)")
+									.foregroundStyle(.secondary)
+							}
 						}
 					}
 
 					if !categoryRules.isEmpty {
 						TagChipFlowLayout(spacing: 6, rowSpacing: 6) {
 							ForEach(categoryRules) { rule in
-								LibraryFilterTagChip(name: rule.value, selectionState: .excluded) {
+								LibraryFilterTagChip(name: rule.label ?? rule.value, selectionState: .excluded) {
 									Task {
 										await account.removeTagIgnoreRuleAsync(ruleID: rule.ruleID)
 										await reload()
@@ -132,7 +140,7 @@ struct TagBlocklistView: View {
 			ForEach(rules) { rule in
 				HStack {
 					VStack(alignment: .leading, spacing: 2) {
-						Text(rule.value)
+						Text(rule.label ?? rule.value)
 						Text(rule.kind.filterDisplayTitle)
 							.font(.caption)
 							.foregroundStyle(.secondary)

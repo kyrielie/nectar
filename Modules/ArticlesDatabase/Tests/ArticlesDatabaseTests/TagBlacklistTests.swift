@@ -210,4 +210,26 @@ struct TagBlocklistTests {
 		let hiddenCount = await db.hiddenArticleCountAsync()
 		#expect(hiddenCount == 1)
 	}
+
+	@Test func workIgnoreRuleHidesMatchingBookKeyAndRespectsProtectedWorks() async {
+		let db = TestFixtures.makeDatabase()
+		_ = await insertSampleArticle(into: db, id: "99001", title: "Work To Hide")
+		_ = await insertSampleArticle(into: db, id: "99002", title: "Other Work")
+
+		let impact = await db.tagIgnoreImpactAsync(kind: .work, value: "99001")
+		#expect(impact.totalCount == 1)
+		#expect(impact.unreadCount == 1)
+
+		let rule = await db.addTagIgnoreRuleAsync(kind: .work, value: "99001", label: "Work To Hide")
+		#expect(rule?.label == "Work To Hide")
+
+		let visible = await db.fetchArticlesAsync(feedID: Self.feedID)
+		#expect(visible.map(\.articleID) == ["99002"])
+
+		if let rule {
+			await db.removeTagIgnoreRuleAsync(ruleID: rule.ruleID)
+		}
+		let restored = await db.fetchArticlesAsync(feedID: Self.feedID)
+		#expect(restored.count == 2)
+	}
 }

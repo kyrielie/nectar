@@ -115,11 +115,13 @@ struct AO3WorksNeedingAttentionView: View {
 				onReviewUpdate(row.accountID, row.articleID)
 			}
 			.buttonStyle(.borderless)
+			.foregroundStyle(.primary)
 		} else {
 			Button(NSLocalizedString("Retry Now", comment: "Works Needing Attention: check AO3 for this work again")) {
 				Task { await viewModel.retryNow(row) }
 			}
 			.buttonStyle(.borderless)
+			.foregroundStyle(.primary)
 		}
 	}
 

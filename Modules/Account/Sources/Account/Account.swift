@@ -757,10 +757,37 @@ public enum FetchType {
 		})
 
 		let articleChanges = await updateAsync(feedID: feed.feedID, parsedItems: parsedItems, deleteOlder: false)
+		if let newArticles = articleChanges.new, !newArticles.isEmpty {
+			enqueueAO3PrefetchIfEnabled(for: newArticles)
+		}
 		if !Platform.isRunningUnitTests {
 			await AO3ImportMetadataQueue.shared.enqueue(workIDs: links.map(\.ao3WorkID), accountID: accountID, feedID: feed.feedID)
 		}
 		return AO3LinkImportResult(recognizedCount: links.count, newCount: articleChanges.new?.count ?? 0, feed: feed)
+	}
+
+	/// Enqueues newly arrived or newly stub-imported AO3 works for background
+	/// content prefetch when `AO3PrefetchNewWorksPreference.isEnabled` is true,
+	/// skipping blacklisted works and feeds with AO3 network requests disabled.
+	public func enqueueAO3PrefetchIfEnabled(for articles: Set<Article>) {
+		guard AO3PrefetchNewWorksPreference.isEnabled, !articles.isEmpty else {
+			return
+		}
+		let candidates = articles.filter { article in
+			AO3FetchPolicy.workID(fromBookKey: article.bookKey) != nil
+				&& AO3FetchPolicy.isNetworkRequestAllowed(for: article)
+		}
+		guard !candidates.isEmpty else {
+			return
+		}
+		Task {
+			let candidateIDs = Set(candidates.map(\.articleID))
+			let hiddenIDs = await hiddenArticleIDsAsync(among: candidateIDs)
+			let visibleCandidates = candidates.filter { !hiddenIDs.contains($0.articleID) }
+			if !visibleCandidates.isEmpty {
+				await AO3PrefetchQueue.shared.enqueue(Array(visibleCandidates))
+			}
+		}
 	}
 
 	/// Convenience wrapper over `importAO3Links(_:destination:)` for callers that

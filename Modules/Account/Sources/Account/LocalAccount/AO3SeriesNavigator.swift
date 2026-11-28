@@ -626,7 +626,10 @@ private extension AO3SeriesNavigator {
 				series: [ParsedSeriesEntry(name: seriesName, index: partIndex, ao3ID: ao3SeriesID)]
 			)
 		})
-		_ = await account.updateAsync(feedID: feedID, parsedItems: stubs, deleteOlder: false)
+		let articleChanges = await account.updateAsync(feedID: feedID, parsedItems: stubs, deleteOlder: false)
+		if let newArticles = articleChanges.new, !newArticles.isEmpty {
+			account.enqueueAO3PrefetchIfEnabled(for: newArticles)
+		}
 		return true
 	}
 

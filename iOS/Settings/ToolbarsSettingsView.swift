@@ -194,6 +194,7 @@ struct ToolbarsSettingsView: View {
 				Button(NSLocalizedString("Reset", comment: "Toolbars screen: reset active bar to defaults")) {
 					isResetAlertPresented = true
 				}
+				.foregroundStyle(.primary)
 			}
 		}
 		.alert(

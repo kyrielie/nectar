@@ -53,6 +53,7 @@ struct LogViewerContainer<Content: View>: View {
 				Button("Copy Contents") {
 					UIPasteboard.general.string = plainText
 				}
+				.foregroundStyle(.primary)
 				.disabled(isEmpty)
 			}
 		}

@@ -39,21 +39,34 @@ enum TagIgnoreEvaluator {
 			)
 		}
 
-		guard hasAnyIgnoreRules(in: database),
-			  let atFilter = SQLiteIDList.clause(column: "at.articleID", strings: articleIDs) else {
+		guard hasAnyIgnoreRules(in: database) else {
 			return
 		}
 
-		let insertSQL = """
-		INSERT OR IGNORE INTO hiddenArticles (articleID, ruleID)
-		SELECT at.articleID, MIN(r.ruleID)
-		FROM article_tags at
-		INNER JOIN tags t ON t.tagID = at.tagID
-		INNER JOIN ignoreRules r ON r.kind = t.category AND r.normalizedValue = t.normalizedName
-		WHERE \(atFilter.sql)
-		GROUP BY at.articleID;
-		"""
-		database.executeUpdate(insertSQL, withArgumentsIn: [atFilter.parameter])
+		if let atFilter = SQLiteIDList.clause(column: "at.articleID", strings: articleIDs) {
+			let insertSQL = """
+			INSERT OR IGNORE INTO hiddenArticles (articleID, ruleID)
+			SELECT at.articleID, MIN(r.ruleID)
+			FROM article_tags at
+			INNER JOIN tags t ON t.tagID = at.tagID
+			INNER JOIN ignoreRules r ON r.kind = t.category AND r.normalizedValue = t.normalizedName
+			WHERE \(atFilter.sql)
+			GROUP BY at.articleID;
+			"""
+			database.executeUpdate(insertSQL, withArgumentsIn: [atFilter.parameter])
+		}
+
+		if let workFilter = SQLiteIDList.clause(column: "articles.articleID", strings: articleIDs) {
+			let insertWorkSQL = """
+			INSERT OR IGNORE INTO hiddenArticles (articleID, ruleID)
+			SELECT articles.articleID, MIN(r.ruleID)
+			FROM articles
+			INNER JOIN ignoreRules r ON r.kind = 'work' AND articles.bookKey = ('ao3-work:' || r.normalizedValue)
+			WHERE \(workFilter.sql)
+			GROUP BY articles.articleID;
+			"""
+			database.executeUpdate(insertWorkSQL, withArgumentsIn: [workFilter.parameter])
+		}
 	}
 
 	nonisolated static func rebuildAllHiddenArticles(in database: FMDatabase) {
@@ -70,6 +83,15 @@ enum TagIgnoreEvaluator {
 		GROUP BY at.articleID;
 		"""
 		database.executeUpdate(insertSQL, withArgumentsIn: [])
+
+		let insertWorkSQL = """
+		INSERT OR IGNORE INTO hiddenArticles (articleID, ruleID)
+		SELECT articles.articleID, MIN(r.ruleID)
+		FROM articles
+		INNER JOIN ignoreRules r ON r.kind = 'work' AND articles.bookKey = ('ao3-work:' || r.normalizedValue)
+		GROUP BY articles.articleID;
+		"""
+		database.executeUpdate(insertWorkSQL, withArgumentsIn: [])
 	}
 
 	nonisolated static func addIgnoreRule(
@@ -104,14 +126,24 @@ enum TagIgnoreEvaluator {
 		}
 
 		// Incrementally mark matching articles as hidden.
-		let insertHiddenSQL = """
-		INSERT OR IGNORE INTO hiddenArticles (articleID, ruleID)
-		SELECT DISTINCT at.articleID, ?
-		FROM article_tags at
-		INNER JOIN tags t ON t.tagID = at.tagID
-		WHERE t.category = ? AND t.normalizedName = ?;
-		"""
-		database.executeUpdate(insertHiddenSQL, withArgumentsIn: [ruleID, kind.rawValue, normalized])
+		if kind == .work {
+			let insertWorkSQL = """
+			INSERT OR IGNORE INTO hiddenArticles (articleID, ruleID)
+			SELECT DISTINCT articles.articleID, ?
+			FROM articles
+			WHERE articles.bookKey = ('ao3-work:' || ?);
+			"""
+			database.executeUpdate(insertWorkSQL, withArgumentsIn: [ruleID, normalized])
+		} else {
+			let insertHiddenSQL = """
+			INSERT OR IGNORE INTO hiddenArticles (articleID, ruleID)
+			SELECT DISTINCT at.articleID, ?
+			FROM article_tags at
+			INNER JOIN tags t ON t.tagID = at.tagID
+			WHERE t.category = ? AND t.normalizedName = ?;
+			"""
+			database.executeUpdate(insertHiddenSQL, withArgumentsIn: [ruleID, kind.rawValue, normalized])
+		}
 
 		return TagIgnoreRule(
 			ruleID: ruleID,
@@ -195,18 +227,34 @@ enum TagIgnoreEvaluator {
 		guard !normalized.isEmpty else {
 			return TagIgnoreImpact(totalCount: 0, unreadCount: 0)
 		}
-		let sql = """
-		SELECT
-			COUNT(DISTINCT articles.articleID),
-			COUNT(DISTINCT CASE WHEN statuses.read = 0 THEN articles.articleID ELSE NULL END)
-		FROM article_tags at
-		INNER JOIN tags t ON t.tagID = at.tagID
-		INNER JOIN articles ON articles.articleID = at.articleID
-		INNER JOIN statuses ON statuses.articleID = articles.articleID
-		WHERE t.category = ? AND t.normalizedName = ?
-		  AND \(unprotectedPredicateSQL);
-		"""
-		guard let resultSet = database.executeQuery(sql, withArgumentsIn: [kind.rawValue, normalized]) else {
+		let sql: String
+		let arguments: [Any]
+		if kind == .work {
+			sql = """
+			SELECT
+				COUNT(DISTINCT articles.articleID),
+				COUNT(DISTINCT CASE WHEN statuses.read = 0 THEN articles.articleID ELSE NULL END)
+			FROM articles
+			INNER JOIN statuses ON statuses.articleID = articles.articleID
+			WHERE articles.bookKey = ('ao3-work:' || ?)
+			  AND \(unprotectedPredicateSQL);
+			"""
+			arguments = [normalized]
+		} else {
+			sql = """
+			SELECT
+				COUNT(DISTINCT articles.articleID),
+				COUNT(DISTINCT CASE WHEN statuses.read = 0 THEN articles.articleID ELSE NULL END)
+			FROM article_tags at
+			INNER JOIN tags t ON t.tagID = at.tagID
+			INNER JOIN articles ON articles.articleID = at.articleID
+			INNER JOIN statuses ON statuses.articleID = articles.articleID
+			WHERE t.category = ? AND t.normalizedName = ?
+			  AND \(unprotectedPredicateSQL);
+			"""
+			arguments = [kind.rawValue, normalized]
+		}
+		guard let resultSet = database.executeQuery(sql, withArgumentsIn: arguments) else {
 			return TagIgnoreImpact(totalCount: 0, unreadCount: 0)
 		}
 		defer { resultSet.close() }

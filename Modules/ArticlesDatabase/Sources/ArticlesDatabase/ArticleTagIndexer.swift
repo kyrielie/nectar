@@ -21,6 +21,7 @@ public enum ArticleTagCategory: String, Codable, Sendable, CaseIterable, Hashabl
 	case warning
 	case category
 	case author
+	case work
 }
 
 public struct TagSuggestion: Sendable, Hashable, Identifiable {

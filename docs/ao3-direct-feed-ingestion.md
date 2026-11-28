@@ -16,28 +16,17 @@ through the ordinary `RSSParser`/`AtomParser` path (not `JSONFeedParser`),
 with three fork-specific additions layered on at the `parsedItems`
 construction site in both parsers:
 
-- **`AO3IgnoreList.shouldExclude(_:)`** filters out items from
-  blocked works/authors right after they're mapped to `ParsedItem`s, before
-  they can become persisted articles —
-  one choke point that covers show/fetch/save at once, so a blocked
-  work never reaches the database, the timeline, or search. Rules carry
-  optional display labels (work title, author name) in two separate
-  dictionaries (`ao3IgnoredWorkLabels`, `ao3IgnoredAuthorLabels`) beside
-  the original id and URL sets, whose keys and shape are unchanged.
-  `ignoreWork(id:label:)` and `ignoreAuthor(url:label:)` store a non-blank
-  label (re-ignoring without one keeps the stored label), `unignore*`
-  removes it, and a rule without a label displays as its id or URL
-  (`workDisplayName(id:)`, `authorDisplayName(url:)`). Labels never affect
-  matching. Rules are not retroactive: nothing already stored is touched.
-  The person manages them in AO3 settings under Ignored Works and Authors
-  (`AO3IgnoreListView`, swipe to remove). Rules are backed up in
-  `IgnoreList.json` during device backup and union-merged on restore (see
-  `backup-restore.md`). Rules are added from the open
-  article in two places that share one implementation
+- **Work and author ignoring (`ArticleIgnoreActions` + Tag & Metadata Blacklist)**
+  hides matching works in the library (unless starred, loved, started, or
+  annotated) via `.work` (`ao3-work:<id>`) and `.author` rules in
+  `ArticlesDatabase` (`TagIgnoreEvaluator`). Users manage and undo these rules
+  in Settings under **Tag & Metadata Blacklist** (`TagBlocklistView`; the
+  legacy `AO3IgnoreListView` in AO3 settings was removed). Rules are added
+  from the open article in two places that share one implementation
   (`ArticleIgnoreActions`, `iOS/Article/ArticleIgnoreActions.swift`):
-  "Ignore This Work", and "Ignore Author" when the article's author has an
-  AO3 URL (one row per author when there are several), each behind a
-  confirmation alert.
+  "Ignore This Work", and "Ignore Author" when the article has author names
+  (one row per author when there are several), each behind a confirmation
+  alert.
   - The reader's press-and-hold context menu. It is attached only on iPhone
     while reading full screen with the navigation bar hidden, and only when
     the Long-Press Context Menu setting is on

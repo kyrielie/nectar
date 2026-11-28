@@ -15,7 +15,6 @@ import BackupRestore
 enum SettingsDestination: Hashable {
 	case ao3Account
 	case ao3WorksNeedingAttention
-	case ao3IgnoreList
 	case tagBlocklist
 	case timelineLayout
 	case articleTheme
@@ -828,15 +827,12 @@ struct SettingsView: View {
 		switch destination {
 		case .ao3Account:
 			AO3AccountSettingsView(
-				onShowWorksNeedingAttention: { path.append(.ao3WorksNeedingAttention) },
-				onShowIgnoreList: { path.append(.ao3IgnoreList) }
+				onShowWorksNeedingAttention: { path.append(.ao3WorksNeedingAttention) }
 			)
 		case .ao3WorksNeedingAttention:
 			AO3WorksNeedingAttentionView(onReviewUpdate: { accountID, articleID in
 				actions.openArticleFromSettings(articleID: articleID, accountID: accountID)
 			})
-		case .ao3IgnoreList:
-			AO3IgnoreListView()
 		case .tagBlocklist:
 			TagBlocklistView()
 		case .timelineLayout:

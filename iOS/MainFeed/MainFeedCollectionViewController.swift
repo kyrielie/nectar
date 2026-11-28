@@ -119,19 +119,20 @@ final class MainFeedCollectionViewController: UICollectionViewController, Undoab
 		coordinator.presentLibrarySearch()
 	}
 
+	private var isLiquidGlassEnabled: Bool {
+		if #available(iOS 26, *) {
+			let requiresCompatibility = Bundle.main.object(forInfoDictionaryKey: "UIDesignRequiresCompatibility") as? Bool ?? false
+			return !requiresCompatibility
+		}
+		return false
+	}
+
 	func configureCurrentActivityButton() {
 		// Stable handle on the gear button for NectarUITests (the sidebar has no
 		// other accessibility identifiers; see docs/ui-test-demo-data.md).
 		toolbarItems?.first { $0.action == #selector(settings(_:)) }?.accessibilityIdentifier = "settingsButton"
-		if #available(iOS 26, *) {
-			// Toolbar button to open Current Activity. It lights up while activity is happening.
-			let settingsButtonIndex = 0
-			let button = UIBarButtonItem(image: Assets.Images.currentActivity, style: .plain, target: self, action: #selector(showCurrentActivity(_:)))
-			button.accessibilityLabel = NSLocalizedString("Current Activity", comment: "Current Activity")
-			toolbarItems?.insert(button, at: settingsButtonIndex + 1)
-			currentActivityButton = button
-			NotificationCenter.default.addObserver(self, selector: #selector(activityDidChange(_:)), name: .activityDidChange, object: nil)
-			updateCurrentActivityButtonState()
+		if isLiquidGlassEnabled {
+			return
 		} else {
 			// Tap progress view in the toolbar to open Current Activity.
 			refreshProgressView.isUserInteractionEnabled = true
@@ -889,7 +890,7 @@ final class MainFeedCollectionViewController: UICollectionViewController, Undoab
 	// MARK: - Private
 
 	func configureToolbarWithProgressView() {
-		if #available(iOS 26, *) {
+		if isLiquidGlassEnabled {
 			return
 		}
 

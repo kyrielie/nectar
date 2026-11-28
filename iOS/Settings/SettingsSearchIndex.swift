@@ -48,15 +48,6 @@ enum SettingsSearchIndex {
 			badgeColor: .orange,
 			destination: .ao3WorksNeedingAttention
 		),
-		SettingsSearchItem(
-			id: "ao3-ignore",
-			title: NSLocalizedString("Ignored Works and Authors", comment: "AO3 settings: ignore list row title"),
-			breadcrumb: ["Archive of Our Own", "Account"],
-			keywords: ["ao3", "block", "mute", "ignore", "author"],
-			systemImage: "eye.slash.fill",
-			badgeColor: .gray,
-			destination: .ao3IgnoreList
-		),
 
 		// Timeline
 		SettingsSearchItem(

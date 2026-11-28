@@ -356,7 +356,15 @@ import os
 			let result = await AO3SearchFeedRefresher.refresh(url: url, feedURL: feed.url, feedID: feed.feedID, tracker: feed, updater: account, activity: activityOwner.map { ($0, activityKind) })
 
 			switch result {
-			case .imported, .noResults:
+			case .imported:
+				if AO3PrefetchNewWorksPreference.isEnabled {
+					let feedArticles = await account.fetchArticlesAsync(.feed(feed))
+					let stubArticles = feedArticles.filter { $0.contentHTML?.isEmpty != false }
+					if !stubArticles.isEmpty {
+						account.enqueueAO3PrefetchIfEnabled(for: stubArticles)
+					}
+				}
+			case .noResults:
 				break
 			case .failure(let failure):
 				if case .network = failure {
@@ -611,36 +619,9 @@ import os
 			self.newArticlesCount += articleChanges.new?.count ?? 0
 			self.updatedArticlesCount += articleChanges.updated?.count ?? 0
 
-			// AO3PrefetchNewWorksPreference's opt-in "fetch new works
-			// immediately" path -- deliberately only hooked into this
-			// ordinary RSS/Atom updateAsync call, not
-			// fetchAndImportAO3SearchResults's own updateAsync call
-			// below, so AO3 search-results-feed items keep their existing
-			// "no proactive content fetch" treatment unchanged. Filtering
-			// on ao3WorkID(fromBookKey:) and isAO3NetworkRequestAllowed
-			// here (rather than leaving it to fetchIfNeeded alone) keeps
-			// non-AO3 and Ambrosia-network-disabled articles from
-			// spending a slot of AO3PrefetchQueue's bounded per-cycle
-			// budget on a call that was always going to no-op.
-			if AO3PrefetchNewWorksPreference.isEnabled, let newArticles = articleChanges.new, !newArticles.isEmpty {
-				// articleChanges.new is a Set<Article> (see ArticleChanges in
-				// ArticlesDatabase.swift); AO3PrefetchQueue.enqueue(_:) takes
-				// [Article], so this needs an explicit Array(...) conversion
-				// rather than relying on filter's return type.
-				let candidates: [Article] = Array(newArticles).filter { article in
-					AO3FetchPolicy.workID(fromBookKey: article.bookKey) != nil
-						&& AO3FetchPolicy.isNetworkRequestAllowed(for: article)
-				}
-				if !candidates.isEmpty {
-					Task {
-						let candidateIDs = Set(candidates.map(\.articleID))
-						let hiddenIDs = await feed.account?.hiddenArticleIDsAsync(among: candidateIDs) ?? Set()
-						let visibleCandidates = candidates.filter { !hiddenIDs.contains($0.articleID) }
-						if !visibleCandidates.isEmpty {
-							await AO3PrefetchQueue.shared.enqueue(visibleCandidates)
-						}
-					}
-				}
+			// Enqueue newly arrived AO3 works for background prefetch if opted in.
+			if let newArticles = articleChanges.new, !newArticles.isEmpty {
+				feed.account?.enqueueAO3PrefetchIfEnabled(for: newArticles)
 			}
 
 			// contentHash is only meaningful for single-page feeds: a merged multi-page
