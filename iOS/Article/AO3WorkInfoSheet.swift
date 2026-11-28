@@ -12,6 +12,7 @@ import Articles
 import ArticlesDatabase
 import Account
 import AO3Kit
+import AppChrome
 import RSParser
 
 @MainActor
@@ -164,8 +165,6 @@ struct AO3WorkInfoSheet: View {
 					}
 				}
 				if isAO3Work {
-					tagsSection
-					statsAndProgressSection
 					if let series = article.series, !series.isEmpty {
 						seriesSection(series)
 					}
@@ -176,11 +175,19 @@ struct AO3WorkInfoSheet: View {
 								.textSelection(.enabled)
 						}
 					}
+					actionsSection
+					if hasAnyTagsOrMetadata {
+						tagsSection
+					}
+					if hasAnyStatsOrReadingState {
+						statsAndProgressSection
+					}
 				} else {
 					nonAO3FallbackSection
+					actionsSection
 				}
-				actionsSection
 			}
+			.listStyle(.insetGrouped)
 			.navigationTitle("Work Info")
 			.navigationBarTitleDisplayMode(.inline)
 			.toolbar {
@@ -203,21 +210,26 @@ struct AO3WorkInfoSheet: View {
 
 				authorLinksView
 
-				HStack(spacing: 8) {
-					if let isComplete = article.isComplete {
-						badge(isComplete ? "Complete" : "In Progress", color: isComplete ? .green : .orange)
-					}
-					if let current = article.chapterCurrent {
-						let total = article.chapterTotal.map(String.init) ?? "?"
-						badge("Ch. \(current)/\(total)", color: .secondary)
-					}
-					if let words = article.wordCount {
-						badge("\(words.formatted()) words", color: .secondary)
-					}
-					if article.isRestricted == true {
-						Label("Restricted", systemImage: "lock.fill")
-							.font(.caption.weight(.medium))
-							.foregroundStyle(.secondary)
+				ScrollView(.horizontal, showsIndicators: false) {
+					HStack(spacing: 6) {
+						if let isComplete = article.isComplete {
+							badge(isComplete ? "Complete" : "In Progress", color: isComplete ? .green : .orange)
+						}
+						if let current = article.chapterCurrent {
+							let total = article.chapterTotal.map(String.init) ?? "?"
+							badge("Ch. \(current)/\(total)", color: .secondary)
+						}
+						if let words = article.wordCount {
+							badge("\(words.formatted()) words", color: .secondary)
+						}
+						if let progress = article.status.readingProgress {
+							badge("\(Int((progress * 100).rounded()))% read", color: .accentColor)
+						}
+						if article.isRestricted == true {
+							Label("Restricted", systemImage: "lock.fill")
+								.font(.caption.weight(.medium))
+								.foregroundStyle(.secondary)
+						}
 					}
 				}
 				.padding(.top, 2)
@@ -265,6 +277,18 @@ struct AO3WorkInfoSheet: View {
 		}
 	}
 
+	private var hasAnyTagsOrMetadata: Bool {
+		article.ratings?.isEmpty == false
+			|| article.warnings?.isEmpty == false
+			|| article.categories?.isEmpty == false
+			|| article.fandoms?.isEmpty == false
+			|| article.relationships?.isEmpty == false
+			|| article.characters?.isEmpty == false
+			|| article.additionalTags?.isEmpty == false
+			|| (article.language?.isEmpty == false)
+			|| article.collections?.isEmpty == false
+	}
+
 	private var tagsSection: some View {
 		Section("Tags & Metadata") {
 			if let ratings = article.ratings, !ratings.isEmpty {
@@ -290,6 +314,7 @@ struct AO3WorkInfoSheet: View {
 			}
 			if let language = article.language, !language.isEmpty {
 				LabeledContent("Language", value: language)
+					.font(.subheadline)
 			}
 			if let collections = article.collections, !collections.isEmpty {
 				collectionRow(collections)
@@ -297,34 +322,56 @@ struct AO3WorkInfoSheet: View {
 		}
 	}
 
+	private var compactStatsItems: [(label: String, value: String)] {
+		var items: [(String, String)] = []
+		if let kudos = article.kudosCount {
+			items.append(("Kudos", kudos.formatted()))
+		}
+		if let comments = article.commentCount {
+			items.append(("Comments", comments.formatted()))
+		}
+		if let bookmarks = article.bookmarkCount {
+			items.append(("Bookmarks", bookmarks.formatted()))
+		}
+		if let hits = article.hitCount {
+			items.append(("Hits", hits.formatted()))
+		}
+		if let annotations = model.annotationCount {
+			items.append(("Annotations", annotations.formatted()))
+		}
+		if let lastOpened = article.status.lastOpenedAt {
+			items.append(("Opened", lastOpened.formatted(date: .abbreviated, time: .omitted)))
+		}
+		if let lastFetched = article.lastPrefaceFetchDate {
+			items.append(("Fetched", lastFetched.formatted(date: .abbreviated, time: .omitted)))
+		} else if let modified = article.dateModified {
+			items.append(("Updated", modified.formatted(date: .abbreviated, time: .omitted)))
+		}
+		return items
+	}
+
+	private var hasAnyStatsOrReadingState: Bool {
+		!compactStatsItems.isEmpty
+	}
+
 	private var statsAndProgressSection: some View {
-		Section("Stats & Reading State") {
-			if let kudos = article.kudosCount {
-				LabeledContent("Kudos", value: kudos.formatted())
+		Section("Details") {
+			LazyVGrid(
+				columns: [GridItem(.flexible(), alignment: .leading), GridItem(.flexible(), alignment: .leading)],
+				alignment: .leading,
+				spacing: 10
+			) {
+				ForEach(compactStatsItems, id: \.label) { item in
+					VStack(alignment: .leading, spacing: 2) {
+						Text(item.label)
+							.font(.caption)
+							.foregroundStyle(.secondary)
+						Text(item.value)
+							.font(.subheadline.weight(.medium))
+					}
+				}
 			}
-			if let comments = article.commentCount {
-				LabeledContent("Comments", value: comments.formatted())
-			}
-			if let bookmarks = article.bookmarkCount {
-				LabeledContent("Bookmarks", value: bookmarks.formatted())
-			}
-			if let hits = article.hitCount {
-				LabeledContent("Hits", value: hits.formatted())
-			}
-			if let progress = article.status.readingProgress {
-				LabeledContent("Reading Progress", value: "\(Int((progress * 100).rounded()))%")
-			}
-			if let annotations = model.annotationCount {
-				LabeledContent("Annotations", value: annotations.formatted())
-			}
-			if let lastOpened = article.status.lastOpenedAt {
-				LabeledContent("Last Opened", value: lastOpened.formatted(date: .abbreviated, time: .shortened))
-			}
-			if let lastFetched = article.lastPrefaceFetchDate {
-				LabeledContent("Last Fetched", value: lastFetched.formatted(date: .abbreviated, time: .shortened))
-			} else if let modified = article.dateModified {
-				LabeledContent("Updated", value: modified.formatted(date: .abbreviated, time: .omitted))
-			}
+			.padding(.vertical, 4)
 		}
 	}
 
@@ -418,62 +465,109 @@ struct AO3WorkInfoSheet: View {
 	}
 
 	private func tagRow(label: String, category: ArticleTagCategory, tags: [String]) -> some View {
-		VStack(alignment: .leading, spacing: 6) {
+		VStack(alignment: .leading, spacing: 4) {
 			Text(label)
-				.font(.caption.weight(.semibold))
+				.font(.caption2.weight(.semibold))
 				.foregroundStyle(.secondary)
-			ScrollView(.horizontal, showsIndicators: false) {
-				HStack(spacing: 6) {
-					ForEach(tags, id: \.self) { tag in
-						Button(tag) {
-							if let url = AO3Link.tagURL(for: tag) {
-								onOpenURL(url)
-							}
+			TagChipFlowLayout(spacing: 4, rowSpacing: 4) {
+				ForEach(tags, id: \.self) { tag in
+					let colors = pillColors(for: tag, category: category)
+					Button {
+						if let url = AO3Link.tagURL(for: tag) {
+							onOpenURL(url)
 						}
-						.font(.caption)
-						.buttonStyle(.bordered)
-						.controlSize(.mini)
-						.contextMenu {
-							Button(role: .destructive) {
-								Task {
-									await AccountManager.shared.defaultAccount.addTagIgnoreRuleAsync(kind: category, value: tag)
-								}
-							} label: {
-								Label("Blacklist \"\(tag)\"", systemImage: "eye.slash")
+					} label: {
+						Text(tag)
+							.font(.caption2)
+							.lineLimit(1)
+							.padding(.horizontal, 6)
+							.padding(.vertical, 2)
+							.background(colors.background, in: Capsule())
+							.foregroundStyle(colors.foreground)
+					}
+					.buttonStyle(.plain)
+					.contextMenu {
+						Button(role: .destructive) {
+							Task {
+								await AccountManager.shared.defaultAccount.addTagIgnoreRuleAsync(kind: category, value: tag)
 							}
+						} label: {
+							Label("Blacklist \"\(tag)\"", systemImage: "eye.slash")
 						}
 					}
 				}
 			}
 		}
-		.padding(.vertical, 2)
+		.padding(.vertical, 1)
 	}
 
 	private func collectionRow(_ entries: [ArticleCollectionEntry]) -> some View {
-		VStack(alignment: .leading, spacing: 6) {
+		VStack(alignment: .leading, spacing: 4) {
 			Text("Collections")
-				.font(.caption.weight(.semibold))
+				.font(.caption2.weight(.semibold))
 				.foregroundStyle(.secondary)
-			ScrollView(.horizontal, showsIndicators: false) {
-				HStack(spacing: 6) {
-					ForEach(entries, id: \.self) { entry in
-						if let slug = entry.slug, let url = AO3Link.collectionURL(slug: slug) {
-							Button(entry.name) { onOpenURL(url) }
-								.font(.caption)
-								.buttonStyle(.bordered)
-								.controlSize(.mini)
-						} else {
+			TagChipFlowLayout(spacing: 4, rowSpacing: 4) {
+				ForEach(entries, id: \.self) { entry in
+					if let slug = entry.slug, let url = AO3Link.collectionURL(slug: slug) {
+						Button {
+							onOpenURL(url)
+						} label: {
 							Text(entry.name)
-								.font(.caption)
-								.padding(.horizontal, 8)
-								.padding(.vertical, 4)
-								.background(Color.secondary.opacity(0.12), in: RoundedRectangle(cornerRadius: 6))
+								.font(.caption2)
+								.lineLimit(1)
+								.padding(.horizontal, 6)
+								.padding(.vertical, 2)
+								.background(Color.orange.opacity(0.14), in: Capsule())
+								.foregroundStyle(Color.orange)
 						}
+						.buttonStyle(.plain)
+					} else {
+						Text(entry.name)
+							.font(.caption2)
+							.lineLimit(1)
+							.padding(.horizontal, 6)
+							.padding(.vertical, 2)
+							.background(Color.orange.opacity(0.14), in: Capsule())
+							.foregroundStyle(Color.orange)
 					}
 				}
 			}
 		}
-		.padding(.vertical, 2)
+		.padding(.vertical, 1)
+	}
+
+	private func pillColors(for tag: String, category: ArticleTagCategory) -> (background: Color, foreground: Color) {
+		let badgeCategory: BadgeCategory? = switch category {
+		case .rating: .rating
+		case .warning: .warning
+		case .category: .category
+		default: nil
+		}
+
+		if let badgeCategory {
+			let configured = AppDefaults.shared.badgeColorMode
+			let effectivePalette: BadgeColorPalette = configured == .monochrome ? .default : configured
+			let resolved = BadgeColorTable.colors(for: tag, category: badgeCategory, palette: effectivePalette)
+			if effectivePalette == .transparent {
+				return (Color(resolved.text).opacity(0.14), Color(resolved.text))
+			}
+			return (Color(resolved.background), Color(resolved.text))
+		}
+
+		switch category {
+		case .fandom:
+			return (.blue.opacity(0.14), .blue)
+		case .relationship:
+			return (.pink.opacity(0.14), .pink)
+		case .character:
+			return (.teal.opacity(0.14), .teal)
+		case .freeform:
+			return (.purple.opacity(0.12), .purple)
+		case .author:
+			return (.indigo.opacity(0.14), .indigo)
+		case .rating, .warning, .category:
+			return (.secondary.opacity(0.14), .primary)
+		}
 	}
 
 	private func badge(_ text: String, color: Color) -> some View {

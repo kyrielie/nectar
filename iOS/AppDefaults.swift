@@ -1141,28 +1141,32 @@ final class AppDefaults: Sendable {
 									Key.articlePagingSwipeEnabled: true,
 										Key.showFeedNameInReaderView: false,
 									// Fresh-install defaults for the unified model. Top bar:
-									// theme/tableOfContents/find inline (3 of 4 slots) plus the
-									// overflow menu (1 slot) pre-populated with checkForUpdates,
-									// annotations, lock, scrollToTop, scrollToBottom, and settings.
-									// Bottom bar: all five native actions inline (5 of 5 slots),
-									// overflow menu off.
+									// workInfo/tableOfContents/lock inline (3 of 4 slots) plus the
+									// overflow menu (1 slot) pre-populated with theme, find,
+									// checkForUpdates, annotations, ignore, readingStats,
+									// scrollBack, scrollToTop, scrollToBottom, and settings.
+									// Bottom bar: read, star, heart, and action inline (4 of 5 slots;
+									// nextUnread hidden by default), overflow menu off.
 									// Every other function/bar placement defaults off via
 									// AppDefaults.bool(for:)'s implicit-false fallback, so only
 									// the "on" cases need an explicit entry here.
 									Key.toolbarTopUseOverflowMenu: true,
-									Key.toolbarFnThemeTop: true,
+									Key.toolbarFnWorkInfoTop: true,
 									Key.toolbarFnTableOfContentsTop: true,
-									Key.toolbarFnFindTop: true,
+									Key.toolbarFnLockTop: true,
+									Key.toolbarFnThemeTopOverflow: true,
+									Key.toolbarFnFindTopOverflow: true,
 									Key.toolbarFnCheckForUpdatesTopOverflow: true,
 									Key.toolbarFnAnnotationsTopOverflow: true,
-									Key.toolbarFnLockTopOverflow: true,
+									Key.toolbarFnIgnoreTopOverflow: true,
+									Key.toolbarFnReadingStatsTopOverflow: true,
+									Key.toolbarFnScrollBackTopOverflow: true,
 									Key.toolbarFnScrollToTopTopOverflow: true,
 									Key.toolbarFnScrollToBottomTopOverflow: true,
 									Key.toolbarFnSettingsTopOverflow: true,
 									Key.toolbarFnReadBottom: true,
 									Key.toolbarFnStarBottom: true,
 									Key.toolbarFnHeartBottom: true,
-									Key.toolbarFnNextUnreadBottom: true,
 									Key.toolbarFnActionBottom: true,
 									// Display order, one array per bar, registered from the
 									// single defaultToolbarFunctionOrder(for:) source rather

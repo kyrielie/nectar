@@ -125,6 +125,12 @@ git config user.name "$EXPECTED_USER"
 git config user.email "$EXPECTED_EMAIL"
 log_ok "Git author config aligned to $EXPECTED_USER <$EXPECTED_EMAIL>."
 
+if [ "$DRY_RUN" -eq 0 ] && [ -n "$(git status --porcelain)" ]; then
+  log_err "Working tree has uncommitted changes. Commit or stash them before cutting a release."
+  git status --short >&2
+  exit 1
+fi
+
 # ------------------------------------------------------------------------------
 # 2. Pre-flight Tests & Linting
 # ------------------------------------------------------------------------------

@@ -569,7 +569,6 @@ public final class EPUB3Generator {
 		if !statsSpans.isEmpty {
 			tagsDL.append("<dt>Stats:</dt><dd>\(statsText)</dd>")
 		}
-		let statsHTML = statsSpans.isEmpty ? "" : "<div class=\"stats-block\">\(statsText)</div>"
 		let tagsHTML: String = {
 			if let extractedPrefaceHTML,
 			   let doc = try? SwiftSoup.parseBodyFragment(extractedPrefaceHTML),
@@ -581,6 +580,7 @@ public final class EPUB3Generator {
 			}
 			return tagsDL.isEmpty ? "" : "<dl class=\"tags tags-dl\">\n\(tagsDL.joined(separator: "\n"))\n</dl>"
 		}()
+		let statsHTML = (statsSpans.isEmpty || tagsHTML.contains("Stats:")) ? "" : "<div class=\"stats-block\">\(statsText)</div>"
 
 		let canonicalWorkMessageHTML: String = {
 			let workURL: URL? = {

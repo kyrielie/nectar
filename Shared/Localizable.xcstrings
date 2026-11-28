@@ -147,7 +147,13 @@
     "Account Error" : {
       "comment" : "Account Error"
     },
+    "Action" : {
+      "comment" : "Accent color preview: primary action label"
+    },
     "Actions" : {
+
+    },
+    "Active Rules" : {
 
     },
     "Activity Log" : {
@@ -188,6 +194,9 @@
     },
     "All %d works are already imported." : {
       "comment" : "Pasted AO3 link-list import: every pasted work was imported before"
+    },
+    "All currently hidden works will reappear in your library." : {
+
     },
     "All Highlights" : {
       "comment" : "Annotations list navigation title: everything\nAnnotations list toolbar: push the unscoped everything view\nAnnotations settings: link to unscoped list"
@@ -330,6 +339,21 @@
     "Best Match" : {
 
     },
+    "Blacklist \"%@\"" : {
+
+    },
+    "Blacklist \"%@\"?" : {
+
+    },
+    "Blacklist exact \"%@\"" : {
+
+    },
+    "Blacklisted" : {
+
+    },
+    "Blacklisted tags hide matching works from timelines, counts, search, notifications, and Spotlight without deleting them. Starred, loved, started, or annotated works remain visible." : {
+
+    },
     "Blend" : {
       "comment" : "Blend toolbar style"
     },
@@ -351,6 +375,9 @@
     },
     "Bottom" : {
       "comment" : "Toolbars screen: bottom bar tab"
+    },
+    "Bottom Bar" : {
+      "comment" : "Surface palette preview: bottom bar swatch caption"
     },
     "British-to-American Quotes" : {
       "comment" : "Text replacement settings: quote conversion toggle label"
@@ -379,6 +406,9 @@
     "Cancel" : {
       "comment" : "Cancel\nCancel adding a long AO3 URL\nCancel button\nCancel importing a single AO3 work"
     },
+    "Categories" : {
+
+    },
     "Check for Updates" : {
       "comment" : "AO3 preface refetch cadence picker label\nCommand\nToolbar function: check for updates"
     },
@@ -405,6 +435,12 @@
     },
     "Clean Up" : {
       "comment" : "Clean Up button"
+    },
+    "Clear All Rules" : {
+
+    },
+    "Clear all tag blacklist rules?" : {
+
     },
     "Clear Content" : {
       "comment" : "Clear Content button"
@@ -924,8 +960,14 @@
     "Here" : {
       "comment" : "Here"
     },
+    "Hidden Works" : {
+
+    },
     "Hide Creator's Style" : {
       "comment" : "Hide Creator's Style toggle"
+    },
+    "Hide Matching Works" : {
+
     },
     "Hide Notch in Full Screen" : {
 
@@ -1079,9 +1121,6 @@
     "Last Article" : {
       "comment" : "Last Article Date"
     },
-    "Last Fetched" : {
-
-    },
     "Last Opened" : {
       "comment" : "Last Opened pseudo-feed title"
     },
@@ -1102,6 +1141,9 @@
     },
     "Library Stats" : {
       "comment" : "Library Stats\nLibrary Stats screen title"
+    },
+    "Library Tags" : {
+
     },
     "Light" : {
       "comment" : "Light"
@@ -1212,6 +1254,9 @@
       "comment" : "Accessibility announcement"
     },
     "Marked missing on AO3" : {
+
+    },
+    "Matching works will be hidden from your library." : {
 
     },
     "Maximum combined lines for the work title and summary. Longer titles leave fewer lines for the summary." : {
@@ -1521,7 +1566,7 @@
       "comment" : "Badge color palette preview section header\nPreview section header\nSurface palette preview section header\nTimeline layout: preview section header\nToolbars preview header"
     },
     "Preview Dark Mode" : {
-      "comment" : "Preview dark mode toggle label"
+      "comment" : "Preview dark mode toggle label\nSurface palette preview dark mode toggle"
     },
     "Previous" : {
       "comment" : "Inline series navigation link"
@@ -1757,6 +1802,9 @@
     "Search: " : {
       "comment" : "Search smart feed title prefix"
     },
+    "Secondary" : {
+      "comment" : "Accent color preview: secondary accent label"
+    },
     "See first unread work" : {
       "comment" : "First Unread"
     },
@@ -1886,9 +1934,6 @@
     "Starts" : {
 
     },
-    "Stats & Reading State" : {
-
-    },
     "Status" : {
       "comment" : "AO3 sign-in status row label"
     },
@@ -1916,6 +1961,9 @@
     "Table of Contents" : {
       "comment" : "Table of Contents\nToolbar function: table of contents"
     },
+    "Tag & Metadata Blacklist" : {
+      "comment" : "Tag & Metadata Blacklist"
+    },
     "Tag Display" : {
       "comment" : "Timeline layout: tag display\nTimeline layout: tag display section header"
     },
@@ -1935,6 +1983,9 @@
 
     },
     "Tap a tag once to include it, twice to exclude it, and a third time to clear it." : {
+
+    },
+    "Tap a tag to blacklist or un-blacklist it." : {
 
     },
     "Text Color" : {
@@ -2018,6 +2069,16 @@
     },
     "This will discard all custom font, layout, and color overrides." : {
       "comment" : "Reset Theme Overrides message"
+    },
+    "This will hide %lld work%@ (%lld unread). Protected works remain visible." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "This will hide %1$lld work%2$@ (%3$lld unread). Protected works remain visible."
+          }
+        }
+      }
     },
     "This will restore the default buttons and order for this bar." : {
       "comment" : "Reset toolbar confirmation message"
@@ -2125,7 +2186,7 @@
       "comment" : "Unread label for accessibility"
     },
     "Unread" : {
-      "comment" : "Unread"
+      "comment" : "Accent color preview: unread indicator label\nUnread"
     },
     "Untitled" : {
       "comment" : "Article title\nFallback article title\nFeed name"
@@ -2137,9 +2198,6 @@
 
     },
     "Update Saved Search…" : {
-
-    },
-    "Updated" : {
 
     },
     "Updated %@" : {
