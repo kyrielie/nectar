@@ -20,6 +20,7 @@ struct TagBlocklistTests {
 		into db: ArticlesDatabase,
 		id: String,
 		title: String,
+		feedID: String = Self.feedID,
 		fandoms: [String] = ["Fandom A"],
 		additionalTags: [String] = ["Fluff"],
 		language: String = "English",
@@ -55,7 +56,7 @@ struct TagBlocklistTests {
 			ao3Language: language,
 			ao3WorkID: id
 		)
-		_ = await db.updateAsync(parsedItems: [item], feedID: Self.feedID, deleteOlder: false)
+		_ = await db.updateAsync(parsedItems: [item], feedID: feedID, deleteOlder: false)
 		let fetched = await db.fetchArticlesAsync(articleIDs: [id])
 		guard let article = fetched.first else {
 			return nil
@@ -206,10 +207,13 @@ struct TagBlocklistTests {
 			fandoms: ["Blocked Fandom"]
 		)
 
-		_ = await db.addTagIgnoreRuleAsync(kind: .fandom, value: "Blocked Fandom")
-
-		// Default (false): all matching works are hidden regardless of star/love/progress.
 		ArticlesDatabase.keepProtectedWorksVisible = false
+		_ = await db.addTagIgnoreRuleAsync(kind: .fandom, value: "Blocked Fandom")
+		let impactWithProtectionDisabled = await db.tagIgnoreImpactAsync(kind: .fandom, value: "Blocked Fandom")
+		#expect(impactWithProtectionDisabled.totalCount == 4)
+		#expect(impactWithProtectionDisabled.unreadCount == 4)
+
+		// Disabled: all matching works are hidden regardless of star/love/progress.
 		let hiddenAll = await db.fetchArticlesAsync(feedID: Self.feedID)
 		#expect(hiddenAll.isEmpty)
 		#expect(await db.hiddenArticleCountAsync() == 4)
@@ -218,6 +222,9 @@ struct TagBlocklistTests {
 
 		// Enabled (true): starred/loved/started works remain visible.
 		ArticlesDatabase.keepProtectedWorksVisible = true
+		let impactWithProtectionEnabled = await db.tagIgnoreImpactAsync(kind: .fandom, value: "Blocked Fandom")
+		#expect(impactWithProtectionEnabled.totalCount == 1)
+		#expect(impactWithProtectionEnabled.unreadCount == 1)
 		let visible = await db.fetchArticlesAsync(feedID: Self.feedID)
 		#expect(Set(visible.map(\.articleID)) == Set(["2001", "2002", "2003"]))
 		let hiddenCount = await db.hiddenArticleCountAsync()
@@ -258,6 +265,62 @@ struct TagBlocklistTests {
 		await db.clearAllTagAllowlistRulesAsync()
 		let visibleAfterClear = await db.fetchArticlesAsync(feedID: Self.feedID)
 		#expect(visibleAfterClear.isEmpty)
+	}
+
+	@Test func ignoredFandomHidesEveryMatchingCrossoverWithoutAnAllowlist() async {
+		let db = TestFixtures.makeDatabase()
+		_ = await insertSampleArticle(
+			into: db,
+			id: "4001",
+			title: "Crossover One",
+			fandoms: ["Blocked Fandom", "Other Fandom One"]
+		)
+		_ = await insertSampleArticle(
+			into: db,
+			id: "4002",
+			title: "Crossover Two",
+			fandoms: ["Other Fandom Two", "Blocked Fandom"]
+		)
+
+		let impact = await db.tagIgnoreImpactAsync(kind: .fandom, value: "Blocked Fandom")
+		#expect(impact.totalCount == 2)
+
+		_ = await db.addTagIgnoreRuleAsync(kind: .fandom, value: "Blocked Fandom")
+		#expect(await db.hiddenArticleCountAsync() == 2)
+		#expect(await db.fetchArticlesAsync(feedID: Self.feedID).isEmpty)
+	}
+
+	@Test func fandomImpactAndRuleRepairStaleNormalizedTagIndex() async {
+		let previous = ArticlesDatabase.keepProtectedWorksVisible
+		defer { ArticlesDatabase.keepProtectedWorksVisible = previous }
+		ArticlesDatabase.keepProtectedWorksVisible = false
+
+		let db = TestFixtures.makeDatabase()
+		let rssFeedID = "https://archiveofourown.org/users/test/works.rss"
+		_ = await insertSampleArticle(into: db, id: "4101", title: "RSS Work", feedID: rssFeedID, fandoms: ["Blocked Fandom"])
+		db.queue.runInDatabaseSync { database in
+			database.executeUpdate(
+				"UPDATE tags SET normalizedName = '' WHERE category = 'fandom' AND name = 'Blocked Fandom';",
+				withArgumentsIn: []
+			)
+		}
+
+		let suggestion = await db.fetchTagSuggestionsAsync(
+			category: .fandom,
+			prefix: "Blocked Fandom",
+			limit: 10,
+			feedIDs: [rssFeedID],
+			includeHidden: true
+		)
+		#expect(suggestion.first?.articleCount == 1)
+
+		let impact = await db.tagIgnoreImpactAsync(kind: .fandom, value: "Blocked Fandom")
+		#expect(impact.totalCount == 1)
+		#expect(impact.unreadCount == 1)
+
+		_ = await db.addTagIgnoreRuleAsync(kind: .fandom, value: "Blocked Fandom")
+		#expect(await db.hiddenArticleCountAsync() == 1)
+		#expect(await db.fetchArticlesAsync(feedID: rssFeedID).isEmpty)
 	}
 
 	@Test func workIgnoreRuleHidesMatchingBookKeyAndRespectsProtectedWorks() async {

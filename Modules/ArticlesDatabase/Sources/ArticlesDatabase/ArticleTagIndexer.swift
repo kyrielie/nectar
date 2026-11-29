@@ -133,6 +133,13 @@ enum ArticleTagIndexer {
 				"INSERT OR IGNORE INTO tags (name, normalizedName, category) VALUES (?, ?, ?);",
 				withArgumentsIn: [name, normalizedName, category.rawValue]
 			)
+			// `INSERT OR IGNORE` preserves an existing row as-is. Repair its
+			// cached normalization too, so reindexing corrects stale rows instead
+			// of carrying them forward indefinitely.
+			database.executeUpdate(
+				"UPDATE tags SET normalizedName = ? WHERE name = ? AND category = ? AND normalizedName != ?;",
+				withArgumentsIn: [normalizedName, name, category.rawValue, normalizedName]
+			)
 			guard let resultSet = database.executeQuery(
 				"SELECT tagID FROM tags WHERE name = ? AND category = ? LIMIT 1;",
 				withArgumentsIn: [name, category.rawValue]
@@ -151,7 +158,7 @@ enum ArticleTagIndexer {
 	}
 
 	nonisolated static func backfillNormalizedNames(in database: FMDatabase) {
-		guard let resultSet = database.executeQuery("SELECT tagID, name FROM tags;", withArgumentsIn: []) else {
+		guard let resultSet = database.executeQuery("SELECT tagID, name, normalizedName FROM tags;", withArgumentsIn: []) else {
 			return
 		}
 		var updates = [(tagID: Int64, normalizedName: String)]()
@@ -160,7 +167,11 @@ enum ArticleTagIndexer {
 			guard let name = resultSet.string(forColumnIndex: 1) else {
 				continue
 			}
-			updates.append((tagID: tagID, normalizedName: TagNormalizer.normalize(name)))
+			let normalizedName = TagNormalizer.normalize(name)
+			guard resultSet.string(forColumnIndex: 2) != normalizedName else {
+				continue
+			}
+			updates.append((tagID: tagID, normalizedName: normalizedName))
 		}
 		resultSet.close()
 

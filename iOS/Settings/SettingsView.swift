@@ -27,6 +27,7 @@ enum SettingsDestination: Hashable {
 	case colorPalette
 	case accentColor
 	case errorLog
+	case currentActivity
 	case activityLog
 	case accountStats
 	case dinosaurs
@@ -744,6 +745,13 @@ struct SettingsView: View {
 					SettingsIconBadge(systemImage: "clock.arrow.circlepath", color: .orange)
 				}
 			}
+			NavigationLink(value: SettingsDestination.currentActivity) {
+				Label {
+					Text("Current Activity", comment: "Current Activity")
+				} icon: {
+					SettingsIconBadge(systemImage: "arrow.triangle.2.circlepath", color: .blue)
+				}
+			}
 			NavigationLink(value: SettingsDestination.accountStats) {
 				Label {
 					Text("Library Stats", comment: "Library Stats")
@@ -881,6 +889,8 @@ struct SettingsView: View {
 			AccentColorSettingsView()
 		case .errorLog:
 			ErrorLogView()
+		case .currentActivity:
+			CurrentActivityView()
 		case .activityLog:
 			ActivityLogView()
 		case .accountStats:

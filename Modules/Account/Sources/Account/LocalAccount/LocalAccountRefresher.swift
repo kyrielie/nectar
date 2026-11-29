@@ -219,7 +219,7 @@ import os
 			}
 			if url.pathExtension.lowercased() == "sqlite" {
 				sqliteFeeds.insert(feed)
-			} else if AO3Link.isListingFeed(url) {
+			} else if AO3Link.isListingFeed(url) && !AO3Link.isNativeRSSOrAtomFeed(url) {
 				ao3SearchResultFeeds.insert(feed)
 			} else {
 				downloadFeeds.insert(feed)
@@ -937,19 +937,9 @@ extension LocalAccountRefresher {
 	/// to every feed host: refreshing on demand (pull-to-refresh, or right
 	/// after a re-scan on the Mac) must always go through for those feeds.
 	///
-	/// That reasoning does NOT extend to every feed Nectar fetches, though:
-	/// Nectar also subscribes directly to AO3's own tag/user RSS/Atom feeds
-	/// (see AO3IgnoreList/AO3SummaryExtractor), which *is* a public site
-	/// this app should be polite to. AO3 listing pages (search/tag
-	/// results, author works, bookmarks, marked-for-later, subscriptions,
-	/// collections, series) get an explicit, narrower throttle below
-	/// (feedShouldBeSkippedForAO3SearchResultsReasons); ordinary AO3
-	/// tag/user Atom/RSS feed URLs are NOT covered by that check today and
-	/// have no proactive throttle here at all, relying only on
-	/// Downloader's reactive per-host 429/Cloudflare-challenge handling.
-	/// That gap is tracked, not yet resolved either way -- don't assume it
-	/// needs fixing; it may be fine as-is given how aggressively AO3 already
-	/// rate-limits.
+	/// AO3's public tag/user RSS and Atom feeds receive a 15-minute
+	/// per-feed courtesy interval below. Ordinary Ambrosia feeds remain
+	/// immediately refreshable.
 	private static func feedShouldBeSkipped(_ feed: Feed, _ redditURLToRefresh: String?) -> (Bool, String?) {
 		let (skipForDisallowedHost, disallowedHostReason) = feedShouldBeSkippedForDisallowedHostReasons(feed)
 		if skipForDisallowedHost {
@@ -958,6 +948,10 @@ extension LocalAccountRefresher {
 		let (skipForAO3Search, ao3SearchReason) = feedShouldBeSkippedForAO3SearchResultsReasons(feed)
 		if skipForAO3Search {
 			return (true, ao3SearchReason)
+		}
+		let (skipForAO3NativeFeed, ao3NativeFeedReason) = feedShouldBeSkippedForAO3NativeFeedReasons(feed)
+		if skipForAO3NativeFeed {
+			return (true, ao3NativeFeedReason)
 		}
 		let (skipForReddit, redditReason) = feedShouldBeSkippedForRedditReasons(feed, redditURLToRefresh)
 		if skipForReddit {
@@ -978,13 +972,30 @@ extension LocalAccountRefresher {
 	/// explicit "load more" / future "check for new results" paths
 	/// (AO3SearchResultsPaginator) touch it after that.
 	private static func feedShouldBeSkippedForAO3SearchResultsReasons(_ feed: Feed) -> (Bool, String?) {
-		guard let url = url(for: feed), AO3Link.isListingFeed(url) else {
+		guard let url = url(for: feed), AO3Link.isListingFeed(url), !AO3Link.isNativeRSSOrAtomFeed(url) else {
 			return (false, nil)
 		}
 		guard feed.lastCheckDate != nil else {
 			return (false, nil) // first fetch (add-time) always goes through
 		}
 		return (true, "Skipped — AO3 listing pages only refresh when added, checked manually, or paginated")
+	}
+
+	static let minimumAO3NativeFeedRefreshInterval: TimeInterval = 15 * 60
+
+	static func shouldThrottleAO3NativeFeed(lastCheckDate: Date?, now: Date) -> Bool {
+		guard let lastCheckDate else {
+			return false
+		}
+		return now.timeIntervalSince(lastCheckDate) < minimumAO3NativeFeedRefreshInterval
+	}
+
+	private static func feedShouldBeSkippedForAO3NativeFeedReasons(_ feed: Feed) -> (Bool, String?) {
+		guard let url = url(for: feed), AO3Link.isNativeRSSOrAtomFeed(url),
+			  shouldThrottleAO3NativeFeed(lastCheckDate: feed.lastCheckDate, now: Date()) else {
+			return (false, nil)
+		}
+		return (true, "Skipped — AO3 RSS/Atom feeds are checked no more than once every 15 minutes")
 	}
 
 	/// Reddit rate-limits to one feed per minute, so we

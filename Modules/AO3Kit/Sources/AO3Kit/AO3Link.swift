@@ -367,6 +367,26 @@ public enum AO3Link {
 		return false
 	}
 
+	/// Whether `url` is an AO3-native RSS/Atom endpoint rather than an HTML
+	/// listing page. AO3 exposes `.atom`/`.rss` paths and `format=atom` /
+	/// `format=rss` query forms. A format query takes precedence over the
+	/// listing shape for paths such as `/users/name/works`.
+	public static func isNativeRSSOrAtomFeed(_ url: URL) -> Bool {
+		guard isAO3Host(url) else {
+			return false
+		}
+		let components = URLComponents(url: url, resolvingAgainstBaseURL: false)
+		if let queryItems = components?.queryItems,
+		   queryItems.contains(where: { item in
+			   item.name.caseInsensitiveCompare("format") == .orderedSame
+				   && ["atom", "rss"].contains(item.value?.lowercased() ?? "")
+		   }) {
+			return true
+		}
+		let path = url.path.lowercased()
+		return path.hasSuffix(".atom") || path.hasSuffix(".rss")
+	}
+
 	/// Whether `url` is one of the two AO3 listing shapes that are
 	/// always-yours and always-private -- subscriptions and
 	/// marked-for-later -- and therefore must go through

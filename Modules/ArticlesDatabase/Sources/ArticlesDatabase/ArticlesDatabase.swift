@@ -146,6 +146,7 @@ public struct ArticleAttentionInfo: Sendable {
 
 			let existingVersion = database.userVersion()
 			guard existingVersion < Self.currentSchemaVersion else {
+				ArticleTagIndexer.backfillNormalizedNames(in: database)
 				return
 			}
 

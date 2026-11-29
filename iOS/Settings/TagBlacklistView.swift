@@ -96,7 +96,7 @@ struct TagBlocklistView: View {
 			.buttonStyle(.plain)
 			.disabled(onShowHiddenWorks == nil)
 
-			Toggle("Keep Starred, Loved, Started, or Annotated Works Visible", isOn: $keepProtectedWorksVisible)
+			Toggle("Keep Works You’ve Interacted with Visible", isOn: $keepProtectedWorksVisible)
 				.onChange(of: keepProtectedWorksVisible) { newValue in
 					Account.keepProtectedWorksVisible = newValue
 					Task {

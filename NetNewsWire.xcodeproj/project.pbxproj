@@ -280,7 +280,6 @@
 		C245D9BE0FCBA12370312CB6 /* ArticleSearchBar.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5EC887B424297E7132E79D2A /* ArticleSearchBar.swift */; };
 		C25846BDD0CC2AF624ABCD13 /* TextReplacementSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 488CA5348389CBB2A86CBBBE /* TextReplacementSettingsView.swift */; };
 		C2609CCA09E83B59A7AF7474 /* ArticlesDatabase in Frameworks */ = {isa = PBXBuildFile; productRef = B130AC2C141FD8061289E7AD /* ArticlesDatabase */; };
-		C28F0918560B4F3F1C44931A /* RefreshProgressView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 34FA897BFD9355F3E5A1997C /* RefreshProgressView.swift */; };
 		C2CCEB0ED5A5DD7A26697144 /* ToolbarsSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D22398ADB570CD8AD0C2DEDD /* ToolbarsSettingsView.swift */; };
 		C2E08BDB0AACA98EC5F9B10A /* WebViewConfiguration.swift in Sources */ = {isa = PBXBuildFile; fileRef = D31FBDC8619C257400DD4395 /* WebViewConfiguration.swift */; };
 		C3388B70A405402A635D0503 /* ArticleSpecifier.swift in Sources */ = {isa = PBXBuildFile; fileRef = FE0E55EECD7D9E39899A599B /* ArticleSpecifier.swift */; };
@@ -497,7 +496,6 @@
 		344041F3CCFC892F35436407 /* SidebarKeyboardShortcuts.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = SidebarKeyboardShortcuts.plist; sourceTree = "<group>"; };
 		3472ABAEE5785D58F471F949 /* ImageScrollView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ImageScrollView.swift; sourceTree = "<group>"; };
 		348AFE324D0D8A687F842FCA /* ArticleThemeColorProbeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ArticleThemeColorProbeTests.swift; sourceTree = "<group>"; };
-		34FA897BFD9355F3E5A1997C /* RefreshProgressView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RefreshProgressView.swift; sourceTree = "<group>"; };
 		36C406D91636D9505DA384F3 /* TimelineCustomizerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TimelineCustomizerView.swift; sourceTree = "<group>"; };
 		36DEAEE0BE816E70A138FC68 /* MainFeedCollectionViewCell.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MainFeedCollectionViewCell.swift; sourceTree = "<group>"; };
 		3709870629029D80A92F0623 /* ReadingStatsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReadingStatsView.swift; sourceTree = "<group>"; };
@@ -1284,7 +1282,6 @@
 				57F67ECAE0E6C59B171389C1 /* MainFeedCollectionViewController.swift */,
 				340E099F7150CB50B8FBC5C9 /* MainFeedCollectionViewController+Drag.swift */,
 				F192DF3541B29A2E517BF93D /* MainFeedCollectionViewController+Drop.swift */,
-				34FA897BFD9355F3E5A1997C /* RefreshProgressView.swift */,
 				FE38BE633B69AC386763B95A /* Collection View Cells */,
 			);
 			path = MainFeed;
@@ -1933,7 +1930,6 @@
 				CB74E8AEFD185B65AADC0DFE /* ReadingTimeTracker.swift in Sources */,
 				D73651F746A06F4DF36BED78 /* ReadingYearlyMonthChartView.swift in Sources */,
 				721289F963327CEE3BD64546 /* RefreshInterval.swift in Sources */,
-				C28F0918560B4F3F1C44931A /* RefreshProgressView.swift in Sources */,
 				9E1F05E5E01E2553E361E19D /* RootSplitViewController.swift in Sources */,
 				BA14531CF0B4CBD917A91DDC /* SFSafariViewController+Extras.m in Sources */,
 				7554D1E325C7355339521082 /* SavedSearchStore.swift in Sources */,

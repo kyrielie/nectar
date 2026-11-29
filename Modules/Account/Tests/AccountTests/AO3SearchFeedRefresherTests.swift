@@ -17,6 +17,15 @@ import AO3Kit
 @MainActor
 final class AO3SearchFeedRefresherTests: XCTestCase {
 
+	func testAO3NativeFeedCourtesyIntervalIs15Minutes() {
+		let now = Date()
+		let interval = LocalAccountRefresher.minimumAO3NativeFeedRefreshInterval
+		XCTAssertEqual(interval, 15 * 60)
+		XCTAssertFalse(LocalAccountRefresher.shouldThrottleAO3NativeFeed(lastCheckDate: nil, now: now))
+		XCTAssertTrue(LocalAccountRefresher.shouldThrottleAO3NativeFeed(lastCheckDate: now.addingTimeInterval(-interval + 1), now: now))
+		XCTAssertFalse(LocalAccountRefresher.shouldThrottleAO3NativeFeed(lastCheckDate: now.addingTimeInterval(-interval), now: now))
+	}
+
 	private final class FakeFeed: AO3SearchFeedPageTracking {
 		let feedID = "refresher-feed"
 		let url = "https://archiveofourown.org/works?work_search%5Bquery%5D=refresher"

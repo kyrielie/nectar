@@ -176,6 +176,15 @@ enum SettingsSearchIndex {
 			destination: .activityLog
 		),
 		SettingsSearchItem(
+			id: "troubleshooting-current-activity",
+			title: NSLocalizedString("Current Activity", comment: "Current Activity"),
+			breadcrumb: ["Troubleshooting"],
+			keywords: ["in progress", "refresh", "downloads", "network"],
+			systemImage: "arrow.triangle.2.circlepath",
+			badgeColor: .blue,
+			destination: .currentActivity
+		),
+		SettingsSearchItem(
 			id: "troubleshooting-stats",
 			title: NSLocalizedString("Library Stats", comment: "Library Stats"),
 			breadcrumb: ["Troubleshooting"],

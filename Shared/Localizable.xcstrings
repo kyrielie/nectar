@@ -1100,6 +1100,9 @@
     "Keep Archived Version" : {
       "comment" : "Command"
     },
+    "Keep Works You’ve Interacted with Visible" : {
+
+    },
     "Keep highlight on the corrected text" : {
       "comment" : "Annotation editor: keep-highlight-after-edit checkbox"
     },

@@ -70,9 +70,13 @@ Export, `.troubleshooting`, `.help`) plus `.searchable` (backed by
 - **`.appearance`** (`AppearanceRow`): color palette (pushes
   `ColorPaletteSettingsView` — see `app-chrome-palette.md`), accent
   color (pushes `AccentColorSettingsView`).
-- **`.troubleshooting`** (`TroubleshootingRow`): error log, activity log,
+- **`.troubleshooting`** (`TroubleshootingRow`): error log, current activity,
+  activity log,
   account stats, "dinosaurs" (easter egg / debug row — not investigated
   further here), manage storage.
+  **Current Activity** shows in-progress requests and briefly lingers completed
+  items; **Activity Log** is the separate history view. Current Activity is
+  available from Settings rather than a refresh-progress toolbar indicator.
 - **`.help`** (`HelpRow`): About, Guide. Guide is presented
   `.overFullScreen` (not pushed, unlike every other row here) so the
   real Settings screen stays visible-but-inert behind
@@ -478,8 +482,8 @@ wiring.
 
 `TagBlocklistView` (`iOS/Settings/TagBlacklistView.swift`) is a SwiftUI `List`
 pushed from the **Tag Blocklist** row inside the `.articles` (Reader) section.
-It is backed by `TagIgnoreEvaluator` and `ArticlesDatabase`'s `ignoreRules`,
-`hiddenArticles`, and `allowlistRules` tables.
+It is backed by the local account's `TagIgnoreEvaluator` and
+`ArticlesDatabase` `ignoreRules`, `hiddenArticles`, and `allowlistRules` tables.
 
 ### Summary section
 
@@ -489,13 +493,14 @@ It is backed by `TagIgnoreEvaluator` and `ArticlesDatabase`'s `ignoreRules`,
   `SceneCoordinator.showHiddenWorksTimeline()`. The feed lists every article
   currently in `hiddenArticles`, so users can inspect what the blocklist is
   hiding.
-- **Keep Starred, Loved, Started, or Annotated Works Visible** — a `Toggle`
+- **Keep Works You’ve Interacted with Visible** — a `Toggle`
   backed by `Account.keepProtectedWorksVisible` (stored in `UserDefaults`
   under `tagBlacklistKeepProtectedWorksVisible`, propagated via
   `.TagIgnoreRulesDidChange`). When `true`, works with any of
   those four protection conditions are excluded from `hiddenArticles`
   regardless of matching ignore rules. When `false` (default), all matching
-  works are hidden without exception.
+  works are hidden without exception. The confirmation impact count follows
+  this setting, so protected matches are omitted when the toggle is enabled.
 - **Clear All** — clears both ignore rules and all Crossover Allowlist rules,
   then rebuilds the `hiddenArticles` table.
 

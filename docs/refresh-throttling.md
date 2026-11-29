@@ -54,15 +54,16 @@ with the comment "Nectar only ever refreshes feeds from the user's own
 local Ambrosia server... never a public site the app needs to be polite
 to."
 
-**Policy question, not a known defect:** AO3 tag/user RSS/Atom feeds (see
-`ao3-direct-feed-ingestion.md`) are public feed URLs, not AO3 HTML listing
-pages. They are not matched by `AO3Link.isListingFeed`; they refresh on
-scheduled/background/account refresh passes like other ordinary subscriptions.
-These requests download only feed metadata and are handled by
-`DownloadSession`, which limits connections to one per host per session and
-reacts to 429 responses. They do not use `AO3Pacer` or
-`AO3RequestCoordinator`. Whether to add a courtesy interval is an open policy
-question; no pacing change is currently approved or implied by this note.
+**AO3 RSS/Atom feeds** (`AO3Link.isNativeRSSOrAtomFeed`) are public feed URLs,
+not AO3 HTML listing pages. Each feed gets a **15-minute minimum interval**
+between attempts, including user-triggered refreshes. A first fetch has no
+`lastCheckDate` and always proceeds. Connection-level and cancellation errors
+do not advance `lastCheckDate`, so a transient offline attempt does not impose
+the cooldown. HTTP responses, including 429, do advance it; Downloader's
+per-host Retry-After cooldown remains an additional guard. These requests
+download feed metadata only and still run through `DownloadSession`. The
+`format=rss`/`format=atom` query form takes precedence over the HTML listing
+path classifier for routes such as `/users/<name>/works`.
 
 Do not conflate these with AO3 HTML listing feeds: those are skipped during
 routine refresh after add-time and are fetched by explicit pagination or

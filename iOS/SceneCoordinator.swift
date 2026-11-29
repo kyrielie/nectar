@@ -1725,15 +1725,6 @@ struct SidebarItemNode: Hashable, Sendable {
 		rootSplitViewController.present(settingsController, animated: true)
 	}
 
-	func showCurrentActivity() {
-		let hostingController = UIHostingController(rootView: NavigationStack { CurrentActivityView() })
-		if let sheet = hostingController.sheetPresentationController {
-			sheet.detents = [.medium(), .large()]
-			sheet.prefersGrabberVisible = true
-		}
-		rootSplitViewController.present(hostingController, animated: true)
-	}
-
 	func showReadingStats() {
 		let hostingController = UIHostingController(rootView: NavigationStack { ReadingStatsView() })
 		if let sheet = hostingController.sheetPresentationController {
@@ -1992,7 +1983,6 @@ extension SceneCoordinator: UISplitViewControllerDelegate {
 
 	func splitViewController(_ svc: UISplitViewController, willChangeTo displayMode: UISplitViewController.DisplayMode) {
 		AppDefaults.shared.splitViewPreferredDisplayMode = displayMode.rawValue
-		mainTimelineViewController?.updateToolbarProgressView(for: displayMode)
 	}
 
 }

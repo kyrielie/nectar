@@ -40,12 +40,6 @@ final class MainTimelineModernViewController: UIViewController, UndoableCommandR
 		action: #selector(editLibrarySearchFilters(_:))
 	)
 	private lazy var nextUnreadButton = UIBarButtonItem(image: Assets.Images.nextUnread, style: .plain, target: self, action: #selector(nextUnread(_:)))
-	// Nonzero starting frame, not .zero -- see MainFeedCollectionViewController's
-	// refreshProgressView for why: as a UIBarButtonItem customView, .zero
-	// causes a spurious first-layout-pass constraint conflict.
-	private let refreshProgressView = RefreshProgressView(frame: CGRect(x: 0, y: 0, width: 1, height: 1))
-	private lazy var refreshBarItem = UIBarButtonItem(customView: refreshProgressView)
-	private var isToolbarProgressViewShowing = false
 	private var dataSource: UICollectionViewDiffableDataSource<Int, Article>?
 	var didPushArticleViewController = false
 
@@ -107,21 +101,6 @@ final class MainTimelineModernViewController: UIViewController, UndoableCommandR
 	private var isTimelineUnreadAvailable: Bool {
 		assert(coordinator != nil)
 		return coordinator?.isTimelineUnreadAvailable ?? false
-	}
-
-	private var isRootSplitCollapsed: Bool {
-		assert(coordinator != nil)
-		return coordinator?.isRootSplitCollapsed ?? false
-	}
-
-	private func isSidebarHidden(for displayMode: UISplitViewController.DisplayMode? = nil) -> Bool {
-		if isRootSplitCollapsed {
-			return true
-		}
-		let mode = displayMode ?? splitViewController?.displayMode ?? .automatic
-		// Sidebar is hidden only in these specific modes
-		let sidebarHidden = mode == .secondaryOnly || mode == .oneBesideSecondary || mode == .oneOverSecondary
-		return sidebarHidden
 	}
 
 	private var articles: ArticleArray? {
@@ -260,11 +239,6 @@ final class MainTimelineModernViewController: UIViewController, UndoableCommandR
         // Do any additional setup after loading the view.
     }
 
-	override func viewDidLayoutSubviews() {
-		super.viewDidLayoutSubviews()
-		updateToolbarProgressView()
-	}
-
 	override func viewWillAppear(_ animated: Bool) {
 		Self.logger.debug("MainTimelineModernViewController: viewWillAppear")
 
@@ -278,7 +252,6 @@ final class MainTimelineModernViewController: UIViewController, UndoableCommandR
 
 		updateNavigationBarTitle(coordinator?.timelineFeed?.nameForDisplay ?? "")
 		coordinator?.updateNavigationBarSubtitles(nil)
-		updateToolbarProgressView()
 	}
 
 	override func viewDidAppear(_ animated: Bool) {
@@ -805,20 +778,6 @@ extension MainTimelineModernViewController: UICollectionViewDelegate {
 
 }
 
-// MARK: - Toolbar Progress View
-
-extension MainTimelineModernViewController {
-
-	func updateToolbarProgressView(for displayMode: UISplitViewController.DisplayMode? = nil) {
-		if #available(iOS 26, *) {
-			return
-		}
-
-		isToolbarProgressViewShowing = isSidebarHidden(for: displayMode)
-		rebuildToolbarItems()
-	}
-}
-
 // MARK: Private API
 private extension MainTimelineModernViewController {
 
@@ -1115,7 +1074,6 @@ private extension MainTimelineModernViewController {
 				}
 			}
 		}
-		updateToolbarProgressView()
 	}
 
 	func resetUI(resetScroll: Bool) {
@@ -1173,11 +1131,6 @@ private extension MainTimelineModernViewController {
 
 		var items = [UIBarButtonItem]()
 		items.append(markAllAsReadButton)
-
-		if isToolbarProgressViewShowing {
-			items.append(.flexibleSpace())
-			items.append(refreshBarItem)
-		}
 
 		items.append(.flexibleSpace())
 		items.append(nextUnreadButton)

@@ -51,9 +51,10 @@ jobs, so there are two lists.
 
 ## Listing classifiers
 
-`isListingFeed(_:)` (which URL shapes are subscribable/pageable AO3 listings)
-and `isAlwaysAuthenticatedListing(_:)` (subscriptions and marked-for-later).
-The second checks the host itself. Shape rules are documented on the
+`isListingFeed(_:)` (which URL shapes are subscribable/pageable AO3 listings),
+`isNativeRSSOrAtomFeed(_:)` (native `.atom`/`.rss` paths and `format=rss|atom`
+query endpoints, excluding listing pages), and `isAlwaysAuthenticatedListing(_:)`
+(subscriptions and marked-for-later). Shape rules are documented on the
 functions.
 
 ## Adoption status

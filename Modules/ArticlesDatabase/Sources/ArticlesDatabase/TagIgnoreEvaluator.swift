@@ -142,6 +142,15 @@ enum TagIgnoreEvaluator {
 		if let existing = fetchIgnoreRule(kind: kind, normalizedValue: normalized, in: database) {
 			return existing
 		}
+		if kind != .work {
+			// Repair the selected tag's cached normalized value before indexing
+			// this rule. The picker counts by the displayed tag name, so a stale
+			// normalizedName must not make the rule miss that row.
+			database.executeUpdate(
+				"UPDATE tags SET normalizedName = ? WHERE category = ? AND name = ?;",
+				withArgumentsIn: [normalized, kind.rawValue, trimmed]
+			)
+		}
 
 		let ruleID = UUID().uuidString
 		let createdAt = Date()
@@ -282,10 +291,10 @@ enum TagIgnoreEvaluator {
 			INNER JOIN tags t ON t.tagID = at.tagID
 			INNER JOIN articles ON articles.articleID = at.articleID
 			INNER JOIN statuses ON statuses.articleID = articles.articleID
-			WHERE t.category = ? AND t.normalizedName = ?
+			WHERE t.category = ? AND (t.normalizedName = ? OR t.name = ?)
 			  AND \(effectiveUnprotectedPredicateSQL);
 			"""
-			arguments = [kind.rawValue, normalized]
+			arguments = [kind.rawValue, normalized, value.trimmingCharacters(in: .whitespacesAndNewlines)]
 		}
 		guard let resultSet = database.executeQuery(sql, withArgumentsIn: arguments) else {
 			return TagIgnoreImpact(totalCount: 0, unreadCount: 0)

@@ -65,9 +65,6 @@ final class MainFeedCollectionViewController: UICollectionViewController, Undoab
 	// first pass resolves its real (label-driven) width. Starting from
 	// .zero makes that bridged constraint conflict with the bar's own
 	// leading/trailing pins on that first pass.
-	private let refreshProgressView = RefreshProgressView(frame: CGRect(x: 0, y: 0, width: 1, height: 1))
-	private var currentActivityButton: UIBarButtonItem?
-
 	var undoableCommands = [UndoableCommand]()
 	weak var coordinator: SceneCoordinator!
 
@@ -76,7 +73,6 @@ final class MainFeedCollectionViewController: UICollectionViewController, Undoab
 	/// The value is set to `true` in `viewWillAppear(_:)` if a feed is selected, and reset to `false` in
 	/// `viewDidAppear(_:)` after a delay to allow the deselection animation to complete.
 	private var isAnimating: Bool = false
-	private var isToolbarConfigured: Bool = false
 
 	// Serialized snapshot updates -- see enqueueSidebarUpdate below.
 	private var isApplyingSnapshot = false
@@ -95,7 +91,6 @@ final class MainFeedCollectionViewController: UICollectionViewController, Undoab
 		navigationItem.backButtonDisplayMode = .minimal
 		registerForNotifications()
 		configureSearchButton()
-		configureCurrentActivityButton()
 		configureCollectionView()
 		configureDiffableDataSource()
 		collectionView.dragDelegate = self
@@ -119,43 +114,9 @@ final class MainFeedCollectionViewController: UICollectionViewController, Undoab
 		coordinator.presentLibrarySearch()
 	}
 
-	private var isLiquidGlassEnabled: Bool {
-		if #available(iOS 26, *) {
-			let requiresCompatibility = Bundle.main.object(forInfoDictionaryKey: "UIDesignRequiresCompatibility") as? Bool ?? false
-			return !requiresCompatibility
-		}
-		return false
-	}
-
-	func configureCurrentActivityButton() {
-		// Stable handle on the gear button for NectarUITests (the sidebar has no
-		// other accessibility identifiers; see docs/ui-test-demo-data.md).
-		toolbarItems?.first { $0.action == #selector(settings(_:)) }?.accessibilityIdentifier = "settingsButton"
-		if isLiquidGlassEnabled {
-			return
-		} else {
-			// Tap progress view in the toolbar to open Current Activity.
-			refreshProgressView.isUserInteractionEnabled = true
-			refreshProgressView.accessibilityTraits = .button
-			refreshProgressView.accessibilityHint = NSLocalizedString("Shows current activity", comment: "Current Activity accessibility hint")
-			let tapGestureRecognizer = UITapGestureRecognizer(target: self, action: #selector(showCurrentActivity(_:)))
-			refreshProgressView.addGestureRecognizer(tapGestureRecognizer)
-		}
-	}
-
-	@objc func activityDidChange(_ note: Notification) {
-		updateCurrentActivityButtonState()
-	}
-
-	func updateCurrentActivityButtonState() {
-		let hasCurrentActivity = !ActivityLog.shared.runningActivities.isEmpty || !ActivityLog.shared.pendingActivities.isEmpty
-		currentActivityButton?.tintColor = hasCurrentActivity ? Assets.Colors.primaryAccent : .label
-	}
-
 	override func viewWillAppear(_ animated: Bool) {
 		Self.logger.debug("MainFeedCollectionViewController: viewWillAppear")
 		navigationController?.isToolbarHidden = false
-		configureToolbarWithProgressView()
 		updateUI()
 		super.viewWillAppear(animated)
 
@@ -583,10 +544,6 @@ final class MainFeedCollectionViewController: UICollectionViewController, Undoab
 		coordinator.showSettings()
 	}
 
-	@objc func showCurrentActivity(_ sender: Any?) {
-		coordinator.showCurrentActivity()
-	}
-
     // MARK: UICollectionViewDelegate
 
 	override func collectionView(_ collectionView: UICollectionView, didSelectItemAt indexPath: IndexPath) {
@@ -889,32 +846,6 @@ final class MainFeedCollectionViewController: UICollectionViewController, Undoab
 
 	// MARK: - Private
 
-	func configureToolbarWithProgressView() {
-		if isLiquidGlassEnabled {
-			return
-		}
-
-		guard !isToolbarConfigured else {
-			return
-		}
-
-		// Expect three items: left button, flex space, right button.
-		let expectedItemCount = 3
-		guard var items = toolbarItems, items.count == expectedItemCount else {
-			return
-		}
-
-		// Replace the middle flex space with: flex, progress, flex
-		// to center the progress view between the two buttons.
-		let middleIndex = 1
-		isToolbarConfigured = true
-		let refreshBarItem = UIBarButtonItem(customView: refreshProgressView)
-		items[middleIndex] = UIBarButtonItem.flexibleSpace()
-		items.insert(refreshBarItem, at: middleIndex + 1)
-		items.insert(UIBarButtonItem.flexibleSpace(), at: middleIndex + 2)
-		toolbarItems = items
-	}
-
 	/// Configure feed cell.
 	func configure(_ cell: MainFeedCollectionViewCell, sidebarItemNode: SidebarItemNode) {
 		let node = sidebarItemNode.node
@@ -1009,12 +940,8 @@ final class MainFeedCollectionViewController: UICollectionViewController, Undoab
 	@objc func accentColorDidChange(_ note: Notification) {
 		IconImageCache.shared.emptyCache()
 		reloadAllVisibleCells()
-		// filterButton/currentActivityButton set .tintColor explicitly from
-		// Assets.Colors.primaryAccent only when their own state changes
-		// (filter toggled, activity started/stopped) -- neither was previously
-		// re-tinted here, so a stale tint could persist until the next state
-		// change happened to touch it.
-		updateCurrentActivityButtonState()
+		// The filter button sets its tint from Assets.Colors.primaryAccent
+		// when its active state changes; refresh it along with the sidebar.
 		updateUI()
 	}
 

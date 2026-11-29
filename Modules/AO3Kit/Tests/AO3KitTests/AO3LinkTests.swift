@@ -316,6 +316,27 @@ private func url(_ string: String) -> URL {
 		#expect(!AO3Link.isListingFeed(url(urlString)))
 	}
 
+	@Test(arguments: [
+		"https://archiveofourown.org/tags/Some%20Fandom/feed.atom",
+		"https://archiveofourown.org/users/someuser/works?format=rss",
+		"https://archiveofourown.org/users/someuser/bookmarks.rss"
+	])
+	func nativeRSSAndAtomFeedsMatch(urlString: String) {
+		#expect(AO3Link.isNativeRSSOrAtomFeed(url(urlString)))
+		if urlString.contains("format=rss") {
+			#expect(AO3Link.isListingFeed(url(urlString)))
+		}
+	}
+
+	@Test(arguments: [
+		"https://archiveofourown.org/tags/Some%20Fandom/works",
+		"https://example.com/tags/Some%20Fandom/feed.atom",
+		"https://archiveofourown.org/works/123"
+	])
+	func nonFeedURLsDoNotMatch(urlString: String) {
+		#expect(!AO3Link.isNativeRSSOrAtomFeed(url(urlString)))
+	}
+
 	/// `AO3SeriesListingExtractor`/`AO3SeriesNavigator` operate on this same
 	/// series URL shape; the classifier must agree it is a series URL.
 	@Test func seriesURLShapeMatchesWhatInlineNavigationOperatesOn() {
