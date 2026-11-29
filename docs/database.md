@@ -127,7 +127,7 @@ Indexes: `articles(feedID, datePublished, articleID)`,
 
 `ArticlesDatabase.init` runs `tableCreationStatements` via
 `runCreateStatements`. On a fresh install (`user_version == 0`), it stamps
-`PRAGMA user_version = 4` and returns immediately. Version **1** was the
+`PRAGMA user_version = 5` and returns immediately. Version **1** was the
 original public baseline; version **2** upgraded `contentHTML` and
 `pendingUpdateContentHTML` to native SQLite `BLOB` (saving ~33% Base64 storage
 inflation) and upgraded `search` from FTS4 to FTS5. Version **3** added
@@ -135,7 +135,10 @@ normalized `tags` and `article_tags` tables (`ArticleTagIndexer`) for faceted
 local library search and tag autocomplete. Version **4** added
 `tags.normalizedName` (`TagNormalizer`: NFKC, whitespace collapse, case +
 diacritic folding), `ignoreRules`, and `hiddenArticles` for display-only tag
-and metadata filtering. For existing version 1 databases,
+and metadata filtering. Version **5** removes unsupported anthology rows
+(`bookKey LIKE 'ao3-series:%'` or `'calibre-series:%'`) from `articles` and
+adds the `allowlistRules` table for the Crossover Allowlist feature
+(`TagIgnoreEvaluator`). For existing version 1 databases,
 migration drops the legacy FTS4 `search` table, recreates it using FTS5, and sets
 `searchRowID = NULL` on articles so `indexUnindexedArticles()` reindexes them cleanly;
 for existing version 2 databases, migration backfills `tags` and `article_tags`
@@ -167,6 +170,7 @@ for existing version 3 databases, migration backfills `tags.normalizedName` via
 | `isRestricted` | articles | AO3 archive lock, nullable BOOL (`NULL` = unknown), in the `CREATE TABLE` literal, no migration. Written when the incoming value is non-nil and differs (`Article+Database.changesFrom`), so an unlocked work moves `true` to `false` and `nil` never blanks a stored value. Sources and the live-fetch-only rule: `ao3-feeds.md`, "Archive lock" |
 | `language` | articles | AO3 display language name (`English`), nullable TEXT (`NULL` = unknown). In the `CREATE TABLE` literal, no migration. Written when the incoming value is non-nil and differs. Not a language code and not fed from `ParsedItem.language` (see `ao3-feeds.md`, "Language and collections") |
 | `collections` | articles | AO3 collections, JSON array of `{name, slug}` in TEXT. `NULL` = unknown, `[]` = known to be in none. In the `CREATE TABLE` literal, no migration. Unlike the tag groups, an empty array is written, so a removed membership clears; `nil` never writes |
+| `ruleID`, `kind`, `value`, `normalizedValue` | allowlistRules | Crossover Allowlist entries (`TagIgnoreEvaluator`). A matching tag rule removes a work from `hiddenArticles`; an explicit per-work ignore remains effective. Indexed on `(kind, normalizedValue)` |
 
 The `articles_searchRowID` index was added alongside the search-row migration
 to keep article-to-FTS lookups indexed. The Swift `ParsedItem.bookKey` and SQL

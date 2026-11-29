@@ -243,9 +243,13 @@ extension ArticlesTable {
 		parameters: inout [AnyObject]
 	) {
 		for category in ArticleTagCategory.allCases {
-			if let included = state.includedTags[category] {
-				for name in included.sorted() {
-					whereClauses.append("exists (select 1 from article_tags at join tags t on t.tagID = at.tagID where at.articleID = articles.articleID and t.category = ? and t.name = ?)")
+			if let included = state.includedTags[category], !included.isEmpty {
+				let sorted = included.sorted()
+				let subclauses = sorted.map { _ in
+					"exists (select 1 from article_tags at join tags t on t.tagID = at.tagID where at.articleID = articles.articleID and t.category = ? and t.name = ?)"
+				}
+				whereClauses.append("(\(subclauses.joined(separator: " or ")))")
+				for name in sorted {
 					parameters.append(category.rawValue as AnyObject)
 					parameters.append(name as AnyObject)
 				}

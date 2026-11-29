@@ -181,6 +181,17 @@ final class SettingsHostingController: UIHostingController<AnyView> {}
 		}
 	}
 
+	func showHiddenWorksTimeline() {
+		guard let host = hostingController,
+			  let rootSplit = presentingParentController as? RootSplitViewController else {
+			return
+		}
+		let coordinator = rootSplit.coordinator
+		host.dismiss(animated: true) {
+			coordinator?.showHiddenWorksTimeline()
+		}
+	}
+
 	func navigateToAnnotationFromSettings(_ annotation: Annotation, account: Account) {
 		guard let host = hostingController,
 			  let rootSplit = presentingParentController as? RootSplitViewController else {
@@ -834,7 +845,9 @@ struct SettingsView: View {
 				actions.openArticleFromSettings(articleID: articleID, accountID: accountID)
 			})
 		case .tagBlocklist:
-			TagBlocklistView()
+			TagBlocklistView(onShowHiddenWorks: {
+				actions.showHiddenWorksTimeline()
+			})
 		case .timelineLayout:
 			TimelineCustomizerView()
 		case .articleTheme:

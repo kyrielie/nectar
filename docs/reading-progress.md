@@ -28,9 +28,14 @@ mechanism referenced throughout the reading-progress section below.
 
 ## Reading-progress data flow
 
-1. `WebViewController` tracks `windowScrollY` via a JS bridge and coalesces
-   scroll updates through a 0.3s `CoalescingQueue`.
-2. On each coalesced update it evaluates JS to read `scrollY`/`scrollHeight`/
+1. `WebViewController.scrollViewDidScroll` samples the native scroll view
+   synchronously for live progress, reading-stat credit, completion marking,
+   and the page counter. It ignores samples during restore/provisional content
+   and rejects a shrinking document height. `windowScrollY` is updated from
+   that sample.
+2. At drag/deceleration completion (and scroll-to-top), the controller
+   coalesces a JavaScript sample through a 0.3s `CoalescingQueue`. That sample
+   evaluates JS to read `scrollY`/`scrollHeight`/
    `innerHeight`, writes the raw offset via
    `account.saveScrollPosition(_:forArticleID:)` — resolved to the
    article's `bookKey` and written to `BookStateTable` when a `bookKey` is

@@ -18,9 +18,14 @@ function stripStylesFromElement(element, propertiesToStrip) {
 	}
 }
 
-// Strip inline styles that could harm readability.
+// Strip inline styles that could harm readability, while preserving AO3 author #workskin <style> blocks.
 function stripStyles() {
-	document.getElementsByTagName("body")[0].querySelectorAll("style, link[rel=stylesheet]").forEach(element => element.remove());
+	document.getElementsByTagName("body")[0].querySelectorAll("style, link[rel=stylesheet]").forEach(element => {
+		if (element.tagName === "STYLE" && (element.nextElementSibling?.id === "workskin" || element.closest("#workskin"))) {
+			return;
+		}
+		element.remove();
+	});
 	// Removing "background" and "font" will also remove properties that would be reflected in them, e.g., "background-color" and "font-family"
 	// "aspect-ratio" is stripped too: the stylesheet forces images to height: auto, so an author aspect-ratio box can't be filled by its image -- content after the box ends up overlapping the overflowing image.
 	document.getElementsByTagName("body")[0].querySelectorAll("[style]").forEach(element => stripStylesFromElement(element, ["color", "background", "font", "max-width", "max-height", "position", "aspect-ratio"]));

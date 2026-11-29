@@ -1957,6 +1957,10 @@ struct SidebarItemNode: Hashable, Sendable {
 		presentedController.dismiss(animated: true, completion: nil)
 	}
 
+	func showHiddenWorksTimeline() {
+		rootSplitViewController.show(.supplementary)
+		setTimelineFeed(SmartFeed(delegate: HiddenArticlesFeedDelegate()), animated: true)
+	}
 }
 
 // MARK: UISplitViewControllerDelegate

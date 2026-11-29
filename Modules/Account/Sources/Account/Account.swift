@@ -1120,6 +1120,46 @@ public enum FetchType {
 		await database.hiddenArticleIDsAsync(among: articleIDs)
 	}
 
+	public func fetchHiddenArticlesAsync() async -> Set<Article> {
+		await database.fetchHiddenArticlesAsync()
+	}
+
+	public static var keepProtectedWorksVisible: Bool {
+		get { ArticlesDatabase.keepProtectedWorksVisible }
+		set {
+			ArticlesDatabase.keepProtectedWorksVisible = newValue
+			NotificationCenter.default.postOnMainThread(name: .TagIgnoreRulesDidChange, object: nil, userInfo: nil)
+		}
+	}
+
+	public func fetchTagAllowlistRulesAsync() async -> [TagIgnoreRule] {
+		await database.fetchTagAllowlistRulesAsync()
+	}
+
+	@discardableResult
+	public func addTagAllowlistRuleAsync(kind: ArticleTagCategory, value: String, label: String? = nil) async -> TagIgnoreRule? {
+		let rule = await database.addTagAllowlistRuleAsync(kind: kind, value: value, label: label)
+		if rule != nil {
+			notifyTagIgnoreRulesChanged()
+		}
+		return rule
+	}
+
+	public func removeTagAllowlistRuleAsync(ruleID: String) async {
+		await database.removeTagAllowlistRuleAsync(ruleID: ruleID)
+		notifyTagIgnoreRulesChanged()
+	}
+
+	public func removeTagAllowlistRuleAsync(kind: ArticleTagCategory, value: String) async {
+		await database.removeTagAllowlistRuleAsync(kind: kind, value: value)
+		notifyTagIgnoreRulesChanged()
+	}
+
+	public func clearAllTagAllowlistRulesAsync() async {
+		await database.clearAllTagAllowlistRulesAsync()
+		notifyTagIgnoreRulesChanged()
+	}
+
 	private func notifyTagIgnoreRulesChanged() {
 		_fetchAllUnreadCounts()
 		NotificationCenter.default.postOnMainThread(name: .TagIgnoreRulesDidChange, object: self, userInfo: nil)
@@ -1272,7 +1312,11 @@ public enum FetchType {
 		precondition(Thread.isMainThread)
 
 		feed.takeSettings(from: parsedFeed)
-		let parsedItems = parsedFeed.items
+		let parsedItems = parsedFeed.items.filter { item in
+			item.isAnthology != true
+				&& !item.bookKey.hasPrefix(BookKeyPrefix.ao3Series)
+				&& !item.bookKey.hasPrefix(BookKeyPrefix.calibreSeries)
+		}
 		guard !parsedItems.isEmpty else {
 			return ArticleChanges()
 		}

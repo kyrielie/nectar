@@ -79,7 +79,7 @@ struct AO3AccountSettingsView: View {
 			} header: {
 				Text(NSLocalizedString("Updates", comment: "AO3 settings: updates section header"))
 			} footer: {
-				Text(NSLocalizedString("Fetch New Works Immediately downloads each work as it arrives. AO3 limits how fast apps can request pages, so Nectar paces downloads and pauses if AO3 asks it to slow down.", comment: "AO3 prefetch-on-arrival toggle footer"))
+				Text(NSLocalizedString("Fetch New Works Immediately downloads new stubs as they arrive. AO3 limits how fast apps can request pages, so Nectar paces downloads and pauses automatically if AO3 asks it to slow down.", comment: "AO3 prefetch-on-arrival toggle footer"))
 			}
 
 			Section {

@@ -132,5 +132,17 @@ struct LibrarySearchTests {
 
 		let languages = await db.fetchAvailableLanguagesAsync(feedIDs: [Self.feedID])
 		#expect(languages == ["English"])
+
+		// Multiple included tags in the same category OR-combine (e.g. multiple ratings), while different categories AND-combine.
+		var multiRatingState = LibrarySearchState()
+		multiRatingState.includeTag("Teen And Up Audiences", category: .rating)
+		multiRatingState.includeTag("Explicit", category: .rating)
+		let multiRatingMatches = await db.fetchArticleSearchMatchesAsync(for: multiRatingState, feedIDs: [Self.feedID])
+		#expect(Set(multiRatingMatches.map(\.article.uniqueID)) == ["work-1", "work-2"])
+
+		var multiRatingPlusCategory = multiRatingState
+		multiRatingPlusCategory.includeTag("No Archive Warnings Apply", category: .warning)
+		let filteredMatches = await db.fetchArticleSearchMatchesAsync(for: multiRatingPlusCategory, feedIDs: [Self.feedID])
+		#expect(filteredMatches.map(\.article.uniqueID) == ["work-1"])
 	}
 }

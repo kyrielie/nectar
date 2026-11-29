@@ -264,7 +264,7 @@ enum AmbrosiaSQLiteImportTable {
 		// REPLACE below -- INSERT OR REPLACE doesn't distinguish insert-vs-update
 		// in its result, and sqlite3_changes() isn't reliably per-row-classified
 		// either, so this is the simplest correct way to get the new/updated split.
-		guard let incomingIDsResultSet = database.executeQuery("SELECT id FROM \(attachedSchemaName).items;", withArgumentsIn: []) else {
+		guard let incomingIDsResultSet = database.executeQuery("SELECT id FROM \(attachedSchemaName).items WHERE COALESCE(is_anthology, 0) != 1 AND (ao3_series_id IS NULL OR ao3_series_id = '');", withArgumentsIn: []) else {
 			throw AmbrosiaSQLiteImportError.importFailed("incoming id read: \(database.lastErrorMessage() ?? "unknown error")")
 		}
 		var incomingIDs = Set<String>()
@@ -339,7 +339,8 @@ enum AmbrosiaSQLiteImportTable {
 		  t.warnings_json, t.categories_json, t.additional_tags_json, t.series_json,
 		  t.kudos, t.is_restricted, t.ao3_language,
 		  1, \(bookKeySQLExpression)
-		FROM \(attachedSchemaName).items AS t;
+		FROM \(attachedSchemaName).items AS t
+		WHERE COALESCE(t.is_anthology, 0) != 1 AND (t.ao3_series_id IS NULL OR t.ao3_series_id = '');
 		"""
 		guard database.executeUpdate(insertArticlesSQL, withArgumentsIn: [feedID]) else {
 			throw AmbrosiaSQLiteImportError.importFailed("articles insert: \(database.lastErrorMessage() ?? "unknown error")")

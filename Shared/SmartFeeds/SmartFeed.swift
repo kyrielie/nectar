@@ -188,3 +188,34 @@ private extension SmartFeed {
 		unreadCount = updatedUnreadCount
 	}
 }
+
+struct HiddenArticlesFeedDelegate: SmartFeedDelegate {
+
+	var sidebarItemID: SidebarItemIdentifier? {
+		SidebarItemIdentifier.smartFeed("HiddenArticlesFeedDelegate")
+	}
+
+	var nameForDisplay: String {
+		NSLocalizedString("Hidden Works", comment: "Hidden Works timeline title")
+	}
+
+	let fetchType: FetchType = .today(nil)
+	var smallIcon: IconImage? = Assets.Images.searchFeed
+
+	func fetchArticles() -> Set<Article> {
+		Set()
+	}
+
+	func fetchArticlesAsync() async -> Set<Article> {
+		var result = Set<Article>()
+		for account in AccountManager.shared.activeAccounts {
+			let hidden = await account.fetchHiddenArticlesAsync()
+			result.formUnion(hidden)
+		}
+		return result
+	}
+
+	func fetchUnreadCount(account: Account) async -> Int {
+		await account.hiddenArticleCountAsync()
+	}
+}

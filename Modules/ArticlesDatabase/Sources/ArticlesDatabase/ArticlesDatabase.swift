@@ -125,7 +125,8 @@ public struct ArticleAttentionInfo: Sendable {
 	/// Version 2 upgrades search from FTS4 to FTS5 and stores contentHTML as BLOB.
 	/// Version 3 adds normalized `tags` and `article_tags` tables and backfills them.
 	/// Version 4 adds `tags.normalizedName`, `ignoreRules`, and `hiddenArticles`.
-	nonisolated private static let currentSchemaVersion: UInt32 = 4
+	/// Version 5 removes unsupported anthology rows (`ao3-series:` / `calibre-series:`).
+	nonisolated private static let currentSchemaVersion: UInt32 = 5
 
 	public init(databaseFilePath: String, accountID: String, retentionStyle: RetentionStyle) {
 		Self.logger.debug("Articles Database init \(accountID, privacy: .public)")
@@ -169,6 +170,14 @@ public struct ArticleAttentionInfo: Sendable {
 			if existingVersion < 4 {
 				Self.logger.debug("ArticlesDatabase: backfilling tags.normalizedName")
 				ArticleTagIndexer.backfillNormalizedNames(in: database)
+			}
+
+			if existingVersion < 5 {
+				Self.logger.debug("ArticlesDatabase: removing unsupported anthology articles")
+				database.executeUpdate(
+					"DELETE FROM articles WHERE bookKey LIKE 'ao3-series:%' OR bookKey LIKE 'calibre-series:%' OR externalID LIKE 'ao3-series:%' OR externalID LIKE 'calibre-series:%';",
+					withArgumentsIn: []
+				)
 			}
 
 			database.setUserVersion(Self.currentSchemaVersion)
@@ -807,7 +816,12 @@ public struct ArticleAttentionInfo: Sendable {
 		}
 	}
 
-	// MARK: - Tag Ignore Rules
+	// MARK: - Tag Ignore & Whitelist Rules
+
+	public static var keepProtectedWorksVisible: Bool {
+		get { TagIgnoreEvaluator.keepProtectedWorksVisible }
+		set { TagIgnoreEvaluator.keepProtectedWorksVisible = newValue }
+	}
 
 	public func fetchTagIgnoreRulesAsync() async -> [TagIgnoreRule] {
 		await withCheckedContinuation { continuation in
@@ -895,6 +909,73 @@ public struct ArticleAttentionInfo: Sendable {
 				let hidden = TagIgnoreEvaluator.hiddenArticleIDs(among: articleIDs, in: database)
 				DispatchQueue.main.async {
 					continuation.resume(returning: hidden)
+				}
+			}
+		}
+	}
+
+	public func fetchHiddenArticlesAsync() async -> Set<Article> {
+		await withCheckedContinuation { continuation in
+			queue.runInDatabase { database in
+				let whereClause = "articles.articleID IN (SELECT articleID FROM hiddenArticles) AND \(TagIgnoreEvaluator.effectiveUnprotectedPredicateSQL)"
+				let articles = self.articlesTable.fetchArticlesWithWhereClause(database, whereClause: whereClause, parameters: [], includeHidden: true)
+				DispatchQueue.main.async {
+					continuation.resume(returning: articles)
+				}
+			}
+		}
+	}
+
+	public func fetchTagAllowlistRulesAsync() async -> [TagIgnoreRule] {
+		await withCheckedContinuation { continuation in
+			queue.runInDatabase { database in
+				let rules = TagIgnoreEvaluator.fetchAllowlistRules(in: database)
+				DispatchQueue.main.async {
+					continuation.resume(returning: rules)
+				}
+			}
+		}
+	}
+
+	public func addTagAllowlistRuleAsync(kind: ArticleTagCategory, value: String, label: String? = nil) async -> TagIgnoreRule? {
+		await withCheckedContinuation { continuation in
+			queue.runInTransaction { database in
+				let rule = TagIgnoreEvaluator.addAllowlistRule(kind: kind, value: value, label: label, in: database)
+				DispatchQueue.main.async {
+					continuation.resume(returning: rule)
+				}
+			}
+		}
+	}
+
+	public func removeTagAllowlistRuleAsync(ruleID: String) async {
+		await withCheckedContinuation { continuation in
+			queue.runInTransaction { database in
+				TagIgnoreEvaluator.removeAllowlistRule(ruleID: ruleID, in: database)
+				DispatchQueue.main.async {
+					continuation.resume()
+				}
+			}
+		}
+	}
+
+	public func removeTagAllowlistRuleAsync(kind: ArticleTagCategory, value: String) async {
+		await withCheckedContinuation { continuation in
+			queue.runInTransaction { database in
+				TagIgnoreEvaluator.removeAllowlistRule(kind: kind, value: value, in: database)
+				DispatchQueue.main.async {
+					continuation.resume()
+				}
+			}
+		}
+	}
+
+	public func clearAllTagAllowlistRulesAsync() async {
+		await withCheckedContinuation { continuation in
+			queue.runInTransaction { database in
+				TagIgnoreEvaluator.clearAllAllowlistRules(in: database)
+				DispatchQueue.main.async {
+					continuation.resume()
 				}
 			}
 		}

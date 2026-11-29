@@ -43,7 +43,13 @@ final class ArticleSearchInfo: Hashable, Sendable {
 		}()
 
 		self.bodyForIndex = {
-			let s = preferredText.decodingHTMLEntities()
+			// Cap FTS5 input size so multi-million-word works (15-20MB+ HTML) don't stall
+			// the SQLite queue with multi-second entity-decoding & HTML-stripping passes.
+			let maxFTSInputLength = 500_000
+			let boundedText = preferredText.count > maxFTSInputLength
+				? String(preferredText.prefix(maxFTSInputLength))
+				: preferredText
+			let s = boundedText.decodingHTMLEntities()
 			let sanitizedBody = s.strippingHTML()
 
 			if let authorsNames {

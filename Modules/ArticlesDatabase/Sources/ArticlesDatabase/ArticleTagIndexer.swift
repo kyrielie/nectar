@@ -102,6 +102,8 @@ enum ArticleTagIndexer {
 	CREATE TRIGGER if not EXISTS articles_after_delete_trigger_delete_article_tags AFTER DELETE ON articles BEGIN DELETE FROM article_tags WHERE articleID = OLD.articleID; END;
 	CREATE TABLE if not EXISTS ignoreRules (ruleID TEXT PRIMARY KEY, kind TEXT NOT NULL, value TEXT NOT NULL, normalizedValue TEXT NOT NULL, label TEXT, createdAt REAL NOT NULL, UNIQUE(kind, normalizedValue));
 	CREATE INDEX if not EXISTS ignoreRules_kind_normalizedValue_index on ignoreRules(kind, normalizedValue);
+	CREATE TABLE if not EXISTS allowlistRules (ruleID TEXT PRIMARY KEY, kind TEXT NOT NULL, value TEXT NOT NULL, normalizedValue TEXT NOT NULL, label TEXT, createdAt REAL NOT NULL, UNIQUE(kind, normalizedValue));
+	CREATE INDEX if not EXISTS allowlistRules_kind_normalizedValue_index on allowlistRules(kind, normalizedValue);
 	CREATE TABLE if not EXISTS hiddenArticles (articleID TEXT PRIMARY KEY, ruleID TEXT NOT NULL, FOREIGN KEY (articleID) REFERENCES articles(articleID) ON DELETE CASCADE, FOREIGN KEY (ruleID) REFERENCES ignoreRules(ruleID) ON DELETE CASCADE);
 	CREATE INDEX if not EXISTS hiddenArticles_ruleID_index on hiddenArticles(ruleID);
 	CREATE TRIGGER if not EXISTS articles_after_delete_trigger_delete_hidden_articles AFTER DELETE ON articles BEGIN DELETE FROM hiddenArticles WHERE articleID = OLD.articleID; END;

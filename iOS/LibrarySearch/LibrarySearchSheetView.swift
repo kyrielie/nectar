@@ -27,13 +27,16 @@ enum LibraryTagSelectionState {
 
 struct LibrarySearchSheetView: View {
 
+	private static let canonicalCategories: [TagSuggestion] = [
+		"F/F", "F/M", "Gen", "M/M", "Multi", "Other"
+	].map { TagSuggestion(name: $0, category: .category, articleCount: 0) }
+
 	@State private var state: LibrarySearchState
 	@State private var wordsFromText: String
 	@State private var wordsToText: String
 	@State private var availableLanguages = [String]()
 	@State private var availableRatings = [TagSuggestion]()
 	@State private var availableWarnings = [TagSuggestion]()
-	@State private var availableCategories = [TagSuggestion]()
 	@State private var showingSavePrompt = false
 	@State private var saveName: String
 
@@ -91,7 +94,7 @@ struct LibrarySearchSheetView: View {
 
 				facetSection(title: "Ratings", category: .rating, suggestions: availableRatings)
 				facetSection(title: "Warnings", category: .warning, suggestions: availableWarnings)
-				facetSection(title: "Categories", category: .category, suggestions: availableCategories)
+				facetSection(title: "Categories", category: .category, suggestions: Self.canonicalCategories)
 
 				Section("Work Details") {
 					Picker("Completion", selection: $state.completion) {
@@ -155,18 +158,6 @@ struct LibrarySearchSheetView: View {
 
 				Section {
 					Button {
-						runSearchIfReady()
-					} label: {
-						HStack {
-							Spacer()
-							Label("Apply Filters", systemImage: "magnifyingglass")
-								.fontWeight(.semibold)
-							Spacer()
-						}
-					}
-					.disabled(!state.hasExecutableCriteria)
-
-					Button {
 						if saveName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
 							saveName = defaultSavedSearchName()
 						}
@@ -224,11 +215,9 @@ struct LibrarySearchSheetView: View {
 				async let languages = AccountManager.shared.fetchAvailableLanguagesAsync()
 				async let ratings = AccountManager.shared.fetchTagSuggestionsAsync(category: .rating, prefix: "", limit: 20)
 				async let warnings = AccountManager.shared.fetchTagSuggestionsAsync(category: .warning, prefix: "", limit: 20)
-				async let categories = AccountManager.shared.fetchTagSuggestionsAsync(category: .category, prefix: "", limit: 20)
 				availableLanguages = await languages
 				availableRatings = await ratings
 				availableWarnings = await warnings
-				availableCategories = await categories
 			}
 		}
 	}

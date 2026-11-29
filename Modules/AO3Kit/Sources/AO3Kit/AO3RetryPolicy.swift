@@ -89,6 +89,32 @@ public enum AO3RetryPolicy {
 		return await runOnce(attempt).fetch
 	}
 
+	/// Multi-attempt exponential backoff with jitter (`[2s, 8s, 30s]` by default)
+	/// for background or explicit update checks on transient failures. Stops early
+	/// if `AO3RateLimit.resumeDate(for:)` becomes active or the task is cancelled.
+	public static func performWithBackoff(
+		url: URL,
+		delays: [TimeInterval] = [2, 8, 30],
+		sleep: @Sendable (TimeInterval) async -> Void = AO3RetryPolicy.defaultSleep,
+		attempt: @Sendable () async throws -> AO3WorkPageFetch
+	) async -> AO3WorkPageFetch {
+		var latest = await runOnce(attempt)
+		for base in delays {
+			guard latest.retryable, !Task.isCancelled else {
+				return latest.fetch
+			}
+			if await AO3RateLimit.resumeDate(for: url) != nil {
+				return latest.fetch
+			}
+			await sleep(base + Double.random(in: 0...maxJitter))
+			guard !Task.isCancelled else {
+				return latest.fetch
+			}
+			latest = await runOnce(attempt)
+		}
+		return latest.fetch
+	}
+
 	private static func runOnce(_ attempt: @Sendable () async throws -> AO3WorkPageFetch) async -> (fetch: AO3WorkPageFetch, retryable: Bool) {
 		do {
 			let fetch = try await attempt()

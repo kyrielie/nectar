@@ -202,29 +202,58 @@ private extension WebViewConfiguration {
 
 			var settleTimer = null;
 			var hardCapTimer = null;
+			var resizeObserver = null;
 			var complete = false;
+			var userInteracted = false;
 
-			function applyRestore() {
-				window.scrollTo(0, \(windowScrollY));
-			}
-
-			function finalize(reason) {
-				if (complete) { return; }
-				complete = true;
-				applyRestore();
-				clearTimeout(hardCapTimer);
+			function postRestoreComplete() {
 				try {
 					window.webkit.messageHandlers.scrollRestoreComplete.postMessage({
 						generation: \(generation),
 						scrollY: window.scrollY,
-						scrollHeight: document.body.scrollHeight
+						scrollHeight: document.body ? document.body.scrollHeight : 0
 					});
 				} catch (e) {
 					// messageHandler not installed (e.g. print preview) -- ignore.
 				}
 			}
 
+			function cancelRestoreOnUserInput() {
+				if (complete || userInteracted) { return; }
+				userInteracted = true;
+				complete = true;
+				clearTimeout(settleTimer);
+				clearTimeout(hardCapTimer);
+				if (resizeObserver) {
+					resizeObserver.disconnect();
+					resizeObserver = null;
+				}
+				reveal("user-interaction");
+				postRestoreComplete();
+			}
+
+			window.addEventListener("touchstart", cancelRestoreOnUserInput, { passive: true, once: true });
+			window.addEventListener("wheel", cancelRestoreOnUserInput, { passive: true, once: true });
+
+			function applyRestore() {
+				if (complete || userInteracted) { return; }
+				window.scrollTo(0, \(windowScrollY));
+			}
+
+			function finalize(reason) {
+				if (complete || userInteracted) { return; }
+				complete = true;
+				applyRestore();
+				clearTimeout(hardCapTimer);
+				if (resizeObserver) {
+					resizeObserver.disconnect();
+					resizeObserver = null;
+				}
+				postRestoreComplete();
+			}
+
 			function scheduleSettleCheck() {
+				if (complete || userInteracted) { return; }
 				clearTimeout(settleTimer);
 				settleTimer = setTimeout(function() {
 					finalize("quiet-period");
@@ -235,12 +264,12 @@ private extension WebViewConfiguration {
 				applyRestore();
 				reveal("DOMContentLoaded");
 
-				if (window.ResizeObserver) {
-					var ro = new ResizeObserver(function() {
+				if (window.ResizeObserver && !userInteracted) {
+					resizeObserver = new ResizeObserver(function() {
 						applyRestore();
 						scheduleSettleCheck();
 					});
-					ro.observe(document.body);
+					resizeObserver.observe(document.body);
 				}
 				scheduleSettleCheck();
 

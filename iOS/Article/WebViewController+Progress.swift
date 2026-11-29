@@ -13,6 +13,51 @@ import os
 extension WebViewController: UIScrollViewDelegate {
 
 	public func scrollViewDidScroll(_ scrollView: UIScrollView) {
+		guard !isRestoringScrollPosition, !isContentProvisional else {
+			return
+		}
+		let scrollY = Int(max(0, scrollView.contentOffset.y + scrollView.adjustedContentInset.top))
+		let scrollHeight = Double(scrollView.contentSize.height)
+		let innerHeight = Double(scrollView.bounds.height)
+		guard scrollHeight > 0 else {
+			return
+		}
+		if scrollHeight < maxObservedScrollHeight - 1 {
+			return
+		}
+		maxObservedScrollHeight = max(maxObservedScrollHeight, scrollHeight)
+		windowScrollY = scrollY
+
+		if let sample = ReadingProgressEvaluator.sample(scrollY: Double(scrollY), scrollHeight: scrollHeight, viewportHeight: innerHeight) {
+			lastKnownReadingProgress = sample.fraction
+			ReadingStatsTracker.shared.recordProgress(sample.rawFraction)
+			if sample.isComplete {
+				coordinator.markCurrentArticleAsReadFromScrollCompletion()
+			}
+			switch AppDefaults.shared.pageCounterDisplayMode {
+			case .off:
+				break
+			case .percentage:
+				pageCounterLabel.text = "\(sample.percentRounded)%"
+			case .pageCount:
+				if let page = ReadingProgressEvaluator.pageCounter(for: sample) {
+					pageCounterLabel.text = "\(page.current)/\(page.total)"
+				}
+			}
+		}
+	}
+
+	public func scrollViewDidEndDragging(_ scrollView: UIScrollView, willDecelerate decelerate: Bool) {
+		if !decelerate {
+			scrollPositionQueue.add(self, #selector(scrollPositionDidChange))
+		}
+	}
+
+	public func scrollViewDidEndDecelerating(_ scrollView: UIScrollView) {
+		scrollPositionQueue.add(self, #selector(scrollPositionDidChange))
+	}
+
+	public func scrollViewDidScrollToTop(_ scrollView: UIScrollView) {
 		scrollPositionQueue.add(self, #selector(scrollPositionDidChange))
 	}
 

@@ -261,6 +261,13 @@ became invalid and the author's rule was silently dropped.
 `precedingStyleElement`, because `HTMLScanner` discards comments before the
 tree builder sees them.
 
+The article renderer's `stripStyles()` function removes inline `<style>`
+elements from fetched HTML to prevent author CSS from leaking into the app
+chrome. It preserves any `<style>` element whose immediate next sibling has
+`id="workskin"` (the author workskin `<style>` tag) or that is itself inside
+`#workskin`, so that author work-skin rules continue to apply inside the
+article view without polluting global styles.
+
 
 ## Row kinds (`data-kind`) and category values (`data-value`)
 

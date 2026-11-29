@@ -34,13 +34,13 @@ struct AO3ConfirmedMissingMigrationTests {
 		return database.userVersion()
 	}
 
-	@Test("a fresh database initializes at version 4 with complete schema")
+	@Test("a fresh database initializes at version 5 with complete schema")
 	func initializesAtVersion4() async throws {
 		let path = makeTemporaryPath()
 		defer { try? FileManager.default.removeItem(atPath: path) }
 
 		let db = open(path)
-		#expect(try readUserVersion(path: path) == 4)
+		#expect(try readUserVersion(path: path) == 5)
 
 		let articleID = Article.calculatedArticleID(feedID: Self.feedID, uniqueID: "u1")
 		let item = TestFixtures.makeParsedItem(
@@ -58,7 +58,7 @@ struct AO3ConfirmedMissingMigrationTests {
 		#expect(stored.language == "English")
 	}
 
-	@Test("a database reopens cleanly and preserves flags at version 4")
+	@Test("a database reopens cleanly and preserves flags at version 5")
 	func reopensPreservingData() async throws {
 		let path = makeTemporaryPath()
 		defer { try? FileManager.default.removeItem(atPath: path) }
@@ -76,10 +76,10 @@ struct AO3ConfirmedMissingMigrationTests {
 		let reopened = open(path)
 		let article = try #require(await reopened.fetchArticlesAsync(articleIDs: [articleID]).first)
 		#expect(article.ao3ConfirmedMissingAt != nil)
-		#expect(try readUserVersion(path: path) == 4)
+		#expect(try readUserVersion(path: path) == 5)
 	}
 
-	@Test("migrating a v1 database to v4 upgrades search table to FTS5")
+	@Test("migrating a v1 database to v5 upgrades search table to FTS5")
 	func migratesV1ToV4() async throws {
 		let path = makeTemporaryPath()
 		defer { try? FileManager.default.removeItem(atPath: path) }
@@ -96,9 +96,9 @@ struct AO3ConfirmedMissingMigrationTests {
 			database.close()
 		}
 
-		// Open with ArticlesDatabase (runs v1 -> v4 migration):
+		// Open with ArticlesDatabase (runs v1 -> v5 migration):
 		_ = open(path)
-		#expect(try readUserVersion(path: path) == 4)
+		#expect(try readUserVersion(path: path) == 5)
 
 		// Verify search table is now FTS5:
 		let database = try #require(FMDatabase(path: path))

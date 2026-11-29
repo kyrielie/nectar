@@ -171,7 +171,10 @@ struct TagBlocklistTests {
 		#expect(restored.count == 3)
 	}
 
-	@Test func protectedWorksRemainVisible() async {
+	@Test func protectedWorksToggleControlsVisibility() async {
+		let previous = ArticlesDatabase.keepProtectedWorksVisible
+		defer { ArticlesDatabase.keepProtectedWorksVisible = previous }
+
 		let db = TestFixtures.makeDatabase()
 		_ = await insertSampleArticle(
 			into: db,
@@ -205,10 +208,56 @@ struct TagBlocklistTests {
 
 		_ = await db.addTagIgnoreRuleAsync(kind: .fandom, value: "Blocked Fandom")
 
+		// Default (false): all matching works are hidden regardless of star/love/progress.
+		ArticlesDatabase.keepProtectedWorksVisible = false
+		let hiddenAll = await db.fetchArticlesAsync(feedID: Self.feedID)
+		#expect(hiddenAll.isEmpty)
+		#expect(await db.hiddenArticleCountAsync() == 4)
+		let hiddenFeed = await db.fetchHiddenArticlesAsync()
+		#expect(hiddenFeed.count == 4)
+
+		// Enabled (true): starred/loved/started works remain visible.
+		ArticlesDatabase.keepProtectedWorksVisible = true
 		let visible = await db.fetchArticlesAsync(feedID: Self.feedID)
 		#expect(Set(visible.map(\.articleID)) == Set(["2001", "2002", "2003"]))
 		let hiddenCount = await db.hiddenArticleCountAsync()
 		#expect(hiddenCount == 1)
+	}
+
+	@Test func crossoverAllowlistKeepsMatchingCrossoversVisible() async {
+		let db = TestFixtures.makeDatabase()
+		_ = await insertSampleArticle(
+			into: db,
+			id: "3001",
+			title: "Solo Blocked",
+			fandoms: ["Blocked Fandom"]
+		)
+		_ = await insertSampleArticle(
+			into: db,
+			id: "3002",
+			title: "Crossover Rescued",
+			fandoms: ["Allowed Fandom", "Blocked Fandom"]
+		)
+		_ = await insertSampleArticle(
+			into: db,
+			id: "3003",
+			title: "Explicitly Ignored Crossover",
+			fandoms: ["Allowed Fandom", "Blocked Fandom"]
+		)
+
+		_ = await db.addTagIgnoreRuleAsync(kind: .fandom, value: "Blocked Fandom")
+		_ = await db.addTagIgnoreRuleAsync(kind: .work, value: "3003", label: "Explicitly Ignored Crossover")
+		let hiddenBeforeAllowlist = await db.fetchArticlesAsync(feedID: Self.feedID)
+		#expect(hiddenBeforeAllowlist.isEmpty)
+
+		_ = await db.addTagAllowlistRuleAsync(kind: .fandom, value: "Allowed Fandom")
+		let visibleAfterAllowlist = await db.fetchArticlesAsync(feedID: Self.feedID)
+		#expect(visibleAfterAllowlist.map(\.articleID) == ["3002"])
+		#expect(await db.hiddenArticleCountAsync() == 2)
+
+		await db.clearAllTagAllowlistRulesAsync()
+		let visibleAfterClear = await db.fetchArticlesAsync(feedID: Self.feedID)
+		#expect(visibleAfterClear.isEmpty)
 	}
 
 	@Test func workIgnoreRuleHidesMatchingBookKeyAndRespectsProtectedWorks() async {

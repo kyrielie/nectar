@@ -472,3 +472,67 @@ time. `UserDefaults.removeObject(forKey:)` posts
 `.didChangeNotification` on `.standard`, so this screen's existing
 generic-notification reload picks the reset up with no additional
 wiring.
+
+
+## Tag Blocklist (`TagBlocklistView`)
+
+`TagBlocklistView` (`iOS/Settings/TagBlacklistView.swift`) is a SwiftUI `List`
+pushed from the **Tag Blocklist** row inside the `.articles` (Reader) section.
+It is backed by `TagIgnoreEvaluator` and `ArticlesDatabase`'s `ignoreRules`,
+`hiddenArticles`, and `allowlistRules` tables.
+
+### Summary section
+
+- **Hidden Works** — a tappable `Button` showing the current hidden-works
+  count. Tapping it dismisses Settings and opens a "Hidden Works" smart-feed
+  timeline (`HiddenArticlesFeedDelegate`) via
+  `SceneCoordinator.showHiddenWorksTimeline()`. The feed lists every article
+  currently in `hiddenArticles`, so users can inspect what the blocklist is
+  hiding.
+- **Keep Starred, Loved, Started, or Annotated Works Visible** — a `Toggle`
+  backed by `Account.keepProtectedWorksVisible` (stored in `UserDefaults`
+  under `tagBlacklistKeepProtectedWorksVisible`, propagated via
+  `.TagIgnoreRulesDidChange`). When `true`, works with any of
+  those four protection conditions are excluded from `hiddenArticles`
+  regardless of matching ignore rules. When `false` (default), all matching
+  works are hidden without exception.
+- **Clear All** — clears both ignore rules and all Crossover Allowlist rules,
+  then rebuilds the `hiddenArticles` table.
+
+### Categories section
+
+Shows one `NavigationLink` per tag category (fandom, relationship, character,
+freeform, rating, warning). The `.work` kind is excluded from this section —
+individually-ignored works appear instead in the **Ignored Works** section.
+Each link pushes `TagBlocklistPickerView` in ignore mode.
+
+### Crossover Allowlist section ("Crossover Allowlist")
+
+Shows one `NavigationLink` per allowlistable category (fandom, relationship,
+character, freeform, author). Each link pushes `TagBlocklistPickerView` in
+allowlist mode (`isAllowlist = true`). Works matching *any* allowlist rule are
+removed from `hiddenArticles` when hidden by a tag rule, allowing specific
+crossover fandoms to stay visible while blocking the general tag. Explicit
+per-work ignore rules remain effective.
+
+Chips for already-allowlisted tags appear in green; "Load More" appears in the
+picker when suggestions hit the current `suggestionLimit` (increments by 60).
+
+### Ignored Works section
+
+A `NavigationLink` to `IgnoredWorksListView`, which shows all `.work`-kind
+ignore rules (individually-ignored works) in a `.searchable` list. Each row
+shows the work's title and can be swiped to delete the ignore rule.
+
+### Persistence
+
+- Ignore rules: `ignoreRules` table, `TagIgnoreEvaluator.ignoreRules` /
+  `ArticlesDatabase.fetchTagIgnoreRulesAsync`.
+- Allowlist rules: `allowlistRules` table, `TagIgnoreEvaluator.addAllowlistRule`
+  / `ArticlesDatabase.addTagAllowlistRuleAsync` etc.
+- Protected-works toggle: `UserDefaults` key
+  `tagBlacklistKeepProtectedWorksVisible`,
+  readable via `Account.keepProtectedWorksVisible`.
+- Rebuilding hidden articles: `TagIgnoreEvaluator.rebuildAllHiddenArticles(in:)`
+  runs in-process; a `.TagIgnoreRulesDidChange` notification triggers timeline
+  reload.

@@ -471,3 +471,40 @@ RSS feeds, search results, series stubs, and Ambrosia works when AO3 network
 updates are enabled). Manual `AO3ChapterFetcher.shared.checkForUpdates(for:)`
 calls bypass the 60-second automatic-fetch cooldown so users can immediately
 retry fetching stub or errored works after an internet or AO3 outage.
+
+## Multi-step backoff (`AO3RetryPolicy`)
+
+`AO3RetryPolicy.performWithBackoff(url:delays:sleep:attempt:)` wraps a
+single-URL fetch with a stepped exponential backoff. The default `delays`
+sequence is `[2, 8, 30]` seconds (3 retries, 4 total attempts). On each
+failure the delay doubles and the next attempt is dispatched after `sleep`.
+If all attempts exhaust the delay list, the last `AO3WorkPageFetch` result is
+returned. A non-retryable result, an active AO3 rate limit, or task cancellation
+stops the loop early. The `sleep` and `attempt` parameters allow unit tests to
+inject a no-op sleep and an attempt counter. No production call site currently
+uses this method; the existing interactive `perform(interactive:url:sleep:attempt:)`
+path remains a single-retry flow.
+
+The stub-notice HTML (`ArticleRenderer.ao3StubNoticeHTML`) now also shows an
+inline failure banner on works that have cached content (non-nil
+`article.contentHTML`) but carry a `lastFailureMessage`. Previously a cached
+work with a later fetch failure showed no indication that the cache might be
+stale; now the banner appears inline above the cached content.
+
+## Anthology and series-group filtering
+
+Works whose `isAnthology == true` or whose `bookKey` starts with
+`"ao3-series:"` or `"calibre-series:"` are unsupported import types (AO3 series
+collection pages, Calibre series entries). These are now filtered out at every
+import entry point:
+
+- **Feed refresh** (`Account.updateAsync(feed:parsedFeed:isPartial:)`): items
+  matching either condition are silently dropped before being passed to
+  `ArticlesTable.update`.
+- **Ambrosia SQLite transfer** (`AmbrosiaSQLiteImportTable.copyItems`): the
+  bulk-INSERT `SELECT` and the `INSERT INTO articles … SELECT` both carry a
+  `WHERE COALESCE(t.is_anthology, 0) != 1 AND (t.ao3_series_id IS NULL OR t.ao3_series_id = '')`
+  guard so anthology rows are never written.
+- **Schema v5 migration**: a one-time `DELETE FROM articles WHERE bookKey LIKE
+  'ao3-series:%' OR bookKey LIKE 'calibre-series:%' OR …` purges any
+  pre-existing rows on the first upgrade.

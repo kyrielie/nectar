@@ -1692,6 +1692,13 @@ extension MainFeedCollectionViewController {
 			return
 		}
 
+		if let smartFeed = sidebarItem as? SmartFeed,
+		   let savedSearchID = smartFeed.savedSearchID,
+		   let savedSearch = SavedSearchStore.shared.savedSearch(id: savedSearchID) {
+			presentRenameSavedSearchAlert(savedSearch)
+			return
+		}
+
 		let formatString = NSLocalizedString("Rename “%@”", comment: "Rename feed")
 		let title = NSString.localizedStringWithFormat(formatString as NSString, sidebarItem.nameForDisplay) as String
 
@@ -1755,6 +1762,10 @@ extension MainFeedCollectionViewController {
 			title = NSLocalizedString("Delete Folder", comment: "Command")
 			let localizedInformativeText = NSLocalizedString("Are you sure you want to delete the “%@” folder?", comment: "Folder delete text")
 			message = NSString.localizedStringWithFormat(localizedInformativeText as NSString, sidebarItem.nameForDisplay) as String
+		} else if let smartFeed = sidebarItem as? SmartFeed, smartFeed.savedSearchID != nil {
+			title = NSLocalizedString("Delete Saved Search", comment: "Delete Saved Search")
+			let localizedInformativeText = NSLocalizedString("Are you sure you want to delete the “%@” saved search?", comment: "Saved search delete text")
+			message = NSString.localizedStringWithFormat(localizedInformativeText as NSString, sidebarItem.nameForDisplay) as String
 		} else {
 			title = NSLocalizedString("Delete Shelf", comment: "Delete Feed")
 			let localizedInformativeText = NSLocalizedString("Are you sure you want to delete the “%@” shelf? Works you've read, starred, loved, or started stay in your library. Works you haven't touched are removed.", comment: "Feed delete text")
@@ -1777,8 +1788,19 @@ extension MainFeedCollectionViewController {
 	}
 
 	func performDelete(indexPath: IndexPath) {
+		guard let deleteNode = dataSource.itemIdentifier(for: indexPath)?.node else {
+			return
+		}
+
+		if let smartFeed = deleteNode.representedObject as? SmartFeed, let savedSearchID = smartFeed.savedSearchID {
+			if indexPath == coordinator.currentFeedIndexPath {
+				coordinator.selectSidebarItem(indexPath: nil)
+			}
+			SavedSearchStore.shared.delete(id: savedSearchID)
+			return
+		}
+
 		guard let undoManager = undoManager,
-			  let deleteNode = dataSource.itemIdentifier(for: indexPath)?.node,
 			  let deleteCommand = DeleteCommand(nodesToDelete: [deleteNode], undoManager: undoManager, errorHandler: ErrorHandler.present(self)) else {
 			return
 		}

@@ -604,20 +604,31 @@ extension ArticleRenderer {
 	}
 
 	/// Inline status/error notice and optional manual Fetch/Retry button for
-	/// an AO3 stub (`contentHTML == nil`). Returns `nil` when full content is
-	/// already stored or when the article is not an AO3 work/anthology stub.
+	/// an AO3 stub (`contentHTML == nil`), or an inline Check-for-Updates
+	/// failure notice when cached content is present and a refresh failed.
 	nonisolated static func ao3StubNoticeHTML(
 		for article: Article,
 		isFetching: Bool? = nil,
 		lastFailureMessage: String? = nil
 	) -> String? {
-		guard article.contentHTML == nil else {
-			return nil
-		}
 		let isSingleAO3Work = AO3FetchPolicy.workID(fromBookKey: article.bookKey) != nil
 		let isAnthology = article.bookKey.hasPrefix(BookKeyPrefix.ao3Series) || article.bookKey.hasPrefix(BookKeyPrefix.calibreSeries)
 		guard isSingleAO3Work || isAnthology else {
 			return nil
+		}
+
+		if article.contentHTML != nil {
+			guard let failure = lastFailureMessage ?? AO3ChapterFetcher.shared.lastFetchFailureMessage(forArticleID: article.articleID) else {
+				return nil
+			}
+			let message = String(format: NSLocalizedString("Update check failed: %@", comment: "Inline notice when checking for updates on a cached AO3 work fails"), failure)
+			let escapedMessage = message.escapingSpecialXMLCharacters
+			let canRetry = AO3FetchPolicy.canCheckForUpdates(for: article) && AO3FetchPolicy.isNetworkRequestAllowed(for: article)
+			if canRetry {
+				let retryLabel = NSLocalizedString("Retry", comment: "Button in notice to retry checking for updates").escapingSpecialXMLCharacters
+				return "<div class='ao3ChapterFetchNotice'><p>\(escapedMessage)</p><a class='ao3ChapterFetchButton' href='nectar-ao3-fetch://retry'>\(retryLabel)</a></div>"
+			}
+			return "<div class='ao3ChapterFetchNotice'><p>\(escapedMessage)</p></div>"
 		}
 
 		let message: String

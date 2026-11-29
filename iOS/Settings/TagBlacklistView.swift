@@ -25,21 +25,28 @@ extension ArticleTagCategory {
 
 struct TagBlocklistView: View {
 
+	var onShowHiddenWorks: (() -> Void)?
+
 	@State private var rules = [TagIgnoreRule]()
+	@State private var allowlistRules = [TagIgnoreRule]()
 	@State private var hiddenCount = 0
+	@State private var keepProtectedWorksVisible = Account.keepProtectedWorksVisible
 	@State private var showClearConfirmation = false
 
 	private var account: Account {
 		AccountManager.shared.defaultAccount
 	}
 
+	private var workRules: [TagIgnoreRule] {
+		rules.filter { $0.kind == .work }
+	}
+
 	var body: some View {
 		List {
 			summarySection
 			categoriesSection
-			if !rules.isEmpty {
-				activeRulesSection
-			}
+			allowlistSection
+			ignoredWorksLinkSection
 		}
 		.navigationTitle("Tag & Metadata Blacklist")
 		.navigationBarTitleDisplayMode(.inline)
@@ -59,6 +66,7 @@ struct TagBlocklistView: View {
 			Button("Clear All Rules", role: .destructive) {
 				Task {
 					await account.clearAllTagIgnoreRulesAsync()
+					await account.clearAllTagAllowlistRulesAsync()
 					await reload()
 				}
 			}
@@ -70,49 +78,64 @@ struct TagBlocklistView: View {
 
 	private var summarySection: some View {
 		Section {
-			LabeledContent("Hidden Works") {
-				Text("\(hiddenCount)")
-					.foregroundStyle(.secondary)
+			Button {
+				onShowHiddenWorks?()
+			} label: {
+				LabeledContent("Hidden Works") {
+					HStack(spacing: 6) {
+						Text("\(hiddenCount)")
+							.foregroundStyle(.secondary)
+						if onShowHiddenWorks != nil {
+							Image(systemName: "chevron.right")
+								.font(.footnote.weight(.semibold))
+								.foregroundStyle(.tertiary)
+						}
+					}
+				}
 			}
-			if !rules.isEmpty {
+			.buttonStyle(.plain)
+			.disabled(onShowHiddenWorks == nil)
+
+			Toggle("Keep Starred, Loved, Started, or Annotated Works Visible", isOn: $keepProtectedWorksVisible)
+				.onChange(of: keepProtectedWorksVisible) { newValue in
+					Account.keepProtectedWorksVisible = newValue
+					Task {
+						await reload()
+					}
+				}
+
+			if !rules.isEmpty || !allowlistRules.isEmpty {
 				Button("Clear All Rules", role: .destructive) {
 					showClearConfirmation = true
 				}
 			}
 		} footer: {
-			Text("Blacklisted tags hide matching works from timelines, counts, search, notifications, and Spotlight without deleting them. Starred, loved, started, or annotated works remain visible.")
+			Text("Blacklisted tags hide matching works from timelines, counts, search, notifications, and Spotlight without deleting them. Tap Hidden Works to browse them.")
 		}
 	}
 
 	private var categoriesSection: some View {
 		Section("Categories") {
-			ForEach(ArticleTagCategory.allCases.filter { $0 != .work || rules.contains { $0.kind == .work } }, id: \.self) { category in
+			ForEach(ArticleTagCategory.allCases.filter { $0 != .work }, id: \.self) { category in
 				let categoryRules = rules.filter { $0.kind == category }
 				VStack(alignment: .leading, spacing: 8) {
-					if category == .work {
-						LabeledContent(category.filterDisplayTitle) {
-							Text("\(categoryRules.count)")
-								.foregroundStyle(.secondary)
-						}
-					} else {
-						NavigationLink {
-							TagBlocklistPickerView(
-								category: category,
-								rules: categoryRules,
-								onAdd: { value in
-									await account.addTagIgnoreRuleAsync(kind: category, value: value)
-									await reload()
-								},
-								onRemove: { rule in
-									await account.removeTagIgnoreRuleAsync(ruleID: rule.ruleID)
-									await reload()
-								}
-							)
-						} label: {
-							LabeledContent(category.filterDisplayTitle) {
-								Text(categoryRules.isEmpty ? "None" : "\(categoryRules.count)")
-									.foregroundStyle(.secondary)
+					NavigationLink {
+						TagBlocklistPickerView(
+							category: category,
+							rules: categoryRules,
+							onAdd: { value in
+								await account.addTagIgnoreRuleAsync(kind: category, value: value)
+								await reload()
+							},
+							onRemove: { rule in
+								await account.removeTagIgnoreRuleAsync(ruleID: rule.ruleID)
+								await reload()
 							}
+						)
+					} label: {
+						LabeledContent(category.filterDisplayTitle) {
+							Text(categoryRules.isEmpty ? "None" : "\(categoryRules.count)")
+								.foregroundStyle(.secondary)
 						}
 					}
 
@@ -135,26 +158,69 @@ struct TagBlocklistView: View {
 		}
 	}
 
-	private var activeRulesSection: some View {
-		Section("Active Rules") {
-			ForEach(rules) { rule in
-				HStack {
-					VStack(alignment: .leading, spacing: 2) {
-						Text(rule.label ?? rule.value)
-						Text(rule.kind.filterDisplayTitle)
-							.font(.caption)
-							.foregroundStyle(.secondary)
+	private var allowlistSection: some View {
+		Section {
+			ForEach([ArticleTagCategory.fandom, .relationship, .character, .freeform, .author], id: \.self) { category in
+				let categoryRules = allowlistRules.filter { $0.kind == category }
+				VStack(alignment: .leading, spacing: 8) {
+					NavigationLink {
+						TagBlocklistPickerView(
+							category: category,
+							rules: categoryRules,
+							isAllowlist: true,
+							onAdd: { value in
+								await account.addTagAllowlistRuleAsync(kind: category, value: value)
+								await reload()
+							},
+							onRemove: { rule in
+								await account.removeTagAllowlistRuleAsync(ruleID: rule.ruleID)
+								await reload()
+							}
+						)
+					} label: {
+						LabeledContent(category.filterDisplayTitle) {
+							Text(categoryRules.isEmpty ? "None" : "\(categoryRules.count)")
+								.foregroundStyle(.secondary)
+						}
 					}
-					Spacer()
+
+					if !categoryRules.isEmpty {
+						TagChipFlowLayout(spacing: 6, rowSpacing: 6) {
+							ForEach(categoryRules) { rule in
+								LibraryFilterTagChip(name: rule.label ?? rule.value, selectionState: .included) {
+									Task {
+										await account.removeTagAllowlistRuleAsync(ruleID: rule.ruleID)
+										await reload()
+									}
+								}
+							}
+						}
+						.padding(.top, 2)
+					}
 				}
+				.padding(.vertical, 2)
 			}
-			.onDelete { indexSet in
-				let toDelete = indexSet.map { rules[$0] }
-				Task {
-					for rule in toDelete {
+		} header: {
+			Text("Crossover Allowlist")
+		} footer: {
+			Text("Allowlisted fandoms and tags stay visible even if a crossover also matches a blacklisted tag.")
+		}
+	}
+
+	private var ignoredWorksLinkSection: some View {
+		Section("Ignored Works") {
+			NavigationLink {
+				IgnoredWorksListView(
+					rules: workRules,
+					onRemove: { rule in
 						await account.removeTagIgnoreRuleAsync(ruleID: rule.ruleID)
+						await reload()
 					}
-					await reload()
+				)
+			} label: {
+				LabeledContent("Ignored / Skipped Works") {
+					Text(workRules.isEmpty ? "None" : "\(workRules.count)")
+						.foregroundStyle(.secondary)
 				}
 			}
 		}
@@ -162,9 +228,62 @@ struct TagBlocklistView: View {
 
 	private func reload() async {
 		async let loadedRules = account.fetchTagIgnoreRulesAsync()
+		async let loadedAllowlist = account.fetchTagAllowlistRulesAsync()
 		async let loadedCount = account.hiddenArticleCountAsync()
 		rules = await loadedRules
+		allowlistRules = await loadedAllowlist
 		hiddenCount = await loadedCount
+	}
+}
+
+private struct IgnoredWorksListView: View {
+
+	let rules: [TagIgnoreRule]
+	let onRemove: (TagIgnoreRule) async -> Void
+
+	@State private var searchText = ""
+
+	private var filteredRules: [TagIgnoreRule] {
+		let trimmed = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+		guard !trimmed.isEmpty else {
+			return rules
+		}
+		return rules.filter {
+			($0.label ?? $0.value).localizedCaseInsensitiveContains(trimmed)
+			|| $0.value.localizedCaseInsensitiveContains(trimmed)
+		}
+	}
+
+	var body: some View {
+		List {
+			if filteredRules.isEmpty {
+				Text(rules.isEmpty ? "No ignored works" : "No matching ignored works")
+					.foregroundStyle(.secondary)
+			} else {
+				ForEach(filteredRules) { rule in
+					HStack {
+						VStack(alignment: .leading, spacing: 2) {
+							Text(rule.label ?? rule.value)
+							Text("Work ID: \(rule.value)")
+								.font(.caption)
+								.foregroundStyle(.secondary)
+						}
+						Spacer()
+					}
+				}
+				.onDelete { indexSet in
+					let toDelete = indexSet.map { filteredRules[$0] }
+					Task {
+						for rule in toDelete {
+							await onRemove(rule)
+						}
+					}
+				}
+			}
+		}
+		.navigationTitle("Ignored Works")
+		.navigationBarTitleDisplayMode(.inline)
+		.searchable(text: $searchText, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search ignored works")
 	}
 }
 
@@ -172,11 +291,13 @@ private struct TagBlocklistPickerView: View {
 
 	let category: ArticleTagCategory
 	let rules: [TagIgnoreRule]
+	var isAllowlist = false
 	let onAdd: (String) async -> Void
 	let onRemove: (TagIgnoreRule) async -> Void
 
 	@State private var filterText = ""
 	@State private var suggestions = [TagSuggestion]()
+	@State private var suggestionLimit = 40
 	@State private var pendingAddValue: String?
 	@State private var pendingImpact: TagIgnoreImpact?
 
@@ -197,10 +318,10 @@ private struct TagBlocklistPickerView: View {
 	var body: some View {
 		List {
 			if !rules.isEmpty {
-				Section("Blacklisted") {
+				Section(isAllowlist ? "Allowlisted" : "Blacklisted") {
 					TagChipFlowLayout(spacing: 6, rowSpacing: 6) {
 						ForEach(rules) { rule in
-							LibraryFilterTagChip(name: rule.value, selectionState: .excluded) {
+							LibraryFilterTagChip(name: rule.value, selectionState: isAllowlist ? .included : .excluded) {
 								Task {
 									await onRemove(rule)
 								}
@@ -216,7 +337,7 @@ private struct TagBlocklistPickerView: View {
 					Button {
 						requestAdd(trimmedFilter)
 					} label: {
-						Label("Blacklist exact \"\(trimmedFilter)\"", systemImage: "plus.circle")
+						Label("\(isAllowlist ? "Allowlist" : "Blacklist") exact \"\(trimmedFilter)\"", systemImage: "plus.circle")
 					}
 				}
 			}
@@ -243,9 +364,9 @@ private struct TagBlocklistPickerView: View {
 									.foregroundStyle(.primary)
 								Spacer()
 								if existingRule != nil {
-									Label("Blacklisted", systemImage: "minus.circle.fill")
+									Label(isAllowlist ? "Allowlisted" : "Blacklisted", systemImage: isAllowlist ? "plus.circle.fill" : "minus.circle.fill")
 										.font(.caption.weight(.semibold))
-										.foregroundStyle(.red)
+										.foregroundStyle(isAllowlist ? .green : .red)
 								}
 								Text("\(suggestion.articleCount)")
 									.foregroundStyle(.secondary)
@@ -255,21 +376,30 @@ private struct TagBlocklistPickerView: View {
 						}
 						.buttonStyle(.plain)
 					}
+
+					if suggestions.count >= suggestionLimit {
+						Button("Load More \(category.filterDisplayTitle)") {
+							suggestionLimit += 60
+						}
+					}
 				}
 			} header: {
 				Text("Library Tags")
 			} footer: {
-				Text("Tap a tag to blacklist or un-blacklist it.")
+				Text(isAllowlist ? "Tap a tag to allowlist or un-allowlist it." : "Tap a tag to blacklist or un-blacklist it.")
 			}
 		}
 		.navigationTitle(category.filterDisplayTitle)
 		.navigationBarTitleDisplayMode(.inline)
 		.searchable(text: $filterText, placement: .navigationBarDrawer(displayMode: .always), prompt: "Filter \(category.filterDisplayTitle.lowercased())")
-		.task(id: filterText) {
+		.onChange(of: filterText) { _ in
+			suggestionLimit = 40
+		}
+		.task(id: "\(filterText)|\(suggestionLimit)") {
 			suggestions = await AccountManager.shared.fetchTagSuggestionsAsync(
 				category: category,
 				prefix: filterText,
-				limit: 40,
+				limit: suggestionLimit,
 				includeHidden: true
 			)
 		}
@@ -295,7 +425,7 @@ private struct TagBlocklistPickerView: View {
 			}
 		} message: {
 			if let impact = pendingImpact {
-				Text("This will hide \(impact.totalCount) work\(impact.totalCount == 1 ? "" : "s") (\(impact.unreadCount) unread). Protected works remain visible.")
+				Text("This will hide \(impact.totalCount) work\(impact.totalCount == 1 ? "" : "s") (\(impact.unreadCount) unread).")
 			} else {
 				Text("Matching works will be hidden from your library.")
 			}
@@ -303,6 +433,12 @@ private struct TagBlocklistPickerView: View {
 	}
 
 	private func requestAdd(_ value: String) {
+		if isAllowlist {
+			Task {
+				await onAdd(value)
+			}
+			return
+		}
 		Task {
 			let impact = await AccountManager.shared.defaultAccount.tagIgnoreImpactAsync(kind: category, value: value)
 			pendingImpact = impact
