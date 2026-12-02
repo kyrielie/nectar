@@ -15,6 +15,14 @@ import Account
 	private let activeTime = ActiveTimeAccumulator(isActive: UIApplication.shared.applicationState != .background)
 	private var session = ReadingStatsSession()
 
+	private var cachedProgressByBookKey: [String: Double]?
+	private var cachedDailyHistory: [String: ReadingStatsDailyEntry]?
+	private var cachedDailyWords: [String: Int]?
+	private var cachedAllTimeWords: Int?
+	private var hasPendingChanges = false
+	private var lastFlushDate: Date?
+	private static let flushInterval: TimeInterval = 15
+
 	private init() {}
 
 	func start() {
@@ -34,11 +42,13 @@ import Account
 		guard let article, let wordCount = article.wordCount, wordCount > 0 else {
 			session.endSession()
 			session.article = nil
+			flushPendingStats()
 			return
 		}
 		let key = article.bookKey.isEmpty ? article.articleID : article.bookKey
 		if key != session.article?.bookKey {
 			session.endSession()
+			flushPendingStats()
 		}
 		session.article = ReadingStatsArticle(
 			bookKey: key,
@@ -46,7 +56,7 @@ import Account
 			fandoms: article.fandoms ?? [],
 			tags: article.additionalTags ?? []
 		)
-		let persistedHighWater = AppDefaults.shared.readingStatsProgressByBookKey[key]
+		let persistedHighWater = progressByBookKeyCache()[key]
 		session.sessionBaseline = ReadingStatsEngine.computeBaseline(
 			articleReadingProgress: article.status.readingProgress,
 			persistedHighWaterMark: persistedHighWater
@@ -62,7 +72,8 @@ import Account
 		      let article = session.article else { return }
 
 		let now = Self.now()
-		let persistedHighWater = AppDefaults.shared.readingStatsProgressByBookKey[article.bookKey]
+		var progressByKey = progressByBookKeyCache()
+		let persistedHighWater = progressByKey[article.bookKey]
 
 		guard let result = ReadingStatsEngine.processSample(
 			session: &session,
@@ -74,12 +85,10 @@ import Account
 		let words = result.words
 		let clamped = result.clampedProgress
 
-		// Persist high water mark
-		var progressByKey = AppDefaults.shared.readingStatsProgressByBookKey
 		progressByKey[article.bookKey] = max(progressByKey[article.bookKey] ?? 0, clamped)
-		AppDefaults.shared.readingStatsProgressByBookKey = progressByKey
+		cachedProgressByBookKey = progressByKey
 
-		var history = AppDefaults.shared.readingStatsDailyHistory
+		var history = dailyHistoryCache()
 		let key = ReadingStatsEngine.dateKey(now)
 		var entry = history[key] ?? ReadingStatsDailyEntry()
 		entry.wordsRead += words
@@ -92,18 +101,77 @@ import Account
 			for tag in article.tags { entry.worksByTag[tag, default: []].insert(article.bookKey) }
 		}
 		history[key] = entry
-		AppDefaults.shared.readingStatsDailyHistory = history
-		var dailyWords = AppDefaults.shared.readingStatsDailyWords
+		cachedDailyHistory = history
+
+		var dailyWords = dailyWordsCache()
 		dailyWords[key, default: 0] += words
-		AppDefaults.shared.readingStatsDailyWords = dailyWords
-		AppDefaults.shared.readingStatsAllTimeWords += words
+		cachedDailyWords = dailyWords
+
+		cachedAllTimeWords = allTimeWordsCache() + words
+		hasPendingChanges = true
+	}
+
+	func flushPendingStats() {
+		guard hasPendingChanges else { return }
+		if let progressByKey = cachedProgressByBookKey {
+			AppDefaults.shared.readingStatsProgressByBookKey = progressByKey
+		}
+		if let history = cachedDailyHistory {
+			AppDefaults.shared.readingStatsDailyHistory = history
+		}
+		if let dailyWords = cachedDailyWords {
+			AppDefaults.shared.readingStatsDailyWords = dailyWords
+		}
+		if let allTimeWords = cachedAllTimeWords {
+			AppDefaults.shared.readingStatsAllTimeWords = allTimeWords
+		}
+		hasPendingChanges = false
+		lastFlushDate = Self.now()
 		NotificationCenter.default.post(name: .readingStatsDidChange, object: self)
+	}
+
+	func discardPendingStats() {
+		cachedProgressByBookKey = nil
+		cachedDailyHistory = nil
+		cachedDailyWords = nil
+		cachedAllTimeWords = nil
+		hasPendingChanges = false
+		lastFlushDate = nil
+	}
+
+	private func progressByBookKeyCache() -> [String: Double] {
+		if let cachedProgressByBookKey { return cachedProgressByBookKey }
+		let loaded = AppDefaults.shared.readingStatsProgressByBookKey
+		cachedProgressByBookKey = loaded
+		return loaded
+	}
+
+	private func dailyHistoryCache() -> [String: ReadingStatsDailyEntry] {
+		if let cachedDailyHistory { return cachedDailyHistory }
+		let loaded = AppDefaults.shared.readingStatsDailyHistory
+		cachedDailyHistory = loaded
+		return loaded
+	}
+
+	private func dailyWordsCache() -> [String: Int] {
+		if let cachedDailyWords { return cachedDailyWords }
+		let loaded = AppDefaults.shared.readingStatsDailyWords
+		cachedDailyWords = loaded
+		return loaded
+	}
+
+	private func allTimeWordsCache() -> Int {
+		if let cachedAllTimeWords { return cachedAllTimeWords }
+		let loaded = AppDefaults.shared.readingStatsAllTimeWords
+		cachedAllTimeWords = loaded
+		return loaded
 	}
 
 	@objc private func willResignActive() {
 		tick()
 		activeTime.resignActive()
 		session.endSession()
+		flushPendingStats()
 	}
 
 	@objc private func didBecomeActive() {
@@ -119,6 +187,7 @@ import Account
 		// the session is over even though the app is still foregrounded.
 		if ReadingStatsEngine.shouldEndIdleSession(session: session, now: now) {
 			session.endSession()
+			flushPendingStats()
 		}
 
 		guard let elapsed = activeTime.tick(now: now) else { return }
@@ -127,18 +196,24 @@ import Account
 		// there's been a scroll sample within the idle window.
 		guard ReadingStatsEngine.isInteractionActive(session: session, now: now) else { return }
 
-		var history = AppDefaults.shared.readingStatsDailyHistory
+		var history = dailyHistoryCache()
 		let key = ReadingStatsEngine.dateKey(now)
 		var entry = history[key] ?? ReadingStatsDailyEntry()
 		entry.secondsActive += elapsed
 		history[key] = entry
-		AppDefaults.shared.readingStatsDailyHistory = history
-		NotificationCenter.default.post(name: .readingStatsDidChange, object: self)
+		cachedDailyHistory = history
+		hasPendingChanges = true
+
+		if let lastFlushDate, now.timeIntervalSince(lastFlushDate) < Self.flushInterval {
+			return
+		}
+		flushPendingStats()
 	}
 
 #if DEBUG
 	func resetForTesting() {
 		session = ReadingStatsSession()
+		discardPendingStats()
 		activeTime.resetForTesting(isActive: UIApplication.shared.applicationState != .background)
 	}
 #endif

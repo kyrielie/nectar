@@ -7,6 +7,7 @@
 //
 
 import Foundation
+import CryptoKit
 import Articles
 import RSCore
 import RSParser
@@ -282,15 +283,17 @@ import RSParser
 
 private extension ArticleStringFormatter {
 
-	// Content-keyed key for the summary cache -- mirrors TitleCacheKey's
-	// approach so a changed article.summary/body (e.g. a placeholder import
-	// later getting real fetched metadata) is automatically a new key
-	// instead of returning stale cached text under an identity-based key.
-	// Two articles with byte-identical summary text share a cache entry,
-	// which is correct since truncatedSummary's output depends only on
-	// `source`.
+	// Fixed-size SHA-256 digest key for the summary cache so caching a
+	// 300-character preview never retains multi-MB `contentHTML` strings in RAM.
 	struct SummaryCacheKey: Hashable {
-		let source: String
+		let utf8Count: Int
+		let digest: Data
+
+		init(source: String) {
+			let utf8 = source.utf8
+			self.utf8Count = utf8.count
+			self.digest = Data(SHA256.hash(data: Data(utf8)))
+		}
 	}
 
 	// (raw title, forHTML) key. Hit path skips `sanitizedTitle`.

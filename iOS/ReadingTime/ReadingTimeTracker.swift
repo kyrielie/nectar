@@ -14,12 +14,39 @@ import Account
 	private var isShowingBreak = false
 	private var isRecurringBreakLockout = false
 
+	private var cachedMinutesUsedTodaySeconds: Int?
+	private var cachedSecondsSinceLastBreak: Int?
+	private var hasPendingUsageFlush = false
+	private var lastUsageFlushDate: Date?
+	private static let usageFlushInterval: TimeInterval = 15
+
 	/// In-memory mirror of `AppDefaults.shared.readingTimeSecondsSinceLastBreak`.
-	/// Persisted so time away from the app (including a force-quit) is
+	/// Persisted on flush so time away from the app (including a force-quit) is
 	/// accounted for -- see `didBecomeActive`'s away-reset check.
 	private var secondsSinceLastBreak: Int {
-		get { AppDefaults.shared.readingTimeSecondsSinceLastBreak }
-		set { AppDefaults.shared.readingTimeSecondsSinceLastBreak = newValue }
+		get {
+			if let cachedSecondsSinceLastBreak { return cachedSecondsSinceLastBreak }
+			let loaded = AppDefaults.shared.readingTimeSecondsSinceLastBreak
+			cachedSecondsSinceLastBreak = loaded
+			return loaded
+		}
+		set {
+			cachedSecondsSinceLastBreak = newValue
+			hasPendingUsageFlush = true
+		}
+	}
+
+	private var minutesUsedTodaySeconds: Int {
+		get {
+			if let cachedMinutesUsedTodaySeconds { return cachedMinutesUsedTodaySeconds }
+			let loaded = AppDefaults.shared.readingTimeMinutesUsedTodaySeconds
+			cachedMinutesUsedTodaySeconds = loaded
+			return loaded
+		}
+		set {
+			cachedMinutesUsedTodaySeconds = newValue
+			hasPendingUsageFlush = true
+		}
 	}
 
 	/// In-memory mirror of `AppDefaults.shared.readingTimeRecurringBreakEndDate`.
@@ -55,6 +82,7 @@ import Account
 		tick()
 		activeTime.resignActive()
 		AppDefaults.shared.readingTimeLastResignDate = Self.now()
+		flushPendingUsage()
 	}
 
 	@objc private func didBecomeActive() {
@@ -64,6 +92,7 @@ import Account
 		   now.timeIntervalSince(lastResign) >= TimeInterval(AppDefaults.shared.readingTimeBreakEnforcedMinutes * 60) {
 			secondsSinceLastBreak = 0
 			if isShowingBreak { dismissBreak() }
+			flushPendingUsage()
 		}
 		activeTime.becomeActive(now: now)
 		tick()
@@ -73,22 +102,11 @@ import Account
 		guard AppDefaults.shared.readingTimeEnabled else { return }
 		let now = Self.now()
 		rolloverIfNeeded(at: now)
-		// Don't credit usage seconds while an enforcement overlay from
-		// *this* tick's prior state is already showing -- see the
-		// lockout-pause fix below. Read the flags before evaluate(at:)
-		// runs, since evaluate() is what would flip them for this tick.
-		// Includes isRecurringBreakLockout alongside the daily-limit/bedtime
-		// flags: an active enforced break is exactly the same kind of
-		// "reading is already blocked" state as the other two, so it needs
-		// the same pause -- without it, readingTimeMinutesUsedTodaySeconds
-		// kept accruing (and .readingTimeUsageDidChange kept firing once a
-		// second) for the entire break-enforced window, even though the
-		// overlay was up and nothing was actually being read.
 		let wasLockedBeforeThisTick = isLimitLockout || isBedtimeLockout || isRecurringBreakLockout
+		let wasShowingBreak = isShowingBreak
 		if let elapsed = activeTime.tick(now: now) {
 			if !wasLockedBeforeThisTick {
-				AppDefaults.shared.readingTimeMinutesUsedTodaySeconds += elapsed
-				NotificationCenter.default.post(name: .readingTimeUsageDidChange, object: self)
+				minutesUsedTodaySeconds += elapsed
 			}
 			evaluate(at: now)
 			evaluateRecurringBreakExpiry(at: now)
@@ -98,6 +116,27 @@ import Account
 		} else {
 			evaluate(at: now)
 			evaluateRecurringBreakExpiry(at: now)
+		}
+		let isLockedNow = isLimitLockout || isBedtimeLockout || isRecurringBreakLockout
+		let transitioned = (isLockedNow != wasLockedBeforeThisTick) || (isShowingBreak != wasShowingBreak)
+		if transitioned || lastUsageFlushDate == nil || now.timeIntervalSince(lastUsageFlushDate!) >= Self.usageFlushInterval {
+			flushPendingUsage(at: now)
+		}
+	}
+
+	func flushPendingUsage(at date: Date = ReadingTimeTracker.now()) {
+		guard hasPendingUsageFlush else { return }
+		let didChangeUsedSeconds = cachedMinutesUsedTodaySeconds != nil
+		if let minutesUsed = cachedMinutesUsedTodaySeconds {
+			AppDefaults.shared.readingTimeMinutesUsedTodaySeconds = minutesUsed
+		}
+		if let secondsBreak = cachedSecondsSinceLastBreak {
+			AppDefaults.shared.readingTimeSecondsSinceLastBreak = secondsBreak
+		}
+		hasPendingUsageFlush = false
+		lastUsageFlushDate = date
+		if didChangeUsedSeconds {
+			NotificationCenter.default.post(name: .readingTimeUsageDidChange, object: self)
 		}
 	}
 
@@ -152,6 +191,7 @@ import Account
 		guard isShowingBreak else { return }
 		isShowingBreak = false
 		secondsSinceLastBreak = 0
+		flushPendingUsage()
 		NotificationCenter.default.post(name: .readingTimeBreakDidClear, object: self)
 	}
 
@@ -165,16 +205,17 @@ import Account
 		formatter.locale = Locale(identifier: "en_US_POSIX")
 		formatter.dateFormat = "yyyy-MM-dd"
 		var history = AppDefaults.shared.readingTimeDailyUsageHistory
-		history[formatter.string(from: usageDate)] = AppDefaults.shared.readingTimeMinutesUsedTodaySeconds / 60
+		history[formatter.string(from: usageDate)] = minutesUsedTodaySeconds / 60
 		AppDefaults.shared.readingTimeDailyUsageHistory = history
-		AppDefaults.shared.readingTimeMinutesUsedTodaySeconds = 0
+		minutesUsedTodaySeconds = 0
 		AppDefaults.shared.readingTimeUsageDate = date
+		flushPendingUsage(at: date)
 	}
 
 	private func evaluate(at date: Date) {
 		let calendar = Calendar.current
 		let weekday = calendar.component(.weekday, from: date)
-		let limitReached = AppDefaults.shared.readingTimeDailyLimitEnabled && AppDefaults.shared.readingTimeMinutesUsedTodaySeconds >= AppDefaults.shared.readingTimeDailyLimitMinutes(for: weekday) * 60
+		let limitReached = AppDefaults.shared.readingTimeDailyLimitEnabled && minutesUsedTodaySeconds >= AppDefaults.shared.readingTimeDailyLimitMinutes(for: weekday) * 60
 		let bedtimeReached = AppDefaults.shared.readingTimeBedtimeEnabled && ReadingTimeCalendar.isWithinBedtimeWindow(date, startMinutes: AppDefaults.shared.readingTimeBedtimeStartMinutesFromMidnight, endMinutes: AppDefaults.shared.readingTimeBedtimeEndMinutesFromMidnight)
 
 		let wasLocked = isLimitLockout || isBedtimeLockout
@@ -223,7 +264,11 @@ import Account
 		ticker.stopForTesting(target: self)
 		isLimitLockout = false
 		isBedtimeLockout = false
-		secondsSinceLastBreak = 0
+		cachedSecondsSinceLastBreak = nil
+		cachedMinutesUsedTodaySeconds = nil
+		hasPendingUsageFlush = false
+		lastUsageFlushDate = nil
+		AppDefaults.shared.readingTimeSecondsSinceLastBreak = 0
 		isShowingBreak = false
 		isRecurringBreakLockout = false
 		recurringBreakEndDate = nil

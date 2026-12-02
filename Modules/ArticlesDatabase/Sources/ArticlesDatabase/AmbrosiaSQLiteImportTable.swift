@@ -340,32 +340,34 @@ enum AmbrosiaSQLiteImportTable {
 		  t.kudos, t.is_restricted, t.ao3_language,
 		  1, \(bookKeySQLExpression)
 		FROM \(attachedSchemaName).items AS t
-		WHERE COALESCE(t.is_anthology, 0) != 1 AND (t.ao3_series_id IS NULL OR t.ao3_series_id = '');
+		WHERE \(Self.nonAnthologyFilterSQL);
 		"""
 		guard database.executeUpdate(insertArticlesSQL, withArgumentsIn: [feedID]) else {
 			throw AmbrosiaSQLiteImportError.importFailed("articles insert: \(database.lastErrorMessage() ?? "unknown error")")
 		}
 
-		try Self.copyCompressedContentHTML(database: database)
-		try Self.copyParsedDates(database: database)
-		try Self.copyNormalizedCollections(database: database)
+		try Self.copyItemPayloads(database: database)
 
 		// Status field mapping, from the Wire Contract:
 		//   is_read_later    -> starred
 		//   is_liked         -> loved
 		//   is_finished      -> read
 		//   reading_progress -> readingProgress
-		// dateArrived defaults to "now" (import time) since the wire payload
-		// carries no equivalent field and this is a fresh row, not a merge
-		// against existing status history -- consistent with the
-		// explicit non-goal of not reconciling against prior bookReadState.
+		// dateArrived defaults to "now" (import time) for newly inserted rows;
+		// ON CONFLICT preserves existing dateArrived, scrollPosition, and lastOpenedAt.
 		let insertStatusesSQL = """
-		INSERT OR REPLACE INTO statuses (
+		INSERT INTO statuses (
 		  articleID, read, starred, loved, dateArrived, readingProgress
 		)
 		SELECT
 		  t.id, t.is_finished, t.is_read_later, t.is_liked, ?, t.reading_progress
-		FROM \(attachedSchemaName).items AS t;
+		FROM \(attachedSchemaName).items AS t
+		WHERE \(Self.nonAnthologyFilterSQL)
+		ON CONFLICT(articleID) DO UPDATE SET
+		  read = excluded.read,
+		  starred = excluded.starred,
+		  loved = excluded.loved,
+		  readingProgress = excluded.readingProgress;
 		"""
 		guard database.executeUpdate(insertStatusesSQL, withArgumentsIn: [Date().timeIntervalSince1970]) else {
 			throw AmbrosiaSQLiteImportError.importFailed("statuses insert: \(database.lastErrorMessage() ?? "unknown error")")
@@ -377,71 +379,19 @@ enum AmbrosiaSQLiteImportTable {
 		return (incomingIDs.subtracting(existingIDsBeforeImport), incomingIDs.intersection(existingIDsBeforeImport))
 	}
 
-	/// Reads `content_html` off the attached transfer file one row at a time,
-	/// LZFSE-compresses + base64-encodes it (ContentHTMLCompression, matching
-	/// the JSONFeedParser path), and writes it into the just-inserted
-	/// articles row. Runs inside the same transaction as copyItems's other
-	/// two statements, so a failure partway through still rolls back cleanly.
-	private static func copyCompressedContentHTML(database: FMDatabase) throws {
-		guard let resultSet = database.executeQuery("SELECT id, content_html FROM \(attachedSchemaName).items;", withArgumentsIn: []) else {
-			throw AmbrosiaSQLiteImportError.importFailed("content_html read: \(database.lastErrorMessage() ?? "unknown error")")
-		}
+	private static let nonAnthologyFilterSQL = "COALESCE(t.is_anthology, 0) != 1 AND (t.ao3_series_id IS NULL OR t.ao3_series_id = '')"
 
-		while resultSet.next() {
-			guard let id = resultSet.swiftString(forColumn: "id") else {
-				continue
-			}
-			let contentHTML = resultSet.swiftString(forColumn: "content_html")
-			let compressed = ContentHTMLCompression.compress(contentHTML)
-			guard database.executeUpdate("UPDATE articles SET contentHTML = ? WHERE articleID = ?;", withArgumentsIn: [compressed as Any, id]) else {
-				resultSet.close()
-				throw AmbrosiaSQLiteImportError.importFailed("contentHTML update: \(database.lastErrorMessage() ?? "unknown error")")
-			}
-		}
-		resultSet.close()
-	}
-
-	/// Reads `date_published`/`date_modified` off the attached transfer file
-	/// one row at a time, parses them with `RSParser.DateParser` (the ISO
-	/// 8601 wire format -- see the Wire Contract), and writes the resulting
-	/// `Date` values into the just-inserted articles row via parameter
-	/// binding, so FMDB stores them the same way every other write path
-	/// does (`timeIntervalSince1970`, not the raw ISO 8601 string). Runs
-	/// inside the same transaction as copyItems's other statements, so a
-	/// failure partway through still rolls back cleanly. Same pattern as
-	/// copyCompressedContentHTML above, and for the same reason: the bulk
-	/// INSERT...SELECT can't be trusted to move these two columns as-is.
-	///
-	/// A row with no parseable date (missing, empty, or malformed) writes
-	/// NULL for that column, same as every other field on this import
-	/// route -- copyItems's INSERT OR REPLACE already wholesale-replaces a
-	/// re-imported row rather than diffing field-by-field, so a date that
-	/// disappears from the wire disappears here too, consistent with the
-	/// rest of this path rather than a new exception.
-	private static func copyParsedDates(database: FMDatabase) throws {
-		guard let resultSet = database.executeQuery("SELECT id, date_published, date_modified FROM \(attachedSchemaName).items;", withArgumentsIn: []) else {
-			throw AmbrosiaSQLiteImportError.importFailed("date read: \(database.lastErrorMessage() ?? "unknown error")")
-		}
-
-		while resultSet.next() {
-			guard let id = resultSet.swiftString(forColumn: "id") else {
-				continue
-			}
-			let datePublished = resultSet.swiftString(forColumn: "date_published").flatMap { DateParser.date(from: $0) }
-			let dateModified = resultSet.swiftString(forColumn: "date_modified").flatMap { DateParser.date(from: $0) }
-			guard database.executeUpdate("UPDATE articles SET datePublished = ?, dateModified = ? WHERE articleID = ?;", withArgumentsIn: [datePublished as Any, dateModified as Any, id]) else {
-				resultSet.close()
-				throw AmbrosiaSQLiteImportError.importFailed("date update: \(database.lastErrorMessage() ?? "unknown error")")
-			}
-		}
-		resultSet.close()
-	}
-
-	/// Normalizes `collections_json` (either `[String]` from Ambrosia v2 or
-	/// `[ArticleCollectionEntry]`) into `[ArticleCollectionEntry]` JSON in `articles.collections`.
-	private static func copyNormalizedCollections(database: FMDatabase) throws {
-		guard let resultSet = database.executeQuery("SELECT id, collections_json FROM \(attachedSchemaName).items;", withArgumentsIn: []) else {
-			throw AmbrosiaSQLiteImportError.importFailed("collections read: \(database.lastErrorMessage() ?? "unknown error")")
+	/// Reads `content_html`, `date_published`, `date_modified`, and `collections_json`
+	/// off non-anthology rows in the attached transfer file in a single cursor pass,
+	/// applying compression, ISO 8601 date parsing, and collection normalization.
+	private static func copyItemPayloads(database: FMDatabase) throws {
+		let query = """
+		SELECT t.id, t.content_html, t.date_published, t.date_modified, t.collections_json
+		FROM \(attachedSchemaName).items AS t
+		WHERE \(nonAnthologyFilterSQL);
+		"""
+		guard let resultSet = database.executeQuery(query, withArgumentsIn: []) else {
+			throw AmbrosiaSQLiteImportError.importFailed("item payloads read: \(database.lastErrorMessage() ?? "unknown error")")
 		}
 
 		let encoder = JSONEncoder()
@@ -450,6 +400,9 @@ enum AmbrosiaSQLiteImportTable {
 			guard let id = resultSet.swiftString(forColumn: "id") else {
 				continue
 			}
+			let compressed = ContentHTMLCompression.compress(resultSet.swiftString(forColumn: "content_html"))
+			let datePublished = resultSet.swiftString(forColumn: "date_published").flatMap { DateParser.date(from: $0) }
+			let dateModified = resultSet.swiftString(forColumn: "date_modified").flatMap { DateParser.date(from: $0) }
 			var normalizedJSON: String?
 			if let rawJSON = resultSet.swiftString(forColumn: "collections_json"), !rawJSON.isEmpty, let data = rawJSON.data(using: .utf8) {
 				if let entries = try? decoder.decode([ArticleCollectionEntry].self, from: data),
@@ -460,9 +413,12 @@ enum AmbrosiaSQLiteImportTable {
 					normalizedJSON = String(data: encoded, encoding: .utf8)
 				}
 			}
-			guard database.executeUpdate("UPDATE articles SET collections = ? WHERE articleID = ?;", withArgumentsIn: [normalizedJSON as Any, id]) else {
+			guard database.executeUpdate(
+				"UPDATE articles SET contentHTML = ?, datePublished = ?, dateModified = ?, collections = ? WHERE articleID = ?;",
+				withArgumentsIn: [compressed as Any, datePublished as Any, dateModified as Any, normalizedJSON as Any, id]
+			) else {
 				resultSet.close()
-				throw AmbrosiaSQLiteImportError.importFailed("collections update: \(database.lastErrorMessage() ?? "unknown error")")
+				throw AmbrosiaSQLiteImportError.importFailed("item payloads update: \(database.lastErrorMessage() ?? "unknown error")")
 			}
 		}
 		resultSet.close()

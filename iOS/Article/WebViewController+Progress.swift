@@ -31,7 +31,8 @@ extension WebViewController: UIScrollViewDelegate {
 		if let sample = ReadingProgressEvaluator.sample(scrollY: Double(scrollY), scrollHeight: scrollHeight, viewportHeight: innerHeight) {
 			lastKnownReadingProgress = sample.fraction
 			ReadingStatsTracker.shared.recordProgress(sample.rawFraction)
-			if sample.isComplete {
+			if sample.isComplete && !didMarkReadFromScroll {
+				didMarkReadFromScroll = true
 				coordinator.markCurrentArticleAsReadFromScrollCompletion()
 			}
 			switch AppDefaults.shared.pageCounterDisplayMode {
@@ -98,7 +99,9 @@ extension WebViewController: UIScrollViewDelegate {
 			   let innerHeight = result["innerHeight"] as? Double,
 			   let sample = ReadingProgressEvaluator.sample(scrollY: Double(javascriptScrollY), scrollHeight: scrollHeight, viewportHeight: innerHeight) {
 				ReadingStatsTracker.shared.recordProgress(sample.rawFraction)
-				if sample.isComplete {
+				ReadingStatsTracker.shared.flushPendingStats()
+				if sample.isComplete && !self.didMarkReadFromScroll {
+					self.didMarkReadFromScroll = true
 					self.coordinator.markCurrentArticleAsReadFromScrollCompletion()
 				}
 
@@ -122,8 +125,14 @@ extension WebViewController: UIScrollViewDelegate {
 					let readingProgress = sample.fraction
 					self.lastKnownReadingProgress = readingProgress
 					Task {
+						await account.saveScrollPosition(Double(javascriptScrollY), forArticleID: articleID)
 						await account.saveReadingProgress(readingProgress, forArticleID: articleID)
 					}
+				}
+			} else if let article = self.article, let account = article.account {
+				let articleID = article.articleID
+				Task {
+					await account.saveScrollPosition(Double(javascriptScrollY), forArticleID: articleID)
 				}
 			}
 		}

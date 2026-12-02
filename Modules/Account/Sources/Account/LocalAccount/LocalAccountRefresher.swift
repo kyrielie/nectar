@@ -680,11 +680,6 @@ import os
 	}
 
 	func downloadSessionDidComplete(_ downloadSession: DownloadSession) {
-
-		if let accountID {
-			completeRemainingActivities(accountID: accountID)
-		}
-
 		downloadSessionIsComplete = true
 		completeRefreshIfReady()
 	}
@@ -865,6 +860,9 @@ import os
 		completeRefreshActivityIfReady()
 		guard downloadSessionIsComplete, outstandingParseTasks == 0 else {
 			return
+		}
+		if let accountID {
+			completeRemainingActivities(accountID: accountID)
 		}
 
 		let finishedCompletions = completions

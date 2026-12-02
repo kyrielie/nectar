@@ -694,6 +694,7 @@ final class ArticlesTable: DatabaseTable, Sendable {
 			// issued -- the one number that can't drift from what actually landed
 			// on disk, to compare directly against the feed's own `mergedItems`
 			// total logged by LocalAccountRefresher.
+			#if DEBUG
 			if let countResultSet = database.executeQuery("SELECT COUNT(*) FROM articles WHERE feedID = ?", withArgumentsIn: [feedID]) {
 				if countResultSet.next() {
 					let persistedCount = countResultSet.long(forColumnIndex: 0)
@@ -702,11 +703,6 @@ final class ArticlesTable: DatabaseTable, Sendable {
 				countResultSet.close()
 			}
 
-			// Diagnostic: cross-check the COUNT(*) above against a rowid scan of
-			// the same table/predicate. If these two numbers ever disagree, the
-			// COUNT(*) query itself is suspect (e.g. stale index, wrong filter)
-			// rather than the insert step -- narrowing the gap to a query bug
-			// instead of a data bug.
 			if let rowIDResultSet = database.executeQuery("SELECT rowid FROM articles WHERE feedID = ?", withArgumentsIn: [feedID]) {
 				var rowIDScanCount = 0
 				while rowIDResultSet.next() {
@@ -715,6 +711,7 @@ final class ArticlesTable: DatabaseTable, Sendable {
 				rowIDResultSet.close()
 				Self.logger.info("ArticlesTable: update(feedID:\(feedID, privacy: .public)) rowIDScanCountAfterUpdate=\(rowIDScanCount, privacy: .public)")
 			}
+			#endif
 		}
 	}
 

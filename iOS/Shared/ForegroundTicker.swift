@@ -18,22 +18,21 @@ import UIKit
 /// hands them to `NotificationCenter` and `Timer`.
 @MainActor final class ForegroundTicker {
 	private var timer: Timer?
+	private var isStarted = false
+	private weak var target: AnyObject?
+	private var tickSelector: Selector?
+	private var lifecycleTokens: [NSObjectProtocol] = []
 
 	/// True once `start(...)` has run and until `stopForTesting(target:)`.
 	var isRunning: Bool {
 		timer != nil
 	}
 
-	/// One-time setup, guarded so a second call is a no-op: register the
-	/// resign/become-active observers, run `prepare`, then start the timer in
-	/// `.common` run-loop mode so ticks keep firing during scroll tracking.
-	///
-	/// `prepare` runs after the observers are registered and before the timer
-	/// exists, which is the point in `start()` where each tracker did its own
-	/// one-time work (seeding `ActiveTimeAccumulator`, and for
-	/// `ReadingTimeTracker`, reading a persisted enforced break back in).
-	/// Because of the `isRunning` guard it runs once per process, not once per
-	/// `start()` call.
+	/// True once `start(...)` has run (even while paused in background) until `stopForTesting(target:)`.
+	var isActiveSession: Bool {
+		isStarted
+	}
+
 	func start(
 		target: AnyObject,
 		tick: Selector,
@@ -41,26 +40,58 @@ import UIKit
 		didBecomeActive: Selector,
 		prepare: () -> Void = {}
 	) {
-		guard timer == nil else {
+		guard !isStarted else {
 			return
 		}
+		isStarted = true
+		self.target = target
+		self.tickSelector = tick
 		NotificationCenter.default.addObserver(target, selector: willResignActive, name: UIApplication.willResignActiveNotification, object: nil)
 		NotificationCenter.default.addObserver(target, selector: didBecomeActive, name: UIApplication.didBecomeActiveNotification, object: nil)
+		let resignToken = NotificationCenter.default.addObserver(forName: UIApplication.willResignActiveNotification, object: nil, queue: .main) { [weak self] _ in
+			Task { @MainActor in
+				self?.pause()
+			}
+		}
+		let activeToken = NotificationCenter.default.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
+			Task { @MainActor in
+				self?.resume()
+			}
+		}
+		lifecycleTokens = [resignToken, activeToken]
 		prepare()
-		let newTimer = Timer(timeInterval: 1, target: target, selector: tick, userInfo: nil, repeats: true)
+		scheduleTimerIfNeeded()
+	}
+
+	func pause() {
+		timer?.invalidate()
+		timer = nil
+	}
+
+	func resume() {
+		guard isStarted else { return }
+		scheduleTimerIfNeeded()
+	}
+
+	private func scheduleTimerIfNeeded() {
+		guard timer == nil, let target, let tickSelector else { return }
+		let newTimer = Timer(timeInterval: 1, target: target, selector: tickSelector, userInfo: nil, repeats: true)
 		RunLoop.current.add(newTimer, forMode: .common)
 		timer = newTimer
 	}
 
 #if DEBUG
-	/// Removes `target`'s observers and invalidates the timer so the next
-	/// `start(...)` runs its one-time setup again. Without this, any test
-	/// after the first to call a tracker's `start()` would hit the
-	/// `isRunning` guard and silently skip the setup it is trying to test.
 	func stopForTesting(target: AnyObject) {
 		NotificationCenter.default.removeObserver(target)
+		for token in lifecycleTokens {
+			NotificationCenter.default.removeObserver(token)
+		}
+		lifecycleTokens.removeAll()
 		timer?.invalidate()
 		timer = nil
+		isStarted = false
+		self.target = nil
+		self.tickSelector = nil
 	}
 #endif
 }

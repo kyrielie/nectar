@@ -392,7 +392,11 @@ extension WebViewController {
 		if let resolvedText {
 			readingTimePieIndicatorView.tintColor = resolvedText
 		}
-		guard AppDefaults.shared.readingTimeEnabled, AppDefaults.shared.readingTimeDailyLimitEnabled else {
+		guard isFullScreenAvailable,
+		      AppDefaults.shared.articleFullscreenEnabled,
+		      AppDefaults.shared.readingTimeIndicatorDisplayMode != .off,
+		      AppDefaults.shared.readingTimeEnabled,
+		      AppDefaults.shared.readingTimeDailyLimitEnabled else {
 			readingTimePieIndicatorView.isHidden = true
 			return
 		}
@@ -400,9 +404,7 @@ extension WebViewController {
 		let limitSeconds = AppDefaults.shared.readingTimeDailyLimitMinutes(for: weekday) * 60
 		let usedSeconds = AppDefaults.shared.readingTimeMinutesUsedTodaySeconds
 		readingTimePieIndicatorView.fraction = limitSeconds > 0 ? CGFloat(usedSeconds) / CGFloat(limitSeconds) : 0
-		// Own display-mode toggle, gated like pageCounterLabel above.
-		let indicatorModeOn = AppDefaults.shared.readingTimeIndicatorDisplayMode != .off
-		readingTimePieIndicatorView.isHidden = !(indicatorModeOn && isFullScreenAvailable && AppDefaults.shared.articleFullscreenEnabled)
+		readingTimePieIndicatorView.isHidden = false
 	}
 
 	@objc func readingTimeUsageDidChange(_ note: Notification) {

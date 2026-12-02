@@ -263,25 +263,26 @@ enum BackupSQLiteImportTable {
 		// INSERT above just created (their values already match).
 		let mergeConflictsSQL = """
 		UPDATE statuses SET
-		  read = read OR (SELECT b.read FROM \(attachedSchemaName).statuses AS b WHERE b.articleID = statuses.articleID),
-		  starred = starred OR (SELECT b.starred FROM \(attachedSchemaName).statuses AS b WHERE b.articleID = statuses.articleID),
-		  loved = loved OR (SELECT b.loved FROM \(attachedSchemaName).statuses AS b WHERE b.articleID = statuses.articleID),
+		  read = statuses.read OR b.read,
+		  starred = statuses.starred OR b.starred,
+		  loved = statuses.loved OR b.loved,
 		  scrollPosition = CASE
-		    WHEN (SELECT b.lastOpenedAt FROM \(attachedSchemaName).statuses AS b WHERE b.articleID = statuses.articleID) > statuses.lastOpenedAt
-		    THEN (SELECT b.scrollPosition FROM \(attachedSchemaName).statuses AS b WHERE b.articleID = statuses.articleID)
+		    WHEN b.lastOpenedAt IS NOT NULL AND (statuses.lastOpenedAt IS NULL OR b.lastOpenedAt > statuses.lastOpenedAt)
+		    THEN b.scrollPosition
 		    ELSE statuses.scrollPosition
 		  END,
 		  readingProgress = CASE
-		    WHEN (SELECT b.lastOpenedAt FROM \(attachedSchemaName).statuses AS b WHERE b.articleID = statuses.articleID) > statuses.lastOpenedAt
-		    THEN (SELECT b.readingProgress FROM \(attachedSchemaName).statuses AS b WHERE b.articleID = statuses.articleID)
+		    WHEN b.lastOpenedAt IS NOT NULL AND (statuses.lastOpenedAt IS NULL OR b.lastOpenedAt > statuses.lastOpenedAt)
+		    THEN b.readingProgress
 		    ELSE statuses.readingProgress
 		  END,
 		  lastOpenedAt = CASE
-		    WHEN (SELECT b.lastOpenedAt FROM \(attachedSchemaName).statuses AS b WHERE b.articleID = statuses.articleID) > statuses.lastOpenedAt
-		    THEN (SELECT b.lastOpenedAt FROM \(attachedSchemaName).statuses AS b WHERE b.articleID = statuses.articleID)
+		    WHEN b.lastOpenedAt IS NOT NULL AND (statuses.lastOpenedAt IS NULL OR b.lastOpenedAt > statuses.lastOpenedAt)
+		    THEN b.lastOpenedAt
 		    ELSE statuses.lastOpenedAt
 		  END
-		WHERE articleID IN (SELECT b.articleID FROM \(attachedSchemaName).statuses AS b);
+		FROM \(attachedSchemaName).statuses AS b
+		WHERE statuses.articleID = b.articleID;
 		"""
 		guard database.executeUpdate(mergeConflictsSQL, withArgumentsIn: []) else {
 			throw BackupSQLiteImportError.importFailed("statuses merge-conflicts: \(database.lastErrorMessage() ?? "unknown error")")

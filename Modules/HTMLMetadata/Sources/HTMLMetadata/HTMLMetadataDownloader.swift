@@ -122,7 +122,9 @@ nonisolated private extension HTMLMetadataDownloader {
 				if let data = downloadResponse.data, !data.isEmpty, let response = downloadResponse.response, response.statusIsOK {
 					let urlToUse = response.url ?? actualURL
 					let parserData = ParserData(url: urlToUse.absoluteString, data: data)
-					let htmlMetadata = HTMLMetadataParser.htmlMetadata(with: parserData)
+					let htmlMetadata = await Task.detached(priority: .utility) {
+						HTMLMetadataParser.htmlMetadata(with: parserData)
+					}.value
 					let record = HTMLMetadataRecord(url: url, metadata: htmlMetadata)
 
 					let statusCode = response.forcedStatusCode

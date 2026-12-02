@@ -67,6 +67,7 @@ import ReadingStats
 	}
 
 	func resetReadingStats() {
+		ReadingStatsTracker.shared.discardPendingStats()
 		AppDefaults.shared.resetReadingStats()
 		reload()
 	}

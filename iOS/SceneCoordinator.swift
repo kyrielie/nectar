@@ -2369,17 +2369,17 @@ private extension SceneCoordinator {
 	@discardableResult
 	func selectPrevUnreadFeedFetcher(startingWith indexPath: IndexPath) -> Bool {
 		let snapshot = mainFeedCollectionViewController.currentSidebarSnapshot
+		let numberOfSections = snapshot.numberOfSections
+		guard numberOfSections > 0, indexPath.section >= 0 else {
+			return false
+		}
+		let startSection = min(indexPath.section, numberOfSections - 1)
 
-		for i in (0...indexPath.section).reversed() {
-
-			let startingRow: Int = {
-				if indexPath.section == i {
-					return indexPath.row
-				} else {
-					let count = snapshot.numberOfItems(inSection: snapshot.sectionIdentifiers[i])
-					return count - 1
-				}
-			}()
+		for i in (0...startSection).reversed() {
+			let count = snapshot.numberOfItems(inSection: snapshot.sectionIdentifiers[i])
+			guard count > 0 else { continue }
+			let startingRow = (indexPath.section == i) ? min(indexPath.row, count - 1) : (count - 1)
+			guard startingRow >= 0 else { continue }
 
 			for j in (0...startingRow).reversed() {
 
@@ -2485,18 +2485,16 @@ private extension SceneCoordinator {
 	func selectNextUnreadFeed(startingWith indexPath: IndexPath, completion: @escaping (Bool) -> Void) {
 		let snapshot = mainFeedCollectionViewController.currentSidebarSnapshot
 		let numberOfSections = snapshot.numberOfSections
+		guard numberOfSections > 0, indexPath.section >= 0, indexPath.section < numberOfSections else {
+			completion(false)
+			return
+		}
 
 		for i in indexPath.section..<numberOfSections {
-
-			let startingRow: Int = {
-				if indexPath.section == i {
-					return indexPath.row
-				} else {
-					return 0
-				}
-			}()
-
+			let startingRow = (indexPath.section == i) ? max(0, indexPath.row) : 0
 			let count = snapshot.numberOfItems(inSection: snapshot.sectionIdentifiers[i])
+			guard count > 0, startingRow < count else { continue }
+
 			for j in startingRow..<count {
 
 				let nextIndexPath = IndexPath(row: j, section: i)
@@ -2582,7 +2580,9 @@ private extension SceneCoordinator {
 			}
 
 			updateShowNamesAndIcons()
-			IconImageCache.shared.prefetchImagesForArticles(articles)
+			if showIcons {
+				IconImageCache.shared.prefetchImagesForArticles(articles)
+			}
 			updateUnreadCount()
 			mainTimelineViewController?.reloadArticles(animated: animated)
 		}
@@ -2683,6 +2683,7 @@ private extension SceneCoordinator {
 			// selectArticleInCurrentFeed -- never runs. See
 			// fetchAndMergeArticlesAsync's callers that need a guaranteed callback.
 			guard !operation.isCanceled, let strongSelf = self, operation.id == strongSelf.fetchSerialNumber else {
+				self?.isRestoringState = false
 				return
 			}
 			completion(articles)

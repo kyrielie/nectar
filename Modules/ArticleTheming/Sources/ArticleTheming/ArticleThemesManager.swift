@@ -102,6 +102,9 @@ public final class ArticleThemesManager: NSObject, NSFilePresenter, Sendable {
 		var prewarmTasks = [String: Task<Void, Never>]()
 		/// Loaded themes by bundle path, valid while the three theme files are unchanged.
 		var loadedThemes = [String: LoadedTheme]()
+		/// Cached map of installed theme name -> bundle path, updated when Themes/ changes.
+		var installedThemePaths = [String: String]()
+		var isFilePresenterRegistered = false
 	}
 
 	/// A theme plus the fingerprint of the files it was read from.
@@ -145,7 +148,40 @@ public final class ArticleThemesManager: NSObject, NSFilePresenter, Sendable {
 		measureCurrentThemeAndCorrect()
 		remeasureInstalledThemesIfStale()
 
-		NSFileCoordinator.addFilePresenter(self)
+		registerFilePresenterIfNeeded()
+		NotificationCenter.default.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] _ in
+			Task { @MainActor in
+				self?.unregisterFilePresenterIfNeeded()
+			}
+		}
+		NotificationCenter.default.addObserver(forName: UIApplication.willEnterForegroundNotification, object: nil, queue: .main) { [weak self] _ in
+			Task { @MainActor in
+				self?.registerFilePresenterIfNeeded()
+				self?.updateThemeNames()
+			}
+		}
+	}
+
+	private func registerFilePresenterIfNeeded() {
+		let shouldRegister = state.withLock { state -> Bool in
+			guard !state.isFilePresenterRegistered else { return false }
+			state.isFilePresenterRegistered = true
+			return true
+		}
+		if shouldRegister {
+			NSFileCoordinator.addFilePresenter(self)
+		}
+	}
+
+	private func unregisterFilePresenterIfNeeded() {
+		let shouldUnregister = state.withLock { state -> Bool in
+			guard state.isFilePresenterRegistered else { return false }
+			state.isFilePresenterRegistered = false
+			return true
+		}
+		if shouldUnregister {
+			NSFileCoordinator.removeFilePresenter(self)
+		}
 	}
 
 	public func presentedSubitemDidChange(at url: URL) {
@@ -228,16 +264,16 @@ public final class ArticleThemesManager: NSObject, NSFilePresenter, Sendable {
 		if let appThemeURL = Bundle.main.url(forResource: themeName, withExtension: ArticleTheme.nnwThemeSuffix, subdirectory: "Themes") {
 			url = appThemeURL
 			isAppTheme = true
-		} else if let installedPath = pathForThemeName(themeName, folder: folderPath) {
+		} else if let installedPath = state.withLock({ $0.installedThemePaths[themeName] }) ?? pathForThemeName(themeName, folder: folderPath) {
 			url = URL(fileURLWithPath: installedPath)
 			isAppTheme = false
 		} else {
 			return nil
 		}
 
-		// Loading reads three files and hashes two of them, and the theme picker asks for
-		// every theme on every render, so reuse a load while the files are unchanged.
-		let fingerprint = Self.fingerprint(of: url)
+		// Built-in app themes are immutable for the lifetime of the process, so skip
+		// stat() calls; user-installed themes still fingerprint their bundle files.
+		let fingerprint: [String] = isAppTheme ? [] : Self.fingerprint(of: url)
 		if let cached = state.withLock({ $0.loadedThemes[url.path] }), cached.fingerprint == fingerprint {
 			return cached.theme
 		}
@@ -245,7 +281,12 @@ public final class ArticleThemesManager: NSObject, NSFilePresenter, Sendable {
 			state.withLock { $0.loadedThemes[url.path] = nil }
 			return nil
 		}
-		state.withLock { $0.loadedThemes[url.path] = LoadedTheme(fingerprint: fingerprint, theme: theme) }
+		state.withLock {
+			$0.loadedThemes[url.path] = LoadedTheme(fingerprint: fingerprint, theme: theme)
+			if !isAppTheme {
+				$0.installedThemePaths[themeName] = url.path
+			}
+		}
 		return theme
 	}
 
@@ -264,8 +305,12 @@ public final class ArticleThemesManager: NSObject, NSFilePresenter, Sendable {
 	}
 
 	public func deleteTheme(themeName: String) {
-		if let filename = pathForThemeName(themeName, folder: folderPath) {
+		if let filename = state.withLock({ $0.installedThemePaths[themeName] }) ?? pathForThemeName(themeName, folder: folderPath) {
 			try? FileManager.default.removeItem(atPath: filename)
+			state.withLock {
+				$0.installedThemePaths[themeName] = nil
+				$0.loadedThemes[filename] = nil
+			}
 		}
 	}
 }
@@ -278,7 +323,10 @@ extension ArticleThemesManager {
 		let appThemeFilenames = Bundle.main.paths(forResourcesOfType: ArticleTheme.nnwThemeSuffix, inDirectory: "Themes")
 		let appThemeNames = Set(appThemeFilenames.map { ArticleTheme.themeNameForPath($0) })
 
-		let installedThemeNames = Set(allThemePaths(folderPath).map { ArticleTheme.themeNameForPath($0) })
+		let installedPaths = allThemePaths(folderPath)
+		let pathByName = Dictionary(installedPaths.map { (ArticleTheme.themeNameForPath($0), $0) }, uniquingKeysWith: { first, _ in first })
+		state.withLock { $0.installedThemePaths = pathByName }
+		let installedThemeNames = Set(pathByName.keys)
 
 		let allThemeNames = appThemeNames.union(installedThemeNames)
 

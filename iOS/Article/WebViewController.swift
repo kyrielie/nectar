@@ -69,7 +69,7 @@ final class WebViewController: UIViewController {
 
 	/// Backing storage for awaitNextPageLoad(), resumed from webView(_:didFinish:).
 	/// An array so concurrent awaiters are all resumed rather than one dropped.
-	var nextPageLoadContinuations: [CheckedContinuation<Void, Never>] = []
+	nonisolated(unsafe) var nextPageLoadContinuations: [CheckedContinuation<Void, Never>] = []
 
 	// Per-(series, direction) in-flight/failure state for the inline series nav
 	// links. Keyed on SeriesNavKey so different series' links (or one series'
@@ -165,18 +165,12 @@ final class WebViewController: UIViewController {
 	/// usable base URL. Used to recognise links that only change the fragment (same-document).
 	private var renderedDocumentURL: URL?
 
-	var windowScrollY = 0 {
-		didSet {
-			// Persists per article (relaunch and Handoff restore read this per-book value).
-			if let article = article, let account = article.account {
-				let articleID = article.articleID
-				let scrollY = windowScrollY
-				Task {
-					await account.saveScrollPosition(Double(scrollY), forArticleID: articleID)
-				}
-			}
-		}
+	var windowScrollY = 0
+	var didMarkReadFromScroll = false
+	deinit {
+		resumeAwaitingPageLoads()
 	}
+
 	override func viewDidLoad() {
 		super.viewDidLoad()
 
@@ -279,6 +273,7 @@ final class WebViewController: UIViewController {
 	// MARK: Notifications
 
 	@objc func handleSceneDidEnterBackground(_ notification: Notification) {
+		flushLastKnownScrollState()
 		// A share sheet popover on iPad is orphaned if opening another browser
 		// backgrounds the app mid-presentation; dismiss it on backgrounding. (#4269)
 		if presentedViewController is UIActivityViewController {
@@ -413,6 +408,10 @@ final class WebViewController: UIViewController {
 
 	func setArticle(_ article: Article?, updateView: Bool = true) {
 		if article != self.article {
+			if self.article != nil {
+				flushLastKnownScrollState()
+			}
+			didMarkReadFromScroll = false
 			self.article = article
 			ReadingStatsTracker.shared.setArticle(article)
 			isContentProvisional = Self.isProvisionalAO3Stub(article)
@@ -585,17 +584,19 @@ extension WebViewController: WKNavigationDelegate {
 		applyHighlightPaletteColors()
 		Task {
 			await self.applyTextReplacementRulesIfNeeded()
-			self.loadAndRenderAnnotations()
+			await self.loadAndRenderAnnotations()
+			self.resumeAwaitingPageLoads()
 		}
-		resumeAwaitingPageLoads()
 	}
 
 	func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
 		Self.logger.debug("webView didFail navigation for articleID=\(self.article?.articleID ?? "nil", privacy: .public) error=\(error.localizedDescription, privacy: .public)")
+		resumeAwaitingPageLoads()
 	}
 
 	func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
 		Self.logger.debug("webView didFailProvisionalNavigation for articleID=\(self.article?.articleID ?? "nil", privacy: .public) error=\(error.localizedDescription, privacy: .public)")
+		resumeAwaitingPageLoads()
 	}
 
 	func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction, decisionHandler: @escaping @MainActor @Sendable (WKNavigationActionPolicy) -> Void) {

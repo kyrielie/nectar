@@ -59,4 +59,23 @@ import Foundation
 		#expect(ticker.isRunning)
 		#expect(prepareCount == 2)
 	}
+
+	@Test func pauseAndResume_invalidateAndRecreateTimerWithoutRerunningPrepare() {
+		let ticker = ForegroundTicker()
+		let target = Target()
+		defer { ticker.stopForTesting(target: target) }
+
+		var prepareCount = 0
+		startTicker(ticker, target: target) { prepareCount += 1 }
+		#expect(ticker.isRunning)
+		#expect(ticker.isActiveSession)
+
+		ticker.pause()
+		#expect(!ticker.isRunning)
+		#expect(ticker.isActiveSession)
+
+		ticker.resume()
+		#expect(ticker.isRunning)
+		#expect(prepareCount == 1)
+	}
 }

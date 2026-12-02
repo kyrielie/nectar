@@ -244,37 +244,35 @@ extension WebViewController {
 	/// "Moved" annotations get their stored anchor updated so the next render hits the
 	/// stored-offset fast path; "orphaned" ones are marked (Annotation.orphanedAt),
 	/// never deleted, so a note is not silently lost.
-	func loadAndRenderAnnotations() {
+	func loadAndRenderAnnotations() async {
 		guard let article, let account = article.account else { return }
 		let articleID = article.articleID
 
-		Task {
-			let annotations = await account.fetchAnnotations(forArticleID: articleID)
-			guard !annotations.isEmpty else { return }
+		let annotations = await account.fetchAnnotations(forArticleID: articleID)
+		guard !annotations.isEmpty else { return }
 
-			// Discard if the person navigated to a different article during the fetch.
-			guard self.article?.articleID == articleID else {
-				Self.logger.debug("loadAndRenderAnnotations: articleID changed before annotation fetch resolved, discarding for articleID=\(articleID, privacy: .public)")
+		// Discard if the person navigated to a different article during the fetch.
+		guard self.article?.articleID == articleID else {
+			Self.logger.debug("loadAndRenderAnnotations: articleID changed before annotation fetch resolved, discarding for articleID=\(articleID, privacy: .public)")
+			return
+		}
+
+		guard let json = try? JSONEncoder().encode(annotations) else { return }
+		let encoded = json.base64EncodedString()
+
+		do {
+			let result = try await self.webView?.evaluateJavaScript("Annotations.renderAnnotationsEncoded(\"\(encoded)\")")
+			guard let b64 = result as? String, let data = Data(base64Encoded: b64) else {
+				Self.logger.error("loadAndRenderAnnotations: renderAnnotationsEncoded() returned an unexpected result type or invalid base64")
 				return
 			}
-
-			guard let json = try? JSONEncoder().encode(annotations) else { return }
-			let encoded = json.base64EncodedString()
-
-			do {
-				let result = try await self.webView?.evaluateJavaScript("Annotations.renderAnnotationsEncoded(\"\(encoded)\")")
-				guard let b64 = result as? String, let data = Data(base64Encoded: b64) else {
-					Self.logger.error("loadAndRenderAnnotations: renderAnnotationsEncoded() returned an unexpected result type or invalid base64")
-					return
-				}
-				guard let report = try? JSONDecoder().decode(ReanchorReport.self, from: data) else {
-					Self.logger.error("loadAndRenderAnnotations: failed to decode ReanchorReport from renderAnnotationsEncoded() result")
-					return
-				}
-				self.reconcile(report, account: account)
-			} catch {
-				Self.logger.error("loadAndRenderAnnotations: renderAnnotationsEncoded() JS call failed: \(error.localizedDescription, privacy: .public)")
+			guard let report = try? JSONDecoder().decode(ReanchorReport.self, from: data) else {
+				Self.logger.error("loadAndRenderAnnotations: failed to decode ReanchorReport from renderAnnotationsEncoded() result")
+				return
 			}
+			self.reconcile(report, account: account)
+		} catch {
+			Self.logger.error("loadAndRenderAnnotations: renderAnnotationsEncoded() JS call failed: \(error.localizedDescription, privacy: .public)")
 		}
 	}
 
@@ -322,9 +320,9 @@ extension WebViewController {
 		}
 	}
 
-	/// Resumes every pending awaitNextPageLoad() caller; called from webView(_:didFinish:).
-	/// Storage is a stored property on the class, since extensions can't add them.
-	func resumeAwaitingPageLoads() {
+	/// Resumes every pending awaitNextPageLoad() caller; called from webView(_:didFinish:)
+	/// (after annotations finish rendering), navigation failure callbacks, and deinit.
+	nonisolated func resumeAwaitingPageLoads() {
 		let continuations = nextPageLoadContinuations
 		nextPageLoadContinuations = []
 		for continuation in continuations {
@@ -554,7 +552,7 @@ extension WebViewController {
 		guard let article else { return }
 		let articleID = article.articleID
 		let originalText = annotation.replacementText ?? annotation.quoteExact
-		let replacementLength = replacementText.count
+		let replacementLength = replacementText.utf16.count
 
 		// Validity rule (docs/annotations.md, "Storage shape"): hasHighlight == true OR
 		// originalText != nil. AnnotationEditorView only calls this for a real text
@@ -628,7 +626,7 @@ extension WebViewController {
 				)
 			}
 
-			self.loadAndRenderAnnotations()
+			await self.loadAndRenderAnnotations()
 		}
 	}
 
@@ -645,7 +643,7 @@ extension WebViewController {
 				originalText: annotation.originalText,
 				replacementText: annotation.replacementText
 			)
-			self.loadAndRenderAnnotations()
+			await self.loadAndRenderAnnotations()
 		}
 	}
 

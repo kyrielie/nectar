@@ -344,12 +344,14 @@ private extension StatusesTable {
 		// reports success (e.g. .orIgnore treating an existing row as a
 		// no-op "success") but the row that exists doesn't match what was
 		// requested, or was never there to begin with.
+		#if DEBUG
 		if let resultSet = self.selectRowsWhere(key: DatabaseKey.articleID, inValues: Array(articleIDs), in: database) {
 			let persistedCount = resultSet.mapToSet(self.statusWithRow).count
 			if persistedCount != articleIDs.count {
 				Self.logger.warning("StatusesTable: createAndSaveStatusesForArticleIDs requested=\(articleIDs.count, privacy: .public) persisted=\(persistedCount, privacy: .public) read=\(read, privacy: .public)")
 			}
 		}
+		#endif
 	}
 
 	func fetchAndCacheStatusesForArticleIDs(_ articleIDs: Set<String>, _ database: FMDatabase) {

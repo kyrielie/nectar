@@ -578,6 +578,11 @@ final class MainTimelineModernViewController: UIViewController, UndoableCommandR
 		// action sheet needs a popover anchor to avoid a crash on iPad.
 		if let barButtonItem = sourceType as? UIBarButtonItem {
 			alert.popoverPresentationController?.barButtonItem = barButtonItem
+		} else if let markAllAsReadButton {
+			alert.popoverPresentationController?.barButtonItem = markAllAsReadButton
+		} else {
+			alert.popoverPresentationController?.sourceView = view
+			alert.popoverPresentationController?.sourceRect = CGRect(x: view.bounds.midX, y: view.bounds.midY, width: 1, height: 1)
 		}
 
 		present(alert, animated: true)
@@ -1801,13 +1806,10 @@ extension MainTimelineModernViewController {
 	}
 
 	func markAllInFeedAsReadAction(_ article: Article, indexPath: IndexPath) -> UIAction? {
-		guard let feed = article.feed else {
-			return nil
-		}
-
-		let fetchedArticles = feed.fetchArticles()
-		let articles = Array(fetchedArticles)
-		guard articles.canMarkAllAsRead(), let collectionView, let contentView = collectionView.cellForItem(at: indexPath)?.contentView else {
+		guard let feed = article.feed,
+		      feed.unreadCount > 0,
+		      let collectionView,
+		      let contentView = collectionView.cellForItem(at: indexPath)?.contentView else {
 			return nil
 		}
 
@@ -1816,20 +1818,20 @@ extension MainTimelineModernViewController {
 
 		let action = UIAction(title: title, image: Assets.Images.markAllAsRead) { [weak self] _ in
 			MarkAsReadAlertController.confirm(self, coordinator: self?.coordinator, confirmTitle: title, sourceType: contentView) { [weak self] in
-				self?.markAllAsRead(articles)
+				Task { @MainActor [weak self] in
+					let fetchedArticles = await feed.fetchArticlesAsync()
+					self?.markAllAsRead(Array(fetchedArticles))
+				}
 			}
 		}
 		return action
 	}
 
 	func markAllInFeedAsReadAlertAction(_ article: Article, indexPath: IndexPath, completion: @escaping (Bool) -> Void) -> UIAlertAction? {
-		guard let feed = article.feed else {
-			return nil
-		}
-
-		let fetchedArticles = feed.fetchArticles()
-		let articles = Array(fetchedArticles)
-		guard articles.canMarkAllAsRead(), let collectionView, let contentView = collectionView.cellForItem(at: indexPath)?.contentView else {
+		guard let feed = article.feed,
+		      feed.unreadCount > 0,
+		      let collectionView,
+		      let contentView = collectionView.cellForItem(at: indexPath)?.contentView else {
 			return nil
 		}
 
@@ -1841,8 +1843,11 @@ extension MainTimelineModernViewController {
 
 		let action = UIAlertAction(title: title, style: .default) { [weak self] _ in
 			MarkAsReadAlertController.confirm(self, coordinator: self?.coordinator, confirmTitle: title, sourceType: contentView, cancelCompletion: cancel) { [weak self] in
-				self?.markAllAsRead(articles)
-				completion(true)
+				Task { @MainActor [weak self] in
+					let fetchedArticles = await feed.fetchArticlesAsync()
+					self?.markAllAsRead(Array(fetchedArticles))
+					completion(true)
+				}
 			}
 		}
 		return action

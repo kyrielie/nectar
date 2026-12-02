@@ -76,6 +76,7 @@ import ReadingStats
 		// First sample just past the baseline: only the small net movement
 		// should be credited, not the entire 0...0.41 jump.
 		ReadingStatsTracker.shared.recordProgress(0.41)
+		ReadingStatsTracker.shared.flushPendingStats()
 
 		#expect(AppDefaults.shared.readingStatsAllTimeWords <= 200)
 	}
@@ -91,11 +92,13 @@ import ReadingStats
 
 		// First sample of the session establishes lastSampleDate with no cap.
 		ReadingStatsTracker.shared.recordProgress(0.01)
+		ReadingStatsTracker.shared.flushPendingStats()
 		let afterFirst = AppDefaults.shared.readingStatsAllTimeWords
 
 		// Second sample: a TOC-jump-style huge instantaneous move, no time
 		// elapsed. Credited words must be capped near zero, not the full jump.
 		ReadingStatsTracker.shared.recordProgress(0.9)
+		ReadingStatsTracker.shared.flushPendingStats()
 		let creditedForJump = AppDefaults.shared.readingStatsAllTimeWords - afterFirst
 
 		#expect(creditedForJump < 100)
@@ -114,6 +117,7 @@ import ReadingStats
 		let article = makeArticle(bookKey: "book-threshold-at", wordCount: 1_000)
 		ReadingStatsTracker.shared.setArticle(article)
 		ReadingStatsTracker.shared.recordProgress(ReadingProgressEvaluator.completionThreshold)
+		ReadingStatsTracker.shared.flushPendingStats()
 
 		let history = AppDefaults.shared.readingStatsDailyHistory
 		#expect(history.values.contains { $0.completedBookKeys.contains("book-threshold-at") })
@@ -128,6 +132,7 @@ import ReadingStats
 		let article = makeArticle(bookKey: "book-threshold-below", wordCount: 1_000)
 		ReadingStatsTracker.shared.setArticle(article)
 		ReadingStatsTracker.shared.recordProgress(ReadingProgressEvaluator.completionThreshold - 0.001)
+		ReadingStatsTracker.shared.flushPendingStats()
 
 		// Words are credited (so the completion branch is actually reached),
 		// but the work isn't counted as completed.
@@ -145,6 +150,7 @@ import ReadingStats
 		let article = makeArticle(bookKey: "book-3", wordCount: 1_000)
 		ReadingStatsTracker.shared.setArticle(article)
 		ReadingStatsTracker.shared.recordProgress(1.0) // finishes the work
+		ReadingStatsTracker.shared.flushPendingStats()
 
 		let history = AppDefaults.shared.readingStatsDailyHistory
 		let key = history.keys.first
@@ -162,6 +168,7 @@ import ReadingStats
 		let readTime = later.addingTimeInterval(60)
 		ReadingStatsTracker.now = { readTime }
 		ReadingStatsTracker.shared.recordProgress(0.5)
+		ReadingStatsTracker.shared.flushPendingStats()
 
 		// Net displacement credits 500 words for the re-read session
 		#expect(AppDefaults.shared.readingStatsAllTimeWords == beforeReread + 500)
@@ -195,6 +202,7 @@ import ReadingStats
 		let article = makeArticle(bookKey: "book-daily", wordCount: 100_000)
 		ReadingStatsTracker.shared.setArticle(article)
 		ReadingStatsTracker.shared.recordProgress(0.01)
+		ReadingStatsTracker.shared.flushPendingStats()
 
 		let credited = AppDefaults.shared.readingStatsAllTimeWords
 		#expect(credited > 0)
@@ -247,5 +255,25 @@ import ReadingStats
 		AppDefaults.shared.readingStatsDailyWords = ["2026-01-01": 10]
 		AppDefaults.shared.resetReadingStats()
 		#expect(AppDefaults.shared.readingStatsDailyWords.isEmpty)
+	}
+
+	@Test func recordProgress_batchesPersistenceUntilFlush() {
+		resetState()
+		defer { resetState() }
+
+		let start = Date(timeIntervalSince1970: 1_700_000_000)
+		ReadingStatsTracker.now = { start }
+		let article = makeArticle(bookKey: "book-batch", wordCount: 1_000)
+		ReadingStatsTracker.shared.setArticle(article)
+
+		ReadingStatsTracker.shared.recordProgress(0.2)
+		ReadingStatsTracker.now = { start.addingTimeInterval(30) }
+		ReadingStatsTracker.shared.recordProgress(0.4)
+
+		// Rapid progress samples stay buffered in memory until flushed.
+		#expect(AppDefaults.shared.readingStatsAllTimeWords == 0)
+
+		ReadingStatsTracker.shared.flushPendingStats()
+		#expect(AppDefaults.shared.readingStatsAllTimeWords == 400)
 	}
 }
