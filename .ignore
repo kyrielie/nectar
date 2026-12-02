@@ -1,0 +1,13 @@
+# Add patterns to ignore here, one per line
+# Example:
+# *.log
+# tmp/
+Modules/RSParser/Tests/RSParserTests/Resources/**
+Modules/AO3Kit/Tests/AO3KitTests/Resources/**
+Modules/RSCore/Tests/RSCoreTests/Resources/**
+Modules/Account/Tests/AccountTests/Resources/**
+Modules/RSCore/Tests/RSCoreTests/Resources/**
+gallery-themes/**
+Themes/**
+gallery/**
+

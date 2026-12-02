@@ -201,4 +201,33 @@ import ArticlesDatabase
 		#expect(changeCount > 1)
 		#expect(!model.rows.isEmpty)
 	}
+
+	@Test func isAmbrosiaItemPropagatesAndExportEPUBReturnsURL() async throws {
+		let recorder = Recorder()
+		let ambrosiaInfo = ArticleAttentionInfo(
+			articleID: "amb-1",
+			title: "Ambrosia Work",
+			bookKey: "ao3-work:999",
+			pendingUpdateDetectedAt: nil,
+			wordCountRegressionFlaggedAt: nil,
+			ao3ConfirmedMissingAt: Self.base,
+			hasPendingUpdate: false,
+			isAmbrosiaItem: true
+		)
+		recorder.data = [("a", [ambrosiaInfo])]
+		let expectedURL = URL(fileURLWithPath: "/tmp/test.epub")
+		let model = AO3WorksNeedingAttentionViewModel(
+			fetchAttention: { recorder.data },
+			retryWork: { _ in .started },
+			clearWorkContent: { _ in },
+			exportWorkEPUB: { row in row.articleID == "amb-1" ? expectedURL : nil }
+		)
+
+		await model.refresh()
+		let row = try #require(model.rows.first)
+		#expect(row.isAmbrosiaItem)
+
+		let url = await model.exportEPUB(row)
+		#expect(url == expectedURL)
+	}
 }

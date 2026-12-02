@@ -72,8 +72,10 @@ Export, `.troubleshooting`, `.help`) plus `.searchable` (backed by
   color (pushes `AccentColorSettingsView`).
 - **`.troubleshooting`** (`TroubleshootingRow`): error log, current activity,
   activity log,
-  account stats, "dinosaurs" (easter egg / debug row — not investigated
-  further here), manage storage.
+  account stats, **library cleanup** (`LibraryCleanupView` — same-shelf duplicate
+  removal, cross-shelf count, anthologies, unfetchable works; see `library-health.md`),
+  "dinosaurs" (`DinosaursView` — stale Shelves & Stalled Works modes; see `library-health.md`),
+  manage storage.
   **Current Activity** shows in-progress requests and briefly lingers completed
   items; **Activity Log** is the separate history view. Current Activity is
   available from Settings rather than a refresh-progress toolbar indicator.

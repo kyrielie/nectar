@@ -286,7 +286,7 @@ final class ArticlesTable: DatabaseTable, Sendable {
 		// pendingUpdateContentHTML is only tested for null, never selected,
 		// so a large pending body is not read into memory for the list.
 		let query = """
-		select articles.articleID, articles.title, articles.bookKey, articles.pendingUpdateDetectedAt, articles.wordCountRegressionFlaggedAt, articles.ao3ConfirmedMissingAt, \
+		select articles.articleID, articles.title, articles.bookKey, articles.pendingUpdateDetectedAt, articles.wordCountRegressionFlaggedAt, articles.ao3ConfirmedMissingAt, articles.isAmbrosiaItem, \
 		(articles.pendingUpdateContentHTML is not null) as hasPending \
 		from articles \
 		inner join statuses on statuses.articleID = articles.articleID \
@@ -314,7 +314,196 @@ final class ArticlesTable: DatabaseTable, Sendable {
 				pendingUpdateDetectedAt: resultSet.date(forColumn: DatabaseKey.pendingUpdateDetectedAt),
 				wordCountRegressionFlaggedAt: resultSet.date(forColumn: DatabaseKey.wordCountRegressionFlaggedAt),
 				ao3ConfirmedMissingAt: resultSet.date(forColumn: DatabaseKey.ao3ConfirmedMissingAt),
-				hasPendingUpdate: resultSet.int(forColumn: "hasPending") != 0
+				hasPendingUpdate: resultSet.int(forColumn: "hasPending") != 0,
+				isAmbrosiaItem: resultSet.bool(forColumn: DatabaseKey.isAmbrosiaItem)
+			))
+		}
+		return result
+	}
+
+	func fetchLibraryCleanupReportAsync(limit: Int, _ completion: @escaping @Sendable (LibraryCleanupReport) -> Void) {
+		queue.runInDatabase { database in
+			let report = self.fetchLibraryCleanupReport(limit: limit, database)
+			DispatchQueue.main.async {
+				completion(report)
+			}
+		}
+	}
+
+	func fetchLibraryCleanupReport(limit: Int, _ database: FMDatabase) -> LibraryCleanupReport {
+		// 1. Same-(feedID, bookKey) duplicates with >1 row, joined with statuses & annotations count.
+		var groupsByKey = [String: (feedID: String, bookKey: String, title: String?, rows: [LibraryCleanupDuplicateRow])]()
+		var orderedKeys = [String]()
+		let dupPairsSQL = """
+		select feedID, bookKey from articles
+		where bookKey is not null and bookKey != ''
+		group by feedID, bookKey
+		having count(*) > 1
+		limit ?;
+		"""
+		if let pairRS = database.executeQuery(dupPairsSQL, withArgumentsIn: [limit]) {
+			var pairs = [(feedID: String, bookKey: String)]()
+			while pairRS.next() {
+				if let feedID = pairRS.string(forColumn: DatabaseKey.feedID),
+				   let bookKey = pairRS.string(forColumn: DatabaseKey.bookKey) {
+					pairs.append((feedID, bookKey))
+				}
+			}
+			pairRS.close()
+
+			let rowSQL = """
+			select a.articleID, a.title, s.dateArrived, s.read, s.starred, s.loved, s.readingProgress,
+			       (select count(*) from annotations an where an.articleID = a.articleID) as annotationCount
+			from articles a
+			left join statuses s on s.articleID = a.articleID
+			where a.feedID = ? and a.bookKey = ?
+			order by s.dateArrived desc;
+			"""
+			for pair in pairs {
+				let composite = "\(pair.feedID)|\(pair.bookKey)"
+				var rows = [LibraryCleanupDuplicateRow]()
+				var groupTitle: String?
+				if let rowRS = database.executeQuery(rowSQL, withArgumentsIn: [pair.feedID, pair.bookKey]) {
+					while rowRS.next() {
+						guard let articleID = rowRS.string(forColumn: DatabaseKey.articleID) else { continue }
+						if groupTitle == nil { groupTitle = rowRS.string(forColumn: DatabaseKey.title) }
+						rows.append(LibraryCleanupDuplicateRow(
+							articleID: articleID,
+							dateArrived: rowRS.date(forColumn: DatabaseKey.dateArrived),
+							read: rowRS.bool(forColumn: DatabaseKey.read),
+							starred: rowRS.bool(forColumn: DatabaseKey.starred),
+							loved: rowRS.bool(forColumn: DatabaseKey.loved),
+							readingProgress: rowRS.double(forColumn: DatabaseKey.readingProgress),
+							annotationCount: Int(rowRS.int(forColumn: "annotationCount"))
+						))
+					}
+					rowRS.close()
+				}
+				if rows.count > 1 {
+					groupsByKey[composite] = (pair.feedID, pair.bookKey, groupTitle, rows)
+					orderedKeys.append(composite)
+				}
+			}
+		}
+		let sameFeedDuplicates = orderedKeys.compactMap { key -> LibraryCleanupDuplicateGroup? in
+			guard let entry = groupsByKey[key] else { return nil }
+			return LibraryCleanupDuplicateGroup(feedID: entry.feedID, bookKey: entry.bookKey, title: entry.title, rows: entry.rows)
+		}
+
+		// 2. Cross-feed duplicates count (informational only).
+		var crossFeedCount = 0
+		let crossSQL = """
+		select count(*) from (
+			select bookKey from articles
+			where bookKey is not null and bookKey != ''
+			group by bookKey
+			having count(distinct feedID) > 1
+		);
+		"""
+		if let crossRS = database.executeQuery(crossSQL, withArgumentsIn: []) {
+			if crossRS.next() {
+				crossFeedCount = Int(crossRS.int(forColumnIndex: 0))
+			}
+			crossRS.close()
+		}
+
+		// 3. Anthology rows (ao3-series: / calibre-series:).
+		let anthologySQL = """
+		select articleID, feedID, bookKey, title from articles
+		where bookKey like 'ao3-series:%' or bookKey like 'calibre-series:%'
+		limit ?;
+		"""
+		let anthologyRows = Self.fetchWorkItems(sql: anthologySQL, limit: limit, database: database)
+
+		// 4. Works with no fetchable AO3 id (neither ao3-work: nor series prefix).
+		let unfetchableSQL = """
+		select articleID, feedID, bookKey, title from articles
+		where bookKey is null or bookKey = '' or (bookKey not like 'ao3-work:%' and bookKey not like 'ao3-series:%' and bookKey not like 'calibre-series:%')
+		limit ?;
+		"""
+		let unfetchableRows = Self.fetchWorkItems(sql: unfetchableSQL, limit: limit, database: database)
+
+		return LibraryCleanupReport(
+			sameFeedDuplicates: sameFeedDuplicates,
+			crossFeedDuplicateBookKeysCount: crossFeedCount,
+			anthologyRows: anthologyRows,
+			unfetchableRows: unfetchableRows
+		)
+	}
+
+	private static func fetchWorkItems(sql: String, limit: Int, database: FMDatabase) -> [LibraryCleanupWorkItem] {
+		guard let rs = database.executeQuery(sql, withArgumentsIn: [limit]) else {
+			return []
+		}
+		defer { rs.close() }
+		var items = [LibraryCleanupWorkItem]()
+		while rs.next() {
+			guard let articleID = rs.string(forColumn: DatabaseKey.articleID),
+			      let feedID = rs.string(forColumn: DatabaseKey.feedID) else {
+				continue
+			}
+			items.append(LibraryCleanupWorkItem(
+				articleID: articleID,
+				feedID: feedID,
+				bookKey: rs.string(forColumn: DatabaseKey.bookKey),
+				title: rs.string(forColumn: DatabaseKey.title)
+			))
+		}
+		return items
+	}
+
+	// MARK: - Fetching Stalled Works (Dinosaurs Stalled Works mode)
+
+	func fetchStalledWorksAsync(olderThan cutoffDate: Date, limit: Int, _ completion: @escaping @Sendable ([StalledWorkInfo]) -> Void) {
+		queue.runInDatabase { database in
+			let works = self.fetchStalledWorks(olderThan: cutoffDate, limit: limit, database)
+			DispatchQueue.main.async {
+				completion(works)
+			}
+		}
+	}
+
+	func fetchStalledWorks(olderThan cutoffDate: Date, limit: Int, _ database: FMDatabase) -> [StalledWorkInfo] {
+		let sql = """
+		select articleID, feedID, bookKey, title,
+		       max(coalesce(dateModified, datePublished)) as lastUpdatedAt,
+		       chapterCurrent, chapterTotal, url, externalURL
+		from articles
+		where isComplete = 0
+		  and bookKey is not null and bookKey != ''
+		  and bookKey not like 'ao3-series:%'
+		  and bookKey not like 'calibre-series:%'
+		  and coalesce(dateModified, datePublished) is not null
+		group by bookKey
+		having max(coalesce(dateModified, datePublished)) < ?
+		order by lastUpdatedAt asc
+		limit ?;
+		"""
+		guard let rs = database.executeQuery(sql, withArgumentsIn: [cutoffDate, limit]) else {
+			return []
+		}
+		defer { rs.close() }
+
+		var result = [StalledWorkInfo]()
+		while rs.next() {
+			guard let articleID = rs.string(forColumn: DatabaseKey.articleID),
+			      let feedID = rs.string(forColumn: DatabaseKey.feedID),
+			      let bookKey = rs.string(forColumn: DatabaseKey.bookKey),
+			      let lastUpdatedAt = rs.date(forColumn: "lastUpdatedAt") else {
+				continue
+			}
+			let chapterCurrent = rs.columnIsNull(DatabaseKey.chapterCurrent) ? nil : Int(rs.longLongInt(forColumn: DatabaseKey.chapterCurrent))
+			let chapterTotal = rs.columnIsNull(DatabaseKey.chapterTotal) ? nil : Int(rs.longLongInt(forColumn: DatabaseKey.chapterTotal))
+			result.append(StalledWorkInfo(
+				articleID: articleID,
+				feedID: feedID,
+				bookKey: bookKey,
+				title: rs.string(forColumn: DatabaseKey.title),
+				lastUpdatedAt: lastUpdatedAt,
+				chapterCurrent: chapterCurrent,
+				chapterTotal: chapterTotal,
+				url: rs.string(forColumn: DatabaseKey.url),
+				externalURL: rs.string(forColumn: DatabaseKey.externalURL)
 			))
 		}
 		return result

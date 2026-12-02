@@ -38,6 +38,16 @@ struct AO3AttentionRowData: Identifiable, Equatable, Sendable {
 	let state: AO3AttentionState
 	/// When the state's flag was set, used for sorting and display.
 	let date: Date
+	let isAmbrosiaItem: Bool
+
+	init(accountID: String, articleID: String, title: String, state: AO3AttentionState, date: Date, isAmbrosiaItem: Bool = false) {
+		self.accountID = accountID
+		self.articleID = articleID
+		self.title = title
+		self.state = state
+		self.date = date
+		self.isAmbrosiaItem = isAmbrosiaItem
+	}
 
 	var id: String { "\(accountID)|\(articleID)" }
 
@@ -59,7 +69,7 @@ struct AO3AttentionRowData: Identifiable, Equatable, Sendable {
 			return nil
 		}
 		let title = info.title?.isEmpty == false ? info.title! : NSLocalizedString("Untitled", comment: "Article title")
-		return AO3AttentionRowData(accountID: accountID, articleID: info.articleID, title: title, state: state, date: date ?? .distantPast)
+		return AO3AttentionRowData(accountID: accountID, articleID: info.articleID, title: title, state: state, date: date ?? .distantPast, isAmbrosiaItem: info.isAmbrosiaItem)
 	}
 }
 
@@ -90,11 +100,13 @@ enum AO3AttentionRetryOutcome: Sendable, Equatable {
 	private let fetchAttention: @MainActor () async -> [AccountInfo]
 	private let retryWork: @MainActor (AO3AttentionRowData) async -> AO3AttentionRetryOutcome
 	private let clearWorkContent: @MainActor (AO3AttentionRowData) async -> Void
+	private let exportWorkEPUB: @MainActor (AO3AttentionRowData) async -> URL?
 
 	init(
 		fetchAttention: (@MainActor () async -> [AccountInfo])? = nil,
 		retryWork: (@MainActor (AO3AttentionRowData) async -> AO3AttentionRetryOutcome)? = nil,
-		clearWorkContent: (@MainActor (AO3AttentionRowData) async -> Void)? = nil
+		clearWorkContent: (@MainActor (AO3AttentionRowData) async -> Void)? = nil,
+		exportWorkEPUB: (@MainActor (AO3AttentionRowData) async -> URL?)? = nil
 	) {
 		let limit = Self.perAccountFetchLimit
 		self.fetchAttention = fetchAttention ?? {
@@ -106,6 +118,7 @@ enum AO3AttentionRetryOutcome: Sendable, Equatable {
 		}
 		self.retryWork = retryWork ?? Self.defaultRetry
 		self.clearWorkContent = clearWorkContent ?? Self.defaultClearContent
+		self.exportWorkEPUB = exportWorkEPUB ?? Self.defaultExportEPUB
 	}
 
 	/// Reloads every account's list, merged newest first and trimmed to
@@ -148,6 +161,15 @@ enum AO3AttentionRetryOutcome: Sendable, Equatable {
 		rows.removeAll { $0.id == row.id }
 	}
 
+	/// Exports the work's locally stored content as an EPUB3 file.
+	func exportEPUB(_ row: AO3AttentionRowData) async -> URL? {
+		guard let url = await exportWorkEPUB(row) else {
+			notice = NSLocalizedString("This work has no local text to export.", comment: "Works Needing Attention: EPUB export unavailable")
+			return nil
+		}
+		return url
+	}
+
 	// MARK: - Defaults
 
 	private static func defaultRetry(_ row: AO3AttentionRowData) async -> AO3AttentionRetryOutcome {
@@ -171,5 +193,13 @@ enum AO3AttentionRetryOutcome: Sendable, Equatable {
 			return
 		}
 		await account.clearContent(articleIDs: [row.articleID])
+	}
+
+	private static func defaultExportEPUB(_ row: AO3AttentionRowData) async -> URL? {
+		guard let account = AccountManager.shared.existingAccount(accountID: row.accountID),
+		      let article = await account.fetchArticlesAsync(.articleIDs([row.articleID])).first else {
+			return nil
+		}
+		return try? await EPUB3Generator.generateEPUB(for: article, account: account)
 	}
 }

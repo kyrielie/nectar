@@ -17,6 +17,8 @@ import SwiftUI
 struct AO3WorksNeedingAttentionView: View {
 
 	@StateObject private var viewModel: AO3WorksNeedingAttentionViewModel
+	@State private var rowPendingClear: AO3AttentionRowData?
+	@State private var exportedEPUB: ExportedEPUBURL?
 	private let onReviewUpdate: (_ accountID: String, _ articleID: String) -> Void
 
 	init(
@@ -46,7 +48,7 @@ struct AO3WorksNeedingAttentionView: View {
 							rowView(row)
 								.swipeActions(edge: .trailing, allowsFullSwipe: false) {
 									Button(role: .destructive) {
-										Task { await viewModel.clearContent(row) }
+										rowPendingClear = row
 									} label: {
 										Text(NSLocalizedString("Clear Content", comment: "Clear Content button"))
 									}
@@ -75,6 +77,31 @@ struct AO3WorksNeedingAttentionView: View {
 		} message: {
 			Text(viewModel.notice ?? "")
 		}
+		.alert(
+			NSLocalizedString("Clear Stored Content?", comment: "Works Needing Attention: clear content confirmation title"),
+			isPresented: Binding(
+				get: { rowPendingClear != nil },
+				set: { if !$0 { rowPendingClear = nil } }
+			),
+			presenting: rowPendingClear
+		) { row in
+			Button(NSLocalizedString("Clear Content", comment: "Clear Content button"), role: .destructive) {
+				rowPendingClear = nil
+				Task { await viewModel.clearContent(row) }
+			}
+			Button(NSLocalizedString("Cancel", comment: "Cancel button"), role: .cancel) {
+				rowPendingClear = nil
+			}
+		} message: { row in
+			if row.state == .notFound {
+				Text(NSLocalizedString("This work is no longer on AO3. Clearing its stored text removes your local copy permanently while keeping its title, status and notes.", comment: "Works Needing Attention: clear content confirmation for missing work"))
+			} else {
+				Text(NSLocalizedString("Clear this work's stored text while keeping its title, status and notes?", comment: "Works Needing Attention: clear content confirmation"))
+			}
+		}
+		.sheet(item: $exportedEPUB) { item in
+			ActivityView(activityItems: [item.url])
+		}
 	}
 
 	private func rowView(_ row: AO3AttentionRowData) -> some View {
@@ -85,6 +112,11 @@ struct AO3WorksNeedingAttentionView: View {
 				Text(stateLabel(row.state))
 					.font(.subheadline)
 					.foregroundStyle(.secondary)
+				if row.isAmbrosiaItem && row.state == .notFound {
+					Text(NSLocalizedString("Removed from AO3; your local Ambrosia copy is intact.", comment: "Works Needing Attention: Ambrosia local copy intact footnote"))
+						.font(.caption)
+						.foregroundStyle(.secondary)
+				}
 				Text(row.date, format: .dateTime.month().day().year())
 					.font(.caption)
 					.foregroundStyle(.secondary)
@@ -102,8 +134,17 @@ struct AO3WorksNeedingAttentionView: View {
 					Task { await viewModel.retryNow(row) }
 				}
 			}
+			Button {
+				Task {
+					if let url = await viewModel.exportEPUB(row) {
+						exportedEPUB = ExportedEPUBURL(url: url)
+					}
+				}
+			} label: {
+				Label(NSLocalizedString("Export EPUB", comment: "Works Needing Attention: export EPUB"), systemImage: "square.and.arrow.up")
+			}
 			Button(NSLocalizedString("Clear Content", comment: "Clear Content button"), role: .destructive) {
-				Task { await viewModel.clearContent(row) }
+				rowPendingClear = row
 			}
 		}
 	}
@@ -135,4 +176,19 @@ struct AO3WorksNeedingAttentionView: View {
 			return NSLocalizedString("Flagged after a smaller-than-expected feed report", comment: "Works Needing Attention: a feed reported far fewer words than the stored text")
 		}
 	}
+}
+
+private struct ExportedEPUBURL: Identifiable {
+	let id = UUID()
+	let url: URL
+}
+
+private struct ActivityView: UIViewControllerRepresentable {
+	let activityItems: [Any]
+
+	func makeUIViewController(context: Context) -> UIActivityViewController {
+		UIActivityViewController(activityItems: activityItems, applicationActivities: nil)
+	}
+
+	func updateUIViewController(_ uiViewController: UIActivityViewController, context: Context) {}
 }

@@ -46,7 +46,10 @@ enum TestFixtures {
 		isRestricted: Bool? = nil,
 		language: String? = nil,
 		ao3Language: String? = nil,
-		collections: [ParsedCollectionEntry]? = nil
+		collections: [ParsedCollectionEntry]? = nil,
+		chapterCurrent: Int? = nil,
+		chapterTotal: Int? = nil,
+		isComplete: Bool? = nil
 	) -> ParsedItem {
 		ParsedItem(
 			syncServiceID: nil,
@@ -69,6 +72,9 @@ enum TestFixtures {
 			attachments: nil,
 			isAmbrosiaItem: isAmbrosiaItem,
 			wordCount: wordCount,
+			chapterCurrent: chapterCurrent,
+			chapterTotal: chapterTotal,
+			isComplete: isComplete,
 			fandoms: fandoms,
 			isRestricted: isRestricted,
 			ao3Language: ao3Language,

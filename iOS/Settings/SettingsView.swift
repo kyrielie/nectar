@@ -30,6 +30,7 @@ enum SettingsDestination: Hashable {
 	case currentActivity
 	case activityLog
 	case accountStats
+	case libraryCleanup
 	case dinosaurs
 	case manageStorage
 	case about
@@ -759,6 +760,13 @@ struct SettingsView: View {
 					SettingsIconBadge(systemImage: "internaldrive.fill", color: .gray)
 				}
 			}
+			NavigationLink(value: SettingsDestination.libraryCleanup) {
+				Label {
+					Text("Library Cleanup", comment: "Library Cleanup")
+				} icon: {
+					SettingsIconBadge(systemImage: "sparkles", color: .blue)
+				}
+			}
 			NavigationLink(value: SettingsDestination.dinosaurs) {
 				Label {
 					Text("Dinosaurs", comment: "Dinosaurs")
@@ -895,10 +903,17 @@ struct SettingsView: View {
 			ActivityLogView()
 		case .accountStats:
 			AccountStatsView()
+		case .libraryCleanup:
+			LibraryCleanupView()
 		case .dinosaurs:
-			DinosaursView(dismissAndPresent: { dinosaur in
-				actions.dismissAndDiscloseDinosaur(dinosaur)
-			})
+			DinosaursView(
+				dismissAndPresent: { dinosaur in
+					actions.dismissAndDiscloseDinosaur(dinosaur)
+				},
+				openWork: { articleID, accountID in
+					actions.openArticleFromSettings(articleID: articleID, accountID: accountID)
+				}
+			)
 		case .manageStorage:
 			ManageStorageRepresentable()
 				.navigationTitle(Text("Manage Storage", comment: "Manage Storage"))

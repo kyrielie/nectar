@@ -153,5 +153,6 @@ struct AO3AttentionInfoTests {
 		#expect(row.hasPendingUpdate)
 		#expect(row.wordCountRegressionFlaggedAt != nil)
 		#expect(row.ao3ConfirmedMissingAt != nil)
+		#expect(row.isAmbrosiaItem)
 	}
 }

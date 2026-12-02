@@ -194,6 +194,15 @@ enum SettingsSearchIndex {
 			destination: .accountStats
 		),
 		SettingsSearchItem(
+			id: "troubleshooting-library-cleanup",
+			title: NSLocalizedString("Library Cleanup", comment: "Library Cleanup"),
+			breadcrumb: ["Troubleshooting"],
+			keywords: ["duplicates", "cleanup", "anthologies", "unfetchable", "library"],
+			systemImage: "sparkles",
+			badgeColor: .blue,
+			destination: .libraryCleanup
+		),
+		SettingsSearchItem(
 			id: "troubleshooting-dinosaurs",
 			title: NSLocalizedString("Dinosaurs", comment: "Dinosaurs"),
 			breadcrumb: ["Troubleshooting"],

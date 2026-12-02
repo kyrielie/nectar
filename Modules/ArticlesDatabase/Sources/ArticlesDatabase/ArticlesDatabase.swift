@@ -85,8 +85,9 @@ public struct ArticleAttentionInfo: Sendable {
 	/// Whether `pendingUpdateContentHTML` is set. The HTML itself is not
 	/// loaded: it can be large and the list does not need it.
 	public let hasPendingUpdate: Bool
+	public let isAmbrosiaItem: Bool
 
-	public init(articleID: String, title: String?, bookKey: String?, pendingUpdateDetectedAt: Date?, wordCountRegressionFlaggedAt: Date?, ao3ConfirmedMissingAt: Date?, hasPendingUpdate: Bool) {
+	public init(articleID: String, title: String?, bookKey: String?, pendingUpdateDetectedAt: Date?, wordCountRegressionFlaggedAt: Date?, ao3ConfirmedMissingAt: Date?, hasPendingUpdate: Bool, isAmbrosiaItem: Bool = false) {
 		self.articleID = articleID
 		self.title = title
 		self.bookKey = bookKey
@@ -94,6 +95,97 @@ public struct ArticleAttentionInfo: Sendable {
 		self.wordCountRegressionFlaggedAt = wordCountRegressionFlaggedAt
 		self.ao3ConfirmedMissingAt = ao3ConfirmedMissingAt
 		self.hasPendingUpdate = hasPendingUpdate
+		self.isAmbrosiaItem = isAmbrosiaItem
+	}
+}
+
+public struct LibraryCleanupDuplicateRow: Sendable, Equatable, Hashable {
+	public let articleID: String
+	public let dateArrived: Date?
+	public let read: Bool
+	public let starred: Bool
+	public let loved: Bool
+	public let readingProgress: Double
+	public let annotationCount: Int
+
+	public var hasAnyState: Bool {
+		read || starred || loved || readingProgress > 0 || annotationCount > 0
+	}
+
+	public init(articleID: String, dateArrived: Date?, read: Bool, starred: Bool, loved: Bool, readingProgress: Double, annotationCount: Int) {
+		self.articleID = articleID
+		self.dateArrived = dateArrived
+		self.read = read
+		self.starred = starred
+		self.loved = loved
+		self.readingProgress = readingProgress
+		self.annotationCount = annotationCount
+	}
+}
+
+public struct LibraryCleanupDuplicateGroup: Sendable, Equatable, Hashable {
+	public let feedID: String
+	public let bookKey: String
+	public let title: String?
+	public let rows: [LibraryCleanupDuplicateRow]
+
+	public init(feedID: String, bookKey: String, title: String?, rows: [LibraryCleanupDuplicateRow]) {
+		self.feedID = feedID
+		self.bookKey = bookKey
+		self.title = title
+		self.rows = rows
+	}
+}
+
+public struct LibraryCleanupWorkItem: Sendable, Equatable, Hashable {
+	public let articleID: String
+	public let feedID: String
+	public let bookKey: String?
+	public let title: String?
+
+	public init(articleID: String, feedID: String, bookKey: String?, title: String?) {
+		self.articleID = articleID
+		self.feedID = feedID
+		self.bookKey = bookKey
+		self.title = title
+	}
+}
+
+public struct LibraryCleanupReport: Sendable, Equatable {
+	public let sameFeedDuplicates: [LibraryCleanupDuplicateGroup]
+	public let crossFeedDuplicateBookKeysCount: Int
+	public let anthologyRows: [LibraryCleanupWorkItem]
+	public let unfetchableRows: [LibraryCleanupWorkItem]
+
+	public init(sameFeedDuplicates: [LibraryCleanupDuplicateGroup], crossFeedDuplicateBookKeysCount: Int, anthologyRows: [LibraryCleanupWorkItem], unfetchableRows: [LibraryCleanupWorkItem]) {
+		self.sameFeedDuplicates = sameFeedDuplicates
+		self.crossFeedDuplicateBookKeysCount = crossFeedDuplicateBookKeysCount
+		self.anthologyRows = anthologyRows
+		self.unfetchableRows = unfetchableRows
+	}
+}
+
+public struct StalledWorkInfo: Sendable, Equatable, Hashable {
+	public let articleID: String
+	public let feedID: String
+	public let bookKey: String
+	public let title: String?
+	public let lastUpdatedAt: Date
+	public let chapterCurrent: Int?
+	public let chapterTotal: Int?
+	public let url: String?
+	public let externalURL: String?
+
+	public init(articleID: String, feedID: String, bookKey: String, title: String?, lastUpdatedAt: Date, chapterCurrent: Int?, chapterTotal: Int?, url: String?, externalURL: String?) {
+		self.articleID = articleID
+		self.feedID = feedID
+		self.bookKey = bookKey
+		self.title = title
+		self.lastUpdatedAt = lastUpdatedAt
+		self.chapterCurrent = chapterCurrent
+		self.chapterTotal = chapterTotal
+		self.url = url
+		self.externalURL = externalURL
 	}
 }
 
@@ -419,6 +511,28 @@ public struct ArticleAttentionInfo: Sendable {
 		return await withCheckedContinuation { continuation in
 			articlesTable.fetchAO3AttentionInfoAsync(limit: limit) { info in
 				continuation.resume(returning: info)
+			}
+		}
+	}
+
+	/// Read-only library health report: same-feed duplicate `bookKey` groups,
+	/// cross-feed `bookKey` count, anthology rows, and unfetchable rows.
+	public func fetchLibraryCleanupReport(limit: Int = 200) async -> LibraryCleanupReport {
+		Self.logger.debug("ArticlesDatabase: \(#function, privacy: .public) \(self.accountID, privacy: .public)")
+		return await withCheckedContinuation { continuation in
+			articlesTable.fetchLibraryCleanupReportAsync(limit: limit) { report in
+				continuation.resume(returning: report)
+			}
+		}
+	}
+
+	/// Incomplete individual works whose `coalesce(dateModified, datePublished)` is
+	/// older than `cutoffDate`, deduplicated by `bookKey` (one row per work).
+	public func fetchStalledWorks(olderThan cutoffDate: Date, limit: Int = 200) async -> [StalledWorkInfo] {
+		Self.logger.debug("ArticlesDatabase: \(#function, privacy: .public) \(self.accountID, privacy: .public)")
+		return await withCheckedContinuation { continuation in
+			articlesTable.fetchStalledWorksAsync(olderThan: cutoffDate, limit: limit) { works in
+				continuation.resume(returning: works)
 			}
 		}
 	}

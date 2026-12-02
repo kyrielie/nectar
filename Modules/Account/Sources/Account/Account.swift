@@ -1205,6 +1205,22 @@ public enum FetchType {
 		await database.fetchAO3AttentionInfo(limit: limit)
 	}
 
+	/// Report of duplicate works, anthologies and unfetchable works for the
+	/// Library Cleanup Settings screen.
+	public func fetchLibraryCleanupReport(limit: Int = 200) async -> LibraryCleanupReport {
+		await database.fetchLibraryCleanupReport(limit: limit)
+	}
+
+	/// Collapse same-shelf duplicate works sharing a `bookKey` into one keeper.
+	public func deduplicateArticlesAsync(feedID: String) async {
+		await database.deduplicateArticlesAsync(feedID: feedID)
+	}
+
+	/// Incomplete individual works not updated since `cutoffDate`.
+	public func fetchStalledWorks(olderThan cutoffDate: Date, limit: Int = 200) async -> [StalledWorkInfo] {
+		await database.fetchStalledWorks(olderThan: cutoffDate, limit: limit)
+	}
+
 	/// Total stored `contentHTML` size across all of this account's
 	/// articles, for the Manage Storage screen's total-size figure.
 	public func fetchTotalContentHTMLSize() async -> Int {

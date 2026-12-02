@@ -633,7 +633,8 @@ nonisolated extension AO3ChapterFetcher {
 		// new fetch as a pending update for the reader to review.
 		if let regressionDescription = AO3FetchPolicy.detectRegression(existingArticle: existingArticle, extraction: extraction) {
 			await account.setPendingContentUpdateAsync(extraction.contentHTML, forArticleID: articleID)
-			activityLog.didComplete(id: activityID, message: "Possible content regression detected (\(regressionDescription)) -- kept existing content, flagged for review", returnedFromCache: returnedFromCache)
+			let sourceTag = existingArticle.isAmbrosiaItem ? "Ambrosia item hit regression guard: " : ""
+			activityLog.didComplete(id: activityID, message: "\(sourceTag)Possible content regression detected (\(regressionDescription)) -- kept existing content, flagged for review", returnedFromCache: returnedFromCache)
 			inFlightArticleIDs.withLock { _ = $0.remove(articleID) }
 			failures.withLock { $0[articleID] = nil }
 			postNotification(name: .ao3ChapterFetchDidComplete, articleID: articleID)
