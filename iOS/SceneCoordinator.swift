@@ -1130,11 +1130,7 @@ struct SidebarItemNode: Hashable, Sendable {
 
 		for sectionNode in treeController.rootNode.childNodes {
 			markExpanded(sectionNode)
-			for topLevelNode in sectionNode.childNodes {
-				if topLevelNode.representedObject is Folder {
-					markExpanded(topLevelNode)
-				}
-			}
+			setFoldersExpanded(in: sectionNode.childNodes, expanded: true)
 		}
 		rebuildBackingStores()
 		saveExpandedContainers()
@@ -1161,15 +1157,23 @@ struct SidebarItemNode: Hashable, Sendable {
 	func collapseAllFolders() {
 		Self.logger.debug("SceneCoordinator: collapseAllFolders")
 		for sectionNode in treeController.rootNode.childNodes {
-			for topLevelNode in sectionNode.childNodes {
-				if topLevelNode.representedObject is Folder {
-					unmarkExpanded(topLevelNode)
-				}
-			}
+			setFoldersExpanded(in: sectionNode.childNodes, expanded: false)
 		}
 		rebuildBackingStores()
 		clearTimelineIfNoLongerAvailable()
 		saveExpandedContainers()
+	}
+
+	private func setFoldersExpanded(in nodes: [Node], expanded: Bool, depth: Int = 0) {
+		guard depth < 3 else { return }
+		for node in nodes where node.representedObject is Folder {
+			if expanded {
+				markExpanded(node)
+			} else {
+				unmarkExpanded(node)
+			}
+			setFoldersExpanded(in: node.childNodes, expanded: expanded, depth: depth + 1)
+		}
 	}
 
 	func mainFeedIndexPathForCurrentTimeline() -> IndexPath? {
@@ -2186,21 +2190,20 @@ private extension SceneCoordinator {
 
 			if isExpanded(sectionNode) {
 				var siNodes = [SidebarItemNode]()
-
-				for node in sectionNode.childNodes {
-					siNodes.append(SidebarItemNode(node))
-					if isExpanded(node) {
-						for child in node.childNodes {
-							siNodes.append(SidebarItemNode(child))
-						}
-					}
-				}
-
+				appendSidebarNodes(from: sectionNode.childNodes, to: &siNodes, depth: 0)
 				snapshot.appendItems(siNodes, toSection: sectionID)
 			}
 		}
 
 		return snapshot
+	}
+
+	private func appendSidebarNodes(from nodes: [Node], to siNodes: inout [SidebarItemNode], depth: Int) {
+		guard depth <= 3 else { return }
+		for node in nodes {
+			siNodes.append(SidebarItemNode(node))
+			if isExpanded(node) { appendSidebarNodes(from: node.childNodes, to: &siNodes, depth: depth + 1) }
+		}
 	}
 
 	func reconfigureSidebarItem(_ sidebarItem: SidebarItem) {

@@ -379,10 +379,11 @@ pasted-link-list import are in `AO3Kit` and call it directly.
 
 The rules are stored in the app-group `NectarAppGroupUserDefaults` suite
 (keys `ao3IgnoredWorkIDs`, `ao3IgnoredAuthorURLs` and the two label
-dictionaries), not in `AppDefaults`, so they are **not part of the backup
-settings allowlist** (`AppDefaults.backupEligibleKeys`) and a restore does
-not bring them back. Where rules are added and managed is in
-`ao3-direct-feed-ingestion.md`.
+dictionaries), not in `AppDefaults`, so they are not in
+`AppDefaults.backupEligibleKeys` — instead, `BackupManager` and
+`BackupIgnoreListStore` serialize them to `IgnoreList.json` inside the
+backup zip (see `backup-restore.md`). Where rules are added and managed
+is in `ao3-direct-feed-ingestion.md`.
 
 ## Pasted-AO3-link-list import destinations
 

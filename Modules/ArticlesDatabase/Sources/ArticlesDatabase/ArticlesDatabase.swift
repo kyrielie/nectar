@@ -99,8 +99,7 @@ public struct ArticleAttentionInfo: Sendable {
 
 @MainActor public final class ArticlesDatabase {
 	public enum RetentionStyle: Sendable {
-		case feedBased // Local and iCloud: article retention is defined by contents of feed
-		case syncSystem // Feedbin, Feedly, etc.: article retention is defined by external system
+		case feedBased // Local: article retention is defined by contents of feed
 	}
 
 	public nonisolated let databasePath: String
@@ -1083,15 +1082,6 @@ public struct ArticleAttentionInfo: Sendable {
 		}
 	}
 
-	/// Update articles and save new ones — for sync systems (Feedbin, Feedly, etc.).
-	public func updateAsync(feedIDsAndItems: [String: Set<ParsedItem>], defaultRead: Bool) async -> ArticleChanges {
-		await withCheckedContinuation { continuation in
-			_update(feedIDsAndItems: feedIDsAndItems, defaultRead: defaultRead) { articleChanges in
-				continuation.resume(returning: articleChanges)
-			}
-		}
-	}
-
 	/// Delete articles
 	public func deleteAsync(articleIDs: Set<String>) async {
 		await withCheckedContinuation { continuation in
@@ -1288,9 +1278,6 @@ public struct ArticleAttentionInfo: Sendable {
 	/// 2) the app would become very slow.
 	public func cleanupDatabaseAtStartup(subscribedToFeedIDs: Set<String>) {
 		Self.logger.debug("ArticlesDatabase: \(#function, privacy: .public) \(self.accountID, privacy: .public)")
-		if retentionStyle == .syncSystem {
-			articlesTable.deleteOldArticles()
-		}
 		articlesTable.deleteArticlesNotInSubscribedToFeedIDs(subscribedToFeedIDs)
 		articlesTable.deleteOldStatuses()
 	}
@@ -1614,12 +1601,6 @@ private extension ArticlesDatabase {
 		Self.logger.debug("ArticlesDatabase: \(#function, privacy: .public) \(self.accountID, privacy: .public)")
 		precondition(retentionStyle == .feedBased)
 		articlesTable.update(parsedItems, feedID, deleteOlder, completion)
-	}
-
-	func _update(feedIDsAndItems: [String: Set<ParsedItem>], defaultRead: Bool, completion: @escaping UpdateArticlesCompletionBlock) {
-		Self.logger.debug("ArticlesDatabase: \(#function, privacy: .public) \(self.accountID, privacy: .public)")
-		precondition(retentionStyle == .syncSystem)
-		articlesTable.update(feedIDsAndItems, defaultRead, completion)
 	}
 
 	func _delete(articleIDs: Set<String>, completion: DatabaseCompletionBlock?) {

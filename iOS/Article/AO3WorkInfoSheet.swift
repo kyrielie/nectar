@@ -59,17 +59,17 @@ final class AO3WorkInfoViewModel: ObservableObject {
 		}
 	}
 
-	func exportEPUB() async {
-		guard !isExportingEPUB else { return }
+	func exportEPUB() async -> URL? {
+		guard !isExportingEPUB else { return nil }
 		isExportingEPUB = true
 		statusMessage = nil
 		defer { isExportingEPUB = false }
 
 		do {
-			let epubURL = try await EPUB3Generator.generateEPUB(for: article, account: article.account)
-			presentShareSheet(items: [epubURL])
+			return try await EPUB3Generator.generateEPUB(for: article, account: article.account)
 		} catch {
 			statusMessage = error.localizedDescription
+			return nil
 		}
 	}
 
@@ -123,34 +123,27 @@ final class AO3WorkInfoViewModel: ObservableObject {
 
 		observers = [updateCheckToken, completeToken, failToken]
 	}
+}
 
-	private func presentShareSheet(items: [Any]) {
-		guard let presenter = Self.topMostViewController() else { return }
-		let shareVC = UIActivityViewController(activityItems: items, applicationActivities: nil)
-		if let popover = shareVC.popoverPresentationController {
-			popover.sourceView = presenter.view
-			popover.sourceRect = CGRect(x: presenter.view.bounds.midX, y: presenter.view.bounds.midY, width: 0, height: 0)
-			popover.permittedArrowDirections = []
-		}
-		presenter.present(shareVC, animated: true)
+private struct ExportedEPUBItem: Identifiable {
+	let id = UUID()
+	let url: URL
+}
+
+private struct ActivityShareSheet: UIViewControllerRepresentable {
+	let activityItems: [Any]
+
+	func makeUIViewController(context: Context) -> UIActivityViewController {
+		UIActivityViewController(activityItems: activityItems, applicationActivities: nil)
 	}
 
-	private static func topMostViewController() -> UIViewController? {
-		let keyWindow = UIApplication.shared.connectedScenes
-			.compactMap { $0 as? UIWindowScene }
-			.flatMap { $0.windows }
-			.first { $0.isKeyWindow }
-		var top = keyWindow?.rootViewController
-		while let presented = top?.presentedViewController {
-			top = presented
-		}
-		return top
-	}
+	func updateUIViewController(_ uiViewController: UIActivityViewController, context: Context) {}
 }
 
 struct AO3WorkInfoSheet: View {
 
 	@StateObject private var model: AO3WorkInfoViewModel
+	@State private var exportedEPUB: ExportedEPUBItem?
 	private weak var coordinator: SceneCoordinator?
 	private let onOpenURL: (URL) -> Void
 	private let onOpenSeries: ((ArticleSeriesEntry) -> Void)?
@@ -216,6 +209,9 @@ struct AO3WorkInfoSheet: View {
 			}
 			.task {
 				await model.loadSupplementaryState()
+			}
+			.sheet(item: $exportedEPUB) { item in
+				ActivityShareSheet(activityItems: [item.url])
 			}
 		}
 	}
@@ -471,7 +467,11 @@ struct AO3WorkInfoSheet: View {
 			}
 
 			Button {
-				Task { await model.exportEPUB() }
+				Task {
+					if let url = await model.exportEPUB() {
+						exportedEPUB = ExportedEPUBItem(url: url)
+					}
+				}
 			} label: {
 				HStack {
 					Label("Export as EPUB", systemImage: "book.pages")
@@ -518,7 +518,8 @@ struct AO3WorkInfoSheet: View {
 					.contextMenu {
 						Button(role: .destructive) {
 							Task {
-								await AccountManager.shared.defaultAccount.addTagIgnoreRuleAsync(kind: category, value: tag)
+								let account = article.account ?? AccountManager.shared.defaultAccount
+								await account.addTagIgnoreRuleAsync(kind: category, value: tag)
 							}
 						} label: {
 							Label("Blacklist \"\(tag)\"", systemImage: "eye.slash")
@@ -610,10 +611,8 @@ struct AO3WorkInfoSheet: View {
 
 	private func cleanedSummary(_ html: String?) -> String? {
 		guard let html, !html.isEmpty else { return nil }
-		return html
-			.replacingOccurrences(of: "<[^>]+>", with: " ", options: .regularExpression)
-			.replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)
-			.trimmingCharacters(in: .whitespacesAndNewlines)
+		let cleaned = html.strippingHTML().decodingHTMLEntities().trimmingCharacters(in: .whitespacesAndNewlines)
+		return cleaned.isEmpty ? nil : cleaned
 	}
 }
 

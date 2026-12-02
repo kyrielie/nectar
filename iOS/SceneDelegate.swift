@@ -115,6 +115,10 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
 		coordinator.handle(userActivity)
 	}
 
+	deinit {
+		NotificationCenter.default.removeObserver(self)
+	}
+
 	func sceneDidEnterBackground(_ scene: UIScene) {
 		coordinator.didEnterBackground()
 		appDelegate.prepareAccountsForBackground()

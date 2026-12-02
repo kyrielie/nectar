@@ -716,67 +716,6 @@ final class ArticlesTable: DatabaseTable, Sendable {
 		}
 	}
 
-	func update(_ feedIDsAndItems: [String: Set<ParsedItem>], _ read: Bool, _ completion: @escaping UpdateArticlesCompletionBlock) {
-		precondition(retentionStyle == .syncSystem)
-		if feedIDsAndItems.isEmpty {
-			callUpdateArticlesCompletionBlock(nil, nil, nil, completion)
-			return
-		}
-
-		// 1. Ensure statuses for all the incoming articles.
-		// 2. Create incoming articles with parsedItems.
-		// 3. Ignore incoming articles that are (!starred and read and really old)
-		// 4. Fetch all articles for the feed.
-		// 5. Create array of Articles not in database and save them.
-		// 6. Create array of updated Articles and save what’s changed.
-		// 7. Call back with new and updated Articles.
-		// 8. Update search index.
-
-		self.queue.runInTransaction { database in
-
-			var articleIDs = Set<String>()
-			for (feedID, parsedItems) in feedIDsAndItems {
-				articleIDs.formUnion(parsedItems.articleIDs(feedID: feedID))
-			}
-
-			let (statusesDictionary, _) = self.statusesTable.ensureStatusesForArticleIDs(articleIDs, read, database) // 1
-			assert(statusesDictionary.count == articleIDs.count)
-
-			let allIncomingArticles = Article.articlesWithFeedIDsAndItems(feedIDsAndItems, self.accountID, statusesDictionary) // 2
-			if allIncomingArticles.isEmpty {
-				self.callUpdateArticlesCompletionBlock(nil, nil, nil, completion)
-				return
-			}
-
-			let incomingArticles = self.filterIncomingArticles(allIncomingArticles) // 3
-			if incomingArticles.isEmpty {
-				self.callUpdateArticlesCompletionBlock(nil, nil, nil, completion)
-				return
-			}
-
-			let incomingArticleIDs = incomingArticles.articleIDs()
-			let fetchedArticles = self.fetchArticles(articleIDs: incomingArticleIDs, database) // 4
-			let fetchedArticlesDictionary = fetchedArticles.dictionary()
-
-			let newArticles = self.findAndSaveNewArticles(incomingArticles, fetchedArticlesDictionary, database) //
-			let updatedArticles = self.findAndSaveUpdatedArticles(incomingArticles, fetchedArticlesDictionary, database) // 6
-
-			self.callUpdateArticlesCompletionBlock(newArticles, updatedArticles, nil, completion) // 7
-
-			// See the matching comment in update(_:_:_:_:) above: only
-			// newArticles is safe to cache directly here, for the same reason.
-			self.addArticlesToCache(newArticles)
-
-			// 8. Update search index.
-			if let newArticles = newArticles {
-				self.searchTable.indexNewArticles(newArticles, database)
-			}
-			if let updatedArticles = updatedArticles {
-				self.searchTable.indexUpdatedArticles(updatedArticles, database)
-			}
-		}
-	}
-
 	public func delete(articleIDs: Set<String>, completion: DatabaseCompletionBlock?) {
 		self.queue.runInTransaction { database in
 			self.removeArticles(articleIDs, database)
@@ -1647,52 +1586,11 @@ final class ArticlesTable: DatabaseTable, Sendable {
 	/// Because deleting articles might block the database for too long,
 	/// we do this in a careful way: delete articles older than a year,
 	/// check to see how much time has passed, then decide whether or not to continue.
-	/// Repeat for successively more-recent dates.
-	///
-	/// Returns `true` if it deleted old articles all the way up to the 90 day cutoff date.
-	func deleteOldArticles() {
-		precondition(retentionStyle == .syncSystem)
-
-		queue.runInTransaction { database in
-			func deleteOldArticles(cutoffDate: Date) {
-				let sql = "delete from articles where articleID in (select articleID from articles natural join statuses where dateArrived<? and read=1 and starred=0 and loved=0);"
-				let parameters = [cutoffDate] as [Any]
-				if !database.executeUpdate(sql, withArgumentsIn: parameters) {
-					Self.logger.error("ArticlesTable: deleteOldArticles failed -- \(database.lastErrorMessage(), privacy: .public)")
-				}
-			}
-
-			let startTime = Date()
-			func tooMuchTimeHasPassed() -> Bool {
-				let timeElapsed = Date().timeIntervalSince(startTime)
-				return timeElapsed > 2.0
-			}
-
-			let dayIntervals = [365, 300, 225, 150]
-			for dayInterval in dayIntervals {
-				deleteOldArticles(cutoffDate: startTime.bySubtracting(days: dayInterval))
-				if tooMuchTimeHasPassed() {
-					return
-				}
-			}
-			deleteOldArticles(cutoffDate: self.articleCutoffDate)
-		}
-	}
-
 	/// Delete old statuses.
 	func deleteOldStatuses() {
 		queue.runInTransaction { database in
-			let sql: String
-			let cutoffDate: Date
-
-			switch self.retentionStyle {
-			case .syncSystem:
-				sql = "delete from statuses where dateArrived<? and read=1 and starred=0 and loved=0 and articleID not in (select articleID from articles);"
-				cutoffDate = Date().bySubtracting(days: 180)
-			case .feedBased:
-				sql = "delete from statuses where dateArrived<? and starred=0 and loved=0 and articleID not in (select articleID from articles);"
-				cutoffDate = Date().bySubtracting(days: 30)
-			}
+			let sql = "delete from statuses where dateArrived<? and starred=0 and loved=0 and articleID not in (select articleID from articles);"
+			let cutoffDate = Date().bySubtracting(days: 30)
 
 			let parameters = [cutoffDate] as [Any]
 			if !database.executeUpdate(sql, withArgumentsIn: parameters) {
@@ -2228,8 +2126,12 @@ nonisolated extension ArticlesTable {
 		guard !trimmed.isEmpty else {
 			return Set<Article>()
 		}
-		let pattern = "%\"ao3ID\":\"\(trimmed)\"%"
-		let candidates = fetchArticlesWithWhereClause(database, whereClause: "\(DatabaseKey.series) LIKE ?", parameters: [pattern as AnyObject], includeHidden: true)
+		let escaped = trimmed
+			.replacingOccurrences(of: "\\", with: "\\\\")
+			.replacingOccurrences(of: "%", with: "\\%")
+			.replacingOccurrences(of: "_", with: "\\_")
+		let pattern = "%\"ao3ID\":\"\(escaped)\"%"
+		let candidates = fetchArticlesWithWhereClause(database, whereClause: "\(DatabaseKey.series) LIKE ? ESCAPE '\\'", parameters: [pattern as AnyObject], includeHidden: true)
 		return candidates.filter { article in
 			article.series?.contains(where: { $0.ao3ID == trimmed }) == true
 		}
@@ -2507,19 +2409,6 @@ nonisolated extension ArticlesTable {
 				articlesCache[article.articleID] = article
 			}
 		}
-	}
-
-	func articleIsIgnorable(_ article: Article) -> Bool {
-		if article.status.starred || !article.status.read {
-			return false
-		}
-		return article.status.dateArrived < articleCutoffDate
-	}
-
-	func filterIncomingArticles(_ articles: Set<Article>) -> Set<Article> {
-		// Drop Articles that we can ignore.
-		precondition(retentionStyle == .syncSystem)
-		return Set(articles.filter { !articleIsIgnorable($0) })
 	}
 
 	func removeArticles(_ articleIDs: Set<String>, _ database: FMDatabase) {

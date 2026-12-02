@@ -25,14 +25,7 @@ import Articles
 	var server: String? { get }
 	var accountSettings: AccountSettings? { get set }
 
-	func receiveRemoteNotification(userInfo: [AnyHashable: Any]) async
-
 	func refreshAll() async throws
-	/// Returns `true` if any meaningful work was done (statuses sent or local
-	/// statuses changed); `false` if the round was a no-op.
-	func syncArticleStatus() async throws -> Bool
-	func sendArticleStatus() async throws
-	func refreshArticleStatus() async throws
 
 	func importOPML(opmlFile: URL) async throws
 

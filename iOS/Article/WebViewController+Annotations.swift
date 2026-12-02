@@ -519,7 +519,8 @@ extension WebViewController {
 		let noteChanged = note != annotation.note
 
 		if colorChanged {
-			webView?.evaluateJavaScript("Annotations.updateAnnotationColor(\"\(annotation.annotationID)\", \"\(color.rawValue)\")") { _, error in
+			let escaped = annotation.annotationID.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"")
+			webView?.evaluateJavaScript("Annotations.updateAnnotationColor(\"\(escaped)\", \"\(color.rawValue)\")") { _, error in
 				if let error {
 					Self.logger.error("saveNoteEdit: Annotations.updateAnnotationColor() JS call failed: \(error.localizedDescription, privacy: .public)")
 				}

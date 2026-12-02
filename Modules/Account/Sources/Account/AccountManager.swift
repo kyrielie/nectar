@@ -283,14 +283,6 @@ import ActivityLog
 		}
 	}
 
-	public func receiveRemoteNotification(userInfo: [AnyHashable: Any]) async {
-		Task {
-			for account in activeAccounts {
-				await account.receiveRemoteNotification(userInfo: userInfo)
-			}
-		}
-	}
-
 	public typealias ErrorHandlerCallback = @Sendable (Error) -> Void
 
 	public func refreshAllWithoutWaiting(errorHandler: ErrorHandlerCallback? = nil) {
@@ -321,43 +313,6 @@ import ActivityLog
 					}
 				}
 			}
-		}
-	}
-
-	public func sendArticleStatusAll() async {
-		await withTaskGroup(of: Void.self, isolation: MainActor.shared) { group in
-			for account in activeAccounts {
-				group.addTask {
-					try? await account.sendArticleStatus()
-				}
-			}
-		}
-	}
-
-	public func syncArticleStatusAllWithoutWaiting() {
-		Task {
-			await syncArticleStatusAll()
-		}
-	}
-
-	/// Returns `true` if any account reported meaningful work this round;
-	/// `false` only if every account was idle.
-	@discardableResult
-	public func syncArticleStatusAll() async -> Bool {
-		await withTaskGroup(of: Bool.self, isolation: MainActor.shared) { group in
-			for account in activeAccounts {
-				group.addTask {
-					(try? await account.syncArticleStatus()) ?? false
-				}
-			}
-
-			var anyWork = false
-			for await didWork in group {
-				if didWork {
-					anyWork = true
-				}
-			}
-			return anyWork
 		}
 	}
 

@@ -195,17 +195,27 @@ import Account
 		NotificationCenter.default.post(name: .readingTimeBreakDidClear, object: self)
 	}
 
+	private static let usageDayFormatter: DateFormatter = {
+		let formatter = DateFormatter()
+		formatter.locale = Locale(identifier: "en_US_POSIX")
+		formatter.dateFormat = "yyyy-MM-dd"
+		return formatter
+	}()
+
+	private static let shortTimeFormatter: DateFormatter = {
+		let formatter = DateFormatter()
+		formatter.timeStyle = .short
+		return formatter
+	}()
+
 	func rolloverIfNeeded(at date: Date) {
 		guard let usageDate = AppDefaults.shared.readingTimeUsageDate else {
 			AppDefaults.shared.readingTimeUsageDate = date
 			return
 		}
 		guard !ReadingTimeCalendar.isSameUsageDay(usageDate, date) else { return }
-		let formatter = DateFormatter()
-		formatter.locale = Locale(identifier: "en_US_POSIX")
-		formatter.dateFormat = "yyyy-MM-dd"
 		var history = AppDefaults.shared.readingTimeDailyUsageHistory
-		history[formatter.string(from: usageDate)] = minutesUsedTodaySeconds / 60
+		history[Self.usageDayFormatter.string(from: usageDate)] = minutesUsedTodaySeconds / 60
 		AppDefaults.shared.readingTimeDailyUsageHistory = history
 		minutesUsedTodaySeconds = 0
 		AppDefaults.shared.readingTimeUsageDate = date
@@ -332,8 +342,6 @@ extension ReadingTimeTracker {
 
 	private static func timeString(minutesFromMidnight: Int) -> String {
 		let date = Calendar.current.date(from: DateComponents(hour: minutesFromMidnight / 60, minute: minutesFromMidnight % 60)) ?? Date()
-		let formatter = DateFormatter()
-		formatter.timeStyle = .short
-		return formatter.string(from: date)
+		return shortTimeFormatter.string(from: date)
 	}
 }

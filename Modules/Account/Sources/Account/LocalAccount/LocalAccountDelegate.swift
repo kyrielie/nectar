@@ -53,9 +53,6 @@ public extension Notification.Name {
 		return refresher
 	}()
 
-	func receiveRemoteNotification(userInfo: [AnyHashable: Any]) async {
-	}
-
 	@MainActor func refreshAll() async throws {
 		guard let account else {
 			return
@@ -82,16 +79,6 @@ public extension Notification.Name {
 			Self.logger.notice("LocalAccountDelegate: refresh completed with \(self.refresher.interruptedFeedURLs.count) feed(s) interrupted -- will need retrying")
 			NotificationCenter.default.post(name: .refreshDidCompleteWithInterruptedFeeds, object: account, userInfo: ["feedURLs": refresher.interruptedFeedURLs])
 		}
-	}
-
-	@MainActor func syncArticleStatus() async throws -> Bool {
-		false
-	}
-
-	@MainActor func sendArticleStatus() async throws {
-	}
-
-	@MainActor func refreshArticleStatus() async throws {
 	}
 
 	@MainActor func importOPML(opmlFile: URL) async throws {

@@ -166,6 +166,13 @@ worked around, since fixing it (stripping the parens from the defaults,
 or loosening the boundary rule) is a product decision, not just a code
 fix.
 
+**Auto-apply summary banner (`TextReplacementSummaryBanner`)**: when
+automatic text-replacement rules apply new edits on article open,
+`ArticleViewController` presents `TextReplacementSummaryBannerPresenter`
+(`iOS/Article/Annotations/TextReplacementSummaryBanner.swift`) for 4s
+above the top safe area; tapping it opens the unscoped Edit History
+list (`AnnotationsListView` with `.everything` scope).
+
 **The shipped default typo table** (`TextReplacementRuleTable.defaultTypoTable`),
 in full, current as of this doc:
 

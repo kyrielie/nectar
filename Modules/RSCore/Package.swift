@@ -6,23 +6,15 @@ let package = Package(
 	platforms: [.iOS(.v16)],
 	products: [
 		.library(name: "RSCore", type: .dynamic, targets: ["RSCore"]),
-		.library(name: "RSCoreObjC", type: .dynamic, targets: ["RSCoreObjC"]),
 		.library(name: "RSCoreResources", type: .static, targets: ["RSCoreResources"])
 	],
 	targets: [
 		.target(
 			name: "RSCore",
-			dependencies: ["RSCoreObjC"],
+			dependencies: [],
 			swiftSettings: [
 				.enableUpcomingFeature("NonisolatedNonsendingByDefault"),
 				.enableUpcomingFeature("InferIsolatedConformances")
-			]
-		),
-		.target(
-			name: "RSCoreObjC",
-			dependencies: [],
-			cSettings: [
-				.headerSearchPath("include")
 			]
 		),
 		.target(

@@ -172,9 +172,6 @@ import RSWeb
 		if self.username == nil || self.endpointURL == nil {
 			readMissingSettingsFromPlist(accountID: accountID, dataFolder: dataFolder)
 		}
-		if self.username == nil || self.endpointURL == nil {
-			readMissingSettingsFromDatabase()
-		}
 	}
 
 	// Call when an expected value is nil — perhaps it couldn’t be read on startup
@@ -217,22 +214,6 @@ private extension AccountSettings {
 		}
 		if self.endpointURL == nil, let endpointURL = imported.endpointURL {
 			self.endpointURL = endpointURL
-		}
-	}
-
-	/// Fall back to AccountSettingsDatabase for username and endpointURL
-	/// if they weren't found in UserDefaults or Settings.plist.
-	func readMissingSettingsFromDatabase() {
-		let databasePath = AppConfig.dataFolder.appendingPathComponent("AccountSettings.db").path
-		guard let database = AccountSettingsDatabase(databasePath: databasePath) else {
-			return
-		}
-
-		if self.username == nil, let username = database.username(for: accountID) {
-			self.username = username
-		}
-		if self.endpointURL == nil, let urlString = database.endpointURL(for: accountID) {
-			self.endpointURL = URL(string: urlString)
 		}
 	}
 

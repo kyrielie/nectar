@@ -106,6 +106,9 @@ typealias FetchRequestOperationResultBlock = (Set<Article>, FetchRequestOperatio
 			}
 
 			for fetcher in fetchers {
+				if isCanceled {
+					break
+				}
 				let articles: Set<Article>
 				if fetcherHidesReadArticles(fetcher) {
 					articles = await fetcher.fetchUnreadArticlesAsync()

@@ -90,19 +90,29 @@ Automated test runs on push/PR in GitHub Actions are disabled; `.github/workflow
   above/below" — these docs are meant to be read individually, not as
   chapters of one long file.
 - **AO3 fetching invariant.** Routine feed refreshes (`LocalAccountRefresher`)
-  must NEVER fetch AO3 work HTML or chapter bodies. Subscribed feeds only ingest
-  XML metadata stubs (`contentHTML = nil`). Full HTML fetches are strictly
-  on-demand on reader open (`WebViewController.setArticle` → `AO3ChapterFetcher.fetchIfNeeded`)
-  or via the bounded, opt-in `AO3PrefetchQueue` (max 20 works, 5s delay). Never
-  add bulk AO3 scraping to background refresh cycles (see `refresh-throttling.md`
-  and `ao3-direct-feed-ingestion.md`).
+  must NEVER fetch AO3 work HTML or chapter bodies, and AO3 search/listing
+  feed stubs must NEVER be enqueued into `AO3PrefetchQueue`. Subscribed
+  feeds only ingest XML metadata stubs (`contentHTML = nil`). Full HTML
+  fetches are strictly on-demand on reader open (`WebViewController.setArticle`
+  → `AO3ChapterFetcher.fetchIfNeeded`) or via the bounded, opt-in
+  `AO3PrefetchQueue` (max 20 works, 5s delay). `AO3ImportMetadataQueue`
+  separately performs 3s-paced lightweight Page 1 metadata fetches for
+  pasted link imports. Never add bulk AO3 scraping to background refresh
+  cycles (see `refresh-throttling.md` and `ao3-direct-feed-ingestion.md`).
 - **Single-account invariant.** Nectar ships a single local account in
   production (`AccountManager.shared.defaultAccount`, `AccountType.onMyMac` —
-  see `module-layout.md`). Upstream `AccountManager.shared.sortedAccounts`
-  loops and `createAccount(type:)` remain in legacy/shared code and tests
-  (`TestAccountManager`), so `ArticlesDatabase` is still keyed per-account on
-  disk, but new features do not need multi-account fan-out or sync-backend
-  branching.
+  see `module-layout.md`). Remaining upstream remote-sync plumbing
+  (`ArticleStatusSyncTimer`, `syncArticleStatus()`, `RetentionStyle.syncSystem`)
+  may be deleted freely while keeping per-account database folders on disk
+  for `TestAccountManager` and backup-zip compatibility. New features do
+  not need multi-account fan-out or sync-backend branching.
+- **Hot-path persistence, main-actor parsing, and cache-bounds invariant.**
+  Zero SQLite writes or full-JSON `UserDefaults` encoding inside scroll
+  callbacks (`scrollViewDidScroll`) or 1 Hz timer ticks; zero HTML, zip, or
+  bulk-export parsing on `@MainActor`; every in-memory cache must enforce
+  a size/TTL bound or observe both `.lowMemory` and `.appDidGoToBackground`.
+- **Anti-archaeology comments.** Record multi-paragraph history in git
+  commits or `docs/`, not as long block comments inside `.swift` files.
 - **Plans are local working material.** Keep active plans in the
   gitignored `plans/` directory and completed plans in `docs/plans/finished/`.
   Put durable behavior and decisions in the tracked topic docs; don't cite

@@ -53,9 +53,6 @@ struct HTTP4xxResponse {
 		}
 	}
 
-	// 429 Too Many Requests responses
-	private var retryAfterMessages = [String: HTTPResponse429]()
-
 	/// URLs with 400-499 responses (except for 429).
 	/// These URLs are skipped for a period of time.
 	private var http4xxResponses = [URL: HTTP4xxResponse]()
@@ -171,23 +168,24 @@ extension DownloadSession: @preconcurrency URLSessionTaskDelegate {
 	private static let redirectStatusCodes = Set([HTTPResponseCode.redirectPermanent, HTTPResponseCode.redirectTemporary, HTTPResponseCode.redirectVeryTemporary, HTTPResponseCode.redirectPermanentPreservingMethod])
 
 	public func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
-
-		if Self.redirectStatusCodes.contains(response.statusCode) {
-			if let oldURL = task.originalRequest?.url, let newURL = request.url {
-				cacheRedirect(oldURL, newURL)
+		MainActor.assumeIsolated {
+			if Self.redirectStatusCodes.contains(response.statusCode) {
+				if let oldURL = task.originalRequest?.url, let newURL = request.url {
+					cacheRedirect(oldURL, newURL)
+				}
 			}
+
+			if let taskInfo = infoForTask(task), let toURL = request.url {
+				let fromURL = response.url ?? taskInfo.url
+				delegate.downloadSession(self, didFollowRedirectFor: taskInfo.url, from: fromURL, to: toURL, statusCode: response.statusCode)
+			}
+
+			var modifiedRequest = request
+
+			modifiedRequest.addSpecialCaseUserAgentIfNeeded()
+
+			completionHandler(modifiedRequest)
 		}
-
-		if let taskInfo = infoForTask(task), let toURL = request.url {
-			let fromURL = response.url ?? taskInfo.url
-			delegate.downloadSession(self, didFollowRedirectFor: taskInfo.url, from: fromURL, to: toURL, statusCode: response.statusCode)
-		}
-
-		var modifiedRequest = request
-
-		modifiedRequest.addSpecialCaseUserAgentIfNeeded()
-
-		completionHandler(modifiedRequest)
 	}
 }
 
@@ -395,33 +393,13 @@ private extension DownloadSession {
 	// MARK: - 429 Too Many Requests
 
 	@MainActor func handle429Response(_ dataTask: URLSessionDataTask, _ response: URLResponse) {
-
-		guard let message = createHTTPResponse429(dataTask, response) else {
+		guard let url = dataTask.currentRequest?.url ?? dataTask.originalRequest?.url else {
 			return
 		}
-
-		retryAfterMessages[message.host] = message
-		if let url = dataTask.currentRequest?.url ?? dataTask.originalRequest?.url {
-			Downloader.shared.recordRateLimit(url: url, response: response as? HTTPURLResponse)
+		Downloader.shared.recordRateLimit(url: url, response: response as? HTTPURLResponse)
+		if let host = url.host() {
+			cancelAndRemoveTasksWithHost(host)
 		}
-		cancelAndRemoveTasksWithHost(message.host)
-	}
-
-	// Default for sites like Reddit that don’t send a value.
-	static let defaultRetryAfter: TimeInterval = 10 * 60 // 10 minutes
-
-	func createHTTPResponse429(_ dataTask: URLSessionDataTask, _ response: URLResponse) -> HTTPResponse429? {
-
-		guard let url = dataTask.currentRequest?.url ?? dataTask.originalRequest?.url else {
-			return nil
-		}
-		guard let httpResponse = response as? HTTPURLResponse else {
-			return nil
-		}
-
-		let retryAfterValue = httpResponse.value(forHTTPHeaderField: HTTPResponseHeader.retryAfter)
-		let retryAfter = Downloader.clampedRetryAfter(headerValue: retryAfterValue)
-		return HTTPResponse429(url: url, retryAfter: retryAfter)
 	}
 
 	@MainActor func cancelAndRemoveTasksWithHost(_ host: String) {
@@ -438,7 +416,7 @@ private extension DownloadSession {
 			guard let taskHost = task.lowercaseHost else {
 				return false
 			}
-			return taskHost.contains(lowercaseHost)
+			return taskHost == lowercaseHost
 		}
 
 		for task in tasksToRemove {
@@ -450,23 +428,10 @@ private extension DownloadSession {
 	}
 
 	@MainActor func requestShouldBeDroppedDueToActive429(_ url: URL) -> Bool {
-
 		guard let host = url.host() else {
 			return false
 		}
-		if Downloader.shared.cooldownResumeDate(forHost: host.lowercased()) != nil {
-			return true
-		}
-		guard let retryAfterMessage = retryAfterMessages[host] else {
-			return false
-		}
-
-		if retryAfterMessage.resumeDate < Date() {
-			retryAfterMessages[host] = nil
-			return false
-		}
-
-		return true
+		return Downloader.shared.cooldownResumeDate(forHost: host.lowercased()) != nil
 	}
 
 	// MARK: - 400-499 responses
@@ -516,7 +481,7 @@ private extension DownloadSession {
 	}
 
 	static private var canDownloadFromOpenRSSOrg: Bool {
-		let okayToDownloadDate = lastOpenRSSOrgFeedRefresh + TimeInterval(60 * 60 * 10) // 10 minutes (arbitrary)
+		let okayToDownloadDate = lastOpenRSSOrgFeedRefresh + TimeInterval(10 * 60) // 10 minutes
 		return Date() > okayToDownloadDate
 	}
 

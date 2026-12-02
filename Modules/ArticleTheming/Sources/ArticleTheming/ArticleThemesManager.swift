@@ -126,8 +126,7 @@ public final class ArticleThemesManager: NSObject, NSFilePresenter, Sendable {
 		do {
 			try FileManager.default.createDirectory(atPath: folderPath, withIntermediateDirectories: true, attributes: nil)
 		} catch {
-			assertionFailure("Could not create folder for Themes.")
-			abort()
+			assertionFailure("Could not create folder for Themes: \(error.localizedDescription)")
 		}
 	}
 

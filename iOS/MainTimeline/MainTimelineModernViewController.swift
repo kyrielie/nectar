@@ -162,7 +162,6 @@ final class MainTimelineModernViewController: UIViewController, UndoableCommandR
 	private static let logger = Logger(subsystem: Bundle.main.bundleIdentifier!, category: "MainTimelineModernViewController")
 
 	// MARK: Constants
-	private let scrollPositionQueue = CoalescingQueue(name: "Timeline Scroll Position", interval: 0.3, maxInterval: 1.0)
 	private let updateQueue = CoalescingQueue(name: "Timeline Update Queue", interval: 0.5, maxInterval: 1.0)
 
 	// MARK: - IBOutlets
@@ -202,8 +201,6 @@ final class MainTimelineModernViewController: UIViewController, UndoableCommandR
 		tagDisplayMode = AppDefaults.shared.timelineTagDisplayMode
 
 		assert(collectionView?.refreshControl != nil)
-		collectionView?.refreshControl = UIRefreshControl()
-		collectionView?.refreshControl?.addTarget(self, action: #selector(refreshAccounts(_:)), for: .valueChanged)
 
 		configureToolbar()
 		resetUI(resetScroll: true)

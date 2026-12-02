@@ -14,6 +14,7 @@
 //
 
 import Foundation
+import RSCore
 import RSWeb
 import os
 
@@ -32,7 +33,7 @@ public enum AO3KudosFetcher {
 	/// `AO3CredentialRedirectGuard` can block a redirect off an AO3
 	/// credential host from resending the hand-attached Cookie header
 	/// (D6) -- see that type's own header comment.
-	private static func makeSession() -> URLSession {
+	private static let session: URLSession = {
 		let configuration = URLSessionConfiguration.ephemeral
 		configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
 		configuration.httpShouldSetCookies = false
@@ -41,8 +42,11 @@ public enum AO3KudosFetcher {
 		if let userAgentHeaders = UserAgent.headers() {
 			configuration.httpAdditionalHeaders = userAgentHeaders
 		}
+		if Platform.isRunningUnitTests || Platform.isUITestingWithSeedDemoData {
+			configuration.protocolClasses = [TestingURLProtocol.self]
+		}
 		return URLSession(configuration: configuration, delegate: AO3CredentialRedirectGuard(), delegateQueue: nil)
-	}
+	}()
 
 	/// Posts a kudos for `workID` using `csrfToken`, attaching
 	/// `cookieHeaderValue` (nil for a guest attempt) -- see
@@ -66,9 +70,7 @@ public enum AO3KudosFetcher {
 			key: AO3RequestKey(url: AO3KudosRequest.url, method: .post, sessionScope: sessionScope),
 			policy: .uncoalescedUnpaced
 		) {
-			let session = makeSession()
-			defer { session.invalidateAndCancel() }
-			return try await session.data(for: request)
+			try await session.data(for: request)
 		}
 		guard let httpResponse = response as? HTTPURLResponse else {
 			throw URLError(.badServerResponse)

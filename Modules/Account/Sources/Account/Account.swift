@@ -348,10 +348,6 @@ public enum FetchType {
 		delegate.accountDidInitialize()
 	}
 
-	public func receiveRemoteNotification(userInfo: [AnyHashable: Any]) async {
-		await delegate.receiveRemoteNotification(userInfo: userInfo)
-	}
-
 	// MARK: - Refreshing
 
 	/// Start a refresh session without waiting or catching errors.
@@ -388,17 +384,6 @@ public enum FetchType {
 		_ work: () throws -> T
 	) rethrows -> T {
 		try ActivityLog.shared.logActivity(owner: activityOwner, kind: kind, detail: detail, successMessage: successMessage, durationIsSignificant: durationIsSignificant, work)
-	}
-
-	// MARK: - Syncing Article Status
-
-	public func sendArticleStatus() async throws {
-		try await delegate.sendArticleStatus()
-	}
-
-	@discardableResult
-	public func syncArticleStatus() async throws -> Bool {
-		try await delegate.syncArticleStatus()
 	}
 
 	// MARK: - OPML

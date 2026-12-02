@@ -28,15 +28,8 @@ import BackupRestore
 	private let backgroundTaskDispatchQueue = DispatchQueue.init(label: "BGTaskScheduler")
 
 	private var waitBackgroundUpdateTask = UIBackgroundTaskIdentifier.invalid
-	private var syncBackgroundUpdateTask = UIBackgroundTaskIdentifier.invalid
 
-	var shuttingDown = false {
-		didSet {
-			if shuttingDown {
-				ArticleStatusSyncTimer.shared.stop()
-			}
-		}
-	}
+	var shuttingDown = false
 
 	nonisolated private static let logger = Logger(subsystem: Bundle.main.bundleIdentifier!, category: "Application")
 
@@ -54,7 +47,6 @@ import BackupRestore
 		}
 	}
 
-	var isSyncArticleStatusRunning = false
 	var isWaitingForSyncTasks = false
 
 	/// Set when `LocalAccountDelegate` reports feeds left interrupted by a
@@ -146,21 +138,12 @@ import BackupRestore
 		ArticleThemesManager.shared.start()
 		NetworkMonitor.shared.start()
 
-		#if DEBUG
-		ArticleStatusSyncTimer.shared.update()
-		#endif
-
 		return true
 
 	}
 
     func application(_ application: UIApplication, didReceiveRemoteNotification userInfo: [AnyHashable: Any], fetchCompletionHandler completionHandler: @escaping (UIBackgroundFetchResult) -> Void) {
-		Task { @MainActor in
-			self.resumeIfNecessary()
-			await AccountManager.shared.receiveRemoteNotification(userInfo: userInfo)
-			self.suspendApplication()
-			completionHandler(.newData)
-		}
+		completionHandler(.noData)
     }
 
 	func applicationWillTerminate(_ application: UIApplication) {
@@ -217,15 +200,12 @@ import BackupRestore
 	func prepareAccountsForBackground() {
 		updateBadge()
 
-		ArticleStatusSyncTimer.shared.invalidate()
 		scheduleBackgroundFeedRefresh()
-		syncArticleStatus()
 		waitForSyncTasksToFinish()
 	}
 
 	func prepareAccountsForForeground() {
 		updateBadge()
-		ArticleStatusSyncTimer.shared.update()
 
 		let shouldForceRefresh = hasInterruptedFeeds
 		hasInterruptedFeeds = false
@@ -240,8 +220,6 @@ import BackupRestore
 		} else if let lastRefresh = AppDefaults.shared.lastRefresh {
 			if Date() > lastRefresh.addingTimeInterval(15 * 60) {
 				AccountManager.shared.refreshAllWithoutWaiting(errorHandler: ErrorHandler.log)
-			} else {
-				AccountManager.shared.syncArticleStatusAllWithoutWaiting()
 			}
 		} else {
 			AccountManager.shared.refreshAllWithoutWaiting(errorHandler: ErrorHandler.log)
@@ -362,7 +340,7 @@ private extension AppDelegate {
 			return
 		}
 
-		if AccountManager.shared.refreshInProgress || isSyncArticleStatusRunning {
+		if AccountManager.shared.refreshInProgress {
 			Self.logger.info("Waiting for sync to finish…")
 			DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { [weak self] in
 				self?.waitToComplete(completion: completion)
@@ -385,36 +363,6 @@ private extension AppDelegate {
 		// else will -- don't leave a stale deadline for the next foreground
 		// refresh.
 		AccountManager.shared.backgroundRefreshDeadline = nil
-	}
-
-	func syncArticleStatus() {
-		guard !isSyncArticleStatusRunning else { return }
-
-		isSyncArticleStatusRunning = true
-
-		let completeProcessing = { [weak self] in
-			guard let self else {
-				return
-			}
-			self.isSyncArticleStatusRunning = false
-			UIApplication.shared.endBackgroundTask(self.syncBackgroundUpdateTask)
-			self.syncBackgroundUpdateTask = UIBackgroundTaskIdentifier.invalid
-		}
-
-		self.syncBackgroundUpdateTask = UIApplication.shared.beginBackgroundTask { [weak self] in
-			Task { @MainActor in
-				guard let self = self else { return }
-				self.isSyncArticleStatusRunning = false
-				UIApplication.shared.endBackgroundTask(self.syncBackgroundUpdateTask)
-				self.syncBackgroundUpdateTask = UIBackgroundTaskIdentifier.invalid
-				Self.logger.info("Accounts sync processing terminated for running too long.")
-			}
-		}
-
-		Task { @MainActor in
-			await AccountManager.shared.syncArticleStatusAll()
-			completeProcessing()
-		}
 	}
 
 	func suspendApplication() {
@@ -533,9 +481,10 @@ private extension AppDelegate {
 
 		Task { @MainActor in
 			try? await account.markArticles(articleIDs: [articleID], statusKey: statusKey, flag: true)
-			_ = try? await account.syncArticleStatus()
-			prepareAccountsForBackground()
-			suspendApplication()
+			if UIApplication.shared.applicationState == .background {
+				prepareAccountsForBackground()
+				suspendApplication()
+			}
 		}
 	}
 }
