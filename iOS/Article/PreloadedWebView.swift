@@ -127,6 +127,22 @@ final class PreloadedWebView: WKWebView {
 extension PreloadedWebView: WKNavigationDelegate {
 
 	func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+		finishReadyIfNeeded()
+	}
+
+	func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+		finishReadyIfNeeded()
+	}
+
+	func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+		finishReadyIfNeeded()
+	}
+
+	func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+		finishReadyIfNeeded()
+	}
+
+	private func finishReadyIfNeeded() {
 		isReady = true
 		if let completion = readyCompletion {
 			completeRequest(completion: completion)

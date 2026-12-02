@@ -35,6 +35,16 @@ extension Notification.Name {
 		}
 	}
 
+	func reload() {
+		if let data = defaults.data(forKey: storageKey),
+		   let decoded = try? JSONDecoder().decode([SavedSearch].self, from: data) {
+			savedSearches = decoded
+		} else {
+			savedSearches = []
+		}
+		NotificationCenter.default.post(name: .SavedSearchesDidChange, object: self)
+	}
+
 	func save(_ savedSearch: SavedSearch) {
 		var updated = savedSearch
 		updated.updatedAt = Date()

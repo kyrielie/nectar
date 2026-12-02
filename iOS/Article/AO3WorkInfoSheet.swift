@@ -52,9 +52,10 @@ final class AO3WorkInfoViewModel: ObservableObject {
 		guard canCheckForUpdates, !isCheckingUpdates else { return }
 		isCheckingUpdates = true
 		statusMessage = nil
-		if !AO3ChapterFetcher.shared.checkForUpdates(for: article) {
+		let startResult = AO3ChapterFetcher.shared.checkForUpdatesWithResult(for: article)
+		if startResult != .started {
 			isCheckingUpdates = false
-			statusMessage = NSLocalizedString("Unable to start update check right now.", comment: "Work info update check fallback")
+			statusMessage = AO3UpdateCheckMessaging.message(for: startResult)
 		}
 	}
 
@@ -73,6 +74,24 @@ final class AO3WorkInfoViewModel: ObservableObject {
 	}
 
 	private func observeChapterFetches() {
+		let updateCheckToken = NotificationCenter.default.addObserver(
+			forName: .ao3UpdateCheckDidFinish,
+			object: nil,
+			queue: .main
+		) { [weak self] note in
+			guard let articleID = note.userInfo?[AO3ChapterFetchUserInfoKey.articleID] as? String,
+			      let outcome = note.userInfo?[AO3ChapterFetchUserInfoKey.outcome] as? AO3UpdateCheckOutcome else { return }
+			Task { @MainActor [weak self] in
+				guard let self, self.article.articleID == articleID else { return }
+				self.isCheckingUpdates = false
+				if let account = self.article.account,
+				   let refreshed = await account.fetchArticlesAsync(.articleIDs([articleID])).first {
+					self.article = refreshed
+				}
+				self.statusMessage = AO3UpdateCheckMessaging.message(for: outcome)
+			}
+		}
+
 		let completeToken = NotificationCenter.default.addObserver(
 			forName: .ao3ChapterFetchDidComplete,
 			object: nil,
@@ -81,12 +100,10 @@ final class AO3WorkInfoViewModel: ObservableObject {
 			guard let articleID = note.userInfo?[AO3ChapterFetchUserInfoKey.articleID] as? String else { return }
 			Task { @MainActor [weak self] in
 				guard let self, self.article.articleID == articleID else { return }
-				self.isCheckingUpdates = false
 				if let account = self.article.account,
 				   let refreshed = await account.fetchArticlesAsync(.articleIDs([articleID])).first {
 					self.article = refreshed
 				}
-				self.statusMessage = NSLocalizedString("Work metadata updated.", comment: "Work info update success")
 			}
 		}
 
@@ -98,13 +115,13 @@ final class AO3WorkInfoViewModel: ObservableObject {
 			guard let articleID = note.userInfo?[AO3ChapterFetchUserInfoKey.articleID] as? String else { return }
 			let message = note.userInfo?[AO3ChapterFetchUserInfoKey.message] as? String
 			Task { @MainActor [weak self] in
-				guard let self, self.article.articleID == articleID else { return }
+				guard let self, self.article.articleID == articleID, self.isCheckingUpdates else { return }
 				self.isCheckingUpdates = false
 				self.statusMessage = message ?? NSLocalizedString("Update check failed.", comment: "Work info update failed")
 			}
 		}
 
-		observers = [completeToken, failToken]
+		observers = [updateCheckToken, completeToken, failToken]
 	}
 
 	private func presentShareSheet(items: [Any]) {
@@ -445,6 +462,12 @@ struct AO3WorkInfoSheet: View {
 					}
 				}
 				.disabled(model.isCheckingUpdates)
+
+				if let lastChecked = model.article.lastPrefaceFetchDate {
+					Text("Last checked \(lastChecked, format: .relative(presentation: .named))")
+						.font(.caption)
+						.foregroundStyle(.secondary)
+				}
 			}
 
 			Button {

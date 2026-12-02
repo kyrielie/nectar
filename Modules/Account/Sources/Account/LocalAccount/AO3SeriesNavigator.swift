@@ -921,48 +921,60 @@ private extension AO3SeriesNavigator {
 			_ = await account.updateAsync(feedID: feedID, parsedItems: [placeholderStub(workID: workID, permalink: workURL.absoluteString, title: String(format: NSLocalizedString("AO3 Work %@", comment: "Series-navigation placeholder title, before the work is fetched"), workID), feedID: feedID)], deleteOlder: false)
 		}
 
-		return await withCheckedContinuation { continuation in
-			// NotificationCenter's addObserver(...using:) closure parameter
-			// is @Sendable, and NSObjectProtocol (what addObserver returns)
-			// isn't itself Sendable -- an unchecked box is used here rather
-			// than threading the tokens through OSAllocatedUnfairLock's
-			// generic state, since the lock's own Sendable requirement on
-			// its State type rejects NSObjectProtocol just as directly.
-			// Safe in practice: both observers only ever fire on queue:
-			// .main, and removeObserver is called at most once, from
-			// finish, gated by the same shouldResume check that also
-			// guards continuation.resume.
-			final class TokenBox: @unchecked Sendable {
-				var tokens: [NSObjectProtocol] = []
-			}
-			let tokenBox = TokenBox()
-			let didResume = OSAllocatedUnfairLock(initialState: false)
+		final class TokenBox: @unchecked Sendable {
+			var tokens: [NSObjectProtocol] = []
+			var timeoutTask: Task<Void, Never>?
+		}
+		let tokenBox = TokenBox()
+		let didResume = OSAllocatedUnfairLock(initialState: false)
+		let continuationBox = OSAllocatedUnfairLock(initialState: CheckedContinuation<Result<String, AO3SeriesNavigationError>, Never>?.none)
 
-			@Sendable func finish(_ result: Result<String, AO3SeriesNavigationError>) {
-				let shouldResume = didResume.withLock { resumed -> Bool in
-					guard !resumed else { return false }
-					resumed = true
-					return true
-				}
-				guard shouldResume else { return }
-				tokenBox.tokens.forEach(NotificationCenter.default.removeObserver)
+		@Sendable func finish(_ result: Result<String, AO3SeriesNavigationError>) {
+			let shouldResume = didResume.withLock { resumed -> Bool in
+				guard !resumed else { return false }
+				resumed = true
+				return true
+			}
+			guard shouldResume else { return }
+			tokenBox.timeoutTask?.cancel()
+			tokenBox.timeoutTask = nil
+			tokenBox.tokens.forEach(NotificationCenter.default.removeObserver)
+			tokenBox.tokens.removeAll()
+			if let continuation = continuationBox.withLock({ let c = $0; $0 = nil; return c }) {
 				continuation.resume(returning: result)
 			}
+		}
 
-			let completeToken = NotificationCenter.default.addObserver(forName: .ao3ChapterFetchDidComplete, object: nil, queue: .main) { note in
-				guard note.userInfo?[AO3ChapterFetchUserInfoKey.articleID] as? String == articleID else { return }
-				ao3SeriesNavigatorLogger.debug("AO3SeriesNavigator: downloadAndAwait succeeded, workID=\(workID, privacy: .public) articleID=\(articleID, privacy: .public)")
-				finish(.success(articleID))
-			}
-			let failToken = NotificationCenter.default.addObserver(forName: .ao3ChapterFetchDidFail, object: nil, queue: .main) { note in
-				guard note.userInfo?[AO3ChapterFetchUserInfoKey.articleID] as? String == articleID else { return }
-				let message = note.userInfo?[AO3ChapterFetchUserInfoKey.message] as? String ?? NSLocalizedString("Couldn't load this work", comment: "AO3 series navigation error")
-				ao3SeriesNavigatorLogger.debug("AO3SeriesNavigator: downloadAndAwait failed, workID=\(workID, privacy: .public) articleID=\(articleID, privacy: .public) message=\(message, privacy: .public)")
-				finish(.failure(.fetchFailed(message)))
-			}
-			tokenBox.tokens = [completeToken, failToken]
+		return await withTaskCancellationHandler {
+			await withCheckedContinuation { continuation in
+				continuationBox.withLock { $0 = continuation }
+				if Task.isCancelled {
+					finish(.failure(.fetchFailed(NSLocalizedString("Cancelled", comment: "AO3 series navigation cancelled"))))
+					return
+				}
 
-			AO3ChapterFetcher.shared.download(workID: workID, articleID: articleID, accountID: account.accountID, feedID: feedID)
+				let completeToken = NotificationCenter.default.addObserver(forName: .ao3ChapterFetchDidComplete, object: nil, queue: .main) { note in
+					guard note.userInfo?[AO3ChapterFetchUserInfoKey.articleID] as? String == articleID else { return }
+					ao3SeriesNavigatorLogger.debug("AO3SeriesNavigator: downloadAndAwait succeeded, workID=\(workID, privacy: .public) articleID=\(articleID, privacy: .public)")
+					finish(.success(articleID))
+				}
+				let failToken = NotificationCenter.default.addObserver(forName: .ao3ChapterFetchDidFail, object: nil, queue: .main) { note in
+					guard note.userInfo?[AO3ChapterFetchUserInfoKey.articleID] as? String == articleID else { return }
+					let message = note.userInfo?[AO3ChapterFetchUserInfoKey.message] as? String ?? NSLocalizedString("Couldn't load this work", comment: "AO3 series navigation error")
+					ao3SeriesNavigatorLogger.debug("AO3SeriesNavigator: downloadAndAwait failed, workID=\(workID, privacy: .public) articleID=\(articleID, privacy: .public) message=\(message, privacy: .public)")
+					finish(.failure(.fetchFailed(message)))
+				}
+				tokenBox.tokens = [completeToken, failToken]
+				tokenBox.timeoutTask = Task {
+					try? await Task.sleep(for: .seconds(60))
+					guard !Task.isCancelled else { return }
+					finish(.failure(.fetchFailed(NSLocalizedString("Timed out loading work", comment: "AO3 series navigation timeout"))))
+				}
+
+				AO3ChapterFetcher.shared.download(workID: workID, articleID: articleID, accountID: account.accountID, feedID: feedID)
+			}
+		} onCancel: {
+			finish(.failure(.fetchFailed(NSLocalizedString("Cancelled", comment: "AO3 series navigation cancelled"))))
 		}
 	}
 }

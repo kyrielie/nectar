@@ -360,6 +360,7 @@ final class ArticleViewController: UIViewController, SurfacePaletteNavigationBar
 		// "Live-update pipeline shape."
 		NotificationCenter.default.addObserver(self, selector: #selector(articleThemeDidChange(_:)), name: .CurrentArticleThemeDidChangeNotification, object: nil)
 		NotificationCenter.default.addObserver(self, selector: #selector(articleThemeOverridesDidChange(_:)), name: .articleThemeOverridesDidChange, object: nil)
+		NotificationCenter.default.addObserver(self, selector: #selector(ao3UpdateCheckDidFinish(_:)), name: .ao3UpdateCheckDidFinish, object: nil)
 
 		// The opaque baseline this screen always wants, regardless of
 		// toolbarStyle's scroll-edge behavior, now lives entirely inside
@@ -1239,6 +1240,7 @@ final class ArticleViewController: UIViewController, SurfacePaletteNavigationBar
 	/// still-showing banner from the previous one instead of stacking a
 	/// second banner on top of it.
 	private let textReplacementSummaryBannerPresenter = TextReplacementSummaryBannerPresenter()
+	private let updateCheckBannerPresenter = UpdateCheckBannerPresenter()
 
 	/// Presents the plan's one-time "N replacements made -- review in
 	/// Edit History" summary (see WebViewController.
@@ -1309,14 +1311,24 @@ final class ArticleViewController: UIViewController, SurfacePaletteNavigationBar
 	@objc private func checkForUpdatesFromToolbar(_ sender: Any) {
 		guard let article else { return }
 		guard AO3FetchPolicy.isNetworkRequestAllowed(for: article) else {
-			// The button is disabled (see updateUI()) whenever this guard
-			// would fail, so this shouldn't normally fire -- no user-visible
-			// messaging here, unlike the context-menu version's disabled
-			// title text (WebViewController.checkForUpdatesAction()), since
-			// a toolbar button has no room for that. Silent no-op.
 			return
 		}
-		AO3ChapterFetcher.shared.checkForUpdates(for: article)
+		let startResult = AO3ChapterFetcher.shared.checkForUpdatesWithResult(for: article)
+		if let message = AO3UpdateCheckMessaging.message(for: startResult) {
+			updateCheckBannerPresenter.show(message: message, isError: true, in: view)
+		}
+	}
+
+	@objc func ao3UpdateCheckDidFinish(_ note: Notification) {
+		guard presentedViewController == nil,
+		      let isExplicit = note.userInfo?[AO3ChapterFetchUserInfoKey.isExplicit] as? Bool, isExplicit,
+		      let articleID = note.userInfo?[AO3ChapterFetchUserInfoKey.articleID] as? String,
+		      article?.articleID == articleID,
+		      let outcome = note.userInfo?[AO3ChapterFetchUserInfoKey.outcome] as? AO3UpdateCheckOutcome else {
+			return
+		}
+		let message = AO3UpdateCheckMessaging.message(for: outcome)
+		updateCheckBannerPresenter.show(message: message, isError: AO3UpdateCheckMessaging.isError(outcome), in: view)
 	}
 
 	/// Shared by both the toolbar-button list (showAnnotationsList above)
@@ -1370,7 +1382,9 @@ final class ArticleViewController: UIViewController, SurfacePaletteNavigationBar
 	func revertAnnotationDOMIfCurrentlyOpen(_ annotation: Annotation) {
 		guard let currentArticle = article,
 			currentArticle.articleID == annotation.articleID else { return }
-		currentWebViewController?.revertOrUnwrapAnnotationDOM(annotation)
+		Task {
+			await currentWebViewController?.revertOrUnwrapAnnotationDOM(annotation)
+		}
 	}
 
 	/// Anchors the share popover to whichever UIBarButtonItem was

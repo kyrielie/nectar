@@ -67,8 +67,9 @@ final class ArticlesTable: DatabaseTable, Sendable {
 	static let logicalDatePublishedSQL = "coalesce(max(datePublished, dateModified), datePublished, dateModified, dateArrived)"
 	static let signposter = OSSignposter(subsystem: Bundle.main.bundleIdentifier!, category: .pointsOfInterest)
 
-	// TODO: update articleCutoffDate as time passes and based on user preferences.
-	let articleCutoffDate = Date().bySubtracting(days: 90)
+	var articleCutoffDate: Date {
+		Date().bySubtracting(days: 90)
+	}
 
 	// Not private -- used both by the public fetch wrappers above (which
 	// move to ArticlesTable+Fetching.swift) and by the private
@@ -1063,7 +1064,8 @@ final class ArticlesTable: DatabaseTable, Sendable {
 	// Scroll position, Last opened, and Reading progress, which move to
 	// their own files below.
 	func bookKeysForArticleIDs(_ articleIDs: Set<String>, _ database: FMDatabase) -> Set<String> {
-		guard let resultSet = self.selectRowsWhere(key: DatabaseKey.articleID, inValues: Array(articleIDs), in: database) else {
+		guard let filter = SQLiteIDList.clause(column: DatabaseKey.articleID, strings: articleIDs),
+		      let resultSet = database.executeQuery("select bookKey, uniqueID from articles where \(filter.sql);", withArgumentsIn: [filter.parameter]) else {
 			return []
 		}
 		var bookKeys = Set<String>()
@@ -1076,6 +1078,7 @@ final class ArticlesTable: DatabaseTable, Sendable {
 				bookKeys.insert(uniqueID)
 			}
 		}
+		resultSet.close()
 		return bookKeys
 	}
 
@@ -1089,30 +1092,33 @@ final class ArticlesTable: DatabaseTable, Sendable {
 	/// import to pick up.
 	// Not private -- see bookKeysForArticleIDs above.
 	func articleIDsForBookKeys(_ bookKeys: Set<String>, excluding: Set<String>, _ database: FMDatabase) -> Set<String> {
-		guard !bookKeys.isEmpty else {
+		guard let bookKeyFilter = SQLiteIDList.clause(column: DatabaseKey.bookKey, strings: bookKeys),
+		      let uniqueIDFilter = SQLiteIDList.clause(column: DatabaseKey.uniqueID, strings: bookKeys) else {
 			return []
 		}
 
 		var articleIDs = Set<String>()
 
-		if let resultSet = self.selectRowsWhere(key: DatabaseKey.bookKey, inValues: Array(bookKeys), in: database) {
+		if let resultSet = database.executeQuery("select articleID from articles where \(bookKeyFilter.sql);", withArgumentsIn: [bookKeyFilter.parameter]) {
 			while resultSet.next() {
 				if let articleID = resultSet.swiftString(forColumn: DatabaseKey.articleID) {
 					articleIDs.insert(articleID)
 				}
 			}
+			resultSet.close()
 		}
 
 		// Pre-migration fallback: rows with no bookKey use uniqueID in its
 		// place (see bookKeysForArticleIDs). These rows won't match the
 		// bookKey lookup above, so also match on uniqueID.
-		if let resultSet = self.selectRowsWhere(key: DatabaseKey.uniqueID, inValues: Array(bookKeys), in: database) {
+		if let resultSet = database.executeQuery("select articleID, bookKey from articles where \(uniqueIDFilter.sql);", withArgumentsIn: [uniqueIDFilter.parameter]) {
 			while resultSet.next() {
 				if let articleID = resultSet.swiftString(forColumn: DatabaseKey.articleID),
 				   let bookKey = resultSet.swiftString(forColumn: DatabaseKey.bookKey), bookKey.isEmpty {
 					articleIDs.insert(articleID)
 				}
 			}
+			resultSet.close()
 		}
 
 		return articleIDs.subtracting(excluding)
@@ -2517,7 +2523,11 @@ nonisolated extension ArticlesTable {
 	}
 
 	func removeArticles(_ articleIDs: Set<String>, _ database: FMDatabase) {
-		deleteRowsWhere(key: DatabaseKey.articleID, equalsAnyValue: Array(articleIDs), in: database)
+		guard let filter = SQLiteIDList.clause(column: DatabaseKey.articleID, strings: articleIDs) else {
+			return
+		}
+		database.executeUpdate("delete from articles where \(filter.sql);", withArgumentsIn: [filter.parameter])
+		removeArticleIDsFromCache(articleIDs)
 	}
 }
 

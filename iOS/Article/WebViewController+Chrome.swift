@@ -190,8 +190,11 @@ extension WebViewController {
 		}
 		let title = NSLocalizedString("Check for Updates", comment: "Command")
 		return UIAction(title: title, image: Assets.Images.checkForUpdates) { [weak self] _ in
-			guard let article = self?.article else { return }
-			AO3ChapterFetcher.shared.checkForUpdates(for: article)
+			guard let self, let article = self.article else { return }
+			let startResult = AO3ChapterFetcher.shared.checkForUpdatesWithResult(for: article)
+			if let message = AO3UpdateCheckMessaging.message(for: startResult) {
+				self.updateCheckBannerPresenter.show(message: message, isError: true, in: self.view)
+			}
 		}
 	}
 

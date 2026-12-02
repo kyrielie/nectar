@@ -29,10 +29,36 @@ public extension Notification.Name {
 	/// instead of silently sitting on the feed-derived blurb forever.
 	/// Posted on the main thread.
 	nonisolated static let ao3ChapterFetchDidFail = Notification.Name("ao3ChapterFetchDidFail")
+
+	/// Posted when an update check finishes (whether new content was fetched,
+	/// the work was already up to date, an update was held for review, or the
+	/// check failed). Carries `AO3ChapterFetchUserInfoKey.articleID`, `.outcome`,
+	/// and `.isExplicit`. Does not reload the web view on up-to-date results.
+	nonisolated static let ao3UpdateCheckDidFinish = Notification.Name("ao3UpdateCheckDidFinish")
+}
+
+public enum AO3UpdateCheckOutcome: Sendable, Equatable {
+	case newChapters(added: Int)
+	case upToDate(chapterCurrent: Int?, chapterTotal: Int?)
+	case refreshed
+	case heldForReview
+	case failed(message: String, workMissing: Bool)
+}
+
+public enum AO3UpdateCheckStart: Sendable, Equatable {
+	case started
+	case throttled
+	case inFlight
+	case noWorkID
+	case anthologyUnsupported
+	case pendingUpdate
+	case updatesDisabled
 }
 
 public struct AO3ChapterFetchUserInfoKey {
 
 	public static let articleID = "articleID" // String value
 	public static let message = "message" // String value, .ao3ChapterFetchDidFail only
+	public static let outcome = "outcome" // AO3UpdateCheckOutcome, .ao3UpdateCheckDidFinish only
+	public static let isExplicit = "isExplicit" // Bool, .ao3UpdateCheckDidFinish only
 }

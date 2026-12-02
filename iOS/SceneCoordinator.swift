@@ -87,6 +87,11 @@ struct SidebarItemNode: Hashable, Sendable {
 	private let rebuildBackingStoresQueue = CoalescingQueue(name: "Rebuild The Backing Stores", interval: 0.5)
 	private var fetchSerialNumber = 0
 	private let fetchRequestQueue = FetchRequestQueue()
+	private nonisolated(unsafe) var userDefaultsObserver: NSObjectProtocol?
+	private var subtitleRefreshWorkItem: DispatchWorkItem?
+	private lazy var relativeDateTimeFormatter: RelativeDateTimeFormatter = {
+		let f = RelativeDateTimeFormatter(); f.dateTimeStyle = .named; return f
+	}()
 
 	private static let logger = Logger(subsystem: Bundle.main.bundleIdentifier!, category: "SceneCoordinator")
 
@@ -409,12 +414,14 @@ struct SidebarItemNode: Hashable, Sendable {
 		NotificationCenter.default.addObserver(self, selector: #selector(savedSearchesDidChange(_:)), name: .SavedSearchesDidChange, object: nil)
 		NotificationCenter.default.addObserver(self, selector: #selector(tagIgnoreRulesDidChange(_:)), name: .TagIgnoreRulesDidChange, object: nil)
 
-		NotificationCenter.default.addObserver(forName: UserDefaults.didChangeNotification, object: nil, queue: .main) { [weak self] _ in
+		userDefaultsObserver = NotificationCenter.default.addObserver(forName: UserDefaults.didChangeNotification, object: nil, queue: .main) { [weak self] _ in
 			Task { @MainActor in
 				self?.userDefaultsDidChange()
 			}
 		}
 	}
+
+	deinit { if let userDefaultsObserver { NotificationCenter.default.removeObserver(userDefaultsObserver) } }
 
 	func restoreWindowState() {
 		if Platform.isUITestingWithSeedDemoData {
@@ -894,8 +901,6 @@ struct SidebarItemNode: Hashable, Sendable {
 		if progressInfo.isComplete {
 			if let accountLastArticleFetchEndTime = AccountManager.shared.lastRefreshCompletedDate {
 				if Date.now > accountLastArticleFetchEndTime.addingTimeInterval(60) {
-					let relativeDateTimeFormatter = RelativeDateTimeFormatter()
-					relativeDateTimeFormatter.dateTimeStyle = .named
 					let refreshed = relativeDateTimeFormatter.localizedString(for: accountLastArticleFetchEndTime, relativeTo: Date())
 					let localizedRefreshText = NSLocalizedString("Updated %@", comment: "Updated")
 					let refreshText = NSString.localizedStringWithFormat(localizedRefreshText as NSString, refreshed) as String
@@ -967,19 +972,23 @@ struct SidebarItemNode: Hashable, Sendable {
 	}
 
 	func scheduleNavigationBarSubtitleUpdate() {
-		if isNavigationBarSubtitleRefreshScheduled {
-			return
-		}
+		guard UIApplication.shared.applicationState != .background, !isNavigationBarSubtitleRefreshScheduled else { return }
 		isNavigationBarSubtitleRefreshScheduled = true
-		DispatchQueue.main.asyncAfter(deadline: .now() + 60) { [weak self] in
+		let workItem = DispatchWorkItem { [weak self] in
 			self?.isNavigationBarSubtitleRefreshScheduled = false
+			self?.subtitleRefreshWorkItem = nil
 			self?.updateNavigationBarSubtitles(nil)
 		}
+		subtitleRefreshWorkItem = workItem
+		DispatchQueue.main.asyncAfter(deadline: .now() + 60, execute: workItem)
 	}
 
 	// MARK: API
 
 	func didEnterBackground() {
+		subtitleRefreshWorkItem?.cancel()
+		subtitleRefreshWorkItem = nil
+		isNavigationBarSubtitleRefreshScheduled = false
 		hidingReadArticlesState.save()
 		saveExpandedContainers()
 	}
@@ -1914,6 +1923,7 @@ struct SidebarItemNode: Hashable, Sendable {
 		setTimelineFeed(smartFeed, animated: true)
 		if let ao3ID = entry.ao3ID, !ao3ID.isEmpty {
 			_ = await AO3SeriesNavigator.stubImportSeries(ao3SeriesID: ao3ID, seriesName: entry.name, feedID: article.feedID, account: account)
+			guard timelineFeed?.sidebarItemID == smartFeed.sidebarItemID else { return }
 			setTimelineFeed(smartFeed, animated: false)
 		}
 	}
@@ -2370,19 +2380,14 @@ private extension SceneCoordinator {
 	func selectPrevUnreadFeedFetcher(startingWith indexPath: IndexPath) -> Bool {
 		let snapshot = mainFeedCollectionViewController.currentSidebarSnapshot
 		let numberOfSections = snapshot.numberOfSections
-		guard numberOfSections > 0, indexPath.section >= 0 else {
-			return false
-		}
+		guard numberOfSections > 0, indexPath.section >= 0 else { return false }
 		let startSection = min(indexPath.section, numberOfSections - 1)
-
 		for i in (0...startSection).reversed() {
 			let count = snapshot.numberOfItems(inSection: snapshot.sectionIdentifiers[i])
 			guard count > 0 else { continue }
 			let startingRow = (indexPath.section == i) ? min(indexPath.row, count - 1) : (count - 1)
 			guard startingRow >= 0 else { continue }
-
 			for j in (0...startingRow).reversed() {
-
 				let prevIndexPath = IndexPath(row: j, section: i)
 				guard let node = nodeFor(prevIndexPath), let unreadCountProvider = node.representedObject as? UnreadCountProvider else {
 					assertionFailure()
@@ -2486,22 +2491,16 @@ private extension SceneCoordinator {
 		let snapshot = mainFeedCollectionViewController.currentSidebarSnapshot
 		let numberOfSections = snapshot.numberOfSections
 		guard numberOfSections > 0, indexPath.section >= 0, indexPath.section < numberOfSections else {
-			completion(false)
-			return
+			completion(false); return
 		}
-
 		for i in indexPath.section..<numberOfSections {
 			let startingRow = (indexPath.section == i) ? max(0, indexPath.row) : 0
 			let count = snapshot.numberOfItems(inSection: snapshot.sectionIdentifiers[i])
 			guard count > 0, startingRow < count else { continue }
-
 			for j in startingRow..<count {
-
 				let nextIndexPath = IndexPath(row: j, section: i)
 				guard let node = nodeFor(nextIndexPath), let unreadCountProvider = node.representedObject as? UnreadCountProvider else {
-					assertionFailure()
-					completion(false)
-					return
+					assertionFailure(); completion(false); return
 				}
 
 				if isExpanded(node) {

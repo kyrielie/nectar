@@ -74,6 +74,11 @@ struct HTTP4xxResponse {
 	/// Invalidate the session and build a new one, discarding pooled connections,
 	/// which go dead while the app is suspended.
 	public func recreateURLSession() {
+		queue.removeAll()
+		tasksPending.removeAll()
+		tasksInProgress.removeAll()
+		taskIdentifierToInfoDictionary.removeAll()
+		urlsInSession.removeAll()
 		urlSession.invalidateAndCancel()
 		urlSession = makeURLSession()
 	}
@@ -108,6 +113,9 @@ struct HTTP4xxResponse {
 	// MARK: - API
 
 	public func cancelAll() {
+		Task { @MainActor in
+			self.queue.removeAll()
+		}
 		urlSession.getTasksWithCompletionHandler { dataTasks, uploadTasks, downloadTasks in
 			for task in dataTasks {
 				task.cancel()
@@ -211,13 +219,14 @@ extension DownloadSession: @preconcurrency URLSessionDataDelegate {
 				}
 
 				completionHandler(.cancel)
-				removeTask(dataTask)
 
 				if statusCode == HTTPResponseCode.tooManyRequests {
 					handle429Response(dataTask, response)
 				} else if (400...499).contains(statusCode), let url = response.url {
 					cache4xxResponse(url: url, response: HTTP4xxResponse(statusCode))
 				}
+
+				removeTask(dataTask)
 
 				return
 			}

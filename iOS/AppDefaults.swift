@@ -334,6 +334,7 @@ final class AppDefaults: Sendable {
 	struct Key {
 		// MARK: - Appearance, timeline layout, and reader behavior
 		static let userInterfaceColorPalette = "userInterfaceColorPalette"
+		static let savedLibrarySearches = "savedLibrarySearches"
 		static let lastImageCacheFlushDate = "lastImageCacheFlushDate"
 		static let firstRunDate = "firstRunDate"
 		static let timelineGroupByFeed = "timelineGroupByFeed"
@@ -627,7 +628,8 @@ final class AppDefaults: Sendable {
 		Key.readingStatsTrackingEnabled, Key.readingStatsDailyHistory, Key.readingStatsDailyWords,
 		Key.readingStatsProgressByBookKey, Key.readingStatsAllTimeWords,
 		Key.useSystemBrowser,
-		Key.currentThemeName
+		Key.currentThemeName,
+		Key.savedLibrarySearches
 	]
 
 	// MARK: - Build and first-run info

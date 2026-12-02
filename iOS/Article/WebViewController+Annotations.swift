@@ -175,6 +175,7 @@ extension WebViewController {
 			  let text = textResult as? String, !text.isEmpty else {
 			return
 		}
+		guard self.article?.articleID == articleID else { return }
 
 		// Rule-table matches (categories 1/3) and quote conversion (category 2) are found
 		// independently. On an overlapping span the rule-table match wins and the quote
@@ -230,7 +231,7 @@ extension WebViewController {
 			appliedCount += 1
 		}
 
-		if appliedCount > 0 {
+		if appliedCount > 0, self.article?.articleID == articleID {
 			Self.logger.debug("applyTextReplacementRulesIfNeeded: applied \(appliedCount, privacy: .public) rule-driven replacements for articleID=\(articleID, privacy: .public)")
 			// Surface a one-time summary banner via ArticleViewController. The debug log above
 			// is kept for diagnosing reports of unexpected replacements. A nil closure just
@@ -659,36 +660,22 @@ extension WebViewController {
 	}
 
 	private func deleteAnnotation(_ annotation: Annotation, account: Account) {
-		revertOrUnwrapAnnotationDOM(annotation)
-
 		Task {
+			await revertOrUnwrapAnnotationDOM(annotation)
 			await account.deleteAnnotation(annotationID: annotation.annotationID)
 		}
 	}
 
 	/// Reverts the live DOM only when the row belongs to this web view's
 	/// currently displayed article. Persistence remains owned by the caller.
-	func revertOrUnwrapAnnotationDOM(_ annotation: Annotation) {
+	func revertOrUnwrapAnnotationDOM(_ annotation: Annotation) async {
+		guard annotation.articleID == article?.articleID else { return }
 		if let originalText = annotation.originalText {
-			// A text-edit row: applyTextEdit already mutated the DOM at render time, so
-			// unwrapping alone would leave the replacement text. Rows after the edit were
-			// shifted by its length delta when it was saved, so shift them back first
-			// (computeRevertPlan reads the live, still-edited DOM), then let
-			// revertTextEdit restore originalText and unwrap (see annotations.js).
-			Task {
-				await self.persistRevertShift(for: annotation, originalText: originalText)
-				self.revertTextEditInDOM(annotation, originalText: originalText)
-			}
+			await self.persistRevertShift(for: annotation, originalText: originalText)
+			self.revertTextEditInDOM(annotation, originalText: originalText)
 		} else {
-			// Highlight-only row: the text was never touched, so unwrap the <mark> and
-			// normalize the text nodes (see annotations.js).
-			webView?.evaluateJavaScript("Annotations.removeAnnotationHighlight(\"\(annotation.annotationID)\")") { _, error in
-				if let error {
-					Self.logger.error("deleteAnnotation: Annotations.removeAnnotationHighlight() JS call failed: \(error.localizedDescription, privacy: .public)")
-				}
-			}
+			_ = try? await webView?.evaluateJavaScript("Annotations.removeAnnotationHighlight(\"\(annotation.annotationID)\")")
 		}
-
 	}
 
 	private func revertTextEditInDOM(_ annotation: Annotation, originalText: String) {

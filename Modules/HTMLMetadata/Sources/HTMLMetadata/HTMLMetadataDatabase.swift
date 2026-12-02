@@ -111,7 +111,7 @@ public final actor HTMLMetadataDatabase {
 
 	/// Returns a success record regardless of expiration.
 	func staleCachedRecord(for url: String) -> HTMLMetadataRecord? {
-		guard let cached = cachedOrFetched(url), !cached.isFailure else {
+		guard let cached = cachedOrFetched(url) else {
 			return nil
 		}
 		return cached.record
@@ -146,9 +146,8 @@ public final actor HTMLMetadataDatabase {
 
 	/// Records a failure outcome. Accepts both 4xx and transient (statusCode 0).
 	func noteFailure(url: String, statusCode: Int) {
-		if cache[url]?.isFailure ?? true {
-			cache[url] = CachedRecord(record: nil, lastChecked: Date(), statusCode: statusCode)
-		}
+		let existingRecord = cache[url]?.record
+		cache[url] = CachedRecord(record: existingRecord, lastChecked: Date(), statusCode: statusCode)
 		HTMLMetadataTable.noteFailure(url: url, statusCode: statusCode, database: database)
 	}
 

@@ -87,10 +87,37 @@ import RSCore
 	/// Calls are serialized: one measurement at a time.
 	public static func measure(_ theme: ArticleTheme,
 	                           environment: ArticleThemeProbeEnvironment) async -> ArticleThemeColorMeasurement? {
+		ensureLifecycleObservers()
 		await acquireWebViewPermit()
+		passRunnerReleaseTask?.cancel()
+		passRunnerReleaseTask = nil
 		defer { releaseWebViewPermit() }
 		defer { schedulePassRunnerRelease() }
 		return await performMeasurement(theme, environment: environment)
+	}
+
+	private static var lifecycleObserversRegistered = false
+
+	private static func ensureLifecycleObservers() {
+		guard !lifecycleObserversRegistered else { return }
+		lifecycleObserversRegistered = true
+		NotificationCenter.default.addObserver(forName: UIApplication.didReceiveMemoryWarningNotification, object: nil, queue: .main) { _ in
+			Task { @MainActor in
+				releasePassRunners()
+			}
+		}
+		NotificationCenter.default.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { _ in
+			Task { @MainActor in
+				releasePassRunners()
+			}
+		}
+	}
+
+	private static func releasePassRunners() {
+		passRunnerReleaseTask?.cancel()
+		passRunnerReleaseTask = nil
+		passRunners?.values.forEach { $0.teardown() }
+		passRunners = nil
 	}
 
 	/// Keep the two probe views warm across a burst of theme measurements, then release their
@@ -102,8 +129,7 @@ import RSCore
 			guard !Task.isCancelled else {
 				return
 			}
-			passRunners = nil
-			passRunnerReleaseTask = nil
+			releasePassRunners()
 		}
 	}
 
@@ -251,6 +277,15 @@ import RSCore
 			let message = await run.load(html: html, in: webView, timeout: passTimeout)
 			webView.stopLoading()
 			return message
+		}
+
+		func teardown() {
+			webView.stopLoading()
+			webView.navigationDelegate = nil
+			webView.configuration.userContentController.removeScriptMessageHandler(forName: messageHandlerName)
+			webView.removeFromSuperview()
+			host?.isHidden = true
+			host?.windowScene = nil
 		}
 	}
 

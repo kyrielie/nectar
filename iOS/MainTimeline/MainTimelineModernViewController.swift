@@ -429,17 +429,17 @@ final class MainTimelineModernViewController: UIViewController, UndoableCommandR
 
 	private func reloadCells(_ articles: [Article]) {
 		Self.logger.debug("MainTimelineModernViewController: reloadCells")
-		guard !articles.isEmpty, let dataSource else {
+		guard !articles.isEmpty, dataSource != nil else {
 			return
 		}
 
-		var snapshot = dataSource.snapshot()
-		snapshot.reloadItems(articles)
-		DispatchQueue.main.asyncAfter(wallDeadline: .now() + 0.0, execute: {
-			guard let dataSource = self.dataSource else {
+		DispatchQueue.main.asyncAfter(wallDeadline: .now() + 0.0, execute: { [weak self] in
+			guard let self, let dataSource = self.dataSource else {
 				return
 			}
-			dataSource.apply(snapshot, animatingDifferences: false) { [weak self = self] in
+			var snapshot = dataSource.snapshot()
+			snapshot.reloadItems(articles)
+			dataSource.apply(snapshot, animatingDifferences: false) { [weak self] in
 				self?.restoreSelectionIfNecessary(adjustScroll: false)
 			}
 		})
@@ -1238,6 +1238,7 @@ extension MainTimelineModernViewController {
 			guard let self else { return }
 			let outcome = await AO3SearchResultsPaginator.loadNextPage(for: feed, account: account)
 			self.isAO3LoadMoreInFlight = false
+			guard (self.timelineFeed as? Feed) === feed else { return }
 
 			switch outcome {
 			case .loaded(_, let hasNextPage):
@@ -1275,6 +1276,7 @@ extension MainTimelineModernViewController {
 				let nextPage = AO3SearchResultsPaginator.nextPageToFetch(fetchedPages: feed.ao3SearchFetchedPages ?? [])
 				let outcome = await coordinator.presentSolverAndRetry(challengedURL: challengedURL, feedURL: feed.url, feed: feed, account: account, advancePageTo: nextPage, updatesFeedName: false, presentingViewController: self)
 				self.isAO3LoadMoreInFlight = false
+				guard (self.timelineFeed as? Feed) === feed else { return }
 				switch outcome {
 				case .imported(_, let hasNextPage, _):
 					self.ao3LoadMoreState = hasNextPage ? .loadMore : .noMoreResults

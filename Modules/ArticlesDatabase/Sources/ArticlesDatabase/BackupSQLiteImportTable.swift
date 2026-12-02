@@ -100,7 +100,8 @@ enum BackupSQLiteImportTable {
 				try Self.mergeStatuses(database: database)
 				try Self.mergeBookState(database: database)
 				try Self.mergeAnnotations(database: database)
-				try Self.mergeIgnoreRules(database: database)
+				try Self.mergeRuleTable(named: "ignoreRules", database: database)
+				try Self.mergeRuleTable(named: "allowlistRules", database: database)
 				ArticleTagIndexer.backfillArticles(articleIDs: newlyMergedArticleIDs, in: database)
 				TagIgnoreEvaluator.rebuildAllHiddenArticles(in: database)
 				database.commit()
@@ -459,24 +460,24 @@ enum BackupSQLiteImportTable {
 		return ids
 	}
 
-	private static func mergeIgnoreRules(database: FMDatabase) throws {
-		let checkSQL = "SELECT 1 FROM \(attachedSchemaName).sqlite_master WHERE type = 'table' AND name = 'ignoreRules' LIMIT 1;"
-		guard let resultSet = database.executeQuery(checkSQL, withArgumentsIn: []) else {
+	private static func mergeRuleTable(named tableName: String, database: FMDatabase) throws {
+		let checkSQL = "SELECT 1 FROM \(attachedSchemaName).sqlite_master WHERE type = 'table' AND name = ? LIMIT 1;"
+		guard let resultSet = database.executeQuery(checkSQL, withArgumentsIn: [tableName]) else {
 			return
 		}
-		let hasIgnoreRules = resultSet.next()
+		let hasTable = resultSet.next()
 		resultSet.close()
-		guard hasIgnoreRules else {
+		guard hasTable else {
 			return
 		}
 
 		let insertSQL = """
-		INSERT OR IGNORE INTO ignoreRules (ruleID, kind, value, normalizedValue, label, createdAt)
+		INSERT OR IGNORE INTO \(tableName) (ruleID, kind, value, normalizedValue, label, createdAt)
 		SELECT b.ruleID, b.kind, b.value, b.normalizedValue, b.label, b.createdAt
-		FROM \(attachedSchemaName).ignoreRules AS b;
+		FROM \(attachedSchemaName).\(tableName) AS b;
 		"""
 		guard database.executeUpdate(insertSQL, withArgumentsIn: []) else {
-			throw BackupSQLiteImportError.importFailed("ignoreRules merge: \(database.lastErrorMessage() ?? "unknown error")")
+			throw BackupSQLiteImportError.importFailed("\(tableName) merge: \(database.lastErrorMessage() ?? "unknown error")")
 		}
 	}
 }

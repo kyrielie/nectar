@@ -137,6 +137,7 @@ private extension WebViewConfiguration {
 		}
 		if let contentBlockingRuleList {
 			userContentController.add(contentBlockingRuleList)
+			configuredContentControllers.add(userContentController)
 		}
 		return userContentController
 	}

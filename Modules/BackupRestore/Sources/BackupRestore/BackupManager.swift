@@ -246,7 +246,7 @@ public enum BackupManager {
 	/// any failure here as "assume settings weren't included," matching
 	/// the plan's "should not show the toggle" default for anything short
 	/// of a confirmed settingsIncluded: true.
-	public static func peekSettingsIncluded(zipURL: URL) throws -> Bool {
+	public nonisolated static func peekSettingsIncluded(zipURL: URL) throws -> Bool {
 		let peekDirectory = FileManager.default.temporaryDirectory.appendingPathComponent("NectarRestorePeek-\(UUID().uuidString)", isDirectory: true)
 		defer { try? FileManager.default.removeItem(at: peekDirectory) }
 

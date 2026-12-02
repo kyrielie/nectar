@@ -62,34 +62,37 @@ final class BackupRestoreCoordinator: NSObject {
 	/// straight to presenting the toggle hidden (import will then fail with
 	/// a clear "not a valid backup" error if the file truly is bad).
 	private func presentMergeOptions(for zipURL: URL) {
-		guard let presentingController else { Self.current = nil; return }
+		Task {
+			let settingsIncluded = await Task.detached(priority: .userInitiated) {
+				(try? BackupManager.peekSettingsIncluded(zipURL: zipURL)) ?? false
+			}.value
+			guard let presentingController else { Self.current = nil; return }
 
-		let settingsIncluded = (try? BackupManager.peekSettingsIncluded(zipURL: zipURL)) ?? false
+			let alert = UIAlertController(
+				title: NSLocalizedString("Restore from Backup", comment: "Restore from Backup"),
+				message: Self.mergeOptionsMessage(settingsIncluded: settingsIncluded),
+				preferredStyle: .alert
+			)
 
-		let alert = UIAlertController(
-			title: NSLocalizedString("Restore from Backup", comment: "Restore from Backup"),
-			message: Self.mergeOptionsMessage(settingsIncluded: settingsIncluded),
-			preferredStyle: .alert
-		)
+			if settingsIncluded {
+				let replaceSettingsTitle = NSLocalizedString("Restore, Including Settings", comment: "Restore including settings")
+				alert.addAction(UIAlertAction(title: replaceSettingsTitle, style: .default) { [weak self] _ in
+					self?.performImport(zipURL: zipURL, includeSettings: true)
+				})
+			}
 
-		if settingsIncluded {
-			let replaceSettingsTitle = NSLocalizedString("Restore, Including Settings", comment: "Restore including settings")
-			alert.addAction(UIAlertAction(title: replaceSettingsTitle, style: .default) { [weak self] _ in
-				self?.performImport(zipURL: zipURL, includeSettings: true)
+			let restoreTitle = NSLocalizedString("Restore", comment: "Restore")
+			alert.addAction(UIAlertAction(title: restoreTitle, style: .default) { [weak self] _ in
+				self?.performImport(zipURL: zipURL, includeSettings: false)
 			})
+
+			let cancelTitle = NSLocalizedString("Cancel", comment: "Cancel button")
+			alert.addAction(UIAlertAction(title: cancelTitle, style: .cancel) { _ in
+				Self.current = nil
+			})
+
+			presentingController.present(alert, animated: true)
 		}
-
-		let restoreTitle = NSLocalizedString("Restore", comment: "Restore")
-		alert.addAction(UIAlertAction(title: restoreTitle, style: .default) { [weak self] _ in
-			self?.performImport(zipURL: zipURL, includeSettings: false)
-		})
-
-		let cancelTitle = NSLocalizedString("Cancel", comment: "Cancel button")
-		alert.addAction(UIAlertAction(title: cancelTitle, style: .cancel) { _ in
-			Self.current = nil
-		})
-
-		presentingController.present(alert, animated: true)
 	}
 
 	/// The fixed, non-toggleable AO3 sign-in-again notice (always shown, not
@@ -116,6 +119,9 @@ final class BackupRestoreCoordinator: NSObject {
 			do {
 				let result = try await ActivityLog.shared.logActivity(owner: .app, kind: .importBackup) {
 					try await BackupManager.importBackup(from: zipURL, includeSettings: includeSettings)
+				}
+				if includeSettings {
+					SavedSearchStore.shared.reload()
 				}
 				Self.presentResultAlert(result, on: presentingController)
 			} catch {

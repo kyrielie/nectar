@@ -63,6 +63,21 @@ import os
 	}
 
 	private var refreshActivityID: Int?
+	private var activeParseTasks = [UUID: Task<Void, Never>]()
+
+	@MainActor private func trackParseTask(_ operation: @escaping @MainActor () async -> Void) {
+		let id = UUID()
+		outstandingParseTasks += 1
+		let task = Task { @MainActor [weak self] in
+			defer {
+				self?.activeParseTasks[id] = nil
+				self?.outstandingParseTasks -= 1
+				self?.completeRefreshIfReady()
+			}
+			await operation()
+		}
+		activeParseTasks[id] = task
+	}
 	private var feedsTotal = 0
 	private var feedsSkipped = 0
 	private var feedsErrored = 0
@@ -287,12 +302,8 @@ import os
 		let activityKind = ActivityKind.refreshFeedContent(feedURL: feed.url)
 		let activityOwner = self.activityOwner
 
-		outstandingParseTasks += 1
-		Task { @MainActor in
-			defer {
-				self.outstandingParseTasks -= 1
-				self.completeRefreshIfReady()
-			}
+		trackParseTask { [weak self] in
+			guard let self else { return }
 
 			feed.lastCheckDate = Date()
 
@@ -344,12 +355,8 @@ import os
 
 		let activityKind = ActivityKind.refreshFeedContent(feedURL: feed.url)
 
-		outstandingParseTasks += 1
-		Task { @MainActor in
-			defer {
-				self.outstandingParseTasks -= 1
-				self.completeRefreshIfReady()
-			}
+		trackParseTask { [weak self] in
+			guard let self else { return }
 
 			feed.lastCheckDate = Date()
 
@@ -357,13 +364,7 @@ import os
 
 			switch result {
 			case .imported:
-				if AO3PrefetchNewWorksPreference.isEnabled {
-					let feedArticles = await account.fetchArticlesAsync(.feed(feed))
-					let stubArticles = feedArticles.filter { $0.contentHTML?.isEmpty != false }
-					if !stubArticles.isEmpty {
-						account.enqueueAO3PrefetchIfEnabled(for: stubArticles)
-					}
-				}
+				break
 			case .noResults:
 				break
 			case .failure(let failure):
@@ -385,6 +386,10 @@ import os
 
 	@MainActor public func suspend() {
 		downloadSession.cancelAll()
+		for task in activeParseTasks.values {
+			task.cancel()
+		}
+		activeParseTasks.removeAll()
 		isSuspended = true
 	}
 
@@ -553,12 +558,8 @@ import os
 		let dataHash = data.md5String
 		let dataSizeMessage = ActivityLog.dataSizeMessage(data)
 
-		outstandingParseTasks += 1
-		Task { @MainActor in
-			defer {
-				self.outstandingParseTasks -= 1
-				self.completeRefreshIfReady()
-			}
+		trackParseTask { [weak self] in
+			guard let self else { return }
 
 			Self.logger.notice("LocalAccountRefresher: parsing feed for \(url.absoluteString)")
 
@@ -756,6 +757,12 @@ import os
 				break
 			}
 
+			if Task.isCancelled || isSuspended {
+				interruptedFeedURLs.insert(originalURL.absoluteString)
+				isPartial = true
+				cutoffReason = .deadlineReached(afterPages: pageCount)
+				break
+			}
 			let pageNumber = pageCount + 1
 			Self.logger.notice("LocalAccountRefresher: following next_url page \(pageNumber) for \(originalURL.absoluteString): \(nextURL.absoluteString)")
 			if let owner {
@@ -1061,11 +1068,13 @@ extension LocalAccountRefresher {
 			return nil
 		}
 		guard AmbrosiaTransferFormatPreference.current == .sqlite,
-		      AmbrosiaFeedIdentity.collectionKey(for: feed.url) != nil else {
+		      AmbrosiaFeedIdentity.collectionKey(for: feed.url) != nil,
+		      var components = URLComponents(url: url, resolvingAgainstBaseURL: false),
+		      components.path.hasSuffix(".json") else {
 			return url
 		}
-		let sqliteURLString = String(feed.url.dropLast(".json".count)) + ".sqlite"
-		return URL(string: sqliteURLString) ?? url
+		components.path = String(components.path.dropLast(".json".count)) + ".sqlite"
+		return components.url ?? url
 	}
 
 	/// Whether `error` represents a connection-level failure (couldn't reach the host

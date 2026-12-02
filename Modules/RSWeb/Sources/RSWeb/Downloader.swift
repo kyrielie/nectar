@@ -16,9 +16,22 @@ public typealias DownloadCallback = @MainActor (DownloadResponse, Error?) -> Swi
 /// or a web page. For a download-feeds session, see DownloadSession.
 /// Caches response for a short time for GET requests. May return cached response.
 @MainActor public final class Downloader {
+	fileprivate struct RequestCoalesceKey: Hashable {
+		let url: URL
+		let method: String
+		let headers: [String: String]
+
+		init(_ request: URLRequest, url: URL) {
+			self.url = url
+			self.method = request.httpMethod ?? HTTPMethod.get
+			self.headers = request.allHTTPHeaderFields ?? [:]
+		}
+	}
+
 	public static let shared = Downloader()
 	private let urlSession: URLSession
-	private var callbacks = [URL: [(callback: DownloadCallback, fromCache: Bool)]]()
+	private var callbacks = [RequestCoalesceKey: [(callback: DownloadCallback, fromCache: Bool)]]()
+	private var activeTasks = [RequestCoalesceKey: URLSessionDataTask]()
 	private let cache = DownloadCache.shared
 
 	// 429 Too Many Requests responses, per host. Mirrors DownloadSession's
@@ -129,36 +142,26 @@ public typealias DownloadCallback = @MainActor (DownloadResponse, Error?) -> Swi
 	}
 
 	public func download(_ url: URL, shouldCache: (@Sendable (Data?, URLResponse?) -> Bool)? = nil) async throws -> DownloadResponse {
-		try await withCheckedThrowingContinuation { continuation in
-			download(url, shouldCache: shouldCache) { downloadResponse, error in
-				if let error {
-					continuation.resume(throwing: error)
-				} else {
-					continuation.resume(returning: downloadResponse)
-				}
-			}
-		}
+		try await download(URLRequest(url: url), shouldCache: shouldCache)
 	}
 
-	/// Async wrapper for `download(_ urlRequest:_:)`, mirroring the
-	/// URL-only overload above. Needed by callers that must attach a
-	/// request header by hand (e.g. AO3SearchResultsFetcher attaching a
-	/// captured Cloudflare-clearance Cookie header) while still going
-	/// through Downloader.shared -- and so still getting its per-host
-	/// 429/Retry-After cooldown and (now-successful-only) response cache --
-	/// rather than standing up a second one-shot URLSession the way
-	/// AO3AuthenticatedFetcher deliberately does for the account-gated
-	/// case. Unlike that case, a passed Cloudflare challenge isn't
-	/// per-account -- caching a success under the plain URL key is correct
-	/// here, not a leak.
 	public func download(_ urlRequest: URLRequest, shouldCache: (@Sendable (Data?, URLResponse?) -> Bool)? = nil) async throws -> DownloadResponse {
-		try await withCheckedThrowingContinuation { continuation in
-			download(urlRequest, shouldCache: shouldCache) { downloadResponse, error in
-				if let error {
-					continuation.resume(throwing: error)
-				} else {
-					continuation.resume(returning: downloadResponse)
+		let key = urlRequest.url.map { RequestCoalesceKey(urlRequest, url: $0) }
+		return try await withTaskCancellationHandler {
+			try await withCheckedThrowingContinuation { continuation in
+				download(urlRequest, shouldCache: shouldCache) { downloadResponse, error in
+					if let error {
+						continuation.resume(throwing: error)
+					} else {
+						continuation.resume(returning: downloadResponse)
+					}
 				}
+			}
+		} onCancel: {
+			guard let key else { return }
+			Task { @MainActor [weak self] in
+				guard let self, self.callbacks[key]?.count == 1, let task = self.activeTasks[key] else { return }
+				task.cancel()
 			}
 		}
 	}
@@ -173,6 +176,7 @@ public typealias DownloadCallback = @MainActor (DownloadResponse, Error?) -> Swi
 
 		guard let url = urlRequest.url else {
 			Self.logger.fault("Downloader: skipping download for URLRequest without a URL")
+			callback(DownloadResponse(data: nil, response: nil, returnedFromCache: false), URLError(.badURL))
 			return
 		}
 
@@ -200,16 +204,15 @@ public typealias DownloadCallback = @MainActor (DownloadResponse, Error?) -> Swi
 			}
 		}
 
-		// Add callback. If there is already a download in progress for this URL, return early.
-		if callbacks[url] == nil {
+		let key = RequestCoalesceKey(urlRequest, url: url)
+
+		// Add callback. If there is already a download in progress for this key, return early.
+		if callbacks[key] == nil {
 			Self.logger.debug("Downloader: downloading \(url)")
-			callbacks[url] = [(callback, false)]
+			callbacks[key] = [(callback, false)]
 		} else {
-			// A download is already in progress for this URL. Don’t start a separate download.
-			// Add the callback to the callbacks array for this URL. This caller is coalesced
-			// onto the in-progress download, so it makes no network request of its own.
 			Self.logger.debug("Downloader: download in progress for \(url) — adding callback")
-			callbacks[url]?.append((callback, true))
+			callbacks[key]?.append((callback, true))
 			return
 		}
 
@@ -217,23 +220,6 @@ public typealias DownloadCallback = @MainActor (DownloadResponse, Error?) -> Swi
 		urlRequestToUse.addSpecialCaseUserAgentIfNeeded()
 
 		let task = urlSession.dataTask(with: urlRequestToUse) { (data, response, error) in
-
-			// Only cache a genuinely successful response. Caching a non-2xx
-			// response (a 5xx, a 404, etc.) would mean replaying that failure
-			// for the cache's full time-to-live. That alone isn't enough for
-			// a Cloudflare challenge page, though -- those come back as an
-			// ordinary HTTP 200 (see AO3CloudflareChallenge), so they'd pass
-			// the statusIsOK check here and get cached as if they were the
-			// real page, then replayed as the same "success" on every later
-			// call to this URL for DownloadCache's 3-minute TTL, even after
-			// a fresh request would have gotten through -- AO3SearchResultsFetcher's
-			// own Cloudflare-challenge detection runs on whatever this hands
-			// it, and by the time it decides the body is a challenge page,
-			// the caching decision below has already been made. `shouldCache`
-			// gives a caller that can recognize its own bad-response bodies
-			// (a challenge page, an HTML error page from a normally-JSON
-			// endpoint, etc.) the chance to veto caching on top of the
-			// status-code check.
 			if isCacheableRequest, error == nil, response?.statusIsOK == true, shouldCache?(data, response) ?? true {
 				Self.logger.debug("Downloader: caching response for \(url)")
 				self.cache.add(url.absoluteString, data: data, response: response)
@@ -245,9 +231,11 @@ public typealias DownloadCallback = @MainActor (DownloadResponse, Error?) -> Swi
 				if let response429 {
 					self.store(response429)
 				}
-				self.callAndReleaseCallbacks(url, data, response, error)
+				self.activeTasks[key] = nil
+				self.callAndReleaseCallbacks(key, data, response, error)
 			}
 		}
+		activeTasks[key] = task
 		task.resume()
 	}
 }
@@ -280,27 +268,27 @@ extension Downloader {
 
 private extension Downloader {
 
-	func callAndReleaseCallbacks(_ url: URL, _ data: Data? = nil, _ response: URLResponse? = nil, _ error: Error? = nil) {
+	func callAndReleaseCallbacks(_ key: RequestCoalesceKey, _ data: Data? = nil, _ response: URLResponse? = nil, _ error: Error? = nil) {
 		assert(Thread.isMainThread)
 
 		defer {
-			callbacks[url] = nil
+			callbacks[key] = nil
 		}
 
-		guard let callbacksForURL = callbacks[url] else {
-			assertionFailure("Downloader: downloaded URL \(url) but no callbacks found")
-			Self.logger.fault("Downloader: downloaded URL \(url) but no callbacks found")
+		guard let callbacksForKey = callbacks[key] else {
+			assertionFailure("Downloader: downloaded URL \(key.url) but no callbacks found")
+			Self.logger.fault("Downloader: downloaded URL \(key.url) but no callbacks found")
 			return
 		}
 
-		let count = callbacksForURL.count
+		let count = callbacksForKey.count
 		if count == 1 {
-			Self.logger.debug("Downloader: calling 1 callback for URL \(url)")
+			Self.logger.debug("Downloader: calling 1 callback for URL \(key.url)")
 		} else {
-			Self.logger.debug("Downloader: calling \(count) callbacks for URL \(url)")
+			Self.logger.debug("Downloader: calling \(count) callbacks for URL \(key.url)")
 		}
 
-		for entry in callbacksForURL {
+		for entry in callbacksForKey {
 			let downloadResponse = DownloadResponse(data: data, response: response, returnedFromCache: entry.fromCache)
 			entry.callback(downloadResponse, error)
 		}

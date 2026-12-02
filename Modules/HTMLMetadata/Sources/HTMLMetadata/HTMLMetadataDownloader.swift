@@ -22,6 +22,7 @@ nonisolated public final class HTMLMetadataDownloader: Sendable {
 	private static let hoursBetweenAttempts = 3
 
 	private let attemptDates = OSAllocatedUnfairLock(initialState: [String: Date]())
+	private let inFlightURLs = OSAllocatedUnfairLock(initialState: Set<String>())
 
 	/// In-memory mirror so `cachedMetadata(for:)` can answer synchronously.
 	private let cache = OSAllocatedUnfairLock(initialState: [String: HTMLMetadataRecord]())
@@ -67,7 +68,13 @@ nonisolated private extension HTMLMetadataDownloader {
 	}
 
 	func fetchAndDownloadIfNeeded(_ url: String) {
+		let inserted = inFlightURLs.withLock { $0.insert(url).inserted }
+		guard inserted else { return }
+
 		Task { @MainActor in
+			defer {
+				inFlightURLs.withLock { _ = $0.remove(url) }
+			}
 			if let record = await HTMLMetadataDatabase.shared.cachedRecord(for: url) {
 				cacheRecord(record)
 				postNotification(record)

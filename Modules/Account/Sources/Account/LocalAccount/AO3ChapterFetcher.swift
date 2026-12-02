@@ -94,6 +94,9 @@ nonisolated public final class AO3ChapterFetcher: Sendable {
 	/// Article IDs with a fetch currently in progress (update gate or full download).
 	private let inFlightArticleIDs = OSAllocatedUnfairLock(initialState: Set<String>())
 
+	/// Article IDs whose current fetch was initiated explicitly via `checkForUpdatesWithResult(for:)`.
+	private let explicitCheckArticleIDs = OSAllocatedUnfairLock(initialState: Set<String>())
+
 	/// True while a chapter fetch or update check is actively running for `articleID`.
 	public func isFetching(articleID: String) -> Bool {
 		inFlightArticleIDs.withLock { $0.contains(articleID) }
@@ -190,32 +193,38 @@ nonisolated public final class AO3ChapterFetcher: Sendable {
 	/// after an outage or error.
 	@discardableResult
 	public func checkForUpdates(for article: Article) -> Bool {
+		checkForUpdatesWithResult(for: article) == .started
+	}
+
+	@discardableResult
+	public func checkForUpdatesWithResult(for article: Article) -> AO3UpdateCheckStart {
 		guard let workID = AO3FetchPolicy.workID(fromBookKey: article.bookKey) else {
-			noteAnthologyUnsupportedIfNeeded(for: article)
-			return false
+			if Self.anthologyBookKeyPrefixes.contains(where: { article.bookKey.hasPrefix($0) }) {
+				noteAnthologyUnsupportedIfNeeded(for: article)
+				return .anthologyUnsupported
+			}
+			return .noWorkID
 		}
 		guard article.pendingUpdateContentHTML == nil else {
-			return false
+			return .pendingUpdate
 		}
 		guard AO3FetchPolicy.isNetworkRequestAllowed(for: article) else {
-			return false
+			return .updatesDisabled
 		}
-		// This fetch is about to potentially change article's own chapter
-		// content, which can shift its position within any series it
-		// belongs to (a newly posted chapter can itself land as a new
-		// series entry) -- invalidate any cached walk for those series so
-		// AO3SeriesNavigator's .first shortcut (Fix 4) and Step 2 pagination
-		// cache (Fix 5) don't keep trusting listing data this fetch may be
-		// about to make stale. Called before downloadIfNeeded rather than
-		// after, since the download itself is fire-and-forget from here
-		// (Task { @MainActor in ... } inside download(...)) and there's no
-		// completion point at this call site to hook a post-fetch
-		// invalidation into instead.
+		if inFlightArticleIDs.withLock({ $0.contains(article.articleID) }) {
+			return .inFlight
+		}
 		let ao3SeriesIDs = article.series?.compactMap(\.ao3ID) ?? []
 		if !ao3SeriesIDs.isEmpty {
 			AO3SeriesNavigator.invalidateWalk(feedID: article.feedID, ao3SeriesIDs: ao3SeriesIDs)
 		}
-		return downloadIfNeeded(workID: workID, articleID: article.articleID, accountID: article.accountID, feedID: article.feedID, priority: .interactive, isUpdateCheck: true)
+		explicitCheckArticleIDs.withLock { _ = $0.insert(article.articleID) }
+		let started = downloadIfNeeded(workID: workID, articleID: article.articleID, accountID: article.accountID, feedID: article.feedID, priority: .interactive, isUpdateCheck: true)
+		if !started {
+			explicitCheckArticleIDs.withLock { _ = $0.remove(article.articleID) }
+			return inFlightArticleIDs.withLock({ $0.contains(article.articleID) }) ? .inFlight : .throttled
+		}
+		return .started
 	}
 
 }
@@ -274,6 +283,12 @@ nonisolated extension AO3ChapterFetcher {
 	/// the floor so users can immediately retry after a network or AO3 outage.
 	@discardableResult
 	private func downloadIfNeeded(workID: String, articleID: String, accountID: String, feedID: String, priority: Priority, isUpdateCheck: Bool = false) -> Bool {
+		let alreadyInFlight = inFlightArticleIDs.withLock { !$0.insert(articleID).inserted }
+		if alreadyInFlight {
+			Self.logger.debug("downloadIfNeeded: skipped already in-flight articleID=\(articleID, privacy: .public) workID=\(workID, privacy: .public)")
+			return false
+		}
+
 		let shouldDownload = attemptDates.withLock { dates in
 			let currentDate = Date()
 			if !isUpdateCheck, let attemptDate = dates[articleID], attemptDate > currentDate.addingTimeInterval(-Self.secondsBetweenAttempts) {
@@ -284,7 +299,6 @@ nonisolated extension AO3ChapterFetcher {
 		}
 
 		if shouldDownload {
-			inFlightArticleIDs.withLock { _ = $0.insert(articleID) }
 			postNotification(name: .ao3ChapterFetchDidStart, articleID: articleID)
 			if isUpdateCheck {
 				downloadWithUpdateGate(workID: workID, articleID: articleID, accountID: accountID, feedID: feedID, priority: priority)
@@ -292,6 +306,7 @@ nonisolated extension AO3ChapterFetcher {
 				download(workID: workID, articleID: articleID, accountID: accountID, feedID: feedID, priority: priority)
 			}
 		} else {
+			inFlightArticleIDs.withLock { _ = $0.remove(articleID) }
 			Self.logger.debug("downloadIfNeeded: throttled by 60s floor for articleID=\(articleID, privacy: .public) workID=\(workID, privacy: .public)")
 		}
 		return shouldDownload
@@ -433,6 +448,13 @@ nonisolated extension AO3ChapterFetcher {
 				activityLog.didComplete(id: activityID, message: "Work is up to date (Ch. \(currentChapterStr)/\(totalChapterStr)) -- no new content", returnedFromCache: fetchResult.returnedFromCache)
 				inFlightArticleIDs.withLock { _ = $0.remove(articleID) }
 				self.failures.withLock { $0[articleID] = nil }
+				postUpdateCheckDidFinish(
+					articleID: articleID,
+					outcome: .upToDate(
+						chapterCurrent: metadata.chapterCurrent ?? article.chapterCurrent,
+						chapterTotal: metadata.chapterTotal ?? article.chapterTotal
+					)
+				)
 			}
 		}
 	}
@@ -615,6 +637,7 @@ nonisolated extension AO3ChapterFetcher {
 			inFlightArticleIDs.withLock { _ = $0.remove(articleID) }
 			failures.withLock { $0[articleID] = nil }
 			postNotification(name: .ao3ChapterFetchDidComplete, articleID: articleID)
+			postUpdateCheckDidFinish(articleID: articleID, outcome: .heldForReview)
 			// The CSRF token this fetch obtained is still good for a
 			// kudos attempt even though the content write itself was
 			// held back -- see the non-regression path's identical
@@ -644,6 +667,13 @@ nonisolated extension AO3ChapterFetcher {
 		// and the flag clears when the reader resolves it.
 		await account.clearWordCountRegressionFlagAsync(forArticleID: articleID)
 		postNotification(name: .ao3ChapterFetchDidComplete, articleID: articleID)
+		let outcome: AO3UpdateCheckOutcome = {
+			if let previousChapters = existingArticle.chapterCurrent, extraction.chapters.count > previousChapters {
+				return .newChapters(added: extraction.chapters.count - previousChapters)
+			}
+			return .refreshed
+		}()
+		postUpdateCheckDidFinish(articleID: articleID, outcome: outcome)
 
 		// Task 6 (kudos-on-like), piggyback path: this fetch's
 		// response already carried a CSRF token (extraction.csrfToken),
@@ -672,6 +702,19 @@ nonisolated extension AO3ChapterFetcher {
 		inFlightArticleIDs.withLock { _ = $0.remove(articleID) }
 		failures.withLock { $0[articleID] = failure }
 		postNotification(name: .ao3ChapterFetchDidFail, articleID: articleID, message: message)
+		postUpdateCheckDidFinish(articleID: articleID, outcome: .failed(message: message, workMissing: failure.evidencesMissing))
+	}
+
+	private func postUpdateCheckDidFinish(articleID: String, outcome: AO3UpdateCheckOutcome) {
+		let isExplicit = explicitCheckArticleIDs.withLock { $0.remove(articleID) != nil }
+		let userInfo: [String: Any] = [
+			AO3ChapterFetchUserInfoKey.articleID: articleID,
+			AO3ChapterFetchUserInfoKey.outcome: outcome,
+			AO3ChapterFetchUserInfoKey.isExplicit: isExplicit
+		]
+		NotificationCenter.default.postOnMainThread(
+			name: .ao3UpdateCheckDidFinish, object: self, userInfo: userInfo
+		)
 	}
 
 	private func postNotification(name: Notification.Name, articleID: String, message: String? = nil) {

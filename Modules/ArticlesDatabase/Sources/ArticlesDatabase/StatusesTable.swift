@@ -35,7 +35,8 @@ final class StatusesTable: DatabaseTable, Sendable {
 		#if DEBUG
 		// Check for missing statuses  — this asserts that all the passed-in articleIDs exist in the statuses table.
 		defer {
-			if let resultSet = self.selectRowsWhere(key: DatabaseKey.articleID, inValues: Array(articleIDs), in: database) {
+			if let filter = SQLiteIDList.clause(column: DatabaseKey.articleID, strings: articleIDs),
+			   let resultSet = database.executeQuery("select * from statuses where \(filter.sql);", withArgumentsIn: [filter.parameter]) {
 				let fetchedStatuses = resultSet.mapToSet(statusWithRow)
 				let fetchedArticleIDs = Set(fetchedStatuses.map { $0.articleID })
 				assert(fetchedArticleIDs == articleIDs)
@@ -230,7 +231,11 @@ final class StatusesTable: DatabaseTable, Sendable {
 	// MARK: - Cleanup
 
 	func removeStatuses(_ articleIDs: Set<String>, _ database: FMDatabase) {
-		deleteRowsWhere(key: DatabaseKey.articleID, equalsAnyValue: Array(articleIDs), in: database)
+		guard let filter = SQLiteIDList.clause(column: DatabaseKey.articleID, strings: articleIDs) else {
+			return
+		}
+		database.executeUpdate("delete from statuses where \(filter.sql);", withArgumentsIn: [filter.parameter])
+		cache.remove(articleIDs)
 	}
 
 	// MARK: - Scroll position (Phase 2)
@@ -355,7 +360,8 @@ private extension StatusesTable {
 	}
 
 	func fetchAndCacheStatusesForArticleIDs(_ articleIDs: Set<String>, _ database: FMDatabase) {
-		guard let resultSet = self.selectRowsWhere(key: DatabaseKey.articleID, inValues: Array(articleIDs), in: database) else {
+		guard let filter = SQLiteIDList.clause(column: DatabaseKey.articleID, strings: articleIDs),
+		      let resultSet = database.executeQuery("select * from statuses where \(filter.sql);", withArgumentsIn: [filter.parameter]) else {
 			return
 		}
 
@@ -382,7 +388,7 @@ private extension StatusesTable {
 		guard let filter = SQLiteIDList.clause(column: DatabaseKey.articleID, strings: statusesByArticleID.keys) else {
 			return Set<ArticleStatus>()
 		}
-		let sql = "select articleID, read, starred from statuses where \(filter.sql);"
+		let sql = "select articleID, read, starred, loved from statuses where \(filter.sql);"
 		guard let resultSet = database.executeQuery(sql, withArgumentsIn: [filter.parameter]) else {
 			return Set<ArticleStatus>()
 		}
@@ -390,13 +396,16 @@ private extension StatusesTable {
 		let articleIDColumnIndex: Int32 = 0
 		let readColumnIndex: Int32 = 1
 		let starredColumnIndex: Int32 = 2
+		let lovedColumnIndex: Int32 = 3
 
 		var staleStatuses = Set<ArticleStatus>()
 		while resultSet.next() {
 			guard let articleID = resultSet.swiftString(forColumnIndex: articleIDColumnIndex), let status = statusesByArticleID[articleID] else {
 				continue
 			}
-			if status.read != resultSet.bool(forColumnIndex: readColumnIndex) || status.starred != resultSet.bool(forColumnIndex: starredColumnIndex) {
+			if status.read != resultSet.bool(forColumnIndex: readColumnIndex)
+				|| status.starred != resultSet.bool(forColumnIndex: starredColumnIndex)
+				|| status.loved != resultSet.bool(forColumnIndex: lovedColumnIndex) {
 				staleStatuses.insert(status)
 			}
 		}
@@ -408,7 +417,7 @@ private extension StatusesTable {
 	/// Rewrite status rows from their in-memory statuses.
 	func saveStatusFlags(_ statuses: Set<ArticleStatus>, _ database: FMDatabase) {
 		for status in statuses {
-			database.executeUpdate("update statuses set read=?, starred=? where articleID=?;", withArgumentsIn: [status.read, status.starred, status.articleID])
+			database.executeUpdate("update statuses set read=?, starred=?, loved=? where articleID=?;", withArgumentsIn: [status.read, status.starred, status.loved, status.articleID])
 		}
 	}
 }
@@ -449,6 +458,14 @@ private final class StatusCache: Sendable {
 
 	var allStatuses: Set<ArticleStatus> {
 		state.withLock { Set($0.dictionary.values) }
+	}
+
+	func remove(_ articleIDs: Set<String>) {
+		state.withLock { state in
+			for articleID in articleIDs {
+				state.dictionary.removeValue(forKey: articleID)
+			}
+		}
 	}
 
 	func emptyCache() {

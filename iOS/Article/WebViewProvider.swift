@@ -21,6 +21,20 @@ import WebKit
 		articleIconSchemeHandler = ArticleIconSchemeHandler(coordinator: coordinator)
 		super.init()
 		replenishQueueIfNeeded()
+		NotificationCenter.default.addObserver(forName: UIApplication.didReceiveMemoryWarningNotification, object: nil, queue: .main) { [weak self] _ in
+			Task { @MainActor in
+				self?.evictPool()
+			}
+		}
+		NotificationCenter.default.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] _ in
+			Task { @MainActor in
+				self?.evictPool()
+			}
+		}
+	}
+
+	func evictPool() {
+		queue.removeAllObjects()
 	}
 
 	func replenishQueueIfNeeded() {

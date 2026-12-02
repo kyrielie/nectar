@@ -167,6 +167,7 @@ final class WebViewController: UIViewController {
 
 	var windowScrollY = 0
 	var didMarkReadFromScroll = false
+	let updateCheckBannerPresenter = UpdateCheckBannerPresenter()
 	deinit {
 		resumeAwaitingPageLoads()
 	}
@@ -617,7 +618,10 @@ extension WebViewController: WKNavigationDelegate {
 			if url?.scheme == Self.nectarAO3FetchScheme {
 				decisionHandler(.cancel)
 				if let article {
-					AO3ChapterFetcher.shared.checkForUpdates(for: article)
+					let startResult = AO3ChapterFetcher.shared.checkForUpdatesWithResult(for: article)
+					if let message = AO3UpdateCheckMessaging.message(for: startResult) {
+						updateCheckBannerPresenter.show(message: message, isError: true, in: view)
+					}
 				}
 				return
 			}
@@ -810,9 +814,9 @@ private extension WebViewController {
 			return
 		}
 
-		coordinator.webViewProvider.dequeueWebView { webView in
-
-			webView.ready {
+		coordinator.webViewProvider.dequeueWebView { [weak self] webView in
+			webView.ready { [weak self] in
+				guard let self else { return }
 
 				// A newer loadWebView() has started (typically viewDidLoad's call losing the race
 				// with setArticle's post-scroll-fetch call): discard this webview rather than
@@ -934,6 +938,7 @@ private extension WebViewController {
 			guard let self else { return }
 			Self.logger.debug("scrollRestoreComplete: failsafe fired, message never arrived, clearing isRestoringScrollPosition")
 			self.isRestoringScrollPosition = false
+			self.isContentProvisional = false
 		}
 		scrollRestoreFailsafeWorkItem = failsafe
 		DispatchQueue.main.asyncAfter(deadline: .now() + 5.0, execute: failsafe)

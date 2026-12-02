@@ -496,9 +496,10 @@ private extension AppDelegate {
 		// set expiration handler
 		task.expirationHandler = { [weak task] in
 			Self.logger.info("Background refresh terminated for running too long.")
-			task?.setTaskCompleted(success: false)
+			nonisolated(unsafe) let expiredTask = task
 			Task { @MainActor in
 				self.suspendApplication()
+				expiredTask?.setTaskCompleted(success: false)
 			}
 		}
 	}

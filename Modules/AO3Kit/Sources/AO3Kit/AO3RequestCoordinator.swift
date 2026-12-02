@@ -146,12 +146,39 @@ public actor RequestCoalescer<Key: Hashable & Sendable, Value: Sendable> {
 			task = newTask
 		}
 
+		let waiterGate = OSAllocatedUnfairLock(initialState: CheckedContinuation<Value, Error>?.none)
+
 		return try await withTaskCancellationHandler {
-			defer {
-				releaseWaiter(key: key, entryID: entryID, cancelled: false)
+			try await withCheckedThrowingContinuation { continuation in
+				waiterGate.withLock { $0 = continuation }
+				if Task.isCancelled {
+					if let cont = waiterGate.withLock({ let c = $0; $0 = nil; return c }) {
+						cont.resume(throwing: CancellationError())
+					}
+					return
+				}
+				Task {
+					defer {
+						Task {
+							await self.releaseWaiter(key: key, entryID: entryID, cancelled: false)
+						}
+					}
+					do {
+						let value = try await task.value
+						if let cont = waiterGate.withLock({ let c = $0; $0 = nil; return c }) {
+							cont.resume(returning: value)
+						}
+					} catch {
+						if let cont = waiterGate.withLock({ let c = $0; $0 = nil; return c }) {
+							cont.resume(throwing: error)
+						}
+					}
+				}
 			}
-			return try await task.value
 		} onCancel: {
+			if let cont = waiterGate.withLock({ let c = $0; $0 = nil; return c }) {
+				cont.resume(throwing: CancellationError())
+			}
 			Task {
 				await releaseWaiter(key: key, entryID: entryID, cancelled: true)
 			}
@@ -191,6 +218,11 @@ public actor AO3RequestCoordinator {
 		let value: Any
 	}
 
+	private struct TypedCoalesceKey: Hashable, Sendable {
+		let requestKey: AO3RequestKey
+		let typeID: ObjectIdentifier
+	}
+
 	private final class WaiterRecord {
 		let id: UUID
 		var isCancelled = false
@@ -206,7 +238,7 @@ public actor AO3RequestCoordinator {
 	private var available: Int
 	private var waiters: [WaiterRecord] = []
 	private let pacer: AO3Pacer
-	private let coalescer = RequestCoalescer<AO3RequestKey, CoalescedBox>()
+	private let coalescer = RequestCoalescer<TypedCoalesceKey, CoalescedBox>()
 
 	private static let logger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "com.kyrielie.nectar", category: "AO3RequestCoordinator")
 
@@ -257,7 +289,8 @@ public actor AO3RequestCoordinator {
 		}
 
 		if policy.coalesce && key.method == .get {
-			let boxed = try await coalescer.shared(key) {
+			let typedKey = TypedCoalesceKey(requestKey: key, typeID: ObjectIdentifier(T.self))
+			let boxed = try await coalescer.shared(typedKey) {
 				let value = try await runInSlot()
 				return CoalescedBox(value: value)
 			}
