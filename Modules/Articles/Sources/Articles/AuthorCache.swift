@@ -20,6 +20,7 @@ public final class AuthorCache: Sendable {
 	init() {
 		if !Platform.isRunningUnitTests {
 			NotificationCenter.default.addObserver(self, selector: #selector(handleLowMemory(_:)), name: .lowMemory, object: nil)
+			NotificationCenter.default.addObserver(self, selector: #selector(handleLowMemory(_:)), name: .appDidGoToBackground, object: nil)
 		}
 	}
 

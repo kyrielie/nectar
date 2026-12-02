@@ -97,6 +97,23 @@ nonisolated public final class AO3ChapterFetcher: Sendable {
 	/// Article IDs whose current fetch was initiated explicitly via `checkForUpdatesWithResult(for:)`.
 	private let explicitCheckArticleIDs = OSAllocatedUnfairLock(initialState: Set<String>())
 
+	private init() {
+		NotificationCenter.default.addObserver(forName: .lowMemory, object: nil, queue: nil) { [weak self] _ in
+			self?.pruneTransientState()
+		}
+		NotificationCenter.default.addObserver(forName: .appDidGoToBackground, object: nil, queue: nil) { [weak self] _ in
+			self?.pruneTransientState()
+		}
+	}
+
+	private func pruneTransientState() {
+		let cutoff = Date().addingTimeInterval(-Self.secondsBetweenAttempts)
+		attemptDates.withLock { dates in
+			dates = dates.filter { $0.value > cutoff }
+		}
+		failures.withLock { $0.removeAll() }
+	}
+
 	/// True while a chapter fetch or update check is actively running for `articleID`.
 	public func isFetching(articleID: String) -> Bool {
 		inFlightArticleIDs.withLock { $0.contains(articleID) }

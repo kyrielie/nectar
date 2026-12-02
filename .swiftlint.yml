@@ -40,7 +40,7 @@ large_tuple:
 # most of the largest files at once and gets reverted instead of fixed. See
 # docs/module-layout.md, "Lint size ratchet".
 file_length:
-  warning: 2900
+  warning: 2000
 
 type_body_length:
   warning: 1400

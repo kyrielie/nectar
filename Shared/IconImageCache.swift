@@ -24,6 +24,7 @@ import Images
 
 	init() {
 		NotificationCenter.default.addObserver(self, selector: #selector(handleLowMemory(_:)), name: .lowMemory, object: nil)
+		NotificationCenter.default.addObserver(self, selector: #selector(handleLowMemory(_:)), name: .appDidGoToBackground, object: nil)
 	}
 
 	@objc func handleLowMemory(_ notification: Notification) {

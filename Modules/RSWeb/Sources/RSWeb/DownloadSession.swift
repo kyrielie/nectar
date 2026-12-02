@@ -66,6 +66,12 @@ struct HTTP4xxResponse {
 		super.init()
 
 		urlSession = makeURLSession()
+		NotificationCenter.default.addObserver(self, selector: #selector(clearRedirectCache(_:)), name: .lowMemory, object: nil)
+		NotificationCenter.default.addObserver(self, selector: #selector(clearRedirectCache(_:)), name: .appDidGoToBackground, object: nil)
+	}
+
+	@objc private func clearRedirectCache(_ notification: Notification) {
+		redirectCache.removeAll()
 	}
 
 	/// Invalidate the session and build a new one, discarding pooled connections,

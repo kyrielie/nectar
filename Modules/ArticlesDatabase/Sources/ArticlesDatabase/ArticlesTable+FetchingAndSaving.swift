@@ -1,0 +1,694 @@
+//
+//  ArticlesTable+FetchingAndSaving.swift
+//  ArticlesDatabase
+//
+
+import Foundation
+import os
+import RSCore
+import RSDatabase
+import RSDatabaseObjC
+import RSParser
+import Articles
+
+// MARK: - Private
+
+nonisolated extension ArticlesTable {
+
+	// MARK: - Fetching
+
+	func fetchArticles(_ fetchMethod: @escaping ArticlesFetchMethod) -> Set<Article> {
+		nonisolated(unsafe) var articles = Set<Article>()
+
+		queue.runInDatabaseSync { database in
+			articles = fetchMethod(database)
+		}
+		return articles
+	}
+
+	func fetchArticlesCount(_ fetchMethod: @escaping ArticlesCountFetchMethod) -> Int {
+		nonisolated(unsafe) var articlesCount = 0
+
+		queue.runInDatabaseSync { database in
+			articlesCount = fetchMethod(database)
+		}
+		return articlesCount
+	}
+
+	func fetchArticlesAsync(_ fetchMethod: @escaping ArticlesFetchMethod, _ completion: @escaping ArticleSetResultBlock) {
+		queue.runInDatabase { database in
+			let articles = fetchMethod(database)
+			DispatchQueue.main.async {
+				completion(articles)
+			}
+		}
+	}
+
+	func articlesWithResultSet(_ resultSet: FMResultSet, _ database: FMDatabase) -> Set<Article> {
+		var articles = Set<Article>()
+
+		// Diagnostic: previously this loop discarded a row with a bare
+		// `continue` whenever articleID/status lookup or the failable
+		// Article(row:) initializer returned nil -- in a Release build
+		// (where assertionFailure is a no-op) that's a completely silent
+		// drop. Since the write path has already been confirmed correct
+		// (saveNewArticles reports totalChanges matching attempted, and
+		// persistedCountAfterUpdate/rowIDScanCountAfterUpdate agree), if
+		// fetched count is still short, this loop is where to look: count
+		// every row scanned vs. every Article actually produced, and log
+		// the specific reason and articleID for each row that's dropped.
+		var rowsScanned = 0
+		var droppedNoArticleID = 0
+		var droppedNoStatus = 0
+		var droppedInitFailed = [String]()
+		var cacheHits = 0
+
+		while resultSet.next() {
+			rowsScanned += 1
+
+			guard let articleID = resultSet.swiftString(forColumn: DatabaseKey.articleID) else {
+				assertionFailure("Expected articleID.")
+				droppedNoArticleID += 1
+				continue
+			}
+
+			if let cachedArticle = articlesCache.withLock({ $0[articleID] }) {
+				cacheHits += 1
+				articles.insert(cachedArticle)
+				continue
+			}
+
+			// The resultSet is a result of a JOIN query with the statuses table,
+			// so we can get the statuses at the same time and avoid additional database lookups.
+			guard let status = statusesTable.statusWithRow(resultSet, articleID: articleID) else {
+				assertionFailure("Expected status.")
+				droppedNoStatus += 1
+				continue
+			}
+
+			guard let article = Article(accountID: accountID, row: resultSet, status: status) else {
+				droppedInitFailed.append(articleID)
+				continue
+			}
+			articlesCache.withLock { $0[articleID] = article }
+			articles.insert(article)
+		}
+
+		if droppedNoArticleID > 0 || droppedNoStatus > 0 || !droppedInitFailed.isEmpty {
+			Self.logger.warning("ArticlesTable: articlesWithResultSet rowsScanned=\(rowsScanned, privacy: .public) produced=\(articles.count, privacy: .public) droppedNoArticleID=\(droppedNoArticleID, privacy: .public) droppedNoStatus=\(droppedNoStatus, privacy: .public) droppedInitFailed=\(droppedInitFailed.count, privacy: .public) initFailedArticleIDs=\(droppedInitFailed.joined(separator: ","), privacy: .public)")
+		}
+
+		// Diagnostic: unconditional -- the warning above only fires on a
+		// drop, so a clean run (rowsScanned == produced) previously left no
+		// trace at all. Log every call so a shortfall between this
+		// function's own scan and the SQL layer's row count can be told
+		// apart from a shortfall introduced upstream of this function.
+		// cacheHits is broken out separately so a stale in-memory cache
+		// (holding a pre-merge snapshot) can be distinguished from rows
+		// genuinely built fresh off this result set.
+		Self.logger.info("ArticlesTable: articlesWithResultSet rowsScanned=\(rowsScanned, privacy: .public) producedCount=\(articles.count, privacy: .public) cacheHits=\(cacheHits, privacy: .public)")
+
+		resultSet.close()
+		return articles
+	}
+
+	func fetchArticlesWithWhereClause(_ database: FMDatabase, whereClause: String, parameters: [AnyObject], includeHidden: Bool = false) -> Set<Article> {
+		let sql: String
+		if includeHidden {
+			sql = "select * from articles natural join statuses where \(whereClause);"
+		} else {
+			sql = "select * from articles natural join statuses where \(TagIgnoreEvaluator.visibleArticlePredicateSQL) and \(whereClause);"
+		}
+		return articlesWithSQL(sql, parameters, database)
+	}
+
+	func fetchArticleCountsWithWhereClause(_ database: FMDatabase, whereClause: String, parameters: [AnyObject]) -> Int {
+		let sql = "select count(*) from articles natural join statuses where \(TagIgnoreEvaluator.visibleArticlePredicateSQL) and \(whereClause);"
+		guard let resultSet = database.executeQuery(sql, withArgumentsIn: parameters) else {
+			return 0
+		}
+		var articlesCount = 0
+		if resultSet.next() {
+			articlesCount = resultSet.long(forColumnIndex: 0)
+		}
+		resultSet.close()
+		return articlesCount
+	}
+
+	func fetchArticlesMatching(_ searchString: String, _ database: FMDatabase) -> Set<Article> {
+		Set(fetchArticlesMatchingOrdered(searchString, filterClause: nil, database))
+	}
+
+	func resetCorruptSearchIndex(in database: FMDatabase) {
+		database.executeStatements("DROP TABLE IF EXISTS search;")
+		database.executeStatements(ArticlesDatabase.searchTableCreationStatement)
+		database.executeStatements("UPDATE articles SET searchRowID = NULL;")
+		DispatchQueue.main.async {
+			self.indexUnindexedArticles()
+		}
+	}
+
+	func fetchArticlesMatchingOrdered(_ searchString: String, filterClause: (sql: String, parameter: String)? = nil, _ database: FMDatabase) -> [Article] {
+		fetchArticleSearchMatchesOrdered(searchString, filterClause: filterClause, includeSnippets: false, database).map(\.article)
+	}
+
+	func fetchArticleSearchMatchesOrdered(_ searchString: String, feedIDs: Set<String>, _ database: FMDatabase) -> [ArticleSearchMatch] {
+		guard let feedFilter = SQLiteIDList.clause(column: "articles.feedID", strings: feedIDs) else {
+			return []
+		}
+		return fetchArticleSearchMatchesOrdered(searchString, filterClause: feedFilter, includeSnippets: true, database)
+	}
+
+	func fetchArticleSearchMatchesWithArticleIDsOrdered(_ searchString: String, articleIDs: Set<String>, _ database: FMDatabase) -> [ArticleSearchMatch] {
+		guard let articleFilter = SQLiteIDList.clause(column: "articles.articleID", strings: articleIDs) else {
+			return []
+		}
+		return fetchArticleSearchMatchesOrdered(searchString, filterClause: articleFilter, includeSnippets: true, database)
+	}
+
+	func fetchArticleSearchMatchesOrdered(_ searchString: String, filterClause: (sql: String, parameter: String)? = nil, includeSnippets: Bool, _ database: FMDatabase) -> [ArticleSearchMatch] {
+		guard let sqlSearchString = sqliteSearchString(with: searchString) else {
+			return []
+		}
+		let selectColumns = includeSnippets
+			? "articles.articleID, snippet(search, 1, char(30), char(31), '…', 24), snippet(search, 0, char(30), char(31), '…', 24)"
+			: "articles.articleID"
+		let sql: String
+		let searchParameters: [AnyObject]
+		if let filterClause {
+			sql = "select \(selectColumns) from search join articles on articles.searchRowID = search.rowid join statuses on statuses.articleID = articles.articleID where search match ? and \(TagIgnoreEvaluator.visibleArticlePredicateSQL) and \(filterClause.sql) order by bm25(search) limit 500;"
+			searchParameters = [sqlSearchString as AnyObject, filterClause.parameter as AnyObject]
+		} else {
+			sql = "select \(selectColumns) from search join articles on articles.searchRowID = search.rowid join statuses on statuses.articleID = articles.articleID where search match ? and \(TagIgnoreEvaluator.visibleArticlePredicateSQL) order by bm25(search) limit 500;"
+			searchParameters = [sqlSearchString as AnyObject]
+		}
+		guard let resultSet = database.executeQuery(sql, withArgumentsIn: searchParameters) else {
+			let baseErrorCode = database.lastErrorCode() & 0xFF
+			if baseErrorCode == 11 || baseErrorCode == 26 { // SQLITE_CORRUPT || SQLITE_NOTADB
+				Self.logger.error("ArticlesTable: FTS5 search index corrupted (code=\(baseErrorCode, privacy: .public)); resetting search table")
+				resetCorruptSearchIndex(in: database)
+			}
+			return []
+		}
+		var orderedRows = [(articleID: String, snippet: String?)]()
+		while resultSet.next() {
+			guard let articleID = resultSet.string(forColumnIndex: 0) else {
+				continue
+			}
+			let snippet: String?
+			if includeSnippets {
+				snippet = Self.preferredSnippet(
+					bodySnippet: resultSet.string(forColumnIndex: 1),
+					titleSnippet: resultSet.string(forColumnIndex: 2)
+				)
+			} else {
+				snippet = nil
+			}
+			orderedRows.append((articleID: articleID, snippet: snippet))
+		}
+		resultSet.close()
+		guard let articleIDFilter = SQLiteIDList.clause(column: "articleID", strings: Set(orderedRows.map(\.articleID))) else {
+			return []
+		}
+		let fetchedArticles = fetchArticlesWithWhereClause(database, whereClause: articleIDFilter.sql, parameters: [articleIDFilter.parameter as AnyObject])
+		let articlesByID = Dictionary(uniqueKeysWithValues: fetchedArticles.map { ($0.articleID, $0) })
+		return orderedRows.compactMap { row in
+			guard let article = articlesByID[row.articleID] else {
+				return nil
+			}
+			return ArticleSearchMatch(article: article, snippet: row.snippet)
+		}
+	}
+
+	static func preferredSnippet(bodySnippet: String?, titleSnippet: String?) -> String? {
+		if let body = normalizedSnippet(bodySnippet), body.contains(ArticleSearchMatch.matchStartDelimiter) {
+			return body
+		}
+		if let title = normalizedSnippet(titleSnippet), title.contains(ArticleSearchMatch.matchStartDelimiter) {
+			return title
+		}
+		return nil
+	}
+
+	static func normalizedSnippet(_ raw: String?) -> String? {
+		guard let raw else {
+			return nil
+		}
+		let collapsed = raw
+			.components(separatedBy: .whitespacesAndNewlines)
+			.filter { !$0.isEmpty }
+			.joined(separator: " ")
+		return collapsed.isEmpty ? nil : collapsed
+	}
+
+	func sqliteSearchString(with searchString: String) -> String? {
+		var tokens: [String] = []
+		searchString.enumerateSubstrings(in: searchString.startIndex..<searchString.endIndex, options: .byWords) { (word, _, _, _) in
+			guard let word, !word.isEmpty else {
+				return
+			}
+			if word == "AND" || word == "OR", !tokens.isEmpty, tokens.last != "AND", tokens.last != "OR" {
+				tokens.append(word)
+			} else {
+				let escaped = word.replacingOccurrences(of: "\"", with: "\"\"")
+				tokens.append("\"\(escaped)\"*")
+			}
+		}
+		while tokens.last == "AND" || tokens.last == "OR" {
+			tokens.removeLast()
+		}
+		guard !tokens.isEmpty else {
+			return nil
+		}
+		return tokens.joined(separator: " ")
+	}
+
+	func articlesWithSQL(_ sql: String, _ parameters: [AnyObject], _ database: FMDatabase) -> Set<Article> {
+		let signpostState = Self.signposter.beginInterval("Fetch articles")
+		let startTime = Date()
+
+		guard let resultSet = database.executeQuery(sql, withArgumentsIn: parameters) else {
+			Self.signposter.endInterval("Fetch articles", signpostState, "no result set")
+			return Set<Article>()
+		}
+		let articles = articlesWithResultSet(resultSet, database)
+
+		let elapsed = Date().timeIntervalSince(startTime)
+		Self.signposter.endInterval("Fetch articles", signpostState, "\(articles.count) articles")
+		Self.logger.info("ArticlesTable: fetched \(articles.count, privacy: .public) articles in \(elapsed, privacy: .public) seconds in account \(self.accountID, privacy: .public)")
+
+		// Diagnostic (DEBUG only): this query joins articles to statuses,
+		// which silently drops any articles row that lacks a matching
+		// statuses row. If a merge inserted articles without corresponding
+		// status rows, the join-based fetch above will undercount even
+		// though the articles table itself has every row. Compare a raw,
+		// join-free count for the same articleIDs against what the join
+		// actually returned.
+		//
+		// The where-clause frequently filters on columns that live on
+		// statuses (read, starred, loved), which don't exist on articles
+		// alone -- running the full where-clause against a join-free
+		// "articles" query throws "no such column" and defeats the point
+		// of the check. Only run this when the where-clause is free of
+		// statuses-only columns.
+		#if DEBUG
+		let statusesOnlyColumns = ["read", "starred", "loved", "readingProgress"]
+		if sql.hasPrefix("select * from articles natural join statuses where "),
+			!statusesOnlyColumns.contains(where: { sql.contains($0) }) {
+			let rawWhereClause = sql
+				.replacingOccurrences(of: "select * from articles natural join statuses where ", with: "")
+				.replacingOccurrences(of: ";", with: "")
+			let rawSQL = "select count(*) from articles where \(rawWhereClause);"
+			if let rawResultSet = database.executeQuery(rawSQL, withArgumentsIn: parameters) {
+				var rawCount = 0
+				if rawResultSet.next() {
+					rawCount = rawResultSet.long(forColumnIndex: 0)
+				}
+				rawResultSet.close()
+				if rawCount != articles.count {
+					Self.logger.warning("ArticlesTable: articlesWithSQL join mismatch rawArticlesCount=\(rawCount, privacy: .public) joinedFetchedCount=\(articles.count, privacy: .public) sql=\(sql, privacy: .public)")
+				}
+			}
+		}
+		#endif
+
+		return articles
+	}
+
+	func fetchArticles(_ feedIDs: Set<String>, _ database: FMDatabase) -> Set<Article> {
+		guard let filter = SQLiteIDList.clause(column: DatabaseKey.feedID, strings: feedIDs) else {
+			return Set<Article>()
+		}
+		return fetchArticlesWithWhereClause(database, whereClause: filter.sql, parameters: [filter.parameter as AnyObject])
+	}
+
+	func fetchUnreadArticles(_ feedIDs: Set<String>, _ limit: Int?, _ database: FMDatabase) -> Set<Article> {
+		guard let filter = SQLiteIDList.clause(column: DatabaseKey.feedID, strings: feedIDs) else {
+			return Set<Article>()
+		}
+		var whereClause = "\(filter.sql) and read=0"
+		if let limit = limit {
+			whereClause.append(" order by \(Self.logicalDatePublishedSQL) desc limit \(limit)")
+		}
+
+		// Diagnostic: confirms the exact where-clause and feed count used
+		// for this fetch, so a shortfall can be told apart as either
+		// "query is correct but excludes rows" (e.g. read=0 filtering out
+		// newly-merged articles that didn't get a status row) versus
+		// "query itself is scoped wrong" (stale feedIDs, wrong limit).
+		Self.logger.info("ArticlesTable: fetchUnreadArticles feedIDs=\(feedIDs.count, privacy: .public) whereClause=\(whereClause, privacy: .public)")
+
+		return fetchArticlesWithWhereClause(database, whereClause: whereClause, parameters: [filter.parameter as AnyObject])
+	}
+
+	func fetchArticlesForFeedID(_ feedID: String, _ database: FMDatabase) -> Set<Article> {
+		return fetchArticlesWithWhereClause(database, whereClause: "articles.feedID = ?", parameters: [feedID as AnyObject])
+	}
+
+	func fetchReadArticles(_ feedIDs: Set<String>, _ limit: Int?, _ database: FMDatabase) -> Set<Article> {
+		guard let filter = SQLiteIDList.clause(column: DatabaseKey.feedID, strings: feedIDs) else {
+			return Set<Article>()
+		}
+		var whereClause = "\(filter.sql) and read=1"
+		if let limit = limit {
+			whereClause.append(" order by \(Self.logicalDatePublishedSQL) desc limit \(limit)")
+		}
+		return fetchArticlesWithWhereClause(database, whereClause: whereClause, parameters: [filter.parameter as AnyObject])
+	}
+
+	func fetchReadArticlesCount(_ feedIDs: Set<String>, _ database: FMDatabase) -> Int {
+		guard let filter = SQLiteIDList.clause(column: DatabaseKey.feedID, strings: feedIDs) else {
+			return 0
+		}
+		let whereClause = "\(filter.sql) and read=1"
+		return fetchArticleCountsWithWhereClause(database, whereClause: whereClause, parameters: [filter.parameter as AnyObject])
+	}
+
+	func fetchArticles(articleIDs: Set<String>, _ database: FMDatabase) -> Set<Article> {
+		guard let filter = SQLiteIDList.clause(column: DatabaseKey.articleID, strings: articleIDs) else {
+			return Set<Article>()
+		}
+		return fetchArticlesWithWhereClause(database, whereClause: filter.sql, parameters: [filter.parameter as AnyObject], includeHidden: true)
+	}
+
+	/// Direct `bookKey in (...)` match only -- no pre-migration
+	/// uniqueID-as-bookKey fallback the way `articleIDsForBookKeys` needs
+	/// for status propagation, which must cover every article ever
+	/// persisted. Every AO3 series-navigation stub/fetch always sets
+	/// `ao3WorkID` (this navigator's own `placeholderStub`, plus
+	/// `AO3FetchPolicy.rebuildParsedItem` and `JSONFeedParser` for
+	/// Ambrosia-synced items -- see `AO3SeriesNavigator`'s own
+	/// `existingArticlesByWorkID` doc comment), so `bookKey` is always
+	/// populated (`"ao3-work:<id>"`) for the rows this call cares about;
+	/// there is no pre-migration AO3 row with an empty bookKey to miss.
+	func fetchArticles(bookKeys: Set<String>, _ database: FMDatabase) -> Set<Article> {
+		guard let filter = SQLiteIDList.clause(column: DatabaseKey.bookKey, strings: bookKeys) else {
+			return Set<Article>()
+		}
+		return fetchArticlesWithWhereClause(database, whereClause: filter.sql, parameters: [filter.parameter as AnyObject], includeHidden: true)
+	}
+
+	func fetchArticles(ao3SeriesID: String, _ database: FMDatabase) -> Set<Article> {
+		let trimmed = ao3SeriesID.trimmingCharacters(in: .whitespacesAndNewlines)
+		guard !trimmed.isEmpty else {
+			return Set<Article>()
+		}
+		let escaped = trimmed
+			.replacingOccurrences(of: "\\", with: "\\\\")
+			.replacingOccurrences(of: "%", with: "\\%")
+			.replacingOccurrences(of: "_", with: "\\_")
+		let pattern = "%\"ao3ID\":\"\(escaped)\"%"
+		let candidates = fetchArticlesWithWhereClause(database, whereClause: "\(DatabaseKey.series) LIKE ? ESCAPE '\\'", parameters: [pattern as AnyObject], includeHidden: true)
+		return candidates.filter { article in
+			article.series?.contains(where: { $0.ao3ID == trimmed }) == true
+		}
+	}
+
+	func fetchArticlesSince(_ feedIDs: Set<String>, _ cutoffDate: Date, _ limit: Int?, _ database: FMDatabase) -> Set<Article> {
+		// Used by the Recently Added smart feed: dateArrived is when the
+		// article/book entered the library, which is what "recently added"
+		// means. Deliberately not datePublished -- a book's publish/added
+		// date on the wire (Calibre's metadata) has no bearing on when you
+		// actually got it, unlike a blog post where "published" and
+		// "arrived" are close to the same moment.
+		guard let filter = SQLiteIDList.clause(column: DatabaseKey.feedID, strings: feedIDs) else {
+			return Set<Article>()
+		}
+		var whereClause = "\(filter.sql) and dateArrived > ?"
+		if let limit = limit {
+			whereClause.append(" order by dateArrived desc limit \(limit)")
+		}
+		return fetchArticlesWithWhereClause(database, whereClause: whereClause, parameters: [filter.parameter as AnyObject, cutoffDate as AnyObject])
+	}
+
+	func fetchStarredArticles(_ feedIDs: Set<String>, _ limit: Int?, _ database: FMDatabase) -> Set<Article> {
+		guard let filter = SQLiteIDList.clause(column: DatabaseKey.feedID, strings: feedIDs) else {
+			return Set<Article>()
+		}
+		var whereClause = "\(filter.sql) and starred=1"
+		if let limit = limit {
+			whereClause.append(" order by \(Self.logicalDatePublishedSQL) desc limit \(limit)")
+		}
+		return fetchArticlesWithWhereClause(database, whereClause: whereClause, parameters: [filter.parameter as AnyObject])
+	}
+
+	func fetchStarredArticlesCount(_ feedIDs: Set<String>, _ database: FMDatabase) -> Int {
+		guard let filter = SQLiteIDList.clause(column: DatabaseKey.feedID, strings: feedIDs) else {
+			return 0
+		}
+		let whereClause = "\(filter.sql) and starred=1"
+		return fetchArticleCountsWithWhereClause(database, whereClause: whereClause, parameters: [filter.parameter as AnyObject])
+	}
+
+	func fetchLovedArticles(_ feedIDs: Set<String>, _ limit: Int?, _ database: FMDatabase) -> Set<Article> {
+		guard let filter = SQLiteIDList.clause(column: DatabaseKey.feedID, strings: feedIDs) else {
+			return Set<Article>()
+		}
+		var whereClause = "\(filter.sql) and loved=1"
+		if let limit = limit {
+			whereClause.append(" order by \(Self.logicalDatePublishedSQL) desc limit \(limit)")
+		}
+		return fetchArticlesWithWhereClause(database, whereClause: whereClause, parameters: [filter.parameter as AnyObject])
+	}
+
+	func fetchLovedArticlesCount(_ feedIDs: Set<String>, _ database: FMDatabase) -> Int {
+		guard let filter = SQLiteIDList.clause(column: DatabaseKey.feedID, strings: feedIDs) else {
+			return 0
+		}
+		let whereClause = "\(filter.sql) and loved=1"
+		return fetchArticleCountsWithWhereClause(database, whereClause: whereClause, parameters: [filter.parameter as AnyObject])
+	}
+
+	func fetchLastOpenedArticles(_ feedIDs: Set<String>, _ limit: Int?, _ database: FMDatabase) -> Set<Article> {
+		guard let filter = SQLiteIDList.clause(column: DatabaseKey.feedID, strings: feedIDs) else {
+			return Set<Article>()
+		}
+		var whereClause = "\(filter.sql) and lastOpenedAt is not null"
+		whereClause.append(" order by lastOpenedAt desc")
+		if let limit = limit {
+			whereClause.append(" limit \(limit)")
+		}
+		return fetchArticlesWithWhereClause(database, whereClause: whereClause, parameters: [filter.parameter as AnyObject])
+	}
+
+	static func statusesCount(_ database: FMDatabase) -> Int {
+		guard let resultSet = database.executeQuery("select count(*) from statuses;", withArgumentsIn: nil) else {
+			return 0
+		}
+		var count = 0
+		if resultSet.next() {
+			count = Int(resultSet.int(forColumnIndex: 0))
+		}
+		resultSet.close()
+		return count
+	}
+
+	func articleCounts(feedIDs: Set<String>, database: FMDatabase) -> ArticleCounts {
+		let totalCount: Int
+		let unreadCount: Int
+		let starredCount: Int
+
+		if let filter = SQLiteIDList.clause(column: DatabaseKey.feedID, strings: feedIDs) {
+			let parameters = [filter.parameter as AnyObject]
+			totalCount = fetchArticleCountsWithWhereClause(database, whereClause: filter.sql, parameters: parameters)
+			unreadCount = fetchArticleCountsWithWhereClause(database, whereClause: "\(filter.sql) and read=0", parameters: parameters)
+			starredCount = fetchArticleCountsWithWhereClause(database, whereClause: "\(filter.sql) and starred=1", parameters: parameters)
+		} else {
+			totalCount = 0
+			unreadCount = 0
+			starredCount = 0
+		}
+
+		return ArticleCounts(
+			totalCount: totalCount,
+			unreadCount: unreadCount,
+			starredCount: starredCount,
+			statusesCount: Self.statusesCount(database)
+		)
+	}
+
+	func fetchArticlesMatching(_ searchString: String, _ feedIDs: Set<String>, _ database: FMDatabase) -> Set<Article> {
+		Set(fetchArticlesMatchingOrdered(searchString, feedIDs: feedIDs, database))
+	}
+
+	func fetchArticlesMatchingWithArticleIDs(_ searchString: String, _ articleIDs: Set<String>, _ database: FMDatabase) -> Set<Article> {
+		Set(fetchArticlesMatchingWithArticleIDsOrdered(searchString, articleIDs: articleIDs, database))
+	}
+
+	func fetchArticlesMatchingOrdered(_ searchString: String, feedIDs: Set<String>, _ database: FMDatabase) -> [Article] {
+		guard let feedFilter = SQLiteIDList.clause(column: "articles.feedID", strings: feedIDs) else {
+			return []
+		}
+		return fetchArticlesMatchingOrdered(searchString, filterClause: feedFilter, database)
+	}
+
+	func fetchArticlesMatchingWithArticleIDsOrdered(_ searchString: String, articleIDs: Set<String>, _ database: FMDatabase) -> [Article] {
+		guard let articleFilter = SQLiteIDList.clause(column: "articles.articleID", strings: articleIDs) else {
+			return []
+		}
+		return fetchArticlesMatchingOrdered(searchString, filterClause: articleFilter, database)
+	}
+
+	func fetchLastUpdateDates(_ database: FMDatabase) -> [String: Date] {
+		guard let resultSet = database.executeQuery("SELECT feedID, MAX(\(Self.logicalDatePublishedSQL)) as latestDate FROM articles natural join statuses GROUP BY feedID;", withArgumentsIn: []) else {
+			return [:]
+		}
+		defer {
+			resultSet.close()
+		}
+
+		var result = [String: Date]()
+		while resultSet.next() {
+			guard let feedID = resultSet.string(forColumn: "feedID") else {
+				continue
+			}
+			if !resultSet.columnIsNull("latestDate") {
+				result[feedID] = resultSet.date(forColumn: "latestDate")
+			}
+		}
+		return result
+	}
+
+	// MARK: - Saving Parsed Items
+
+	func callUpdateArticlesCompletionBlock(_ newArticles: Set<Article>?, _ updatedArticles: Set<Article>?, _ deletedArticles: Set<Article>?, _ completion: @escaping UpdateArticlesCompletionBlock) {
+		let articleChanges = ArticleChanges(new: newArticles, updated: updatedArticles, deleted: deletedArticles)
+		DispatchQueue.main.async {
+			completion(articleChanges)
+		}
+	}
+
+	// MARK: - Saving New Articles
+
+	func findNewArticles(_ incomingArticles: Set<Article>, _ fetchedArticlesDictionary: [String: Article]) -> Set<Article>? {
+		let newArticles = Set(incomingArticles.filter { fetchedArticlesDictionary[$0.articleID] == nil })
+		return newArticles.isEmpty ? nil : newArticles
+	}
+
+	func findAndSaveNewArticles(_ incomingArticles: Set<Article>, _ fetchedArticlesDictionary: [String: Article], _ database: FMDatabase) -> Set<Article>? { // 5
+		guard let newArticles = findNewArticles(incomingArticles, fetchedArticlesDictionary) else {
+			return nil
+		}
+		self.saveNewArticles(newArticles, database)
+		return newArticles
+	}
+
+	func saveNewArticles(_ articles: Set<Article>, _ database: FMDatabase) {
+		// Diagnostic: insertRows(_:insertType:in:) discards FMDB's per-row
+		// success/failure result, so a silently-failing INSERT (constraint
+		// violation, type mismatch, etc.) would previously vanish without a
+		// trace -- the row would never land in `articles`, but nothing here
+		// would say so. Insert row-by-row instead so each failure is logged
+		// with FMDB's own error message, and log SQLite's actual changes()
+		// count so it can be compared against `articles.count` to see
+		// whether every row that should have landed on disk actually did.
+		var failedArticleIDs = [String]()
+		var savedArticleIDs = Set<String>()
+		var totalChanges = 0
+		for article in articles {
+			let dictionary = article.databaseDictionary()
+			let didSucceed = database.rs_insertRow(with: dictionary, insertType: .orReplace, tableName: self.name)
+			if didSucceed {
+				totalChanges += Int(database.changes())
+				ArticleTagIndexer.syncTags(for: article, in: database)
+				savedArticleIDs.insert(article.articleID)
+			} else {
+				failedArticleIDs.append(article.articleID)
+				Self.logger.warning("ArticlesTable: saveNewArticles insert failed for articleID \(article.articleID, privacy: .public) -- \(database.lastErrorMessage(), privacy: .public)")
+			}
+		}
+		TagIgnoreEvaluator.evaluateHiddenArticles(forArticleIDs: savedArticleIDs, in: database)
+		Self.logger.info("ArticlesTable: saveNewArticles attempted=\(articles.count, privacy: .public) totalChanges=\(totalChanges, privacy: .public) failed=\(failedArticleIDs.count, privacy: .public)")
+	}
+
+	// MARK: - Updating Existing Articles
+
+	func findUpdatedArticles(_ incomingArticles: Set<Article>, _ fetchedArticlesDictionary: [String: Article]) -> Set<Article>? {
+		let updatedArticles = incomingArticles.filter { (incomingArticle) -> Bool in // 6
+			if let existingArticle = fetchedArticlesDictionary[incomingArticle.articleID] {
+				if existingArticle != incomingArticle {
+					return true
+				}
+			}
+			return false
+		}
+
+		return updatedArticles.isEmpty ? nil : updatedArticles
+	}
+
+	func findAndSaveUpdatedArticles(_ incomingArticles: Set<Article>, _ fetchedArticlesDictionary: [String: Article], _ database: FMDatabase) -> Set<Article>? { // 6
+		guard let updatedArticles = findUpdatedArticles(incomingArticles, fetchedArticlesDictionary) else {
+			return nil
+		}
+		saveUpdatedArticles(Set(updatedArticles), fetchedArticlesDictionary, database)
+		return updatedArticles
+	}
+
+	func saveUpdatedArticles(_ updatedArticles: Set<Article>, _ fetchedArticles: [String: Article], _ database: FMDatabase) {
+		for updatedArticle in updatedArticles {
+			saveUpdatedArticle(updatedArticle, fetchedArticles, database)
+		}
+	}
+
+	func saveUpdatedArticle(_ updatedArticle: Article, _ fetchedArticles: [String: Article], _ database: FMDatabase) {
+		// Only update exactly what has changed in the Article (if anything).
+		// Untested theory: this gets us better performance and less database fragmentation.
+
+		guard let fetchedArticle = fetchedArticles[updatedArticle.articleID] else {
+			assertionFailure("Expected to find matching fetched article.")
+			saveNewArticles(Set([updatedArticle]), database)
+			return
+		}
+		guard let changesDictionary = updatedArticle.changesFrom(fetchedArticle), changesDictionary.count > 0 else {
+			// Not unexpected. There may be no changes.
+			return
+		}
+
+		updateRowsWithDictionary(changesDictionary, whereKey: DatabaseKey.articleID, matches: updatedArticle.articleID, database: database)
+		if database.hadError() {
+			Self.logger.error("ArticlesTable: saveUpdatedArticle failed for articleID \(updatedArticle.articleID, privacy: .public) -- \(database.lastErrorMessage(), privacy: .public)")
+		} else {
+			let tagKeys: Set<String> = [
+				DatabaseKey.fandoms, DatabaseKey.relationships, DatabaseKey.characters,
+				DatabaseKey.additionalTags, DatabaseKey.ratings, DatabaseKey.warnings,
+				DatabaseKey.categories, DatabaseKey.authors
+			]
+			if !Set(changesDictionary.keys).isDisjoint(with: tagKeys) {
+				ArticleTagIndexer.syncTags(for: updatedArticle, in: database)
+				TagIgnoreEvaluator.evaluateHiddenArticles(forArticleIDs: Set([updatedArticle.articleID]), in: database)
+			}
+		}
+
+		// The cached Article for this articleID holds immutable (`let`) values —
+		// wordCount, isComplete, chapterCurrent/Total, etc. — taken from whenever
+		// it was first fetched. Since we just wrote new values to the database,
+		// drop the stale cache entry so the next fetch re-reads the row instead
+		// of handing back the old object.
+		removeArticleIDsFromCache(Set([updatedArticle.articleID]))
+	}
+
+	func addArticlesToCache(_ articles: Set<Article>?) {
+		guard let articles else {
+			return
+		}
+		articlesCache.withLock { articlesCache in
+			for article in articles {
+				articlesCache[article.articleID] = article
+			}
+		}
+	}
+
+	func removeArticles(_ articleIDs: Set<String>, _ database: FMDatabase) {
+		guard let filter = SQLiteIDList.clause(column: DatabaseKey.articleID, strings: articleIDs) else {
+			return
+		}
+		database.executeUpdate("delete from articles where \(filter.sql);", withArgumentsIn: [filter.parameter])
+		removeArticleIDsFromCache(articleIDs)
+	}
+}
+
+extension Set where Element == ParsedItem {
+	func articleIDs(feedID: String) -> Set<String> {
+		return Set<String>(map { $0.articleID(feedID: feedID) })
+	}
+}

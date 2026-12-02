@@ -17,6 +17,10 @@ let package = Package(
 			swiftSettings: [
 				.enableUpcomingFeature("NonisolatedNonsendingByDefault"),
 				.enableUpcomingFeature("InferIsolatedConformances")
-			])
+			]),
+		.testTarget(
+			name: "RSTreeTests",
+			dependencies: ["RSTree"]
+		)
 	]
 )

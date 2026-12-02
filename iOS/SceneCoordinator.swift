@@ -61,13 +61,13 @@ struct SidebarItemNode: Hashable, Sendable {
 
 	lazy var webViewProvider = WebViewProvider(coordinator: self)
 
-	private var activityManager = ActivityManager()
+	var activityManager = ActivityManager()
 
-	private var rootSplitViewController: RootSplitViewController!
+	var rootSplitViewController: RootSplitViewController!
 
-	private var mainFeedCollectionViewController: MainFeedCollectionViewController!
-	private var mainTimelineViewController: MainTimelineModernViewController?
-	private var articleViewController: ArticleViewController?
+	var mainFeedCollectionViewController: MainFeedCollectionViewController!
+	var mainTimelineViewController: MainTimelineModernViewController?
+	var articleViewController: ArticleViewController?
 
 	/// Read-only access to the currently pushed ArticleViewController, for
 	/// callers outside the article column that need to hand off to its own
@@ -81,35 +81,35 @@ struct SidebarItemNode: Hashable, Sendable {
 	// navigationController is the one that actually owns the shared pushed
 	// stack (Feed -> Timeline -> Article) and its pop gesture, so back-swipe
 	// gating has to be applied there too, not just on articleViewController's.
-	private let timelinePoppableDelegate = PoppableGestureRecognizerDelegate()
+	let timelinePoppableDelegate = PoppableGestureRecognizerDelegate()
 
-	private let fetchAndMergeArticlesQueue = CoalescingQueue(name: "Fetch and Merge Articles", interval: 0.5)
-	private let rebuildBackingStoresQueue = CoalescingQueue(name: "Rebuild The Backing Stores", interval: 0.5)
-	private var fetchSerialNumber = 0
-	private let fetchRequestQueue = FetchRequestQueue()
-	private nonisolated(unsafe) var userDefaultsObserver: NSObjectProtocol?
-	private var subtitleRefreshWorkItem: DispatchWorkItem?
-	private lazy var relativeDateTimeFormatter: RelativeDateTimeFormatter = {
+	let fetchAndMergeArticlesQueue = CoalescingQueue(name: "Fetch and Merge Articles", interval: 0.5)
+	let rebuildBackingStoresQueue = CoalescingQueue(name: "Rebuild The Backing Stores", interval: 0.5)
+	var fetchSerialNumber = 0
+	let fetchRequestQueue = FetchRequestQueue()
+	nonisolated(unsafe) var userDefaultsObserver: NSObjectProtocol?
+	var subtitleRefreshWorkItem: DispatchWorkItem?
+	lazy var relativeDateTimeFormatter: RelativeDateTimeFormatter = {
 		let f = RelativeDateTimeFormatter(); f.dateTimeStyle = .named; return f
 	}()
 
-	private static let logger = Logger(subsystem: Bundle.main.bundleIdentifier!, category: "SceneCoordinator")
+	static let logger = Logger(subsystem: Bundle.main.bundleIdentifier!, category: "SceneCoordinator")
 
 	// Which Containers are expanded
-	private var expandedContainers = Set<ContainerIdentifier>()
+	var expandedContainers = Set<ContainerIdentifier>()
 
 	// Which Containers used to be expanded. Reset by rebuilding the sidebar.
-	private var lastExpandedContainers = Set<ContainerIdentifier>()
+	var lastExpandedContainers = Set<ContainerIdentifier>()
 
-	private let hidingReadArticlesState = HidingReadArticlesState()
+	let hidingReadArticlesState = HidingReadArticlesState()
 
 	private(set) var preSearchTimelineFeed: SidebarItem?
-	private var lastSearchString = ""
-	private var lastSearchScope: SearchScope?
-	private var isSearching: Bool = false
-	private var savedSearchArticles: ArticleArray?
-	private var savedSearchArticleIDs: Set<String>?
-	private var isRestoringState = false
+	var lastSearchString = ""
+	var lastSearchScope: SearchScope?
+	var isSearching: Bool = false
+	var savedSearchArticles: ArticleArray?
+	var savedSearchArticleIDs: Set<String>?
+	var isRestoringState = false
 
 	var isTimelineViewControllerPending = false
 	var isArticleViewControllerPending = false
@@ -130,7 +130,7 @@ struct SidebarItemNode: Hashable, Sendable {
 	var isArticleGesturesLocked = false
 
 	/// `Bool` to track whether a refresh is scheduled.
-	private var isNavigationBarSubtitleRefreshScheduled: Bool = false
+	var isNavigationBarSubtitleRefreshScheduled: Bool = false
 
 	private(set) var sortDirection = AppDefaults.shared.timelineSortDirection {
 		didSet {
@@ -159,8 +159,8 @@ struct SidebarItemNode: Hashable, Sendable {
 	var prefersStatusBarHidden = false
 	var prefersHomeIndicatorAutoHidden = false
 
-	private let treeControllerDelegate = SidebarTreeControllerDelegate()
-	private let treeController: TreeController
+	let treeControllerDelegate = SidebarTreeControllerDelegate()
+	let treeController: TreeController
 
 	var stateRestorationActivity: NSUserActivity {
 		activityManager.stateRestorationActivity
@@ -192,7 +192,7 @@ struct SidebarItemNode: Hashable, Sendable {
 	}
 
 	// At some point we should refactor the current Feed IndexPath out and only use the timeline feed
-	private(set) var currentFeedIndexPath: IndexPath?
+	var currentFeedIndexPath: IndexPath?
 
 	var timelineIconImage: IconImage? {
 		guard let timelineFeed = timelineFeed else {
@@ -201,8 +201,8 @@ struct SidebarItemNode: Hashable, Sendable {
 		return IconImageCache.shared.imageForFeed(timelineFeed)
 	}
 
-	private var exceptionArticleFetcher: ArticleFetcher?
-	private(set) var timelineFeed: SidebarItem? {
+	var exceptionArticleFetcher: ArticleFetcher?
+	var timelineFeed: SidebarItem? {
 		didSet {
 			mainTimelineViewController?.updateNavigationBarTitle(timelineFeed?.nameForDisplay ?? "")
 			updateNavigationBarSubtitles(nil)
@@ -211,8 +211,8 @@ struct SidebarItemNode: Hashable, Sendable {
 
 	var timelineMiddleIndexPath: IndexPath?
 
-	private(set) var showFeedNames = ShowFeedName.none
-	private(set) var showIcons = false
+	var showFeedNames = ShowFeedName.none
+	var showIcons = false
 
 	var prevFeedIndexPath: IndexPath? {
 		guard let indexPath = currentFeedIndexPath else {
@@ -323,23 +323,23 @@ struct SidebarItemNode: Hashable, Sendable {
 		}
 	}
 
-	private(set) var articles = ArticleArray() {
+	var articles = ArticleArray() {
 		didSet {
 			timelineMiddleIndexPath = nil
 			articleDictionaryNeedsUpdate = true
 		}
 	}
 
-	private var articleDictionaryNeedsUpdate = true
-	private var _idToArticleDictionary = [String: Article]()
-	private var idToArticleDictionary: [String: Article] {
+	var articleDictionaryNeedsUpdate = true
+	var _idToArticleDictionary = [String: Article]()
+	var idToArticleDictionary: [String: Article] {
 		if articleDictionaryNeedsUpdate {
 			rebuildArticleDictionaries()
 		}
 		return _idToArticleDictionary
 	}
 
-	private var currentArticleRow: Int? {
+	var currentArticleRow: Int? {
 		guard let article = currentArticle else {
 			return nil
 		}
@@ -440,7 +440,7 @@ struct SidebarItemNode: Hashable, Sendable {
 		restoreWindowState(StateRestorationInfo())
 	}
 
-	private func restoreWindowState(_ stateInfo: StateRestorationInfo) {
+	func restoreWindowState(_ stateInfo: StateRestorationInfo) {
 		Self.logger.debug("SceneCoordinator: restoreWindowState")
 
 		isRestoringState = true
@@ -469,7 +469,7 @@ struct SidebarItemNode: Hashable, Sendable {
 		restoreSelectedSidebarItemAndArticle(stateInfo)
 	}
 
-	private func restoreSelectedSidebarItemAndArticle(_ stateInfo: StateRestorationInfo) {
+	func restoreSelectedSidebarItemAndArticle(_ stateInfo: StateRestorationInfo) {
 		guard let selectedSidebarItem = stateInfo.selectedSidebarItem else {
 			isRestoringState = false
 			return
@@ -605,7 +605,7 @@ struct SidebarItemNode: Hashable, Sendable {
 	/// them once the columns are guaranteed to have a live navigationController;
 	/// it's idempotent, so calling it repeatedly from resetFocus() (itself called
 	/// from RootSplitViewController.viewDidAppear) is safe and cheap.
-	private func installNavigationDelegates() {
+	func installNavigationDelegates() {
 		if mainFeedCollectionViewController?.navigationController?.delegate !== self {
 			mainFeedCollectionViewController?.navigationController?.delegate = self
 		}
@@ -1164,7 +1164,7 @@ struct SidebarItemNode: Hashable, Sendable {
 		saveExpandedContainers()
 	}
 
-	private func setFoldersExpanded(in nodes: [Node], expanded: Bool, depth: Int = 0) {
+	func setFoldersExpanded(in nodes: [Node], expanded: Bool, depth: Int = 0) {
 		guard depth < 3 else { return }
 		for node in nodes where node.representedObject is Folder {
 			if expanded {
@@ -1965,929 +1965,5 @@ struct SidebarItemNode: Hashable, Sendable {
 	func showHiddenWorksTimeline() {
 		rootSplitViewController.show(.supplementary)
 		setTimelineFeed(SmartFeed(delegate: HiddenArticlesFeedDelegate()), animated: true)
-	}
-}
-
-// MARK: UISplitViewControllerDelegate
-
-extension SceneCoordinator: UISplitViewControllerDelegate {
-
-	func splitViewController(_ svc: UISplitViewController, topColumnForCollapsingToProposedTopColumn proposedTopColumn: UISplitViewController.Column) -> UISplitViewController.Column {
-		switch proposedTopColumn {
-		case .supplementary:
-			if currentFeedIndexPath != nil {
-				return .supplementary
-			} else {
-				return .primary
-			}
-		case .secondary:
-			if currentArticle != nil {
-				return .secondary
-			} else {
-				if currentFeedIndexPath != nil {
-					return .supplementary
-				} else {
-					return .primary
-				}
-			}
-		default:
-			return .primary
-		}
-	}
-
-	func splitViewController(_ svc: UISplitViewController, willChangeTo displayMode: UISplitViewController.DisplayMode) {
-		AppDefaults.shared.splitViewPreferredDisplayMode = displayMode.rawValue
-	}
-
-}
-
-// MARK: UINavigationControllerDelegate
-
-extension SceneCoordinator: UINavigationControllerDelegate {
-
-	func navigationController(_ navigationController: UINavigationController, didShow viewController: UIViewController, animated: Bool) {
-		guard UIApplication.shared.applicationState != .background else {
-			return
-		}
-
-		guard rootSplitViewController.isCollapsed else {
-			return
-		}
-
-		// If we are showing the Feeds and only the feeds start clearing stuff
-		if viewController === mainFeedCollectionViewController && !isTimelineViewControllerPending {
-			activityManager.invalidateCurrentActivities()
-			selectFeed(nil, animations: [.scroll, .select, .navigation])
-			return
-		}
-
-		// If we are using a phone and navigate away from the detail, clear up the article resources (including activity).
-		// Don't clear it if we have pushed an ArticleViewController, but don't yet see it on the navigation stack.
-		// This happens when we are going to the next unread and we need to grab another timeline to continue.  The
-		// ArticleViewController will be pushed, but we will briefly show the Timeline.  Don't clear things out when that happens.
-		// Also skip during state restoration so we don't clear the restored article.
-		if viewController === mainTimelineViewController && rootSplitViewController.isCollapsed && !isArticleViewControllerPending && !isRestoringState {
-			currentArticle = nil
-			mainTimelineViewController?.updateArticleSelection(animations: [.scroll, .select, .navigation])
-			activityManager.invalidateReading()
-
-			// Restore any bars hidden by the article controller
-			showStatusBar()
-			navigationController.setNavigationBarHidden(false, animated: true)
-			navigationController.setToolbarHidden(false, animated: true)
-			return
-		}
-	}
-
-}
-
-// MARK: Private
-
-private extension SceneCoordinator {
-
-	func markArticlesWithUndo(_ articles: [Article], statusKey: ArticleStatus.Key, flag: Bool, completion: (() -> Void)? = nil) {
-		guard let undoManager else {
-			Self.logger.error("markArticlesWithUndo: undoManager is nil (rootSplitViewController not in responder chain?); dropping \(articles.count) status write(s) for statusKey \(statusKey.rawValue, privacy: .public)")
-			completion?()
-			return
-		}
-		guard let markReadCommand = MarkStatusCommand(initialArticles: articles, statusKey: statusKey, flag: flag, undoManager: undoManager, completion: completion) else {
-			Self.logger.debug("markArticlesWithUndo: no-op, \(articles.count) article(s) already at statusKey \(statusKey.rawValue, privacy: .public) == \(flag)")
-			completion?()
-			return
-		}
-		runCommand(markReadCommand)
-	}
-
-	func updateUnreadCount() {
-		var count = 0
-		for article in articles {
-			if !article.status.read {
-				count += 1
-			}
-		}
-		timelineUnreadCount = count
-	}
-
-	func rebuildArticleDictionaries() {
-		var idDictionary = [String: Article]()
-
-		for article in articles {
-			idDictionary[article.articleID] = article
-		}
-
-		_idToArticleDictionary = idDictionary
-		articleDictionaryNeedsUpdate = false
-	}
-
-	func ensureFeedIsAvailableToSelect(_ sidebarItem: SidebarItem, completion: @escaping () -> Void) {
-		Self.logger.debug("SceneCoordinator: ensureFeedIsAvailableToSelect")
-
-		addToFilterExceptionsIfNecessary(sidebarItem)
-		addVisibleSidebarItemsToFilterExceptions()
-
-		rebuildBackingStores(completion: {
-			self.treeControllerDelegate.resetFilterExceptions()
-			completion()
-		})
-	}
-
-	func addToFilterExceptionsIfNecessary(_ sidebarItem: SidebarItem?) {
-		if isReadFeedsFiltered, let sidebarItemID = sidebarItem?.sidebarItemID {
-			if sidebarItem is SmartFeed {
-				treeControllerDelegate.addFilterException(sidebarItemID)
-			} else if let folderFeed = sidebarItem as? Folder {
-				if folderFeed.account?.existingFolder(withID: folderFeed.folderID) != nil {
-					treeControllerDelegate.addFilterException(sidebarItemID)
-				}
-			} else if let feed = sidebarItem as? Feed {
-				if feed.account?.existingFeed(withFeedID: feed.feedID) != nil {
-					treeControllerDelegate.addFilterException(sidebarItemID)
-					addParentFolderToFilterExceptions(feed)
-				}
-			}
-		}
-	}
-
-	func addParentFolderToFilterExceptions(_ sidebarItem: SidebarItem) {
-		guard let node = treeController.rootNode.descendantNodeRepresentingObject(sidebarItem as AnyObject),
-			  let folder = node.parent?.representedObject as? Folder,
-			  let folderSidebarItemID = folder.sidebarItemID else {
-			return
-		}
-
-		treeControllerDelegate.addFilterException(folderSidebarItemID)
-	}
-
-	func addVisibleSidebarItemsToFilterExceptions() {
-		let snapshot = mainFeedCollectionViewController.currentSidebarSnapshot
-		for sidebarItemNode in snapshot.itemIdentifiers {
-			if let feed = sidebarItemNode.node.representedObject as? SidebarItem, let sidebarItemID = feed.sidebarItemID {
-				treeControllerDelegate.addFilterException(sidebarItemID)
-			}
-		}
-	}
-
-	func queueRebuildBackingStores() {
-		rebuildBackingStoresQueue.add(self, #selector(rebuildBackingStoresWithDefaults))
-	}
-
-	@objc func rebuildBackingStoresWithDefaults() {
-		Self.logger.debug("SceneCoordinator: rebuildBackingStoresWithDefaults")
-
-		rebuildBackingStores()
-	}
-
-	static var rebuildCount = 0
-
-	func rebuildBackingStores(initialLoad: Bool = false, updateExpandedNodes: (() -> Void)? = nil, completion: (() -> Void)? = nil) {
-#if DEBUG
-		if initialLoad {
-			Self.logger.debug("SceneCoordinator: rebuildBackingStores: #\(Self.rebuildCount) initialLoad == true")
-		} else {
-			Self.logger.debug("SceneCoordinator: rebuildBackingStores: #\(Self.rebuildCount)")
-		}
-		Self.rebuildCount += 1
-#endif
-
-		addToFilterExceptionsIfNecessary(timelineFeed)
-		treeController.rebuild()
-		treeControllerDelegate.resetFilterExceptions()
-
-		updateExpandedNodes?()
-
-		lastExpandedContainers = expandedContainers
-
-		let snapshot = createSidebarSnapshot()
-		mainFeedCollectionViewController.applySnapshot(snapshot, animatingDifferences: !initialLoad) { [weak self] in
-			guard let self else {
-				return
-			}
-			// The data source reflects the new snapshot only after the apply
-			// completes -- recomputing earlier would read the old layout.
-			if self.currentFeedIndexPath != nil {
-				self.currentFeedIndexPath = self.indexPathFor(self.timelineFeed as AnyObject)
-			}
-			completion?()
-		}
-	}
-
-	private func createSidebarSnapshot() -> NSDiffableDataSourceSnapshot<String, SidebarItemNode> {
-		var snapshot = NSDiffableDataSourceSnapshot<String, SidebarItemNode>()
-
-		for i in 0..<treeController.rootNode.numberOfChildNodes {
-			let sectionNode = treeController.rootNode.childAtIndex(i)!
-			let sectionID: String
-			if let account = sectionNode.representedObject as? Account {
-				sectionID = account.accountID
-			} else if sectionNode.representedObject is SavedSearchesController {
-				sectionID = SavedSearchesController.sectionID
-			} else {
-				sectionID = ""
-			}
-
-			snapshot.appendSections([sectionID])
-
-			if isExpanded(sectionNode) {
-				var siNodes = [SidebarItemNode]()
-				appendSidebarNodes(from: sectionNode.childNodes, to: &siNodes, depth: 0)
-				snapshot.appendItems(siNodes, toSection: sectionID)
-			}
-		}
-
-		return snapshot
-	}
-
-	private func appendSidebarNodes(from nodes: [Node], to siNodes: inout [SidebarItemNode], depth: Int) {
-		guard depth <= 3 else { return }
-		for node in nodes {
-			siNodes.append(SidebarItemNode(node))
-			if isExpanded(node) { appendSidebarNodes(from: node.childNodes, to: &siNodes, depth: depth + 1) }
-		}
-	}
-
-	func reconfigureSidebarItem(_ sidebarItem: SidebarItem) {
-		let snapshot = mainFeedCollectionViewController.currentSidebarSnapshot
-
-		// Find all nodes that represent this sidebar item
-		var nodesToReconfigure: [SidebarItemNode] = []
-		for sidebarItemNode in snapshot.itemIdentifiers {
-			if let nodeSidebarItem = sidebarItemNode.node.representedObject as? SidebarItem,
-			   nodeSidebarItem.sidebarItemID == sidebarItem.sidebarItemID {
-				nodesToReconfigure.append(sidebarItemNode)
-			}
-		}
-
-		guard !nodesToReconfigure.isEmpty else {
-			return
-		}
-
-		mainFeedCollectionViewController.reconfigureItems(nodesToReconfigure)
-	}
-
-	func sidebarContains(_ sidebarItem: SidebarItem) -> Bool {
-		let snapshot = mainFeedCollectionViewController.currentSidebarSnapshot
-		for sidebarItemNode in snapshot.itemIdentifiers {
-			if let nodeSidebarItem = sidebarItemNode.node.representedObject as? SidebarItem, nodeSidebarItem.sidebarItemID == sidebarItem.sidebarItemID {
-				return true
-			}
-		}
-		return false
-	}
-
-	func clearTimelineIfNoLongerAvailable() {
-		if let feed = timelineFeed, !sidebarContains(feed) {
-			selectFeed(nil, deselectArticle: true)
-		}
-	}
-
-	func indexPathFor(_ object: AnyObject) -> IndexPath? {
-		guard let node = treeController.rootNode.descendantNodeRepresentingObject(object) else {
-			return nil
-		}
-		return indexPathFor(node)
-	}
-
-	func setTimelineFeed(_ sidebarItem: SidebarItem?, animated: Bool, completion: (() -> Void)? = nil) {
-		timelineFeed = sidebarItem
-
-		fetchAndReplaceArticlesAsync(animated: animated) {
-			self.mainTimelineViewController?.reinitializeArticles(resetScroll: true)
-			completion?()
-		}
-	}
-
-	func updateShowNamesAndIcons() {
-
-		if timelineFeed is Feed {
-			showFeedNames = {
-				for article in articles {
-					if !article.byline().isEmpty {
-						return .byline
-					}
-				}
-				return .none
-			}()
-		} else {
-			showFeedNames = .feed
-		}
-
-		// Icons are never shown in article lists, regardless of feed name display mode.
-		self.showIcons = false
-	}
-
-	func markExpanded(_ containerID: ContainerIdentifier) {
-		expandedContainers.insert(containerID)
-	}
-
-	func markExpanded(_ containerIdentifiable: ContainerIdentifiable) {
-		if let containerID = containerIdentifiable.containerID {
-			markExpanded(containerID)
-		}
-	}
-
-	func markExpanded(_ node: Node) {
-		if let containerIdentifiable = node.representedObject as? ContainerIdentifiable {
-			markExpanded(containerIdentifiable)
-		}
-	}
-
-	func unmarkExpanded(_ containerID: ContainerIdentifier) {
-		expandedContainers.remove(containerID)
-	}
-
-	func unmarkExpanded(_ containerIdentifiable: ContainerIdentifiable) {
-		if let containerID = containerIdentifiable.containerID {
-			unmarkExpanded(containerID)
-		}
-	}
-
-	func unmarkExpanded(_ node: Node) {
-		if let containerIdentifiable = node.representedObject as? ContainerIdentifiable {
-			unmarkExpanded(containerIdentifiable)
-		}
-	}
-
-	// MARK: Select Prev Unread
-
-	@discardableResult
-	func selectPrevUnreadArticleInTimeline() -> Bool {
-		let startingRow: Int = {
-			if let articleRow = currentArticleRow {
-				return articleRow
-			} else {
-				return articles.count - 1
-			}
-		}()
-
-		return selectPrevArticleInTimeline(startingRow: startingRow)
-	}
-
-	func selectPrevArticleInTimeline(startingRow: Int) -> Bool {
-
-		guard startingRow >= 0 else {
-			return false
-		}
-
-		for i in (0...startingRow).reversed() {
-			let article = articles[i]
-			if !article.status.read {
-				selectArticle(article)
-				return true
-			}
-		}
-
-		return false
-
-	}
-
-	func selectPrevUnreadFeedFetcher() {
-
-		let indexPath: IndexPath = {
-			if currentFeedIndexPath == nil {
-				return IndexPath(row: 0, section: 0)
-			} else {
-				return currentFeedIndexPath!
-			}
-		}()
-
-		// Increment or wrap around the IndexPath
-		let snapshot = mainFeedCollectionViewController.currentSidebarSnapshot
-		let numberOfSections = snapshot.numberOfSections
-		let nextIndexPath: IndexPath = {
-			if indexPath.row - 1 < 0 {
-				if indexPath.section - 1 < 0 {
-					let lastSection = numberOfSections - 1
-					let count = snapshot.numberOfItems(inSection: snapshot.sectionIdentifiers[lastSection])
-					return IndexPath(row: count - 1, section: lastSection)
-				} else {
-					let count = snapshot.numberOfItems(inSection: snapshot.sectionIdentifiers[indexPath.section - 1])
-					return IndexPath(row: count - 1, section: indexPath.section - 1)
-				}
-			} else {
-				return IndexPath(row: indexPath.row - 1, section: indexPath.section)
-			}
-		}()
-
-		if selectPrevUnreadFeedFetcher(startingWith: nextIndexPath) {
-			return
-		}
-		let lastSection = numberOfSections - 1
-		let count = snapshot.numberOfItems(inSection: snapshot.sectionIdentifiers[lastSection])
-		let maxIndexPath = IndexPath(row: count - 1, section: lastSection)
-		selectPrevUnreadFeedFetcher(startingWith: maxIndexPath)
-
-	}
-
-	@discardableResult
-	func selectPrevUnreadFeedFetcher(startingWith indexPath: IndexPath) -> Bool {
-		let snapshot = mainFeedCollectionViewController.currentSidebarSnapshot
-		let numberOfSections = snapshot.numberOfSections
-		guard numberOfSections > 0, indexPath.section >= 0 else { return false }
-		let startSection = min(indexPath.section, numberOfSections - 1)
-		for i in (0...startSection).reversed() {
-			let count = snapshot.numberOfItems(inSection: snapshot.sectionIdentifiers[i])
-			guard count > 0 else { continue }
-			let startingRow = (indexPath.section == i) ? min(indexPath.row, count - 1) : (count - 1)
-			guard startingRow >= 0 else { continue }
-			for j in (0...startingRow).reversed() {
-				let prevIndexPath = IndexPath(row: j, section: i)
-				guard let node = nodeFor(prevIndexPath), let unreadCountProvider = node.representedObject as? UnreadCountProvider else {
-					assertionFailure()
-					return true
-				}
-
-				if isExpanded(node) {
-					continue
-				}
-
-				if unreadCountProvider.unreadCount > 0 {
-					selectSidebarItem(indexPath: prevIndexPath, animations: [.scroll, .navigation])
-					return true
-				}
-
-			}
-
-		}
-
-		return false
-
-	}
-
-	// MARK: Select Next Unread
-
-	@discardableResult
-	func selectFirstUnreadArticleInTimeline() -> Bool {
-		return selectNextArticleInTimeline(startingRow: 0, animated: true)
-	}
-
-	@discardableResult
-	func selectNextUnreadArticleInTimeline() -> Bool {
-		let startingRow: Int = {
-			if let articleRow = currentArticleRow {
-				return articleRow + 1
-			} else {
-				return 0
-			}
-		}()
-
-		return selectNextArticleInTimeline(startingRow: startingRow, animated: false)
-	}
-
-	func selectNextArticleInTimeline(startingRow: Int, animated: Bool) -> Bool {
-
-		guard startingRow < articles.count else {
-			return false
-		}
-
-		for i in startingRow..<articles.count {
-			let article = articles[i]
-			if !article.status.read {
-				selectArticle(article, animations: [.scroll, .navigation])
-				return true
-			}
-		}
-
-		return false
-
-	}
-
-	func selectNextUnreadFeed(completion: @escaping () -> Void) {
-
-		let indexPath: IndexPath = {
-			if currentFeedIndexPath == nil {
-				return IndexPath(row: -1, section: 0)
-			} else {
-				return currentFeedIndexPath!
-			}
-		}()
-
-		// Increment or wrap around the IndexPath
-		let snapshot = mainFeedCollectionViewController.currentSidebarSnapshot
-		let numberOfSections = snapshot.numberOfSections
-		let nextIndexPath: IndexPath = {
-			let count = snapshot.numberOfItems(inSection: snapshot.sectionIdentifiers[indexPath.section])
-			if indexPath.row + 1 >= count {
-				if indexPath.section + 1 >= numberOfSections {
-					return IndexPath(row: 0, section: 0)
-				} else {
-					return IndexPath(row: 0, section: indexPath.section + 1)
-				}
-			} else {
-				return IndexPath(row: indexPath.row + 1, section: indexPath.section)
-			}
-		}()
-
-		selectNextUnreadFeed(startingWith: nextIndexPath) { found in
-			if !found {
-				self.selectNextUnreadFeed(startingWith: IndexPath(row: 0, section: 0)) { _ in
-					completion()
-				}
-			} else {
-				completion()
-			}
-		}
-
-	}
-
-	func selectNextUnreadFeed(startingWith indexPath: IndexPath, completion: @escaping (Bool) -> Void) {
-		let snapshot = mainFeedCollectionViewController.currentSidebarSnapshot
-		let numberOfSections = snapshot.numberOfSections
-		guard numberOfSections > 0, indexPath.section >= 0, indexPath.section < numberOfSections else {
-			completion(false); return
-		}
-		for i in indexPath.section..<numberOfSections {
-			let startingRow = (indexPath.section == i) ? max(0, indexPath.row) : 0
-			let count = snapshot.numberOfItems(inSection: snapshot.sectionIdentifiers[i])
-			guard count > 0, startingRow < count else { continue }
-			for j in startingRow..<count {
-				let nextIndexPath = IndexPath(row: j, section: i)
-				guard let node = nodeFor(nextIndexPath), let unreadCountProvider = node.representedObject as? UnreadCountProvider else {
-					assertionFailure(); completion(false); return
-				}
-
-				if isExpanded(node) {
-					continue
-				}
-
-				if unreadCountProvider.unreadCount > 0 {
-					selectSidebarItem(indexPath: nextIndexPath, animations: [.scroll, .navigation], deselectArticle: false) {
-						self.currentArticle = nil
-						completion(true)
-					}
-					return
-				}
-
-			}
-
-		}
-
-		completion(false)
-
-	}
-
-	// MARK: Fetching Articles
-
-	func emptyTheTimeline() {
-		if !articles.isEmpty {
-			replaceArticles(with: Set<Article>(), animated: false)
-		}
-	}
-
-	func sortParametersDidChange() {
-		replaceArticles(with: Set(articles), animated: true)
-	}
-
-	func replaceArticles(with unsortedArticles: Set<Article>, animated: Bool) {
-		let sortedArticles: ArticleArray
-		if timelineFeed?.forcesLastOpenedSort == true {
-			// Fixed order, ignoring AppDefaults.shared.timelineSortField/
-			// timelineSortDirection entirely -- this feed's entire reason to
-			// exist is "most recently opened first," regardless of whatever
-			// the user has the Timeline Layout sort set to elsewhere.
-			sortedArticles = Array(unsortedArticles).sorted {
-				($0.status.lastOpenedAt ?? .distantPast) > ($1.status.lastOpenedAt ?? .distantPast)
-			}
-		} else if let smartFeed = timelineFeed as? SmartFeed, smartFeed.forcesSearchRelevanceSort, !smartFeed.orderedSearchBookKeys.isEmpty {
-			var rankByBookKey = [String: Int](minimumCapacity: smartFeed.orderedSearchBookKeys.count)
-			for (index, bookKey) in smartFeed.orderedSearchBookKeys.enumerated() where rankByBookKey[bookKey] == nil {
-				rankByBookKey[bookKey] = index
-			}
-			sortedArticles = Array(unsortedArticles).sorted {
-				let lhsRank = rankByBookKey[$0.bookKey] ?? .max
-				let rhsRank = rankByBookKey[$1.bookKey] ?? .max
-				if lhsRank != rhsRank {
-					return lhsRank < rhsRank
-				}
-				return $0.articleID < $1.articleID
-			}
-		} else {
-			sortedArticles = Array(unsortedArticles).sorted(by: sortField, sortDirection: sortDirection, groupByFeed: groupByFeed)
-		}
-		replaceArticles(with: sortedArticles, animated: animated)
-	}
-
-	func replaceArticles(with sortedArticles: ArticleArray, animated: Bool) {
-		if articles != sortedArticles {
-			articles = sortedArticles
-
-			// Update currentArticle to the new instance if it's still in the timeline.
-			// If the article is no longer in the timeline, keep showing it anyway -
-			// don't blank the user's screen just because the article filtered out.
-			// Skip during state restoration so the restored article stays open.
-			if !isRestoringState, let currentArticle {
-				if let newArticle = sortedArticles.first(where: { $0.articleID == currentArticle.articleID && $0.accountID == currentArticle.accountID }) {
-					self.currentArticle = newArticle
-				}
-			}
-
-			updateShowNamesAndIcons()
-			if showIcons {
-				IconImageCache.shared.prefetchImagesForArticles(articles)
-			}
-			updateUnreadCount()
-			mainTimelineViewController?.reloadArticles(animated: animated)
-		}
-	}
-
-	func queueFetchAndMergeArticles() {
-		fetchAndMergeArticlesQueue.add(self, #selector(fetchAndMergeArticlesAsync))
-	}
-
-	@objc func fetchAndMergeArticlesAsync() {
-		fetchAndMergeArticlesAsync(animated: true) {
-			self.mainTimelineViewController?.reinitializeArticles(resetScroll: false)
-			self.mainTimelineViewController?.restoreSelectionIfNecessary(adjustScroll: false)
-		}
-	}
-
-	func fetchAndMergeArticlesAsync(animated: Bool = true, completion: (() -> Void)? = nil) {
-
-		// completion is never called if timelineFeed is nil -- callers that need
-		// a guaranteed callback must not rely on this alone.
-		guard let timelineFeed = timelineFeed else {
-			return
-		}
-
-		fetchUnsortedArticlesAsync(for: [timelineFeed]) { [weak self] (unsortedArticles) in
-			// Merge articles by articleID. For any unique articleID in current articles, add to unsortedArticles.
-			guard let strongSelf = self else {
-				return
-			}
-			let unsortedArticleIDs = unsortedArticles.articleIDs()
-			var updatedArticles = unsortedArticles
-			for article in strongSelf.articles {
-				if !unsortedArticleIDs.contains(article.articleID) {
-					updatedArticles.insert(article)
-				}
-				if article.account?.existingFeed(withFeedID: article.feedID) == nil {
-					updatedArticles.remove(article)
-				}
-			}
-
-			strongSelf.replaceArticles(with: updatedArticles, animated: animated)
-			completion?()
-		}
-
-	}
-
-	func cancelPendingAsyncFetches() {
-		// Every call site of fetchUnsortedArticlesAsync routes through here,
-		// bumping fetchSerialNumber and canceling fetchRequestQueue -- an
-		// unrelated call landing here while another fetch is still in flight
-		// makes that fetch's own completion find operation.id != fetchSerialNumber
-		// and silently never call back. See fetchAndMergeArticlesAsync's callers
-		// that need a guaranteed callback.
-		fetchSerialNumber += 1
-		fetchRequestQueue.cancelAllRequests()
-	}
-
-	func fetchAndReplaceArticlesAsync(animated: Bool, emptyFirst: Bool = true, completion: @escaping () -> Void) {
-		// To be called when we need to do an entire fetch, but an async delay is okay.
-		// Example: we have the Today feed selected, and the calendar day just changed.
-		cancelPendingAsyncFetches()
-		if emptyFirst {
-			emptyTheTimeline()
-		}
-		guard let timelineFeed = timelineFeed else {
-			completion()
-			return
-		}
-
-		var fetchers = [ArticleFetcher]()
-		fetchers.append(timelineFeed)
-		if exceptionArticleFetcher != nil {
-			fetchers.append(exceptionArticleFetcher!)
-			exceptionArticleFetcher = nil
-		}
-
-		fetchUnsortedArticlesAsync(for: fetchers) { [weak self] (articles) in
-			self?.replaceArticles(with: articles, animated: animated)
-			completion()
-		}
-
-	}
-
-	func fetchUnsortedArticlesAsync(for representedObjects: [Any], completion: @escaping ArticleSetBlock) {
-		// The callback will *not* be called if the fetch is no longer relevant — that is,
-		// if it’s been superseded by a newer fetch, or the timeline was emptied, etc., it won’t get called.
-		precondition(Thread.isMainThread)
-		cancelPendingAsyncFetches()
-
-		let fetchers = representedObjects.compactMap { $0 as? ArticleFetcher }
-		let assignedSerialNumber = fetchSerialNumber
-		Self.logger.debug("SceneCoordinator: fetchUnsortedArticlesAsync queuing operation id=\(assignedSerialNumber, privacy: .public) for \(fetchers.count, privacy: .public) fetcher(s)")
-		let fetchOperation = FetchRequestOperation(id: fetchSerialNumber, hidingReadArticlesState: hidingReadArticlesState, fetchers: fetchers) { [weak self] (articles, operation) in
-			precondition(Thread.isMainThread)
-			// If isCanceled is true or the id mismatches (superseded by a newer
-			// fetch bumping fetchSerialNumber while this one was in flight),
-			// completion(articles) -- and everything downstream of it, including
-			// selectArticleInCurrentFeed -- never runs. See
-			// fetchAndMergeArticlesAsync's callers that need a guaranteed callback.
-			guard !operation.isCanceled, let strongSelf = self, operation.id == strongSelf.fetchSerialNumber else {
-				self?.isRestoringState = false
-				return
-			}
-			completion(articles)
-		}
-
-		fetchRequestQueue.add(fetchOperation)
-	}
-
-	func timelineFetcherContainsAnyPseudoFeed() -> Bool {
-		if timelineFeed is PseudoFeed {
-			return true
-		}
-		return false
-	}
-
-	func timelineFetcherContainsAnyFolder() -> Bool {
-		if timelineFeed is Folder {
-			return true
-		}
-		return false
-	}
-
-	func timelineFetcherContainsAnyFeed(_ feeds: Set<Feed>) -> Bool {
-
-		// Return true if there’s a match or if a folder contains (recursively) one of feeds
-
-		if let feed = timelineFeed as? Feed {
-			for oneFeed in feeds {
-				if feed.feedID == oneFeed.feedID || feed.url == oneFeed.url {
-					return true
-				}
-			}
-		} else if let folder = timelineFeed as? Folder {
-			for oneFeed in feeds {
-				if folder.hasFeed(with: oneFeed.feedID) || folder.hasFeed(withURL: oneFeed.url) {
-					return true
-				}
-			}
-		}
-
-		return false
-
-	}
-
-	// MARK: NSUserActivity
-
-	func handleSelectFeed(_ userInfo: [AnyHashable: Any]?) {
-		Self.logger.debug("SceneCoordinator: handleSelectFeed")
-
-		guard let userInfo = userInfo,
-			let sidebarItemIDUserInfo = userInfo[UserInfoKey.sidebarItemID] as? [String: String],
-			let sidebarItemID = SidebarItemIdentifier(userInfo: sidebarItemIDUserInfo) else {
-				return
-		}
-
-		treeControllerDelegate.addFilterException(sidebarItemID)
-
-		switch sidebarItemID {
-
-		case .smartFeed:
-			guard let smartFeed = SmartFeedsController.shared.find(by: sidebarItemID) ?? SavedSearchesController.shared.find(by: sidebarItemID) else { return }
-
-			if (smartFeed as? SmartFeed)?.savedSearchID != nil {
-				markExpanded(SavedSearchesController.shared)
-			} else {
-				markExpanded(SmartFeedsController.shared)
-			}
-			rebuildBackingStores(initialLoad: true, completion: {
-				self.treeControllerDelegate.resetFilterExceptions()
-				if let indexPath = self.indexPathFor(smartFeed) {
-					self.selectSidebarItem(indexPath: indexPath) {
-						self.mainFeedCollectionViewController.focus()
-					}
-				}
-			})
-
-		case .folder(let accountID, let path):
-			guard let accountNode = self.findAccountNode(accountID: accountID),
-				let account = accountNode.representedObject as? Account else {
-				return
-			}
-
-			markExpanded(account)
-
-			rebuildBackingStores(initialLoad: true, completion: {
-				self.treeControllerDelegate.resetFilterExceptions()
-
-				if let folderNode = self.findFolderNode(path: path, beginningAt: accountNode), let indexPath = self.indexPathFor(folderNode) {
-					self.selectSidebarItem(indexPath: indexPath) {
-						self.mainFeedCollectionViewController.focus()
-					}
-				}
-			})
-
-		case .feed(let accountID, let feedID):
-			guard let accountNode = findAccountNode(accountID: accountID),
-				let account = accountNode.representedObject as? Account,
-				let feed = account.existingFeed(withFeedID: feedID) else {
-				return
-			}
-
-			self.discloseFeed(feed, initialLoad: true) {
-				self.mainFeedCollectionViewController.focus()
-			}
-		}
-	}
-
-	func handleReadArticle(_ userInfo: [AnyHashable: Any]?) {
-		guard let userInfo = userInfo else {
-			return
-		}
-
-		guard let articlePathUserInfo = userInfo[UserInfoKey.articlePath] as? [AnyHashable: Any],
-			  let accountID = articlePathUserInfo[ArticlePathKey.accountID] as? String,
-			  let accountName = articlePathUserInfo[ArticlePathKey.accountName] as? String,
-			  let feedID = articlePathUserInfo[ArticlePathKey.feedID] as? String,
-			  let articleID = articlePathUserInfo[ArticlePathKey.articleID] as? String,
-			  let accountNode = findAccountNode(accountID: accountID, accountName: accountName),
-			  let account = accountNode.representedObject as? Account else {
-				  return
-			  }
-
-		exceptionArticleFetcher = SingleArticleFetcher(account: account, articleID: articleID)
-
-		if restoreFeedSelection(userInfo, accountID: accountID, feedID: feedID, articleID: articleID) {
-			return
-		}
-
-		guard let feed = account.existingFeed(withFeedID: feedID) else {
-			return
-		}
-
-		discloseFeed(feed) {
-			DispatchQueue.main.asyncAfter(deadline: .now() + 0.5, execute: {
-				self.selectArticleInCurrentFeed(articleID)
-			})
-		}
-	}
-
-	func restoreFeedSelection(_ userInfo: [AnyHashable: Any], accountID: String, feedID: String, articleID: String) -> Bool {
-		guard let sidebarItemIDUserInfo = (userInfo[UserInfoKey.sidebarItemID] ?? userInfo[UserInfoKey.feedIdentifier]) as? [String: String],
-			  let sidebarItemID = SidebarItemIdentifier(userInfo: sidebarItemIDUserInfo) else {
-			return false
-		}
-
-		switch sidebarItemID {
-
-		case .smartFeed, .folder:
-			let found = selectSidebarItemAndArticle(sidebarItemID: sidebarItemID, articleID: articleID)
-			if found {
-				treeControllerDelegate.addFilterException(sidebarItemID)
-			}
-			return found
-
-		case .feed:
-			let found = selectSidebarItemAndArticle(sidebarItemID: sidebarItemID, articleID: articleID)
-			if found {
-				treeControllerDelegate.addFilterException(sidebarItemID)
-				if let sidebarItemNode = nodeFor(sidebarItemID: sidebarItemID), let folder = sidebarItemNode.parent?.representedObject as? Folder, let folderSidebarItemID = folder.sidebarItemID {
-					treeControllerDelegate.addFilterException(folderSidebarItemID)
-				}
-			}
-			return found
-
-		}
-	}
-
-	func findAccountNode(accountID: String, accountName: String? = nil) -> Node? {
-		if let node = treeController.rootNode.descendantNode(where: { ($0.representedObject as? Account)?.accountID == accountID }) {
-			return node
-		}
-
-		if let accountName = accountName, let node = treeController.rootNode.descendantNode(where: { ($0.representedObject as? Account)?.nameForDisplay == accountName }) {
-			return node
-		}
-
-		return nil
-	}
-
-	func findFolderNode(path: [String], beginningAt startingNode: Node) -> Node? {
-		if let node = startingNode.descendantNode(where: { ($0.representedObject as? Folder)?.pathNames == path }) {
-			return node
-		}
-		return nil
-	}
-
-	func findSidebarItemNode(feedID: String, beginningAt startingNode: Node) -> Node? {
-		if let node = startingNode.descendantNode(where: { ($0.representedObject as? Feed)?.feedID == feedID }) {
-			return node
-		}
-		return nil
-	}
-
-	func selectSidebarItemAndArticle(sidebarItemID: SidebarItemIdentifier, articleID: String) -> Bool {
-		guard let sidebarItemNode = nodeFor(sidebarItemID: sidebarItemID), let sidebarItemIndexPath = indexPathFor(sidebarItemNode) else {
-			return false
-		}
-
-		selectSidebarItem(indexPath: sidebarItemIndexPath) {
-			self.selectArticleInCurrentFeed(articleID)
-		}
-
-		return true
 	}
 }

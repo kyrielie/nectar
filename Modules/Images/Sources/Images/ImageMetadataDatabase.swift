@@ -36,9 +36,13 @@ import RSDatabaseObjC
 	CREATE TABLE IF NOT EXISTS feedIconURL (feedURL TEXT PRIMARY KEY NOT NULL, iconURL TEXT NOT NULL, lastChecked REAL NOT NULL);
 	"""
 
-	private init() {
+	private convenience init() {
 		let databasePath = AppConfig.dataFolder
 			.appendingPathComponent("ImageMetadata.db").path
+		self.init(databasePath: databasePath)
+	}
+
+	init(databasePath: String) {
 		self.databasePath = databasePath
 		let queue = DatabaseQueue(databasePath: databasePath)
 		queue.runCreateStatements(Self.tableCreationStatements)

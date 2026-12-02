@@ -52,7 +52,7 @@ public final actor HTMLMetadataDatabase {
 	private static let persistentFailureRetryDays = 11
 	private static let transientFailureRetryHours = 5
 
-	private init(databasePath: String) {
+	init(databasePath: String) {
 		self.databasePath = databasePath
 		let database = FMDatabase.openAndSetUpDatabase(path: databasePath)
 		database.runCreateStatements(Self.tableCreationStatements)
@@ -61,6 +61,10 @@ public final actor HTMLMetadataDatabase {
 		NotificationCenter.default.addObserver(
 			self, selector: #selector(handleAppDidGoToBackground(_:)),
 			name: .appDidGoToBackground, object: nil
+		)
+		NotificationCenter.default.addObserver(
+			self, selector: #selector(handleAppDidGoToBackground(_:)),
+			name: .lowMemory, object: nil
 		)
 
 		Task {

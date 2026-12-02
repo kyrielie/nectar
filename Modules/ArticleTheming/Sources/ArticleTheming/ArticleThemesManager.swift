@@ -151,7 +151,11 @@ public final class ArticleThemesManager: NSObject, NSFilePresenter, Sendable {
 		NotificationCenter.default.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] _ in
 			Task { @MainActor in
 				self?.unregisterFilePresenterIfNeeded()
+				self?.state.withLock { $0.loadedThemes.removeAll() }
 			}
+		}
+		NotificationCenter.default.addObserver(forName: UIApplication.didReceiveMemoryWarningNotification, object: nil, queue: .main) { [weak self] _ in
+			self?.state.withLock { $0.loadedThemes.removeAll() }
 		}
 		NotificationCenter.default.addObserver(forName: UIApplication.willEnterForegroundNotification, object: nil, queue: .main) { [weak self] _ in
 			Task { @MainActor in

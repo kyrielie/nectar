@@ -31,6 +31,27 @@
 				"name" : "AO3KitTests"
 			}
 		},
+		{
+			"target" : {
+				"containerPath" : "container:Modules/HTMLMetadata",
+				"identifier" : "HTMLMetadataTests",
+				"name" : "HTMLMetadataTests"
+			}
+		},
+		{
+			"target" : {
+				"containerPath" : "container:Modules/Images",
+				"identifier" : "ImagesTests",
+				"name" : "ImagesTests"
+			}
+		},
+		{
+			"target" : {
+				"containerPath" : "container:Modules/RSTree",
+				"identifier" : "RSTreeTests",
+				"name" : "RSTreeTests"
+			}
+		},
     {
       "target" : {
         "containerPath" : "container:NetNewsWire.xcodeproj",

@@ -430,7 +430,20 @@ private extension AO3SeriesNavigator {
 		return Date().timeIntervalSince(record.date) < AO3PrefaceRefetchPreference.current.timeInterval
 	}
 
+	private static let installPruningObservers: Void = {
+		let prune: @Sendable (Notification) -> Void = { _ in
+			let ttl = AO3PrefaceRefetchPreference.current.timeInterval
+			let cutoff = Date().addingTimeInterval(-ttl)
+			seriesWalkedRecords.withLock { records in
+				records = records.filter { $0.value.date > cutoff }
+			}
+		}
+		NotificationCenter.default.addObserver(forName: .lowMemory, object: nil, queue: nil, using: prune)
+		NotificationCenter.default.addObserver(forName: .appDidGoToBackground, object: nil, queue: nil, using: prune)
+	}()
+
 	static func markWalked(feedID: String, ao3SeriesID: String, pageSize: Int, totalPages: Int?) {
+		_ = installPruningObservers
 		let key = walkKey(feedID: feedID, ao3SeriesID: ao3SeriesID)
 		let record = SeriesWalkRecord(date: Date(), pageSize: pageSize, totalPages: totalPages)
 		seriesWalkedRecords.withLock { $0[key] = record }

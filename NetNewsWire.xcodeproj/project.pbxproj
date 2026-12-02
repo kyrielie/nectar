@@ -115,6 +115,7 @@
 		4686628F48C65E88BC866F6F /* GlobalKeyboardShortcuts.plist in Resources */ = {isa = PBXBuildFile; fileRef = C7A4AE8B01600B72F1470293 /* GlobalKeyboardShortcuts.plist */; };
 		46A03584715658D3B0EF7AD5 /* ArticleThemeSelectorCoverageTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = FEA8F54E669A0B16741176F6 /* ArticleThemeSelectorCoverageTests.swift */; };
 		481BDCBB56C727BE9E2CADA6 /* AddFeedViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 91F7CD1B07FC2DB23C79CB15 /* AddFeedViewController.swift */; };
+		485DE551440175C81B16B1C6 /* SceneCoordinator+Extensions.swift in Sources */ = {isa = PBXBuildFile; fileRef = F521AD6716D9D6428AFBD42A /* SceneCoordinator+Extensions.swift */; };
 		487CE57C318F285533E23CE9 /* ActivityType.swift in Sources */ = {isa = PBXBuildFile; fileRef = 566733B2D147DFF3EF472230 /* ActivityType.swift */; };
 		48E64625D42A3C8B35CD39E7 /* BackupRestoreCoordinator.swift in Sources */ = {isa = PBXBuildFile; fileRef = 25A685AE31EF39317EC0558C /* BackupRestoreCoordinator.swift */; };
 		4ACD98DC91B56F842A4CC55B /* stylesheet.css in Resources */ = {isa = PBXBuildFile; fileRef = 30ED27154B94D45D159B5733 /* stylesheet.css */; };
@@ -180,6 +181,7 @@
 		7C689F73E3B714FA8470EB1A /* SettingsSearchIndex.swift in Sources */ = {isa = PBXBuildFile; fileRef = 82784048589BE71D8CB4D80B /* SettingsSearchIndex.swift */; };
 		7CAA2A034C48057DB61628F3 /* Themes in Resources */ = {isa = PBXBuildFile; fileRef = DE329D42C6A358AFD17A8D9E /* Themes */; };
 		7CB9BAF5F9AEAD27FA159B32 /* ReadingTimeEnforcementOverlay.swift in Sources */ = {isa = PBXBuildFile; fileRef = A89CFC35BC33D96ADB1ACC1B /* ReadingTimeEnforcementOverlay.swift */; };
+		7E2DD38325134779E4C39DE3 /* MainTimelineModernViewController+Extensions.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2136F0475F932200C4DADA14 /* MainTimelineModernViewController+Extensions.swift */; };
 		7E9FFF4255FCC8E1A296FB94 /* ArticleRenderer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 16041D264569E10AB01010A0 /* ArticleRenderer.swift */; };
 		7FDE2EA16FAFA9F9A1DDCE18 /* BackupSettingsStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = C511797D9171C3A98D838281 /* BackupSettingsStore.swift */; };
 		802BECB7A5B88F51E2516901 /* AppDelegate+Shared.swift in Sources */ = {isa = PBXBuildFile; fileRef = E450A8024C9EC703FB69324B /* AppDelegate+Shared.swift */; };
@@ -465,6 +467,7 @@
 		1FA4BD9EA0D4C56F2106407A /* ArticleSorterCountTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ArticleSorterCountTests.swift; sourceTree = "<group>"; };
 		204A58D05323D31B927E6092 /* Articles */ = {isa = PBXFileReference; lastKnownFileType = folder; name = Articles; path = Modules/Articles; sourceTree = SOURCE_ROOT; };
 		20EEFDB3CF110638E361971D /* MarkAsReadAlertController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MarkAsReadAlertController.swift; sourceTree = "<group>"; };
+		2136F0475F932200C4DADA14 /* MainTimelineModernViewController+Extensions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "MainTimelineModernViewController+Extensions.swift"; sourceTree = "<group>"; };
 		216807A46FBD5DF78D798052 /* UserNotificationManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UserNotificationManager.swift; sourceTree = "<group>"; };
 		21974F1DB2A09E657ADB9270 /* FolderRowLabel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FolderRowLabel.swift; sourceTree = "<group>"; };
 		22AE046256E7B985A23CADFD /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
@@ -748,6 +751,7 @@
 		F2591430BCBC9D52AB249667 /* SavedSearchStoreTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SavedSearchStoreTests.swift; sourceTree = "<group>"; };
 		F502449414B28CC8609B62FC /* ImageTransition.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ImageTransition.swift; sourceTree = "<group>"; };
 		F50CDE01CE4DEBC6423447C0 /* NetNewsWire_iOSapp_target.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = NetNewsWire_iOSapp_target.xcconfig; sourceTree = "<group>"; };
+		F521AD6716D9D6428AFBD42A /* SceneCoordinator+Extensions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "SceneCoordinator+Extensions.swift"; sourceTree = "<group>"; };
 		F5D302189A66FCBA55931D17 /* KeyboardManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeyboardManager.swift; sourceTree = "<group>"; };
 		F601B2E752F5C58D433D76E0 /* FetchRequestQueue.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FetchRequestQueue.swift; sourceTree = "<group>"; };
 		F69991CA984B6577E16A688F /* newsfoot.js */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.javascript; path = newsfoot.js; sourceTree = "<group>"; };
@@ -927,6 +931,7 @@
 			children = (
 				59AF7CC16EB713B75FA9E683 /* MainTimelineDataSource.swift */,
 				57FE45B6BA716CEB68E7E3D8 /* MainTimelineModernViewController.swift */,
+				2136F0475F932200C4DADA14 /* MainTimelineModernViewController+Extensions.swift */,
 				20EEFDB3CF110638E361971D /* MarkAsReadAlertController.swift */,
 				F19FC3F7CFA9F5C1D8A0F815 /* Cell */,
 			);
@@ -1093,6 +1098,7 @@
 				37F7E478961B326BB75EBE7A /* Nectar-iOS-Bridging-Header.h */,
 				B147CEBBBC65514A864B1183 /* RootSplitViewController.swift */,
 				69F0C8FAC7D57E8F867B28D3 /* SceneCoordinator.swift */,
+				F521AD6716D9D6428AFBD42A /* SceneCoordinator+Extensions.swift */,
 				949D266AEC1C1229462A4550 /* SceneDelegate.swift */,
 				B8B1B49AB8B30C88EC7F5F47 /* TitleActivityItemSource.swift */,
 				1F55F3EF438E81579D437985 /* Account */,
@@ -1910,6 +1916,7 @@
 				566CF32D39E1EF9D5FCF70F4 /* MainTimelineCellData.swift in Sources */,
 				984E0EAB531C7F6FB4086738 /* MainTimelineCellLayout.swift in Sources */,
 				D24385C1CFDA8187B239CD4F /* MainTimelineDataSource.swift in Sources */,
+				7E2DD38325134779E4C39DE3 /* MainTimelineModernViewController+Extensions.swift in Sources */,
 				71CBD04D0572D50A98B3FB89 /* MainTimelineModernViewController.swift in Sources */,
 				DFC1142B9D6BBA23F66D8550 /* ManageStorageCollectionViewController.swift in Sources */,
 				4DBF15DF1511F6638C973C81 /* ManageStorageViewModel.swift in Sources */,
@@ -1944,6 +1951,7 @@
 				9E1F05E5E01E2553E361E19D /* RootSplitViewController.swift in Sources */,
 				BA14531CF0B4CBD917A91DDC /* SFSafariViewController+Extras.m in Sources */,
 				7554D1E325C7355339521082 /* SavedSearchStore.swift in Sources */,
+				485DE551440175C81B16B1C6 /* SceneCoordinator+Extensions.swift in Sources */,
 				AE9D2BB92430E8C59D966BB6 /* SceneCoordinator.swift in Sources */,
 				FD8D85384459098FEF2C81B9 /* SceneDelegate.swift in Sources */,
 				8222CEB4C7C3F06117C6C538 /* SearchFeedDelegate.swift in Sources */,
