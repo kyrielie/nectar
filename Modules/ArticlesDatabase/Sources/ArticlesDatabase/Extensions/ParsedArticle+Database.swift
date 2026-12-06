@@ -33,6 +33,6 @@ extension ParsedItem {
 		if let s = syncServiceID {
 			return s
 		}
-		return Article.calculatedArticleID(feedID: feedID, uniqueID: uniqueID)
+		return WorkIdentity.workID(for: self, feedID: feedID)
 	}
 }

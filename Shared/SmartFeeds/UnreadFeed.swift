@@ -60,15 +60,17 @@ import Images
 @MainActor extension UnreadFeed: ArticleFetcher {
 
 	func fetchArticles() -> Set<Article> {
-		let (deduplicated, feedIDsByBookKey) = SmartFeedArticleGrouping.deduplicated(fetchUnreadArticles())
-		bookKeyIndex.update(feedIDsByBookKey)
-		return deduplicated
+		let articles = fetchUnreadArticles()
+		let memberships = AccountManager.shared.fetchShelfMembershipsByWorkID(workIDs: Set(articles.map(\.articleID)))
+		bookKeyIndex.update(for: articles, membershipsByWorkID: memberships)
+		return articles
 	}
 
 	func fetchArticlesAsync() async -> Set<Article> {
-		let (deduplicated, feedIDsByBookKey) = SmartFeedArticleGrouping.deduplicated(await fetchUnreadArticlesAsync())
-		bookKeyIndex.update(feedIDsByBookKey)
-		return deduplicated
+		let articles = await fetchUnreadArticlesAsync()
+		let memberships = await AccountManager.shared.fetchShelfMembershipsByWorkIDAsync(workIDs: Set(articles.map(\.articleID)))
+		bookKeyIndex.update(for: articles, membershipsByWorkID: memberships)
+		return articles
 	}
 
 	// Kept undeduplicated: this is also the badge/count source, and

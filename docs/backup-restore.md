@@ -229,12 +229,11 @@ opt-in and off by default specifically so it never happens by accident.
 
 | Data | Rule | Why |
 |---|---|---|
-| `articles` | Keep both; new-only rows added, existing rows untouched. Columns the backup lacks restore as `NULL` (unknown) | An article's content is immutable once fetched. |
-| `statuses` (read, starred, loved) | OR the booleans | A real action should never un-happen because the other copy hadn't caught up. |
-| `statuses` (scrollPosition, readingProgress) | Later `lastOpenedAt` wins (the only real per-row timestamp `statuses` has) | Genuinely has one "correct current value." |
-| `bookState` (read, starred, loved) | OR the booleans | Same reasoning as `statuses`. |
-| `bookState` (scrollPosition, readingProgress) | Later `updatedAt` wins (stamped by every upsert path — setRead/setStarred/setLoved/setScrollPosition/setReadingProgress/setLastOpenedAt/setKudosAttempted) | Same reasoning as `statuses`, different available timestamp column. |
-| `bookState` (kudosAttemptedAt/kudosAttemptedAuthenticated) | Prefer whichever side already attempted (`kudosAttemptedAt IS NOT NULL`) | Gates a network side-effect, not reading state — "attempted" only ever skips a future attempt, never triggers a re-post, so this can't cause a duplicate kudos. |
+| `works` | `INSERT OR IGNORE` keyed on `workID` (excluding `searchRowID`) | A work's fetched content is preserved locally; newly merged works re-index cleanly. |
+| `workState` (read, starred, loved) | OR the booleans | A real action should never un-happen because the other copy hadn't caught up. |
+| `workState` (scrollPosition, readingProgress, lastOpenedAt) | Later `updatedAt` wins (stamped by every state mutation path) | Genuinely has one "correct current value." |
+| `workState` (kudosAttemptedAt/kudosAttemptedAuthenticated) | Prefer whichever side already attempted (`kudosAttemptedAt IS NOT NULL`) | Gates a network side-effect, not reading state — "attempted" only ever skips a future attempt, never triggers a re-post. |
+| `shelfMemberships` | `INSERT OR IGNORE` keyed on `(feedID, workID)` | Restores shelf assignments additively without removing any local shelf memberships. |
 | Annotations (highlights/notes/text edits) | New-only entries inserted by ID; on a conflicting `annotationID`, the row with the later `updatedAt` wins in full, including `hasHighlight`/`originalText`/`replacementText` (schema version 5, see `annotations.md`'s "Storage shape") | Not a plain union — `save`/`updateNote`/`updateColor`/`markOrphaned`/`reanchor`/`setEditFields` all mutate an existing row in place and all stamp `updatedAt` (confirmed against `AnnotationsTable.swift`), so the same ID genuinely can hold diverged values on two devices; a full-row overwrite matches how `AnnotationsTable.save` itself upserts. Every column added to `annotations` has to be listed explicitly in `BackupSQLiteImportTable.mergeAnnotations`'s `INSERT OR IGNORE`/`SELECT`/`UPDATE` blocks — this function isn't a bare `SELECT *`, so a column present in the schema but missing from those three lists silently drops for merge-imported rows even though the row itself still merges successfully. |
 | Feeds/folders (OPML) | Keep both; missing-locally feeds/folders added, existing untouched, plus `reconcileRepairedFeeds`'s existing re-pointing for a changed feed URL | Reuses `account.importOPML`'s existing behavior rather than a new rule. |
 | `FeedSettings.db` | `INSERT OR IGNORE` keyed on `feedURL` — existing local row always wins; backup's row only fills in a feed missing locally | No per-row timestamp exists on this table to arbitrate a genuine conflict — this isn't "prefer newer," it's the only mechanically sound rule available. `editedName`/`newArticleNotificationsEnabled` are real user customization, not disposable cache, but the same no-timestamp reasoning still applies. |
@@ -250,7 +249,7 @@ step 4 above) already runs `LocalAccountDelegate.reconcileRepairedFeeds`
 as part of its normal add/reconcile pass — it re-points a feed whose URL
 changed (e.g. an Ambrosia LAN IP change) onto the pre-existing feed
 instead of creating a duplicate, preserving that feed's `feedID` and
-therefore all its articles/statuses/bookState.
+therefore all its `works`/`workState`/`shelfMemberships` rows.
 
 This pass was originally written for "re-import a refreshed OPML on the
 same device"; restore feeds it a possibly-stale OPML from a *different*

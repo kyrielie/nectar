@@ -776,16 +776,20 @@ final class ArticlesTable: DatabaseTable, Sendable {
 				)
 			}
 
-			// Articles to delete are 1) not starred, not loved, and 2) older than 30 days and 3) no longer in feed.
-			let articlesToDelete: Set<Article>
-			if deleteOlder {
-				let cutoffDate = Date().bySubtracting(days: 30)
-				articlesToDelete = fetchedArticles.filter { (article) -> Bool in
-					return !article.status.starred && !article.status.loved && article.status.dateArrived < cutoffDate && !articleIDs.contains(article.articleID)
-				}
-			} else {
-				articlesToDelete = Set<Article>()
+			// Articles to delete are 1) not starred, not loved, and 2) shelfMemberships.dateAdded older than 30 days and 3) no longer in feed.
+			var pruneWhereClause = "feedID = ? AND dateAdded < ? AND workID NOT IN (SELECT workID FROM workState WHERE starred = 1 OR loved = 1)"
+			let cutoffDate = Date().bySubtracting(days: 30)
+			var pruneParameters: [Any] = [feedID, cutoffDate]
+			if let incomingFilter = SQLiteIDList.clause(column: "workID", strings: articleIDs) {
+				pruneWhereClause.append(" AND NOT (\(incomingFilter.sql))")
+				pruneParameters.append(incomingFilter.parameter)
 			}
+
+			var articleIDsToDelete = Set<String>()
+			if deleteOlder, let resultSet = database.executeQuery("SELECT workID FROM shelfMemberships WHERE \(pruneWhereClause);", withArgumentsIn: pruneParameters) {
+				articleIDsToDelete = resultSet.mapToSet { $0.swiftString(forColumnIndex: 0) }
+			}
+			let articlesToDelete = fetchedArticles.filter { articleIDsToDelete.contains($0.articleID) }
 
 			// Diagnostic: full reconciliation for this feed's update, logged once
 			// per call regardless of outcome, so a "some works missing" report can
@@ -799,32 +803,19 @@ final class ArticlesTable: DatabaseTable, Sendable {
 			let matchedExistingCount = incomingArticles.filter { fetchedArticlesDictionary[$0.articleID] != nil }.count
 			let unchangedCount = matchedExistingCount - updatedCount
 			let unaccountedCount = incomingArticles.count - newCount - matchedExistingCount
-			Self.logger.info("ArticlesTable: update(feedID:\(feedID, privacy: .public)) incoming=\(incomingArticles.count, privacy: .public) existingBeforeUpdate=\(fetchedArticles.count, privacy: .public) new=\(newCount, privacy: .public) updated=\(updatedCount, privacy: .public) unchanged=\(unchangedCount, privacy: .public) toDelete=\(articlesToDelete.count, privacy: .public) unaccounted=\(unaccountedCount, privacy: .public)")
+			Self.logger.info("ArticlesTable: update(feedID:\(feedID, privacy: .public)) incoming=\(incomingArticles.count, privacy: .public) existingBeforeUpdate=\(fetchedArticles.count, privacy: .public) new=\(newCount, privacy: .public) updated=\(updatedCount, privacy: .public) unchanged=\(unchangedCount, privacy: .public) toDelete=\(articleIDsToDelete.count, privacy: .public) unaccounted=\(unaccountedCount, privacy: .public)")
 			if unaccountedCount != 0 {
 				Self.logger.warning("ArticlesTable: update(feedID:\(feedID, privacy: .public)) unaccounted != 0 -- \(unaccountedCount, privacy: .public) incoming articles were neither classified as new nor matched to an existing row")
 			}
 
 			self.callUpdateArticlesCompletionBlock(newArticles, updatedArticles, articlesToDelete, completion) // 7
 
-			// Only cache newArticles here -- newArticles' incoming Article *is*
-			// what saveNewArticles just persisted (full-row .orReplace), so it's
-			// safe to cache directly. updatedArticles is the incoming Article
-			// built from the ParsedItem, which can carry nil fields (e.g. a
-			// refresh with no wordCount in the feed) that changesFrom correctly
-			// declined to write to the row. Caching it here would overwrite the
-			// cache eviction saveUpdatedArticle already did for exactly that
-			// reason, handing back a stale/incomplete Article on the next fetch
-			// instead of the real persisted row. Let the next fetch re-read from
-			// the database and repopulate the cache correctly.
 			self.addArticlesToCache(newArticles)
 
-			// 8. Remove shelf memberships no longer in feed.
-			let articleIDsToDelete = articlesToDelete.articleIDs()
-			if !articleIDsToDelete.isEmpty {
+			// 8. Remove shelf memberships no longer in feed (set-based prune).
+			if deleteOlder && !articleIDsToDelete.isEmpty {
 				Self.logger.info("ArticlesTable: update(feedID:\(feedID, privacy: .public)) deleting \(articleIDsToDelete.count, privacy: .public) memberships: \(articleIDsToDelete.sorted().joined(separator: ","), privacy: .public)")
-				if let deleteFilter = SQLiteIDList.clause(column: "workID", strings: articleIDsToDelete) {
-					database.executeUpdate("DELETE FROM shelfMemberships WHERE feedID = ? AND \(deleteFilter.sql);", withArgumentsIn: [feedID, deleteFilter.parameter])
-				}
+				database.executeUpdate("DELETE FROM shelfMemberships WHERE \(pruneWhereClause);", withArgumentsIn: pruneParameters)
 				self.removeArticleIDsFromCache(articleIDsToDelete)
 			}
 
@@ -1782,12 +1773,6 @@ final class ArticlesTable: DatabaseTable, Sendable {
 				self.removeArticles(workIDs, database)
 				self.statusesTable.removeStatuses(workIDs, database)
 			}
-		}
-	}
-
-	func deduplicateArticles(feedID: String, completion: @escaping @Sendable () -> Void) {
-		DispatchQueue.main.async {
-			completion()
 		}
 	}
 

@@ -15,6 +15,7 @@
 import XCTest
 import RSWeb
 import Articles
+import ArticlesDatabase
 import AO3Kit
 @testable import Account
 
@@ -43,7 +44,7 @@ import AO3Kit
 		_ = await account.importPastedAO3Links("https://archiveofourown.org/works/\(workID)")
 		let feed = try XCTUnwrap(account.existingFeed(withURL: Account.importedLinksFeedURL))
 		feedID = feed.feedID
-		articleID = Article.calculatedArticleID(feedID: feedID, uniqueID: workID)
+		articleID = WorkIdentity.workID(feedID: feedID, uniqueID: workID, ao3WorkID: workID)
 	}
 
 	override func tearDown() async throws {

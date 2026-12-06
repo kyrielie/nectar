@@ -161,8 +161,8 @@ struct AmbrosiaSQLiteImportTableTests {
 
 		let newIDs = Set((secondChanges.new ?? []).map(\.articleID))
 		let updatedIDs = Set((secondChanges.updated ?? []).map(\.articleID))
-		#expect(newIDs == ["book-3"])
-		#expect(updatedIDs == ["book-1"])
+		#expect(newIDs == ["ambrosia:book-3"])
+		#expect(updatedIDs == ["ambrosia:book-1"])
 		#expect(newIDs.isDisjoint(with: updatedIDs))
 	}
 
@@ -180,7 +180,7 @@ struct AmbrosiaSQLiteImportTableTests {
 		defer { try? FileManager.default.removeItem(atPath: secondPath) }
 		_ = try db.importAmbrosiaSQLiteTransfer(temporaryFilePath: secondPath, feedID: "sqlite-feed", wireFormatVersion: Self.wireFormatVersion)
 
-		let fetched = db.fetchArticles(articleIDs: ["book-1"])
+		let fetched = db.fetchArticles(articleIDs: ["ambrosia:book-1"])
 		#expect(fetched.first?.title == "Updated Title")
 		#expect(fetched.first?.wordCount == 2500)
 	}
@@ -196,7 +196,7 @@ struct AmbrosiaSQLiteImportTableTests {
 		defer { try? FileManager.default.removeItem(atPath: path) }
 		_ = try db.importAmbrosiaSQLiteTransfer(temporaryFilePath: path, feedID: "sqlite-feed", wireFormatVersion: Self.wireFormatVersion)
 
-		let fetched = db.fetchArticles(articleIDs: ["book-1"])
+		let fetched = db.fetchArticles(articleIDs: ["ambrosia:book-1"])
 		#expect(fetched.first?.contentHTML == html)
 	}
 
@@ -212,7 +212,7 @@ struct AmbrosiaSQLiteImportTableTests {
 		defer { try? FileManager.default.removeItem(atPath: path) }
 		_ = try db.importAmbrosiaSQLiteTransfer(temporaryFilePath: path, feedID: "sqlite-feed", wireFormatVersion: Self.wireFormatVersion)
 
-		let fetched = db.fetchArticles(articleIDs: ["book-1"])
+		let fetched = db.fetchArticles(articleIDs: ["ambrosia:book-1"])
 		let article = try #require(fetched.first)
 
 		let expectedPublished = DateParser.date(from: "2024-01-15T10:30:00Z")
@@ -239,7 +239,7 @@ struct AmbrosiaSQLiteImportTableTests {
 		defer { try? FileManager.default.removeItem(atPath: path) }
 		_ = try db.importAmbrosiaSQLiteTransfer(temporaryFilePath: path, feedID: "sqlite-feed", wireFormatVersion: Self.wireFormatVersion)
 
-		let fetched = db.fetchArticles(articleIDs: ["book-1"])
+		let fetched = db.fetchArticles(articleIDs: ["ambrosia:book-1"])
 		#expect(fetched.first?.datePublished == nil)
 		#expect(fetched.first?.dateModified == nil)
 	}
@@ -324,7 +324,7 @@ struct AmbrosiaSQLiteImportTableTests {
 
 		_ = try db.importAmbrosiaSQLiteTransfer(temporaryFilePath: path, feedID: "sqlite-feed", wireFormatVersion: Self.wireFormatVersion)
 
-		let article = try #require(db.fetchArticles(articleIDs: ["book-v2"]).first)
+		let article = try #require(db.fetchArticles(articleIDs: ["ambrosia:book-v2"]).first)
 		#expect(article.language == "English")
 		#expect(article.kudosCount == 420)
 		#expect(article.isRestricted == true)
@@ -333,5 +333,44 @@ struct AmbrosiaSQLiteImportTableTests {
 			ArticleCollectionEntry(name: "Winter Exchange", slug: nil),
 			ArticleCollectionEntry(name: "Best of 2025", slug: nil)
 		])
+	}
+
+	@Test("cross-collection import adds shelfMemberships without stealing and preserves live stats and contentHTML")
+	func crossCollectionNonStealingAndPreservation() async throws {
+		let db = TestFixtures.makeDatabase()
+		let workID = "ao3-work:54321"
+
+		// Existing AO3 work on feed-a with live chapter content and kudosCount.
+		let existing = TestFixtures.makeParsedItem(
+			uniqueID: "54321",
+			feedURL: "https://archiveofourown.org/works/54321",
+			title: "Live AO3 Work",
+			contentHTML: "<p>Live AO3 chapter HTML</p>",
+			ao3WorkID: "54321"
+		)
+		_ = await db.updateAsync(parsedItems: [existing], feedID: "feed-a", deleteOlder: false)
+		await db.updateAO3Metadata(AO3MetadataUpdate(kudosCount: 999), forWorkID: workID)
+		_ = await db.markAsync(articleIDs: [workID], statusKey: .starred, flag: true)
+		_ = await db.saveReadingProgressAsync(0.75, articleID: workID)
+		await db.recordBookOpenedAsync(articleID: workID)
+
+		// Import via Ambrosia SQLite transfer into feed-b with stale contentHTML, lower kudos, starred=false, readingProgress=0.1.
+		let path = try makeTransferFile(rows: [
+			ItemRow(id: "calibre-101", title: "Calibre Copy", ao3WorkID: "54321", contentHTML: "<p>Stale Calibre HTML</p>", isFinished: true, isReadLater: false, isLiked: false)
+		])
+		defer { try? FileManager.default.removeItem(atPath: path) }
+		_ = try db.importAmbrosiaSQLiteTransfer(temporaryFilePath: path, feedID: "feed-b", wireFormatVersion: Self.wireFormatVersion)
+
+		let onFeedA = try #require(await db.fetchArticlesAsync(feedID: "feed-a").first)
+		let onFeedB = try #require(await db.fetchArticlesAsync(feedID: "feed-b").first)
+		#expect(onFeedA.articleID == workID)
+		#expect(onFeedB.articleID == workID)
+		#expect(onFeedB.contentHTML == "<p>Live AO3 chapter HTML</p>")
+		#expect(onFeedB.kudosCount == 999)
+		// workState OR: local starred=true and wire isFinished=true both survive.
+		#expect(onFeedB.status.starred == true)
+		#expect(onFeedB.status.read == true)
+		// Local readingProgress preserved because work was already opened locally.
+		#expect(onFeedB.status.readingProgress == 0.75)
 	}
 }

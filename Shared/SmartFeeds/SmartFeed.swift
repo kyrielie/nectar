@@ -113,9 +113,10 @@ import Images
 extension SmartFeed: ArticleFetcher {
 
 	func fetchArticles() -> Set<Article> {
-		let (deduplicated, feedIDsByBookKey) = SmartFeedArticleGrouping.deduplicated(delegate.fetchArticles())
-		bookKeyIndex.update(feedIDsByBookKey)
-		return deduplicated
+		let articles = delegate.fetchArticles()
+		let memberships = AccountManager.shared.fetchShelfMembershipsByWorkID(workIDs: Set(articles.map(\.articleID)))
+		bookKeyIndex.update(for: articles, membershipsByWorkID: memberships)
+		return articles
 	}
 
 	func fetchArticlesAsync() async -> Set<Article> {
@@ -129,21 +130,24 @@ extension SmartFeed: ArticleFetcher {
 				}
 			}
 			searchSnippetsByBookKey = snippets
-			let (deduplicated, feedIDsByBookKey) = SmartFeedArticleGrouping.deduplicated(Set(ordered))
-			bookKeyIndex.update(feedIDsByBookKey)
-			return deduplicated
+			let articles = Set(ordered)
+			let memberships = await AccountManager.shared.fetchShelfMembershipsByWorkIDAsync(workIDs: Set(articles.map(\.articleID)))
+			bookKeyIndex.update(for: articles, membershipsByWorkID: memberships)
+			return articles
 		}
 		searchSnippetsByBookKey = [:]
 		if let ordered = await delegate.fetchArticlesOrderedAsync() {
 			orderedSearchBookKeys = ordered.map(\.bookKey)
-			let (deduplicated, feedIDsByBookKey) = SmartFeedArticleGrouping.deduplicated(Set(ordered))
-			bookKeyIndex.update(feedIDsByBookKey)
-			return deduplicated
+			let articles = Set(ordered)
+			let memberships = await AccountManager.shared.fetchShelfMembershipsByWorkIDAsync(workIDs: Set(articles.map(\.articleID)))
+			bookKeyIndex.update(for: articles, membershipsByWorkID: memberships)
+			return articles
 		}
 		orderedSearchBookKeys = []
-		let (deduplicated, feedIDsByBookKey) = SmartFeedArticleGrouping.deduplicated(await delegate.fetchArticlesAsync())
-		bookKeyIndex.update(feedIDsByBookKey)
-		return deduplicated
+		let articles = await delegate.fetchArticlesAsync()
+		let memberships = await AccountManager.shared.fetchShelfMembershipsByWorkIDAsync(workIDs: Set(articles.map(\.articleID)))
+		bookKeyIndex.update(for: articles, membershipsByWorkID: memberships)
+		return articles
 	}
 
 	// Unread counts intentionally keep counting every occurrence, not just

@@ -24,6 +24,7 @@ import Foundation
 import os
 import RSCore
 import Articles
+import ArticlesDatabase
 import RSParser
 import RSWeb
 
@@ -315,7 +316,7 @@ public enum AO3SeriesNavigator {
 				ao3SeriesNavigatorLogger.debug("AO3SeriesNavigator: openSeriesWork cross-feed cache hit, workID=\(knownTargetWorkID, privacy: .public) sourceArticleID=\(sourceArticle.articleID, privacy: .public), copying into feedID=\(existingArticle.feedID, privacy: .public)")
 				let copiedItem = copiedParsedItem(from: sourceArticle, feedID: existingArticle.feedID)
 				_ = await account.updateAsync(feedID: existingArticle.feedID, parsedItems: [copiedItem], deleteOlder: false)
-				return .success(Article.calculatedArticleID(feedID: existingArticle.feedID, uniqueID: knownTargetWorkID))
+				return .success(WorkIdentity.workID(feedID: existingArticle.feedID, uniqueID: knownTargetWorkID, ao3WorkID: knownTargetWorkID))
 			}
 		}
 
@@ -388,7 +389,7 @@ public enum AO3SeriesNavigator {
 			// fallback branch, which would otherwise immediately
 			// overwrite the listing-derived title stubImport just wrote
 			// with its own generic "AO3 Work %@" placeholder.
-			let targetArticleID = existingByWorkID[targetWorkID]?.articleID ?? Article.calculatedArticleID(feedID: existingArticle.feedID, uniqueID: targetWorkID)
+			let targetArticleID = existingByWorkID[targetWorkID]?.articleID ?? WorkIdentity.workID(feedID: existingArticle.feedID, uniqueID: targetWorkID, ao3WorkID: targetWorkID)
 			return await downloadAndAwait(workID: targetWorkID, existingArticleID: targetArticleID, feedID: existingArticle.feedID, account: account)
 		}
 
@@ -544,7 +545,7 @@ private extension AO3SeriesNavigator {
 		// stubImport call (and, for the fresh-fetch caller, page 1's too),
 		// so a work stubbed by either still needs the deterministic-ID
 		// fallback here.
-		let targetArticleID = existingByWorkID[targetWorkID]?.articleID ?? Article.calculatedArticleID(feedID: existingArticle.feedID, uniqueID: targetWorkID)
+		let targetArticleID = existingByWorkID[targetWorkID]?.articleID ?? WorkIdentity.workID(feedID: existingArticle.feedID, uniqueID: targetWorkID, ao3WorkID: targetWorkID)
 		return await downloadAndAwait(workID: targetWorkID, existingArticleID: targetArticleID, feedID: existingArticle.feedID, account: account)
 	}
 
@@ -926,7 +927,7 @@ private extension AO3SeriesNavigator {
 			// uniqueID.
 			articleID = existingArticleID
 		} else {
-			articleID = Article.calculatedArticleID(feedID: feedID, uniqueID: workID)
+			articleID = WorkIdentity.workID(feedID: feedID, uniqueID: workID, ao3WorkID: workID)
 
 			// Belt-and-suspenders: openSeriesWork's own page-1/page-N walk
 			// always stubs the target before calling this when there's no

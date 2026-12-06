@@ -40,6 +40,7 @@ import XCTest
 import RSParser
 import RSWeb
 import Articles
+import ArticlesDatabase
 import AO3Kit
 @testable import Account
 
@@ -113,7 +114,7 @@ import AO3Kit
 			targetWorkURL: "https://archiveofourown.org/works/87955346", targetIndex: 2,
 			existingArticle: existingArticle, account: account
 		)
-		XCTAssertEqual(result, .success(Article.calculatedArticleID(feedID: existingArticle.feedID, uniqueID: "87955346")))
+		XCTAssertEqual(result, .success(WorkIdentity.workID(feedID: existingArticle.feedID, uniqueID: "87955346", ao3WorkID: "87955346")))
 	}
 
 	func testNextReusesExistingStubWithoutFetchingListingButStillFetchesContent() async {
@@ -144,7 +145,7 @@ import AO3Kit
 			targetWorkURL: "https://archiveofourown.org/works/87955346", targetIndex: 2,
 			existingArticle: existingArticle, account: account
 		)
-		let articleID = Article.calculatedArticleID(feedID: existingArticle.feedID, uniqueID: "87955346")
+		let articleID = WorkIdentity.workID(feedID: existingArticle.feedID, uniqueID: "87955346", ao3WorkID: "87955346")
 		XCTAssertEqual(result, .success(articleID))
 		XCTAssertFalse(TestingURLProtocol.requestedURLs.contains { $0.absoluteString.contains("archiveofourown.org/series/999001") })
 
@@ -218,7 +219,7 @@ import AO3Kit
 			existingArticle: existingArticle, account: account
 		)
 
-		XCTAssertEqual(result, .success(Article.calculatedArticleID(feedID: existingArticle.feedID, uniqueID: "87955346")))
+		XCTAssertEqual(result, .success(WorkIdentity.workID(feedID: existingArticle.feedID, uniqueID: "87955346", ao3WorkID: "87955346")))
 		XCTAssertTrue(TestingURLProtocol.requestedURLs.contains { $0.absoluteString == "https://archiveofourown.org/series/999001" })
 	}
 
@@ -251,7 +252,7 @@ import AO3Kit
 			targetWorkURL: "https://archiveofourown.org/works/87955346", targetIndex: 2,
 			existingArticle: existingArticle, account: account
 		)
-		let expectedArticleID = Article.calculatedArticleID(feedID: existingArticle.feedID, uniqueID: "87955346")
+		let expectedArticleID = WorkIdentity.workID(feedID: existingArticle.feedID, uniqueID: "87955346", ao3WorkID: "87955346")
 		XCTAssertEqual(result, .success(expectedArticleID))
 
 		let articles = await account.fetchArticlesAsync(.feed(account.existingFeed(withFeedID: existingArticle.feedID)!))
@@ -262,9 +263,9 @@ import AO3Kit
 		XCTAssertEqual(copied?.fandoms, ["Some Fandom"])
 		XCTAssertEqual(copied?.uniqueID, "87955346")
 
-		// The other feed's own copy is untouched, not moved or deleted.
+		// The other feed's own membership is untouched, not moved or deleted.
 		let otherFeedArticles = await account.fetchArticlesAsync(.feed(otherFeed))
-		XCTAssertTrue(otherFeedArticles.contains { $0.uniqueID == "some-other-uniqueid" })
+		XCTAssertTrue(otherFeedArticles.contains { $0.articleID == expectedArticleID })
 	}
 
 	func testNextIgnoresUnfetchedCrossFeedStubAndFallsThroughToListing() async {
@@ -292,7 +293,7 @@ import AO3Kit
 			targetWorkURL: "https://archiveofourown.org/works/87955346", targetIndex: 1,
 			existingArticle: existingArticle, account: account
 		)
-		XCTAssertEqual(result, .success(Article.calculatedArticleID(feedID: existingArticle.feedID, uniqueID: "87955346")))
+		XCTAssertEqual(result, .success(WorkIdentity.workID(feedID: existingArticle.feedID, uniqueID: "87955346", ao3WorkID: "87955346")))
 	}
 
 
@@ -305,7 +306,7 @@ import AO3Kit
 			ao3SeriesID: "999001", direction: .first, targetWorkURL: nil, targetIndex: nil,
 			existingArticle: existingArticle, account: account
 		)
-		XCTAssertEqual(result, .success(Article.calculatedArticleID(feedID: existingArticle.feedID, uniqueID: "87955346")))
+		XCTAssertEqual(result, .success(WorkIdentity.workID(feedID: existingArticle.feedID, uniqueID: "87955346", ao3WorkID: "87955346")))
 
 		// Both page-1 rows should be stubbed into the feed, not just the
 		// one actually downloaded (Step 2's batch-stub behavior).
@@ -336,7 +337,7 @@ import AO3Kit
 			targetWorkURL: "https://archiveofourown.org/works/87955346", targetIndex: 1,
 			existingArticle: existingArticle, account: account
 		)
-		XCTAssertEqual(result, .success(Article.calculatedArticleID(feedID: existingArticle.feedID, uniqueID: "87955346")))
+		XCTAssertEqual(result, .success(WorkIdentity.workID(feedID: existingArticle.feedID, uniqueID: "87955346", ao3WorkID: "87955346")))
 	}
 
 	func testEmptySeriesListingWhenPageOneHasNoWorkRows() async {
@@ -379,7 +380,7 @@ import AO3Kit
 			           datePublished: nil, dateModified: nil, authors: nil, tags: nil, attachments: nil,
 			           ao3WorkID: "87955346")
 		], deleteOlder: false)
-		let ambrosiaArticleID = Article.calculatedArticleID(feedID: existingArticle.feedID, uniqueID: "ambrosia-item-9001")
+		let ambrosiaArticleID = WorkIdentity.workID(feedID: existingArticle.feedID, uniqueID: "ambrosia-item-9001", ao3WorkID: "87955346")
 
 		TestingURLProtocol.setResponse("archiveofourown.org/series/999001", file: "ao3-series-nav-page1.html")
 		TestingURLProtocol.setResponse("archiveofourown.org/works/87955346", file: "ao3-work-single-chapter.html")
@@ -416,7 +417,7 @@ import AO3Kit
 			targetWorkURL: "https://archiveofourown.org/works/22222", targetIndex: 2,
 			existingArticle: existingArticle, account: account
 		)
-		XCTAssertEqual(result, .success(Article.calculatedArticleID(feedID: existingArticle.feedID, uniqueID: "22222")))
+		XCTAssertEqual(result, .success(WorkIdentity.workID(feedID: existingArticle.feedID, uniqueID: "22222", ao3WorkID: "22222")))
 
 		let articles = await account.fetchArticlesAsync(.feed(account.existingFeed(withFeedID: existingArticle.feedID)!))
 		let matchingArticles = articles.filter { AO3FetchPolicy.workID(fromBookKey: $0.bookKey) == "1" }
@@ -437,7 +438,7 @@ import AO3Kit
 			targetWorkURL: "https://archiveofourown.org/works/33333", targetIndex: 3,
 			existingArticle: existingArticle, account: account
 		)
-		XCTAssertEqual(result, .success(Article.calculatedArticleID(feedID: existingArticle.feedID, uniqueID: "33333")))
+		XCTAssertEqual(result, .success(WorkIdentity.workID(feedID: existingArticle.feedID, uniqueID: "33333", ao3WorkID: "33333")))
 
 		// Page 2's own row should be stubbed too.
 		let articles = await account.fetchArticlesAsync(.feed(account.existingFeed(withFeedID: existingArticle.feedID)!))

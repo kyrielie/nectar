@@ -25,7 +25,7 @@ struct WordCountRegressionFlagTests {
 	private func makeFlaggedArticle(_ db: ArticlesDatabase) async throws -> String {
 		let first = TestFixtures.makeParsedItem(uniqueID: "u1", feedURL: Self.feedURL, wordCount: 5000)
 		_ = await db.updateAsync(parsedItems: [first], feedID: Self.feedID, deleteOlder: false)
-		let articleID = Article.calculatedArticleID(feedID: Self.feedID, uniqueID: "u1")
+		let articleID = TestFixtures.workID(feedID: Self.feedID, uniqueID: "u1")
 
 		let second = TestFixtures.makeParsedItem(uniqueID: "u1", feedURL: Self.feedURL, wordCount: 100)
 		_ = await db.updateAsync(parsedItems: [second], feedID: Self.feedID, deleteOlder: false)

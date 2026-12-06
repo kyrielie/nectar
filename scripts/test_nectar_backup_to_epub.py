@@ -134,10 +134,9 @@ class TestNectarBackupToEPUB(unittest.TestCase):
             conn = sqlite3.connect(db_path)
             cur = conn.cursor()
             cur.execute("""
-                CREATE TABLE articles (
-                    articleID TEXT PRIMARY KEY,
+                CREATE TABLE works (
+                    workID TEXT PRIMARY KEY,
                     uniqueID TEXT,
-                    feedID TEXT,
                     title TEXT,
                     contentHTML TEXT,
                     summary TEXT,
@@ -169,8 +168,8 @@ class TestNectarBackupToEPUB(unittest.TestCase):
                 )
             """)
             cur.execute("""
-                CREATE TABLE statuses (
-                    articleID TEXT PRIMARY KEY,
+                CREATE TABLE workState (
+                    workID TEXT PRIMARY KEY,
                     read INTEGER,
                     starred INTEGER,
                     loved INTEGER,
@@ -203,8 +202,8 @@ class TestNectarBackupToEPUB(unittest.TestCase):
             """
 
             cur.execute("""
-                INSERT INTO articles (
-                    articleID, uniqueID, title, contentHTML, summary, url,
+                INSERT INTO works (
+                    workID, uniqueID, title, contentHTML, summary, url,
                     datePublished, authors, fandoms, ratings, series, wordCount,
                     kudosCount, bookmarkCount, hitCount, isComplete, bookKey
                 ) VALUES (
@@ -217,7 +216,7 @@ class TestNectarBackupToEPUB(unittest.TestCase):
             """, (sample_html,))
 
             cur.execute("""
-                INSERT INTO statuses (articleID, read, starred, loved)
+                INSERT INTO workState (workID, read, starred, loved)
                 VALUES ('art1', 1, 1, 1)
             """)
 
@@ -272,9 +271,8 @@ class TestNectarBackupToEPUB(unittest.TestCase):
             conn = sqlite3.connect(db_path)
             cur = conn.cursor()
             cur.execute("""
-                CREATE TABLE articles (
-                    articleID TEXT PRIMARY KEY,
-                    feedID TEXT,
+                CREATE TABLE works (
+                    workID TEXT PRIMARY KEY,
                     uniqueID TEXT,
                     title TEXT,
                     contentHTML BLOB,
@@ -319,8 +317,8 @@ class TestNectarBackupToEPUB(unittest.TestCase):
                 )
             """)
             cur.execute("""
-                INSERT INTO articles VALUES (
-                    'art1', 'feed1', 'u1', 'Ship Fic',
+                INSERT INTO works VALUES (
+                    'art1', 'u1', 'Ship Fic',
                     '<div id="chapters"><div class="chapter" id="chapter-1"><h3 class="title">Chapter 1</h3><p>This is a full chapter body with enough story content to pass the non-stub check.</p></div></div>',
                     'Summary', 'https://archiveofourown.org/works/999',
                     '2024-01-01', '2024-01-02', NULL,

@@ -1377,11 +1377,6 @@ public enum FetchType {
 		await database.fetchLibraryCleanupReport(limit: limit)
 	}
 
-	/// Collapse same-shelf duplicate works sharing a `bookKey` into one keeper.
-	public func deduplicateArticlesAsync(feedID: String) async {
-		await database.deduplicateArticlesAsync(feedID: feedID)
-	}
-
 	/// Incomplete individual works not updated since `cutoffDate`.
 	public func fetchStalledWorks(olderThan cutoffDate: Date, limit: Int = 200) async -> [StalledWorkInfo] {
 		await database.fetchStalledWorks(olderThan: cutoffDate, limit: limit)

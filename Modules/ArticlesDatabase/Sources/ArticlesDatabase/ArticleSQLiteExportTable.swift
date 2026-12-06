@@ -53,76 +53,101 @@ enum ArticleSQLiteExportTable {
 	/// new file there, and a `CREATE TABLE` against an existing `articles`
 	/// table at that path would fail rather than overwrite it.
 	static func exportArticles(feedIDs: Set<String>?, toPath destinationPath: String, queue: DatabaseQueue) throws {
-
-		nonisolated(unsafe) var exportError: Error?
-
-		queue.runInTransactionSync { database in
-			guard database.executeUpdate("ATTACH DATABASE ? AS \(attachedSchemaName);", withArgumentsIn: [destinationPath]) else {
-				exportError = ArticleSQLiteExportError.attachFailed
-				return
+		do {
+			try queue.withAttachedDatabase(atPath: destinationPath, alias: attachedSchemaName) { database in
+				guard database.beginTransaction() else {
+					throw ArticleSQLiteExportError.exportFailed("begin transaction: \(database.lastErrorMessage() ?? "unknown error")")
+				}
+				do {
+					try Self.copyItems(feedIDs: feedIDs, database: database)
+					guard database.commit() else {
+						throw ArticleSQLiteExportError.exportFailed("commit: \(database.lastErrorMessage() ?? "unknown error")")
+					}
+					database.clearCachedStatements()
+				} catch {
+					database.rollback()
+					database.clearCachedStatements()
+					throw error
+				}
 			}
-			defer {
-				database.executeUpdate("DETACH DATABASE \(attachedSchemaName);", withArgumentsIn: [])
-			}
-
-			do {
-				try Self.copyItems(feedIDs: feedIDs, database: database)
-			} catch {
-				exportError = error
-				// Roll back explicitly: runInTransactionSync commits unconditionally
-				// on return, matching AmbrosiaSQLiteImportTable's own import path.
-				database.executeStatements("ROLLBACK;")
-				database.executeStatements("BEGIN TRANSACTION;")
-			}
-		}
-
-		if let exportError {
-			Self.logger.error("ArticleSQLiteExportTable: export failed: \(String(describing: exportError), privacy: .public)")
-			throw exportError
+		} catch let error as ArticleSQLiteExportError {
+			Self.logger.error("ArticleSQLiteExportTable: export failed: \(String(describing: error), privacy: .public)")
+			throw error
+		} catch let nsError as NSError where nsError.domain == "RSDatabase.AttachedDatabase" {
+			Self.logger.error("ArticleSQLiteExportTable: ATTACH failed: \(nsError.localizedDescription, privacy: .public)")
+			throw ArticleSQLiteExportError.attachFailed
+		} catch {
+			Self.logger.error("ArticleSQLiteExportTable: export failed: \(String(describing: error), privacy: .public)")
+			throw error
 		}
 	}
 
 	private static func copyItems(feedIDs: Set<String>?, database: FMDatabase) throws {
 
 		var whereClauses = [TagIgnoreEvaluator.visibleArticlePredicateSQL]
-		var articlesArgs = [Any]()
-		if let feedIDs, let filter = SQLiteIDList.clause(column: "articles.feedID", strings: feedIDs) {
-			whereClauses.append(filter.sql)
-			articlesArgs = [filter.parameter]
+		var worksArgs = [Any]()
+		if let feedIDs, let filter = SQLiteIDList.clause(column: "feedID", strings: feedIDs) {
+			whereClauses.append("works.workID IN (SELECT workID FROM shelfMemberships WHERE \(filter.sql))")
+			worksArgs = [filter.parameter]
 		}
-		let articlesWhereClause = "WHERE " + whereClauses.joined(separator: " AND ")
+		let worksWhereClause = "WHERE " + whereClauses.joined(separator: " AND ")
 
-		let createArticlesSQL = """
-		CREATE TABLE \(attachedSchemaName).articles AS
-		SELECT articles.* FROM works
+		let createWorksSQL = """
+		CREATE TABLE \(attachedSchemaName).works AS
+		SELECT works.* FROM works
 		INNER JOIN workState ON workState.workID = works.workID
-		\(articlesWhereClause);
+		\(worksWhereClause);
 		"""
-		guard database.executeUpdate(createArticlesSQL, withArgumentsIn: articlesArgs) else {
-			throw ArticleSQLiteExportError.exportFailed("articles export: \(database.lastErrorMessage() ?? "unknown error")")
+		guard database.executeUpdate(createWorksSQL, withArgumentsIn: worksArgs) else {
+			throw ArticleSQLiteExportError.exportFailed("works export: \(database.lastErrorMessage() ?? "unknown error")")
 		}
 
-		// Scoped by a join against the just-created export.articles rather
+		guard database.executeUpdate("UPDATE \(attachedSchemaName).works SET searchRowID = NULL;", withArgumentsIn: []) else {
+			throw ArticleSQLiteExportError.exportFailed("works searchRowID clear: \(database.lastErrorMessage() ?? "unknown error")")
+		}
+
+		// Scoped by a join against the just-created export.works rather
 		// than re-deriving the feedID filter, so this stays correct even if
-		// the articles WHERE clause above changes shape later.
-		let createStatusesSQL = """
-		CREATE TABLE \(attachedSchemaName).statuses AS
-		SELECT s.* FROM statuses AS s
-		INNER JOIN \(attachedSchemaName).articles AS a ON a.articleID = s.articleID;
+		// the works WHERE clause above changes shape later.
+		let createWorkStateSQL = """
+		CREATE TABLE \(attachedSchemaName).workState AS
+		SELECT ws.* FROM workState AS ws
+		INNER JOIN \(attachedSchemaName).works AS w ON w.workID = ws.workID;
 		"""
-		guard database.executeUpdate(createStatusesSQL, withArgumentsIn: []) else {
-			throw ArticleSQLiteExportError.exportFailed("statuses export: \(database.lastErrorMessage() ?? "unknown error")")
+		guard database.executeUpdate(createWorkStateSQL, withArgumentsIn: []) else {
+			throw ArticleSQLiteExportError.exportFailed("workState export: \(database.lastErrorMessage() ?? "unknown error")")
 		}
 
-		// Same join-scoped shape as statuses above: an annotation only
-		// belongs in this export if its owning article does. "Export All"
+		let createShelfMembershipsSQL: String
+		var membershipArgs = [Any]()
+		if let feedIDs, let feedFilter = SQLiteIDList.clause(column: "sm.feedID", strings: feedIDs) {
+			createShelfMembershipsSQL = """
+			CREATE TABLE \(attachedSchemaName).shelfMemberships AS
+			SELECT sm.* FROM shelfMemberships AS sm
+			INNER JOIN \(attachedSchemaName).works AS w ON w.workID = sm.workID
+			WHERE \(feedFilter.sql);
+			"""
+			membershipArgs = [feedFilter.parameter]
+		} else {
+			createShelfMembershipsSQL = """
+			CREATE TABLE \(attachedSchemaName).shelfMemberships AS
+			SELECT sm.* FROM shelfMemberships AS sm
+			INNER JOIN \(attachedSchemaName).works AS w ON w.workID = sm.workID;
+			"""
+		}
+		guard database.executeUpdate(createShelfMembershipsSQL, withArgumentsIn: membershipArgs) else {
+			throw ArticleSQLiteExportError.exportFailed("shelfMemberships export: \(database.lastErrorMessage() ?? "unknown error")")
+		}
+
+		// Same join-scoped shape as workState above: an annotation only
+		// belongs in this export if its owning work does. "Export All"
 		// (feedIDs nil) still goes through the join rather than a bare
 		// `SELECT * FROM annotations`, so a feed-scoped export never leaks
-		// annotations belonging to articles outside that scope.
+		// annotations belonging to works outside that scope.
 		let createAnnotationsSQL = """
 		CREATE TABLE \(attachedSchemaName).annotations AS
 		SELECT an.* FROM annotations AS an
-		INNER JOIN \(attachedSchemaName).articles AS a ON a.articleID = an.articleID;
+		INNER JOIN \(attachedSchemaName).works AS w ON w.workID = an.articleID;
 		"""
 		guard database.executeUpdate(createAnnotationsSQL, withArgumentsIn: []) else {
 			throw ArticleSQLiteExportError.exportFailed("annotations export: \(database.lastErrorMessage() ?? "unknown error")")

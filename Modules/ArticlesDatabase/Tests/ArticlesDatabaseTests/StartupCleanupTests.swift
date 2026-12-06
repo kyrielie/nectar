@@ -29,4 +29,21 @@ struct StartupCleanupTests {
 			#expect(database.userVersion() == 6)
 		}
 	}
+
+	@MainActor
+	@Test("cleanupDatabaseAtStartup preserves a cross-feed shared work when one shelf is unsubscribed")
+	func cleanupPreservesCrossFeedSharedWork() async throws {
+		let db = TestFixtures.makeDatabase()
+		let item1 = TestFixtures.makeParsedItem(uniqueID: "shared-1", feedURL: "https://example.com/a", ao3WorkID: "777001")
+		let item2 = TestFixtures.makeParsedItem(uniqueID: "shared-2", feedURL: "https://example.com/b", ao3WorkID: "777001")
+		_ = await db.updateAsync(parsedItems: [item1], feedID: "feed-a", deleteOlder: false)
+		_ = await db.updateAsync(parsedItems: [item2], feedID: "feed-b", deleteOlder: false)
+
+		db.cleanupDatabaseAtStartup(subscribedToFeedIDs: ["feed-a"])
+
+		let onA = await db.fetchArticlesAsync(feedID: "feed-a")
+		let onB = await db.fetchArticlesAsync(feedID: "feed-b")
+		#expect(onA.count == 1)
+		#expect(onB.isEmpty)
+	}
 }

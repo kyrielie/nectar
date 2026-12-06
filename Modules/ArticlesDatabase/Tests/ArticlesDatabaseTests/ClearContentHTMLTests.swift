@@ -37,7 +37,7 @@ struct ClearContentHTMLTests {
 			ao3WorkID: "12345"
 		)
 		_ = await db.updateAsync(parsedItems: [item], feedID: "feed-1", deleteOlder: false)
-		let articleID = Article.calculatedArticleID(feedID: "feed-1", uniqueID: "u1")
+		let articleID = TestFixtures.workID(feedID: "feed-1", uniqueID: "u1", ao3WorkID: "12345")
 
 		// Mark read/starred so status has non-default state to check survives.
 		_ = await db.markAsync(articleIDs: [articleID], statusKey: .read, flag: true)
@@ -68,7 +68,7 @@ struct ClearContentHTMLTests {
 
 		let item = TestFixtures.makeParsedItem(uniqueID: "u1", feedURL: "https://example.com/feed")
 		_ = await db.updateAsync(parsedItems: [item], feedID: "feed-1", deleteOlder: false)
-		let articleID = Article.calculatedArticleID(feedID: "feed-1", uniqueID: "u1")
+		let articleID = TestFixtures.workID(feedID: "feed-1", uniqueID: "u1")
 
 		await db.setPendingContentUpdateAsync("<p>staged update</p>", detectedAt: Date(), articleID: articleID)
 
@@ -92,7 +92,7 @@ struct ClearContentHTMLTests {
 
 		let first = TestFixtures.makeParsedItem(uniqueID: "u1", feedURL: "https://example.com/feed", wordCount: 5000)
 		_ = await db.updateAsync(parsedItems: [first], feedID: "feed-1", deleteOlder: false)
-		let articleID = Article.calculatedArticleID(feedID: "feed-1", uniqueID: "u1")
+		let articleID = TestFixtures.workID(feedID: "feed-1", uniqueID: "u1")
 
 		// A large enough drop to trip AO3RegressionThreshold.isRegression via
 		// Article+Database.changesFrom (see that file's wordCount handling).
@@ -118,7 +118,7 @@ struct ClearContentHTMLTests {
 
 		let item = TestFixtures.makeParsedItem(uniqueID: "u1", feedURL: "https://example.com/feed", contentHTML: "<p>content</p>")
 		_ = await db.updateAsync(parsedItems: [item], feedID: "feed-1", deleteOlder: false)
-		let articleID = Article.calculatedArticleID(feedID: "feed-1", uniqueID: "u1")
+		let articleID = TestFixtures.workID(feedID: "feed-1", uniqueID: "u1")
 
 		// Populate the cache with the pre-clear Article.
 		let beforeClear = await db.fetchArticlesAsync(articleIDs: [articleID])
@@ -140,8 +140,8 @@ struct ClearContentHTMLTests {
 		_ = await db.updateAsync(parsedItems: [first], feedID: "feed-a", deleteOlder: false)
 		_ = await db.updateAsync(parsedItems: [second], feedID: "feed-b", deleteOlder: false)
 
-		let firstID = Article.calculatedArticleID(feedID: "feed-a", uniqueID: "u1")
-		let secondID = Article.calculatedArticleID(feedID: "feed-b", uniqueID: "u2")
+		let firstID = TestFixtures.workID(feedID: "feed-a", uniqueID: "u1")
+		let secondID = TestFixtures.workID(feedID: "feed-b", uniqueID: "u2")
 
 		await db.clearContentHTMLAsync(articleIDs: [firstID, secondID])
 
@@ -157,7 +157,7 @@ struct ClearContentHTMLTests {
 
 		let item = TestFixtures.makeParsedItem(uniqueID: "u1", feedURL: "https://example.com/feed", contentHTML: "<p>content</p>")
 		_ = await db.updateAsync(parsedItems: [item], feedID: "feed-1", deleteOlder: false)
-		let articleID = Article.calculatedArticleID(feedID: "feed-1", uniqueID: "u1")
+		let articleID = TestFixtures.workID(feedID: "feed-1", uniqueID: "u1")
 
 		await db.clearContentHTMLAsync(articleIDs: ["never-seen"])
 

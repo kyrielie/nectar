@@ -206,7 +206,10 @@ final class StatusesTable: DatabaseTable, Sendable {
 			return cachedStatus
 		}
 
-		let dateArrived = row.date(forColumn: "updatedAt") ?? row.date(forColumn: DatabaseKey.dateArrived) ?? Date(timeIntervalSince1970: 0)
+		let dateArrived = row.date(forColumn: "dateAdded")
+			?? row.date(forColumn: "firstAddedAt")
+			?? row.date(forColumn: DatabaseKey.dateArrived)
+			?? Date(timeIntervalSince1970: 0)
 
 		let articleStatus = ArticleStatus(articleID: articleID, dateArrived: dateArrived, row: row)
 		cache.addStatusIfNotCached(articleStatus)
@@ -243,7 +246,10 @@ final class StatusesTable: DatabaseTable, Sendable {
 	/// above -- it's a Double, and it's local UI state rather than something that needs
 	/// the read/starred cache-and-sync path.
 	func saveScrollPosition(_ scrollPosition: Double, articleID: String, _ database: FMDatabase) {
-		updateRowsWithValue(NSNumber(value: scrollPosition), valueKey: DatabaseKey.scrollPosition, whereKey: DatabaseKey.workID, matches: [articleID], database: database)
+		database.executeUpdate(
+			"update workState set scrollPosition = ?, updatedAt = ? where workID = ?;",
+			withArgumentsIn: [NSNumber(value: scrollPosition), Date(), articleID]
+		)
 	}
 
 	func fetchScrollPosition(articleID: String, _ database: FMDatabase) -> Double {
@@ -277,7 +283,13 @@ final class StatusesTable: DatabaseTable, Sendable {
 				status.readingProgress = readingProgress
 			}
 		}
-		updateRowsWithValue(NSNumber(value: readingProgress), valueKey: DatabaseKey.readingProgress, whereKey: DatabaseKey.workID, matches: Array(articleIDs), database: database)
+		guard let filter = SQLiteIDList.clause(column: DatabaseKey.workID, strings: articleIDs) else {
+			return
+		}
+		database.executeUpdate(
+			"update workState set readingProgress = ?, updatedAt = ? where \(filter.sql);",
+			withArgumentsIn: [NSNumber(value: readingProgress), Date(), filter.parameter]
+		)
 	}
 
 	// MARK: - Last opened (Last Opened smart feed)
@@ -300,7 +312,13 @@ final class StatusesTable: DatabaseTable, Sendable {
 				status.lastOpenedAt = date
 			}
 		}
-		updateRowsWithValue(date, valueKey: DatabaseKey.lastOpenedAt, whereKey: DatabaseKey.workID, matches: Array(articleIDs), database: database)
+		guard let filter = SQLiteIDList.clause(column: DatabaseKey.workID, strings: articleIDs) else {
+			return
+		}
+		database.executeUpdate(
+			"update workState set lastOpenedAt = ?, updatedAt = ? where \(filter.sql);",
+			withArgumentsIn: [date, Date(), filter.parameter]
+		)
 	}
 
 	/// Drops every cached `ArticleStatus`. Needed alongside
@@ -377,8 +395,8 @@ private extension StatusesTable {
 		guard let filter = SQLiteIDList.clause(column: DatabaseKey.workID, strings: articleIDs) else {
 			return
 		}
-		let sql = "update workState set \(statusKey.rawValue)=? where \(filter.sql) and \(statusKey.rawValue)!=?;"
-		let parameters: [Any] = [flag, filter.parameter, flag]
+		let sql = "update workState set \(statusKey.rawValue)=?, updatedAt=? where \(filter.sql) and \(statusKey.rawValue)!=?;"
+		let parameters: [Any] = [flag, Date(), filter.parameter, flag]
 		database.executeUpdate(sql, withArgumentsIn: parameters)
 	}
 
@@ -418,8 +436,9 @@ private extension StatusesTable {
 
 	/// Rewrite status rows from their in-memory statuses.
 	func saveStatusFlags(_ statuses: Set<ArticleStatus>, _ database: FMDatabase) {
+		let now = Date()
 		for status in statuses {
-			database.executeUpdate("update workState set read=?, starred=?, loved=? where workID=?;", withArgumentsIn: [status.read, status.starred, status.loved, status.articleID])
+			database.executeUpdate("update workState set read=?, starred=?, loved=?, updatedAt=? where workID=?;", withArgumentsIn: [status.read, status.starred, status.loved, now, status.articleID])
 		}
 	}
 }

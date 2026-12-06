@@ -158,12 +158,59 @@ import RSDatabaseObjC
 		XCTAssertTrue(uniqueIDs.contains("rss-2"))
 	}
 
+	func testStarredOldWorkSurvivesStandardRSSPrune() async throws {
+		let feedURL = "https://example.com/feed.xml"
+		let feed = account.createFeed(with: "Test Feed", url: feedURL, feedID: feedURL, homePageURL: nil)
+		account.addFeedToTreeAtTopLevel(feed)
+		let oldDate = Date().addingTimeInterval(-60 * 60 * 24 * 45)
+
+		let starredOldItem = makeParsedItem(
+			feedURL: feedURL,
+			uniqueID: "rss-starred-old",
+			url: "https://example.com/posts/starred",
+			title: "Starred Old Post",
+			datePublished: oldDate,
+			isAmbrosiaItem: false,
+			ao3WorkID: nil
+		)
+		let replacementItem = makeParsedItem(
+			feedURL: feedURL,
+			uniqueID: "rss-new",
+			url: "https://example.com/posts/new",
+			title: "New Blog Post",
+			datePublished: Date(),
+			isAmbrosiaItem: false,
+			ao3WorkID: nil
+		)
+
+		_ = await account.updateAsync(
+			feed: feed,
+			parsedFeed: makeParsedFeed(url: feedURL, items: [starredOldItem]),
+			isPartial: false
+		)
+		let fetchedBefore = await account.fetchArticlesAsync(.feed(feed))
+		let starredArticle = try XCTUnwrap(fetchedBefore.first(where: { $0.uniqueID == "rss-starred-old" }))
+		_ = await account.database.markAsync(articleIDs: [starredArticle.articleID], statusKey: .starred, flag: true)
+		try backdateAllStatuses(to: oldDate)
+
+		_ = await account.updateAsync(
+			feed: feed,
+			parsedFeed: makeParsedFeed(url: feedURL, items: [replacementItem]),
+			isPartial: false
+		)
+
+		let articles = await account.fetchArticlesAsync(.feed(feed))
+		let uniqueIDs = Set(articles.map(\.uniqueID))
+		XCTAssertTrue(uniqueIDs.contains("rss-starred-old"), "Starred works must survive >30-day RSS pruning")
+		XCTAssertTrue(uniqueIDs.contains("rss-new"))
+	}
+
 	private func backdateAllStatuses(to date: Date) throws {
 		let databasePath = (account.dataFolder as NSString).appendingPathComponent("DB.sqlite3")
 		let database = try XCTUnwrap(FMDatabase(path: databasePath))
-		XCTAssertTrue(database.open())
+		XCTAssertTrue(database.open(), "could not open test database")
 		defer { database.close() }
-		XCTAssertTrue(database.executeUpdate("UPDATE statuses SET dateArrived = ?;", withArgumentsIn: [date]))
+		XCTAssertTrue(database.executeUpdate("UPDATE shelfMemberships SET dateAdded = ?;", withArgumentsIn: [date]), "failed to backdate shelfMemberships.dateAdded")
 		account.database.emptyCaches(clearStatusesCache: true)
 	}
 

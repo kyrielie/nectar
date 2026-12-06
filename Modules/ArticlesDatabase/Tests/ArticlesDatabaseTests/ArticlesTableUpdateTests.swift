@@ -43,7 +43,7 @@ struct ArticlesTableUpdateTests {
 		// articleID is derived from the feedID passed to updateAsync ("feed-1"
 		// here), not the ParsedItem's own feedURL -- see ParsedArticle+Database
 		// .swift's articleID(feedID:) doc comment.
-		let articleID = Article.calculatedArticleID(feedID: "feed-1", uniqueID: "u1")
+		let articleID = TestFixtures.workID(feedID: "feed-1", uniqueID: "u1")
 		let articles = await db.fetchArticlesAsync(articleIDs: [articleID])
 		#expect(articles.count == 1)
 		#expect(articles.first?.wordCount == 5000)
@@ -72,8 +72,8 @@ struct ArticlesTableUpdateTests {
 		// articleID is derived from the feedID passed to updateAsync
 		// ("feed-a"/"feed-b" here), not the ParsedItem's own feedURL -- see
 		// ParsedArticle+Database.swift's articleID(feedID:) doc comment.
-		let firstArticleID = Article.calculatedArticleID(feedID: "feed-a", uniqueID: "u1")
-		let secondArticleID = Article.calculatedArticleID(feedID: "feed-b", uniqueID: "u2")
+		let firstArticleID = TestFixtures.workID(feedID: "feed-a", uniqueID: "u1", ao3WorkID: "12345")
+		let secondArticleID = TestFixtures.workID(feedID: "feed-b", uniqueID: "u2", ao3WorkID: "12345")
 
 		let changed = await db.markAsync(articleIDs: [firstArticleID], statusKey: .read, flag: true)
 		#expect(changed.contains(firstArticleID))
@@ -97,7 +97,7 @@ struct ArticlesTableUpdateTests {
 		// articleID is derived from the feedID passed to updateAsync, not the
 		// ParsedItem's own feedURL -- see ParsedArticle+Database.swift's
 		// articleID(feedID:) doc comment.
-		let originalArticleID = Article.calculatedArticleID(feedID: "feed-a", uniqueID: "u1")
+		let originalArticleID = TestFixtures.workID(feedID: "feed-a", uniqueID: "u1", ao3WorkID: "99999")
 		_ = await db.markAsync(articleIDs: [originalArticleID], statusKey: .read, flag: true)
 
 		// Simulate a re-subscribe: same bookKey (same ao3WorkID), different
@@ -108,7 +108,7 @@ struct ArticlesTableUpdateTests {
 			ao3WorkID: "99999"
 		)
 		_ = await db.updateAsync(parsedItems: [resubscribed], feedID: "feed-c", deleteOlder: false)
-		let newArticleID = Article.calculatedArticleID(feedID: "feed-c", uniqueID: "u2")
+		let newArticleID = TestFixtures.workID(feedID: "feed-c", uniqueID: "u2", ao3WorkID: "99999")
 
 		let articles = await db.fetchArticlesAsync(articleIDs: [newArticleID])
 		#expect(articles.first?.status.read == true)
@@ -144,8 +144,8 @@ struct ArticlesTableUpdateTests {
 		// articleID is derived from the feedID passed to updateAsync, not the
 		// ParsedItem's own feedURL -- see ParsedArticle+Database.swift's
 		// articleID(feedID:) doc comment.
-		let firstArticleID = Article.calculatedArticleID(feedID: "feed-a", uniqueID: "u1")
-		let secondArticleID = Article.calculatedArticleID(feedID: "feed-b", uniqueID: "u2")
+		let firstArticleID = TestFixtures.workID(feedID: "feed-a", uniqueID: "u1", ao3WorkID: "55555")
+		let secondArticleID = TestFixtures.workID(feedID: "feed-b", uniqueID: "u2", ao3WorkID: "55555")
 
 		let changed = await db.saveReadingProgressAsync(0.42, articleID: firstArticleID)
 		#expect(changed.contains(firstArticleID))
@@ -173,7 +173,7 @@ struct ArticlesTableUpdateTests {
 			ao3WorkID: "77777"
 		)
 		_ = await db.updateAsync(parsedItems: [original], feedID: "feed-a", deleteOlder: false)
-		let originalArticleID = Article.calculatedArticleID(feedID: "feed-a", uniqueID: "u1")
+		let originalArticleID = TestFixtures.workID(feedID: "feed-a", uniqueID: "u1", ao3WorkID: "77777")
 		_ = await db.saveReadingProgressAsync(0.6, articleID: originalArticleID)
 
 		// Same bookKey (same ao3WorkID), different feed/uniqueID: a
@@ -184,7 +184,7 @@ struct ArticlesTableUpdateTests {
 			ao3WorkID: "77777"
 		)
 		_ = await db.updateAsync(parsedItems: [resubscribed], feedID: "feed-c", deleteOlder: false)
-		let newArticleID = Article.calculatedArticleID(feedID: "feed-c", uniqueID: "u2")
+		let newArticleID = TestFixtures.workID(feedID: "feed-c", uniqueID: "u2", ao3WorkID: "77777")
 
 		let articles = await db.fetchArticlesAsync(articleIDs: [newArticleID])
 		#expect(articles.first?.status.readingProgress == 0.6)
@@ -213,8 +213,8 @@ struct ArticlesTableUpdateTests {
 		let lowMemoryItem = TestFixtures.makeParsedItem(uniqueID: "u-lm", feedURL: "https://example.com/feed-lm")
 		_ = await backgroundedDB.updateAsync(parsedItems: [backgroundedItem], feedID: "feed-bg", deleteOlder: false)
 		_ = await lowMemoryDB.updateAsync(parsedItems: [lowMemoryItem], feedID: "feed-lm", deleteOlder: false)
-		let backgroundedArticleID = Article.calculatedArticleID(feedID: "feed-bg", uniqueID: "u-bg")
-		let lowMemoryArticleID = Article.calculatedArticleID(feedID: "feed-lm", uniqueID: "u-lm")
+		let backgroundedArticleID = TestFixtures.workID(feedID: "feed-bg", uniqueID: "u-bg")
+		let lowMemoryArticleID = TestFixtures.workID(feedID: "feed-lm", uniqueID: "u-lm")
 
 		// Article objects held onto across the cache clear, the same way the
 		// timeline's collection view snapshot holds onto Article objects it
@@ -277,7 +277,7 @@ struct ArticlesTableUpdateTests {
 		)
 		_ = await db.updateAsync(parsedItems: [searchResultsItem], feedID: "feed-1", deleteOlder: false)
 
-		let articleID = Article.calculatedArticleID(feedID: "feed-1", uniqueID: "u1")
+		let articleID = TestFixtures.workID(feedID: "feed-1", uniqueID: "u1", ao3WorkID: "77777")
 		let afterSearchResults = await db.fetchArticlesAsync(articleIDs: [articleID])
 		// datePublished must stay nil -- not coerced into a copy of dateModified.
 		#expect(afterSearchResults.first?.datePublished == nil)
@@ -324,8 +324,8 @@ struct ArticlesTableUpdateTests {
 		)
 		_ = await db.updateAsync(parsedItems: [older, newer], feedID: "feed-1", deleteOlder: false)
 
-		let olderArticleID = Article.calculatedArticleID(feedID: "feed-1", uniqueID: "u-older")
-		let newerArticleID = Article.calculatedArticleID(feedID: "feed-1", uniqueID: "u-newer")
+		let olderArticleID = TestFixtures.workID(feedID: "feed-1", uniqueID: "u-older")
+		let newerArticleID = TestFixtures.workID(feedID: "feed-1", uniqueID: "u-newer")
 
 		// Only room for one -- if the SQL ordering wrongly preferred
 		// datePublished-over-dateModified, "older" (which has a
@@ -335,5 +335,52 @@ struct ArticlesTableUpdateTests {
 		#expect(limited.count == 1)
 		#expect(limited.first?.articleID == newerArticleID)
 		#expect(limited.first?.articleID != olderArticleID)
+	}
+
+	@Test("same AO3 work arriving on a second feed preserves contentHTML, live stats, and existing metadata when incoming metadata is nil")
+	func crossFeedCollisionPreservesContentAndStats() async throws {
+		let db = TestFixtures.makeDatabase()
+		let workID = "ao3-work:88888"
+
+		let first = TestFixtures.makeParsedItem(
+			uniqueID: "88888",
+			feedURL: "https://example.com/feed-a",
+			title: "Full Title",
+			contentHTML: "<p>Full chapter text</p>",
+			wordCount: 4200,
+			ao3WorkID: "88888"
+		)
+		_ = await db.updateAsync(parsedItems: [first], feedID: "feed-a", deleteOlder: false)
+		await db.updateAO3Metadata(
+			AO3MetadataUpdate(commentCount: 12, kudosCount: 345, bookmarkCount: 67, hitCount: 8901, lastPrefaceFetchDate: Date(timeIntervalSince1970: 1_700_000_000)),
+			forWorkID: workID
+		)
+
+		// Second feed arrives with nil contentHTML and nil title/wordCount.
+		let second = TestFixtures.makeParsedItem(
+			uniqueID: "88888-copy",
+			feedURL: "https://example.com/feed-b",
+			title: nil,
+			contentHTML: nil,
+			isAmbrosiaItem: false,
+			wordCount: nil,
+			ao3WorkID: "88888"
+		)
+		_ = await db.updateAsync(parsedItems: [second], feedID: "feed-b", deleteOlder: false)
+
+		let onFeedA = try #require(await db.fetchArticlesAsync(feedID: "feed-a").first)
+		let onFeedB = try #require(await db.fetchArticlesAsync(feedID: "feed-b").first)
+		#expect(onFeedA.articleID == workID)
+		#expect(onFeedB.articleID == workID)
+		#expect(onFeedB.contentHTML == "<p>Full chapter text</p>")
+		#expect(onFeedB.title == "Full Title")
+		#expect(onFeedB.wordCount == 4200)
+		#expect(onFeedB.kudosCount == 345)
+		#expect(onFeedB.commentCount == 12)
+		#expect(onFeedB.bookmarkCount == 67)
+		#expect(onFeedB.hitCount == 8901)
+		// One membership has isAmbrosiaSource = 0, so aggregate isAmbrosiaItem is false.
+		#expect(onFeedA.isAmbrosiaItem == false)
+		#expect(onFeedB.isAmbrosiaItem == false)
 	}
 }

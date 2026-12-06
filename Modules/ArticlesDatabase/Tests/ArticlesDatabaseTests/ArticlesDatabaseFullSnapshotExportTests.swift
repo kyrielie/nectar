@@ -4,8 +4,9 @@
 //
 //  Backup/restore plan, "Suggested build order" step 1 and "Remaining
 //  engineering verification" item 2: exportFullSnapshot round-trips
-//  every table, including bookState, AnnotationsTable, and -- the
-//  specifically-flagged risk -- the FTS4 `search` virtual table, which
+//  every Schema v6 table (works, workState, shelfMemberships,
+//  annotations) and -- the specifically-flagged risk -- the FTS4
+//  `search` virtual table, which
 //  has historically had edge cases with file-level copy operations.
 //  This asserts `search` is not just present after VACUUM INTO but
 //  actually queryable (a real FTS4 MATCH query against the copied file),
@@ -34,16 +35,18 @@ struct ArticlesDatabaseFullSnapshotExportTests {
 	/// isn't indexed synchronously -- yield to the main run loop until
 	/// `searchRowID` is populated (or give up after a bounded number of
 	/// yields, which fails the test loudly rather than hanging).
-	private func waitForIndexing(_ db: ArticlesDatabase, articleID: String) async {
+	private func waitForIndexing(_ db: ArticlesDatabase, workID: String) async throws {
 		for _ in 0..<50 {
 			// DatabaseBlock is declared `@Sendable`, so the compiler treats
-			// this closure as potentially concurrent even though
+			// these closures as potentially concurrent even though
 			// runInDatabaseSync is a synchronous, single-threaded call --
-			// this var is never touched from more than one thread at a time
+			// these vars are never touched from more than one thread at a time
 			// in practice. Same pattern as AmbrosiaSQLiteImportTable.importTransfer.
 			nonisolated(unsafe) var isIndexed = false
+			nonisolated(unsafe) var queryFailed = false
 			db.queue.runInDatabaseSync { database in
-				guard let resultSet = database.executeQuery("SELECT searchRowID FROM articles WHERE articleID = ?;", withArgumentsIn: [articleID]) else {
+				guard let resultSet = database.executeQuery("SELECT searchRowID FROM works WHERE workID = ?;", withArgumentsIn: [workID]) else {
+					queryFailed = true
 					return
 				}
 				defer { resultSet.close() }
@@ -51,18 +54,36 @@ struct ArticlesDatabaseFullSnapshotExportTests {
 					isIndexed = !resultSet.columnIsNull("searchRowID")
 				}
 			}
+			try #require(!queryFailed, "searchRowID query against works failed")
 			if isIndexed {
 				return
 			}
 			await Task.yield()
 		}
+		Issue.record("works.searchRowID was never populated for \(workID)")
 	}
 
-	@Test("exportFullSnapshot copies articles, statuses, bookState, and annotations")
+	private func openSnapshot(at path: String) throws -> FMDatabase {
+		let snapshot = try #require(FMDatabase(path: path), "could not create handle for exported snapshot")
+		try #require(snapshot.open(), "could not open exported snapshot")
+		return snapshot
+	}
+
+	private func rowCount(_ table: String, in snapshot: FMDatabase) throws -> Int {
+		let resultSet = try #require(snapshot.executeQuery("SELECT COUNT(*) FROM \(table);", withArgumentsIn: []), "could not query \(table) in snapshot")
+		defer { resultSet.close() }
+		// intWithCountResult() calls next() itself -- an extra next() call
+		// here would consume the row's single result before
+		// intWithCountResult() gets to read it, since a COUNT(*) query only
+		// ever returns one row.
+		return try #require(resultSet.intWithCountResult(), "no count row for \(table)")
+	}
+
+	@Test("exportFullSnapshot copies works, workState, shelfMemberships, and annotations")
 	func roundTripsCoreTables() async throws {
 		let db = TestFixtures.makeDatabase()
 		_ = await db.updateAsync(parsedItems: [TestFixtures.makeParsedItem(uniqueID: "u1", feedURL: "https://example.com/feed-a")], feedID: "feed-a", deleteOlder: false)
-		let articleID = Article.calculatedArticleID(feedID: "feed-a", uniqueID: "u1")
+		let articleID = TestFixtures.workID(feedID: "feed-a", uniqueID: "u1")
 
 		let now = Date(timeIntervalSince1970: 1_700_000_000)
 		await db.saveAnnotation(Annotation(
@@ -84,69 +105,46 @@ struct ArticlesDatabaseFullSnapshotExportTests {
 		defer { try? FileManager.default.removeItem(atPath: destinationPath) }
 		try db.exportFullSnapshot(toPath: destinationPath)
 
-		guard let snapshot = FMDatabase(path: destinationPath), snapshot.open() else {
-			Issue.record("could not open exported snapshot")
-			return
-		}
+		let snapshot = try openSnapshot(at: destinationPath)
 		defer { snapshot.close() }
 
-		for table in ["articles", "statuses", "bookState", "annotations"] {
-			guard let resultSet = snapshot.executeQuery("SELECT COUNT(*) FROM \(table);", withArgumentsIn: []) else {
-				Issue.record("could not query \(table) in snapshot")
-				continue
-			}
-			defer { resultSet.close() }
-			#expect(resultSet.next())
-		}
-
-		guard let articlesCount = snapshot.executeQuery("SELECT COUNT(*) FROM articles;", withArgumentsIn: []) else {
-			Issue.record("could not query articles count")
-			return
-		}
-		defer { articlesCount.close() }
-		// intWithCountResult() calls next() itself -- an extra next() call
-		// here would consume the row's single result before
-		// intWithCountResult() gets to read it, since a COUNT(*) query only
-		// ever returns one row.
-		#expect(articlesCount.intWithCountResult() == 1)
+		#expect(try rowCount("works", in: snapshot) == 1)
+		#expect(try rowCount("workState", in: snapshot) == 1)
+		#expect(try rowCount("shelfMemberships", in: snapshot) == 1)
+		#expect(try rowCount("annotations", in: snapshot) == 1)
 	}
 
 	@Test("exportFullSnapshot strips the FTS `search` table and resets searchRowID, and reopen rebuilds it")
 	func stripsSearchIndexFromSnapshotAndRebuildsOnReopen() async throws {
 		let db = TestFixtures.makeDatabase()
 		_ = await db.updateAsync(parsedItems: [TestFixtures.makeParsedItem(uniqueID: "u1", feedURL: "https://example.com/feed-a", title: "Distinctive Searchable Title")], feedID: "feed-a", deleteOlder: false)
-		let articleID = Article.calculatedArticleID(feedID: "feed-a", uniqueID: "u1")
+		let articleID = TestFixtures.workID(feedID: "feed-a", uniqueID: "u1")
 
-		await waitForIndexing(db, articleID: articleID)
+		try await waitForIndexing(db, workID: articleID)
 
 		let destinationPath = tempPath()
 		defer { try? FileManager.default.removeItem(atPath: destinationPath) }
 		try db.exportFullSnapshot(toPath: destinationPath)
 
 		do {
-			guard let snapshot = FMDatabase(path: destinationPath), snapshot.open() else {
-				Issue.record("could not open exported snapshot")
-				return
-			}
+			let snapshot = try openSnapshot(at: destinationPath)
 			defer { snapshot.close() }
 
 			// `search` must be stripped from the backup snapshot copy.
-			if let tableCheck = snapshot.executeQuery("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'search';", withArgumentsIn: []) {
-				defer { tableCheck.close() }
-				#expect(!tableCheck.next())
-			}
+			let tableCheck = try #require(snapshot.executeQuery("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'search';", withArgumentsIn: []), "sqlite_master query failed")
+			defer { tableCheck.close() }
+			#expect(!tableCheck.next())
 
-			// `searchRowID` must be NULL so reopened/restored articles re-index cleanly.
-			if let rowIDCheck = snapshot.executeQuery("SELECT searchRowID FROM articles WHERE articleID = ?;", withArgumentsIn: [articleID]) {
-				defer { rowIDCheck.close() }
-				#expect(rowIDCheck.next())
-				#expect(rowIDCheck.columnIsNull("searchRowID"))
-			}
+			// `searchRowID` must be NULL so reopened/restored works re-index cleanly.
+			let rowIDCheck = try #require(snapshot.executeQuery("SELECT searchRowID FROM works WHERE workID = ?;", withArgumentsIn: [articleID]), "works query failed")
+			defer { rowIDCheck.close() }
+			#expect(rowIDCheck.next())
+			#expect(rowIDCheck.columnIsNull("searchRowID"))
 		}
 
 		// Reopening the stripped snapshot in ArticlesDatabase recreates `search` and re-indexes.
 		let reopened = ArticlesDatabase(databaseFilePath: destinationPath, accountID: "OnMyMac", retentionStyle: .feedBased)
-		await waitForIndexing(reopened, articleID: articleID)
+		try await waitForIndexing(reopened, workID: articleID)
 		let matches = await reopened.fetchArticlesMatchingOrderedAsync(searchString: "Distinctive", feedIDs: ["feed-a"])
 		#expect(matches.map(\.articleID) == [articleID])
 	}

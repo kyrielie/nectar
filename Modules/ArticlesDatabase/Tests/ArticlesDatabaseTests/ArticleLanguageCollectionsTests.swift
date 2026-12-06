@@ -19,7 +19,7 @@ struct ArticleLanguageCollectionsTests {
 
 	private static let feedID = "feed-1"
 	private static let feedURL = "https://example.com/feed"
-	private static let articleID = Article.calculatedArticleID(feedID: feedID, uniqueID: "u1")
+	private static let articleID = TestFixtures.workID(feedID: feedID, uniqueID: "u1")
 
 	private let a = ParsedCollectionEntry(name: "Voiceteam 2025", slug: "Voiceteam2025")
 	private let b = ParsedCollectionEntry(name: "Dapper Dormice", slug: "VT2025_Dapper")

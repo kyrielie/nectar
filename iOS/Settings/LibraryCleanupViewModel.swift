@@ -156,9 +156,7 @@ final class LibraryCleanupViewModel: ObservableObject {
 
 	@MainActor
 	private static func defaultDeduplicateShelf(accountID: String, feedID: String) async {
-		guard let account = AccountManager.shared.existingAccount(accountID: accountID) else {
-			return
-		}
-		await account.deduplicateArticlesAsync(feedID: feedID)
+		// Schema v6 enforces PRIMARY KEY (feedID, workID) on shelfMemberships,
+		// so same-shelf duplicates cannot exist.
 	}
 }

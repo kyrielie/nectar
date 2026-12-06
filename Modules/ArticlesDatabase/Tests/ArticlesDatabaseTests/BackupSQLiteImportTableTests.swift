@@ -56,8 +56,8 @@ struct BackupSQLiteImportTableTests {
 
 		try mergeBackup(of: backupDB, into: localDB)
 
-		let localOnlyID = Article.calculatedArticleID(feedID: "feed-a", uniqueID: "local-only")
-		let backupOnlyID = Article.calculatedArticleID(feedID: "feed-a", uniqueID: "backup-only")
+		let localOnlyID = TestFixtures.workID(feedID: "feed-a", uniqueID: "local-only")
+		let backupOnlyID = TestFixtures.workID(feedID: "feed-a", uniqueID: "backup-only")
 		let fetched = localDB.fetchArticles(articleIDs: [localOnlyID, backupOnlyID])
 
 		#expect(fetched.count == 2)
@@ -75,7 +75,7 @@ struct BackupSQLiteImportTableTests {
 
 		try mergeBackup(of: backupDB, into: localDB)
 
-		let articleID = Article.calculatedArticleID(feedID: "feed-a", uniqueID: "shared")
+		let articleID = TestFixtures.workID(feedID: "feed-a", uniqueID: "shared")
 		let fetched = localDB.fetchArticles(articleIDs: [articleID])
 		#expect(fetched.count == 1)
 		#expect(fetched.first?.title == "Local Title")
@@ -91,7 +91,7 @@ struct BackupSQLiteImportTableTests {
 		_ = await localDB.updateAsync(parsedItems: [TestFixtures.makeParsedItem(uniqueID: "shared", feedURL: "https://example.com/feed-a")], feedID: "feed-a", deleteOlder: false)
 		_ = await backupDB.updateAsync(parsedItems: [TestFixtures.makeParsedItem(uniqueID: "shared", feedURL: "https://example.com/feed-a")], feedID: "feed-a", deleteOlder: false)
 
-		let articleID = Article.calculatedArticleID(feedID: "feed-a", uniqueID: "shared")
+		let articleID = TestFixtures.workID(feedID: "feed-a", uniqueID: "shared")
 
 		// Local: starred only. Backup: read + loved only. Neither side has
 		// all three -- the merge should end up with all three true, which
@@ -118,7 +118,7 @@ struct BackupSQLiteImportTableTests {
 		_ = await localDB.updateAsync(parsedItems: [TestFixtures.makeParsedItem(uniqueID: "shared", feedURL: "https://example.com/feed-a")], feedID: "feed-a", deleteOlder: false)
 		_ = await backupDB.updateAsync(parsedItems: [TestFixtures.makeParsedItem(uniqueID: "shared", feedURL: "https://example.com/feed-a")], feedID: "feed-a", deleteOlder: false)
 
-		let articleID = Article.calculatedArticleID(feedID: "feed-a", uniqueID: "shared")
+		let articleID = TestFixtures.workID(feedID: "feed-a", uniqueID: "shared")
 
 		// No public setter for lastOpenedAt -- set scrollPosition/
 		// readingProgress via the public API (which also has no lastOpenedAt
@@ -133,23 +133,17 @@ struct BackupSQLiteImportTableTests {
 		let earlier = Date(timeIntervalSince1970: 1_700_000_000)
 		let later = Date(timeIntervalSince1970: 1_700_100_000)
 		localDB.queue.runInDatabaseSync { database in
-			_ = database.executeUpdate("UPDATE statuses SET lastOpenedAt = ? WHERE articleID = ?;", withArgumentsIn: [earlier, articleID])
+			_ = database.executeUpdate("UPDATE workState SET updatedAt = ? WHERE workID = ?;", withArgumentsIn: [earlier, articleID])
 		}
 		backupDB.queue.runInDatabaseSync { database in
-			_ = database.executeUpdate("UPDATE statuses SET lastOpenedAt = ? WHERE articleID = ?;", withArgumentsIn: [later, articleID])
+			_ = database.executeUpdate("UPDATE workState SET updatedAt = ? WHERE workID = ?;", withArgumentsIn: [later, articleID])
 		}
 
 		try mergeBackup(of: backupDB, into: localDB)
 
-		// DatabaseBlock is declared `@Sendable`, so the compiler treats this
-		// closure as potentially concurrent even though runInDatabaseSync
-		// is a synchronous, single-threaded call -- this var is never
-		// touched from more than one thread at a time in practice. Same
-		// pattern as AmbrosiaSQLiteImportTable.importTransfer and
-		// ArticlesDatabaseFullSnapshotExportTests.waitForIndexing.
 		nonisolated(unsafe) var mergedScrollPosition: Double?
 		localDB.queue.runInDatabaseSync { database in
-			guard let resultSet = database.executeQuery("SELECT scrollPosition, readingProgress FROM statuses WHERE articleID = ?;", withArgumentsIn: [articleID]) else { return }
+			guard let resultSet = database.executeQuery("SELECT scrollPosition, readingProgress FROM workState WHERE workID = ?;", withArgumentsIn: [articleID]) else { return }
 			defer { resultSet.close() }
 			if resultSet.next() {
 				mergedScrollPosition = resultSet.double(forColumn: "scrollPosition")
@@ -166,7 +160,7 @@ struct BackupSQLiteImportTableTests {
 		let backupDB = TestFixtures.makeDatabase()
 
 		_ = await backupDB.updateAsync(parsedItems: [TestFixtures.makeParsedItem(uniqueID: "u1", feedURL: "https://example.com/feed-a")], feedID: "feed-a", deleteOlder: false)
-		let articleID = Article.calculatedArticleID(feedID: "feed-a", uniqueID: "u1")
+		let articleID = TestFixtures.workID(feedID: "feed-a", uniqueID: "u1")
 
 		let now = Date(timeIntervalSince1970: 1_700_000_000)
 		await backupDB.saveAnnotation(Annotation(
@@ -198,7 +192,7 @@ struct BackupSQLiteImportTableTests {
 
 		_ = await localDB.updateAsync(parsedItems: [TestFixtures.makeParsedItem(uniqueID: "u1", feedURL: "https://example.com/feed-a")], feedID: "feed-a", deleteOlder: false)
 		_ = await backupDB.updateAsync(parsedItems: [TestFixtures.makeParsedItem(uniqueID: "u1", feedURL: "https://example.com/feed-a")], feedID: "feed-a", deleteOlder: false)
-		let articleID = Article.calculatedArticleID(feedID: "feed-a", uniqueID: "u1")
+		let articleID = TestFixtures.workID(feedID: "feed-a", uniqueID: "u1")
 
 		let earlier = Date(timeIntervalSince1970: 1_700_000_000)
 		let later = Date(timeIntervalSince1970: 1_700_100_000)
@@ -237,7 +231,7 @@ struct BackupSQLiteImportTableTests {
 
 		_ = await localDB.updateAsync(parsedItems: [TestFixtures.makeParsedItem(uniqueID: "u1", feedURL: "https://example.com/feed-a")], feedID: "feed-a", deleteOlder: false)
 		_ = await backupDB.updateAsync(parsedItems: [TestFixtures.makeParsedItem(uniqueID: "u1", feedURL: "https://example.com/feed-a")], feedID: "feed-a", deleteOlder: false)
-		let articleID = Article.calculatedArticleID(feedID: "feed-a", uniqueID: "u1")
+		let articleID = TestFixtures.workID(feedID: "feed-a", uniqueID: "u1")
 
 		let earlier = Date(timeIntervalSince1970: 1_700_000_000)
 		let later = Date(timeIntervalSince1970: 1_700_100_000)
@@ -279,7 +273,7 @@ struct BackupSQLiteImportTableTests {
 		let backupDB = TestFixtures.makeDatabase()
 
 		_ = await backupDB.updateAsync(parsedItems: [TestFixtures.makeParsedItem(uniqueID: "u1", feedURL: "https://example.com/feed-a")], feedID: "feed-a", deleteOlder: false)
-		let articleID = Article.calculatedArticleID(feedID: "feed-a", uniqueID: "u1")
+		let articleID = TestFixtures.workID(feedID: "feed-a", uniqueID: "u1")
 
 		let now = Date(timeIntervalSince1970: 1_700_000_000)
 		await backupDB.saveAnnotation(Annotation(
@@ -316,7 +310,7 @@ struct BackupSQLiteImportTableTests {
 
 		_ = await localDB.updateAsync(parsedItems: [TestFixtures.makeParsedItem(uniqueID: "u1", feedURL: "https://example.com/feed-a")], feedID: "feed-a", deleteOlder: false)
 		_ = await backupDB.updateAsync(parsedItems: [TestFixtures.makeParsedItem(uniqueID: "u1", feedURL: "https://example.com/feed-a")], feedID: "feed-a", deleteOlder: false)
-		let articleID = Article.calculatedArticleID(feedID: "feed-a", uniqueID: "u1")
+		let articleID = TestFixtures.workID(feedID: "feed-a", uniqueID: "u1")
 
 		let earlier = Date(timeIntervalSince1970: 1_700_000_000)
 		let later = Date(timeIntervalSince1970: 1_700_100_000)
@@ -364,38 +358,27 @@ struct BackupSQLiteImportTableTests {
 		try mergeBackup(of: backupDB, into: localDB)
 
 		func restored(_ uniqueID: String) -> Bool?? {
-			localDB.fetchArticles(articleIDs: [Article.calculatedArticleID(feedID: "feed-a", uniqueID: uniqueID)]).first.map(\.isRestricted)
+			localDB.fetchArticles(articleIDs: [TestFixtures.workID(feedID: "feed-a", uniqueID: uniqueID)]).first.map(\.isRestricted)
 		}
 		#expect(restored("locked") == .some(true))
 		#expect(restored("open") == .some(false))
 		#expect(restored("unknown") == .some(nil))
 	}
 
-	@Test("a backup made before isRestricted, language and collections existed still merges and restores them as unknown")
-	func olderBackupWithoutIsRestrictedColumnStillMerges() async throws {
+	@Test("a legacy v5 or incomplete snapshot missing v6 tables throws unsupportedSnapshot")
+	func unsupportedSnapshotThrows() async throws {
 		let localDB = TestFixtures.makeDatabase()
-		let backupDB = TestFixtures.makeDatabase()
-		_ = await backupDB.updateAsync(parsedItems: [TestFixtures.makeParsedItem(uniqueID: "old", feedURL: "https://example.com/feed-a", isRestricted: true)], feedID: "feed-a", deleteOlder: false)
+		let legacyPath = tempPath()
+		defer { try? FileManager.default.removeItem(atPath: legacyPath) }
 
-		let backupPath = tempPath()
-		defer { try? FileManager.default.removeItem(atPath: backupPath) }
-		try backupDB.exportFullSnapshot(toPath: backupPath)
-
-		// Rebuild the older shape. Relies on SQLite ALTER TABLE DROP COLUMN (3.35+).
-		let raw = try #require(FMDatabase(path: backupPath))
+		let raw = try #require(FMDatabase(path: legacyPath))
 		try #require(raw.open())
-		try #require(raw.executeStatements("ALTER TABLE articles DROP COLUMN isRestricted;"), "\(raw.lastErrorMessage())")
-		try #require(raw.executeStatements("ALTER TABLE articles DROP COLUMN language;"), "\(raw.lastErrorMessage())")
-		try #require(raw.executeStatements("ALTER TABLE articles DROP COLUMN collections;"), "\(raw.lastErrorMessage())")
+		try #require(raw.executeStatements("CREATE TABLE articles (articleID TEXT PRIMARY KEY, feedID TEXT, uniqueID TEXT);"))
 		raw.close()
 
-		try localDB.importBackupSnapshot(backupDatabasePath: backupPath)
-
-		let articleID = Article.calculatedArticleID(feedID: "feed-a", uniqueID: "old")
-		let article = try #require(localDB.fetchArticles(articleIDs: [articleID]).first)
-		#expect(article.isRestricted == nil)
-		#expect(article.language == nil)
-		#expect(article.collections == nil)
+		#expect(throws: BackupSQLiteImportError.self) {
+			try localDB.importBackupSnapshot(backupDatabasePath: legacyPath)
+		}
 	}
 
 	@Test("language and collections in the backup, including an empty collections list, are restored")
@@ -412,7 +395,7 @@ struct BackupSQLiteImportTableTests {
 		try mergeBackup(of: backupDB, into: localDB)
 
 		func restored(_ uniqueID: String) -> Article? {
-			localDB.fetchArticles(articleIDs: [Article.calculatedArticleID(feedID: "feed-a", uniqueID: uniqueID)]).first
+			localDB.fetchArticles(articleIDs: [TestFixtures.workID(feedID: "feed-a", uniqueID: uniqueID)]).first
 		}
 		#expect(restored("full")?.language == "English")
 		#expect(restored("full")?.collections == [ArticleCollectionEntry(name: "Voiceteam 2025", slug: "Voiceteam2025")])
@@ -420,22 +403,36 @@ struct BackupSQLiteImportTableTests {
 		#expect(restored("unknown")?.language == nil)
 		#expect(restored("unknown")?.collections == nil)
 	}
+}
 
-	@Test("articlesMergeSQL selects NULL for an optional column the backup lacks and b.<column> for the rest")
-	func mergeSQLSubstitutesNullForMissingOptionalColumn() throws {
-		var columns = Set((BackupSQLiteImportTable.articleMergeRequiredColumns + BackupSQLiteImportTable.articleMergeOptionalColumns).map { $0.lowercased() })
-		columns.remove("isrestricted")
-		let sql = try BackupSQLiteImportTable.articlesMergeSQL(backupColumns: columns)
-		#expect(sql.contains("b.hitCount"))
-		#expect(!sql.contains("b.isRestricted"))
-		#expect(sql.contains("NULL"))
-	}
+@Suite("BackupSchemaParity")
+@MainActor
+struct BackupSchemaParityTests {
 
-	@Test("articlesMergeSQL throws when the backup lacks an identity column")
-	func mergeSQLThrowsWithoutIdentityColumn() {
-		let columns = Set(BackupSQLiteImportTable.articleMergeOptionalColumns.map { $0.lowercased() })
-		#expect(throws: BackupSQLiteImportError.self) {
-			_ = try BackupSQLiteImportTable.articlesMergeSQL(backupColumns: columns)
+	@Test("BackupSQLiteImportTable static column lists match live PRAGMA table_info")
+	func columnListsMatchLiveSchema() throws {
+		let db = TestFixtures.makeDatabase()
+
+		func liveColumns(_ table: String) throws -> Set<String> {
+			nonisolated(unsafe) var names = Set<String>()
+			db.queue.runInDatabaseSync { database in
+				if let rs = database.executeQuery("PRAGMA table_info(\(table));", withArgumentsIn: []) {
+					while rs.next() {
+						if let name = rs.string(forColumn: "name") {
+							names.insert(name)
+						}
+					}
+					rs.close()
+				}
+			}
+			try #require(!names.isEmpty, "table \(table) missing from live schema")
+			return names
 		}
+
+		let liveWorks = try liveColumns("works").subtracting(["searchRowID"])
+		#expect(Set(BackupSQLiteImportTable.workColumns) == liveWorks)
+		#expect(Set(BackupSQLiteImportTable.workStateColumns) == (try liveColumns("workState")))
+		#expect(Set(BackupSQLiteImportTable.shelfMembershipColumns) == (try liveColumns("shelfMemberships")))
+		#expect(Set(BackupSQLiteImportTable.annotationColumns) == (try liveColumns("annotations")))
 	}
 }

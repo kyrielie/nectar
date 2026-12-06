@@ -165,4 +165,38 @@ struct BackupManagerTests {
 			_ = try BackupManager.peekSettingsIncluded(zipURL: zipURL)
 		}
 	}
+
+	@Test("peekSettingsIncluded and importBackup reject legacy v1 manifests with unsupportedSchemaVersion")
+	func legacyV1ManifestThrowsUnsupportedSchemaVersion() async throws {
+		let workingDirectory = try tempWorkingDirectory()
+		defer { try? FileManager.default.removeItem(at: workingDirectory) }
+
+		let v1Manifest = BackupManifest(
+			schemaVersion: 1,
+			appVersion: "1.0",
+			appBuild: "1",
+			exportDate: Date(timeIntervalSince1970: 1_700_000_000),
+			accountFolderNames: ["onmymac_test"],
+			settingsIncluded: true
+		)
+		let encoder = JSONEncoder()
+		encoder.dateEncodingStrategy = .iso8601
+		let manifestURL = workingDirectory.appendingPathComponent("manifest.json")
+		try encoder.encode(v1Manifest).write(to: manifestURL)
+		let zipURL = try makeZip(rootEntries: [manifestURL])
+
+		do {
+			_ = try BackupManager.peekSettingsIncluded(zipURL: zipURL)
+			Issue.record("expected unsupportedSchemaVersion from peekSettingsIncluded")
+		} catch BackupManagerError.unsupportedSchemaVersion(found: 1, expected: BackupManifest.currentSchemaVersion) {
+			// expected
+		}
+
+		do {
+			_ = try await BackupManager.importBackup(from: zipURL, includeSettings: false)
+			Issue.record("expected unsupportedSchemaVersion from importBackup")
+		} catch BackupManagerError.unsupportedSchemaVersion(found: 1, expected: BackupManifest.currentSchemaVersion) {
+			// expected
+		}
+	}
 }

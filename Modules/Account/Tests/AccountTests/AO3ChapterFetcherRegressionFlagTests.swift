@@ -12,6 +12,7 @@ import XCTest
 import RSParser
 import RSWeb
 import Articles
+import ArticlesDatabase
 import AO3Kit
 @testable import Account
 
@@ -29,7 +30,7 @@ final class AO3ChapterFetcherRegressionFlagTests: XCTestCase {
 		_ = await account.importPastedAO3Links("https://archiveofourown.org/works/\(Self.workID)")
 		let feed = try XCTUnwrap(account.existingFeed(withURL: Account.importedLinksFeedURL))
 		feedID = feed.feedID
-		articleID = Article.calculatedArticleID(feedID: feedID, uniqueID: Self.workID)
+		articleID = WorkIdentity.workID(feedID: feedID, uniqueID: Self.workID, ao3WorkID: Self.workID)
 	}
 
 	@MainActor override func tearDown() async throws {

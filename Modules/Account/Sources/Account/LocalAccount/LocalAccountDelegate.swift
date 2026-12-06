@@ -445,14 +445,6 @@ private extension LocalAccountDelegate {
 			container.addFeedToTreeAtTopLevel(feed)
 			feed.lastCheckDate = Date()
 
-			// A no-op for a genuinely new feedID; collapses stale duplicate
-			// rows left behind if this URL was previously subscribed and
-			// deleted -- see ArticlesDatabase.deduplicateArticlesAsync(feedID:).
-			// Deliberately not gated on the fetch below succeeding: the
-			// duplicates predate this fetch entirely and a Cloudflare
-			// challenge/rate-limit on page 1 shouldn't leave them in place.
-			await account.database.deduplicateArticlesAsync(feedID: feed.feedID)
-
 			// Subscriptions and marked-for-later are always-yours,
 			// always-private (see AO3Link.isAlwaysAuthenticatedListing's
 			// own doc comment) -- route through the authenticated-then-
@@ -587,10 +579,6 @@ private extension LocalAccountDelegate {
 
 		feed.editedName = editedName
 		container.addFeedToTreeAtTopLevel(feed)
-
-		// See the matching call/comment in the AO3-listing branch above --
-		// same no-op-for-a-new-feedID reasoning applies here.
-		await account.database.deduplicateArticlesAsync(feedID: feed.feedID)
 
 		Task {
 			await account.updateAsync(feed: feed, parsedFeed: parsedFeed)

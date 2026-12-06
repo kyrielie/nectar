@@ -371,6 +371,30 @@ import ActivityLog
 		return allFetchedArticles
 	}
 
+	public func fetchShelfMembershipsByWorkID(workIDs: Set<String>) -> [String: Set<String>] {
+		precondition(Thread.isMainThread)
+		var result = [String: Set<String>]()
+		for account in activeAccounts {
+			let perAccount = account.database.fetchShelfMembershipsByWorkID(workIDs: workIDs)
+			for (workID, feedIDs) in perAccount {
+				result[workID, default: []].formUnion(feedIDs)
+			}
+		}
+		return result
+	}
+
+	public func fetchShelfMembershipsByWorkIDAsync(workIDs: Set<String>) async -> [String: Set<String>] {
+		precondition(Thread.isMainThread)
+		var result = [String: Set<String>]()
+		for account in activeAccounts {
+			let perAccount = await account.database.fetchShelfMembershipsByWorkIDAsync(workIDs: workIDs)
+			for (workID, feedIDs) in perAccount {
+				result[workID, default: []].formUnion(feedIDs)
+			}
+		}
+		return result
+	}
+
 	public func fetchArticlesOrderedAsync(_ fetchType: FetchType) async -> [Article]? {
 		precondition(Thread.isMainThread)
 

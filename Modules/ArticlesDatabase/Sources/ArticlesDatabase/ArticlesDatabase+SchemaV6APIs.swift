@@ -148,4 +148,47 @@ public extension ArticlesDatabase {
 			}
 		}
 	}
+
+	func fetchShelfMembershipsByWorkID(workIDs: Set<String>) -> [String: Set<String>] {
+		guard let filter = SQLiteIDList.clause(column: DatabaseKey.workID, strings: workIDs) else {
+			return [:]
+		}
+		nonisolated(unsafe) var result = [String: Set<String>]()
+		queue.runInDatabaseSync { database in
+			let sql = "SELECT workID, feedID FROM shelfMemberships WHERE \(filter.sql);"
+			guard let resultSet = database.executeQuery(sql, withArgumentsIn: [filter.parameter]) else {
+				return
+			}
+			while resultSet.next() {
+				if let workID = resultSet.swiftString(forColumn: DatabaseKey.workID),
+				   let feedID = resultSet.swiftString(forColumn: DatabaseKey.feedID) {
+					result[workID, default: []].insert(feedID)
+				}
+			}
+			resultSet.close()
+		}
+		return result
+	}
+
+	func fetchShelfMembershipsByWorkIDAsync(workIDs: Set<String>) async -> [String: Set<String>] {
+		guard let filter = SQLiteIDList.clause(column: DatabaseKey.workID, strings: workIDs) else {
+			return [:]
+		}
+		return await withCheckedContinuation { continuation in
+			queue.runInDatabase { database in
+				var result = [String: Set<String>]()
+				let sql = "SELECT workID, feedID FROM shelfMemberships WHERE \(filter.sql);"
+				if let resultSet = database.executeQuery(sql, withArgumentsIn: [filter.parameter]) {
+					while resultSet.next() {
+						if let workID = resultSet.swiftString(forColumn: DatabaseKey.workID),
+						   let feedID = resultSet.swiftString(forColumn: DatabaseKey.feedID) {
+							result[workID, default: []].insert(feedID)
+						}
+					}
+					resultSet.close()
+				}
+				continuation.resume(returning: result)
+			}
+		}
+	}
 }

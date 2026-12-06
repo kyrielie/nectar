@@ -1364,16 +1364,16 @@ def process_backup(
 
         cursor.execute("SELECT name FROM sqlite_master WHERE type='table'")
         tables = {row[0] for row in cursor.fetchall()}
-        if "articles" not in tables:
-            print(f"[!] No articles table found in {db_path}, skipping.")
+        if "works" not in tables:
+            print(f"[!] No works table (Schema v6) found in {db_path}, skipping.")
             conn.close()
             continue
 
-        article_cols = get_table_columns(conn, "articles")
-        status_cols = get_table_columns(conn, "statuses") if "statuses" in tables else set()
+        work_cols = get_table_columns(conn, "works")
+        state_cols = get_table_columns(conn, "workState") if "workState" in tables else set()
         has_annotations = include_annotations and ("annotations" in tables)
 
-        select_fields = ["a.articleID", "a.uniqueID", "a.title", "a.contentHTML", "a.summary", "a.url"]
+        select_fields = ["a.workID AS articleID", "a.uniqueID", "a.title", "a.contentHTML", "a.summary", "a.url"]
         for col in [
             "datePublished", "dateModified", "authors", "wordCount", "chapterCurrent",
             "chapterTotal", "isComplete", "fandoms", "relationships", "characters",
@@ -1381,28 +1381,28 @@ def process_backup(
             "commentCount", "kudosCount", "bookmarkCount", "hitCount", "isRestricted",
             "collections", "dateBookmarked", "bookKey"
         ]:
-            if col in article_cols:
+            if col in work_cols:
                 select_fields.append(f"a.{col}")
             else:
                 select_fields.append(f"NULL AS {col}")
 
-        if status_cols:
+        if state_cols:
             for col in ["read", "starred", "loved", "readingProgress", "lastOpenedAt"]:
-                if col in status_cols:
+                if col in state_cols:
                     select_fields.append(f"s.{col}")
                 else:
                     select_fields.append(f"NULL AS {col}")
             query = f"""
                 SELECT {', '.join(select_fields)}
-                FROM articles a
-                LEFT JOIN statuses s ON a.articleID = s.articleID
+                FROM works a
+                LEFT JOIN workState s ON a.workID = s.workID
             """
         else:
             query = f"""
                 SELECT {', '.join(select_fields)},
                        NULL AS read, NULL AS starred, NULL AS loved,
                        NULL AS readingProgress, NULL AS lastOpenedAt
-                FROM articles a
+                FROM works a
             """
 
         try:

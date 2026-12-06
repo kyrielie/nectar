@@ -17,7 +17,7 @@ struct ArticleIsRestrictedTests {
 
 	private static let feedID = "feed-1"
 	private static let feedURL = "https://example.com/feed"
-	private static let articleID = Article.calculatedArticleID(feedID: feedID, uniqueID: "u1")
+	private static let articleID = TestFixtures.workID(feedID: feedID, uniqueID: "u1")
 
 	private func item(isRestricted: Bool?) -> ParsedItem {
 		TestFixtures.makeParsedItem(uniqueID: "u1", feedURL: Self.feedURL, isRestricted: isRestricted)

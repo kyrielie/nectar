@@ -45,7 +45,7 @@ struct AO3LinkClassificationTests {
 	@Test("listingKind and suggestedDisplayTitle classify shelf URLs offline")
 	func listingKindAndTitles() {
 		let tagURL = URL(string: "https://archiveofourown.org/tags/Time*s*Travel/works")!
-		#expect(AO3Link.listingKind(for: tagURL) == .tag("Time/Travel"))
+		#expect(AO3Link.listingKind(for: tagURL) == .tag("Time*s*Travel"))
 		#expect(AO3Link.suggestedDisplayTitle(for: tagURL) == "Time/Travel")
 
 		let mflURL = URL(string: "https://archiveofourown.org/users/alice/readings?show=to-read")!

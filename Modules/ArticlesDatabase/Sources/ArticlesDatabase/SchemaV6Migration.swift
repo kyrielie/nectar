@@ -12,23 +12,88 @@ import os
 import RSDatabase
 import RSDatabaseObjC
 
+enum SchemaV6MigrationError: Error, Equatable, CustomStringConvertible {
+	case unsupportedVersion(UInt32)
+	case missingLegacyTables([String])
+	case sqlFailed(String)
+
+	var description: String {
+		switch self {
+		case .unsupportedVersion(let version):
+			return "unsupported database version \(version); only version 5 migrates to 6"
+		case .missingLegacyTables(let tables):
+			return "version 5 database is missing legacy tables: \(tables.joined(separator: ", "))"
+		case .sqlFailed(let message):
+			return "migration SQL failed: \(message)"
+		}
+	}
+}
+
 enum SchemaV6Migration {
 	private static let logger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "ArticlesDatabase", category: "SchemaV6Migration")
 
-	static func migrateIfNeeded(in database: FMDatabase, searchTableCreationStatement: String) {
+	/// Legacy v5 tables the migration reads and then drops. All three must exist.
+	static let requiredLegacyTables = ["articles", "statuses", "bookState"]
+
+	/// Runs the v5 -> v6 migration. Only a last-release database (`user_version == 5`) with
+	/// all legacy tables present is supported; databases at versions 1 to 4 are out of scope.
+	///
+	/// All-or-nothing: the SQL, the tag/hidden-article rebuild and the `user_version` stamp run
+	/// in one transaction (`PRAGMA user_version` is transactional), so on any failure the
+	/// legacy tables and the version are left exactly as found and the next launch retries.
+	static func migrateIfNeeded(in database: FMDatabase, existingVersion: UInt32, searchTableCreationStatement: String) -> Result<Void, SchemaV6MigrationError> {
+		guard existingVersion == 5 else {
+			logger.fault("SchemaV6Migration: unsupported ancestor user_version \(existingVersion, privacy: .public); only 5 migrates to 6. Leaving database untouched.")
+			return .failure(.unsupportedVersion(existingVersion))
+		}
+
+		let missing = missingLegacyTables(in: database)
+		guard missing.isEmpty else {
+			logger.fault("SchemaV6Migration: v5 database is missing legacy tables \(missing.joined(separator: ","), privacy: .public). Leaving database untouched.")
+			return .failure(.missingLegacyTables(missing))
+		}
+
 		logger.info("SchemaV6Migration: starting v5 -> v6 migration")
 
-		database.beginTransaction()
-		let success = runMigrationSQL(in: database, searchTableCreationStatement: searchTableCreationStatement)
-		if success {
-			ArticleTagIndexer.backfillAllArticles(in: database)
-			TagIgnoreEvaluator.rebuildAllHiddenArticles(in: database)
-			database.commit()
-			logger.info("SchemaV6Migration: completed v5 -> v6 migration")
-		} else {
-			logger.error("SchemaV6Migration: failed v5 -> v6 migration, rolling back: \(database.lastErrorMessage(), privacy: .public)")
-			database.rollback()
+		guard database.beginTransaction() else {
+			let message = database.lastErrorMessage() ?? "unknown error"
+			logger.fault("SchemaV6Migration: could not begin transaction -- \(message, privacy: .public)")
+			return .failure(.sqlFailed(message))
 		}
+
+		guard runMigrationSQL(in: database, searchTableCreationStatement: searchTableCreationStatement) else {
+			let message = database.lastErrorMessage() ?? "unknown error"
+			logger.fault("SchemaV6Migration: failed v5 -> v6 migration, rolling back -- \(message, privacy: .public)")
+			database.rollback()
+			return .failure(.sqlFailed(message))
+		}
+
+		ArticleTagIndexer.backfillAllArticles(in: database)
+		TagIgnoreEvaluator.rebuildAllHiddenArticles(in: database)
+		database.setUserVersion(6)
+
+		guard database.commit() else {
+			let message = database.lastErrorMessage() ?? "unknown error"
+			logger.fault("SchemaV6Migration: commit failed, rolling back -- \(message, privacy: .public)")
+			database.rollback()
+			return .failure(.sqlFailed(message))
+		}
+
+		logger.info("SchemaV6Migration: completed v5 -> v6 migration")
+		return .success(())
+	}
+
+	private static func missingLegacyTables(in database: FMDatabase) -> [String] {
+		var existing = Set<String>()
+		if let resultSet = database.executeQuery("SELECT name FROM sqlite_master WHERE type = 'table';", withArgumentsIn: []) {
+			while resultSet.next() {
+				if let name = resultSet.string(forColumn: "name") {
+					existing.insert(name)
+				}
+			}
+			resultSet.close()
+		}
+		return requiredLegacyTables.filter { !existing.contains($0) }
 	}
 
 	private static func runMigrationSQL(in database: FMDatabase, searchTableCreationStatement: String) -> Bool {

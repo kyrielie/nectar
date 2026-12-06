@@ -67,7 +67,12 @@ extension Article {
 		let isRestricted = row.columnIsNull(DatabaseKey.isRestricted) ? nil : row.bool(forColumn: DatabaseKey.isRestricted)
 		let language = row.swiftString(forColumn: DatabaseKey.language)
 		let collections = Self.collectionsFromRow(row)
-		let isAmbrosiaItem = row.columnIsNull(DatabaseKey.isAmbrosiaItem) ? false : row.bool(forColumn: DatabaseKey.isAmbrosiaItem)
+		let isAmbrosiaItem: Bool
+		if row.columnIndex(forName: "effectiveIsAmbrosiaItem") >= 0 {
+			isAmbrosiaItem = row.bool(forColumn: "effectiveIsAmbrosiaItem")
+		} else {
+			isAmbrosiaItem = row.columnIsNull(DatabaseKey.isAmbrosiaItem) ? false : row.bool(forColumn: DatabaseKey.isAmbrosiaItem)
+		}
 
 		// Task 8: pendingUpdateContentHTML gets the same compression
 		// treatment as contentHTML above (see ContentHTMLCompression).
@@ -155,12 +160,12 @@ extension Article {
 		// themselves didn't change.
 		let additionalTags = parsedItem.additionalTags ?? parsedItem.tags.map { $0.sorted() }
 
-		self.init(accountID: accountID, articleID: parsedItem.syncServiceID, feedID: feedID, uniqueID: parsedItem.uniqueID, title: parsedItem.title, contentHTML: parsedItem.contentHTML, contentText: parsedItem.contentText, markdown: parsedItem.markdown, url: parsedItem.url, externalURL: parsedItem.externalURL, summary: parsedItem.summary, imageURL: parsedItem.imageURL, datePublished: datePublished, dateModified: dateModified, authors: authors, wordCount: parsedItem.wordCount, chapterCurrent: parsedItem.chapterCurrent, chapterTotal: parsedItem.chapterTotal, isComplete: parsedItem.isComplete, fandoms: parsedItem.fandoms, relationships: parsedItem.relationships, characters: parsedItem.characters, ratings: parsedItem.ratings, warnings: parsedItem.warnings, categories: parsedItem.categories, additionalTags: additionalTags, series: series, commentCount: parsedItem.commentCount, kudosCount: parsedItem.kudosCount, bookmarkCount: parsedItem.bookmarkCount, hitCount: parsedItem.hitCount, isRestricted: parsedItem.isRestricted, language: parsedItem.ao3Language, collections: parsedItem.collections?.map { ArticleCollectionEntry(name: $0.name, slug: $0.slug) }, dateBookmarked: parsedItem.dateBookmarked, lastPrefaceFetchDate: parsedItem.lastPrefaceFetchDate, isAmbrosiaItem: parsedItem.isAmbrosiaItem, bookKey: parsedItem.bookKey, status: status)
+		self.init(accountID: accountID, articleID: parsedItem.articleID(feedID: feedID), feedID: feedID, uniqueID: parsedItem.uniqueID, title: parsedItem.title, contentHTML: parsedItem.contentHTML, contentText: parsedItem.contentText, markdown: parsedItem.markdown, url: parsedItem.url, externalURL: parsedItem.externalURL, summary: parsedItem.summary, imageURL: parsedItem.imageURL, datePublished: datePublished, dateModified: dateModified, authors: authors, wordCount: parsedItem.wordCount, chapterCurrent: parsedItem.chapterCurrent, chapterTotal: parsedItem.chapterTotal, isComplete: parsedItem.isComplete, fandoms: parsedItem.fandoms, relationships: parsedItem.relationships, characters: parsedItem.characters, ratings: parsedItem.ratings, warnings: parsedItem.warnings, categories: parsedItem.categories, additionalTags: additionalTags, series: series, commentCount: parsedItem.commentCount, kudosCount: parsedItem.kudosCount, bookmarkCount: parsedItem.bookmarkCount, hitCount: parsedItem.hitCount, isRestricted: parsedItem.isRestricted, language: parsedItem.ao3Language, collections: parsedItem.collections?.map { ArticleCollectionEntry(name: $0.name, slug: $0.slug) }, dateBookmarked: parsedItem.dateBookmarked, lastPrefaceFetchDate: parsedItem.lastPrefaceFetchDate, isAmbrosiaItem: parsedItem.isAmbrosiaItem, bookKey: parsedItem.bookKey, status: status)
 	}
 
 	private func addPossibleStringChangeWithKeyPath(_ comparisonKeyPath: KeyPath<Article, String?>, _ otherArticle: Article, _ key: String, _ dictionary: inout DatabaseDictionary) {
-		if self[keyPath: comparisonKeyPath] != otherArticle[keyPath: comparisonKeyPath] {
-			dictionary[key] = self[keyPath: comparisonKeyPath] ?? ""
+		if let newValue = self[keyPath: comparisonKeyPath], newValue != otherArticle[keyPath: comparisonKeyPath] {
+			dictionary[key] = newValue
 		}
 	}
 

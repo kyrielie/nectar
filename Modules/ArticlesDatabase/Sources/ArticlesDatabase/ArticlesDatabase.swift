@@ -196,6 +196,14 @@ public struct StalledWorkInfo: Sendable, Equatable, Hashable {
 
 	public nonisolated let databasePath: String
 
+	/// True when this launch could not bring the database to Schema v6 (unsupported version,
+	/// missing legacy tables, or migration SQL failure). `user_version` and the legacy tables
+	/// are left untouched so the next launch retries, and the v6 tables are empty meanwhile,
+	/// so the app should not present the library as if it were intact.
+	public private(set) var migrationFailed = false
+	/// Human-readable reason when `migrationFailed` is true.
+	public private(set) var migrationFailureReason: String?
+
 	private let articlesTable: ArticlesTable
 	// Internal, not private: AmbrosiaSQLiteImportTable (Phase 2 SQLite transfer
 	// import) needs direct queue access to ATTACH DATABASE the downloaded
@@ -210,14 +218,10 @@ public struct StalledWorkInfo: Sendable, Equatable, Hashable {
 
 	nonisolated private static let logger = Logger(subsystem: Bundle.main.bundleIdentifier!, category: "ArticlesDatabase")
 
-	/// Gates the one-time migration block in `init` below, via `PRAGMA
-	/// Schema version tracking on this database's own "main" schema.
-	/// Version 1 is the pristine public v1.0 baseline.
-	/// Version 2 upgrades search from FTS4 to FTS5 and stores contentHTML as BLOB.
-	/// Version 3 adds normalized `tags` and `article_tags` tables and backfills them.
-	/// Version 4 adds `tags.normalizedName`, `ignoreRules`, and `hiddenArticles`.
-	/// Version 5 removes unsupported anthology rows (`ao3-series:` / `calibre-series:`).
-	/// Version 6 normalizes per-feed articles into `works`, `workState`, and `shelfMemberships`.
+	/// Gates the one-time migration block in `init` below, via `PRAGMA user_version`.
+	/// Version 6 (current) normalizes per-feed articles into `works`, `workState`, and
+	/// `shelfMemberships`. The only supported upgrade is the last release's version 5 via
+	/// `SchemaV6Migration`; earlier versions are unsupported (see `database.md`).
 	nonisolated private static let currentSchemaVersion: UInt32 = 6
 
 	public init(databaseFilePath: String, accountID: String, retentionStyle: RetentionStyle) {
@@ -231,6 +235,9 @@ public struct StalledWorkInfo: Sendable, Equatable, Hashable {
 		self.accountID = accountID
 
 		queue.runCreateStatements(ArticlesDatabase.tableCreationStatements)
+		// DatabaseBlock is @Sendable but runInDatabaseSync is synchronous and single-threaded,
+		// so this var is never touched concurrently.
+		nonisolated(unsafe) var migrationError: SchemaV6MigrationError?
 		queue.runInDatabaseSync { database in
 			Self.logger.debug("ArticlesDatabase: checking schema version \(accountID, privacy: .public)")
 
@@ -248,12 +255,22 @@ public struct StalledWorkInfo: Sendable, Equatable, Hashable {
 				return
 			}
 
-			if existingVersion < 6 {
-				SchemaV6Migration.migrateIfNeeded(in: database, searchTableCreationStatement: Self.searchTableCreationStatement)
+			// On success the migration stamps `user_version` itself, inside its transaction.
+			if case .failure(let error) = SchemaV6Migration.migrateIfNeeded(in: database, existingVersion: existingVersion, searchTableCreationStatement: Self.searchTableCreationStatement) {
+				migrationError = error
+				return
 			}
 
 			Self.ensureAllColumns(in: database)
 			database.setUserVersion(Self.currentSchemaVersion)
+		}
+
+		if let migrationError {
+			Self.logger.fault("ArticlesDatabase: schema migration failed for account \(accountID, privacy: .public): \(migrationError.description, privacy: .public)")
+			migrationFailed = true
+			migrationFailureReason = migrationError.description
+			// Do not index or backfill on top of empty v6 tables.
+			return
 		}
 
 		DispatchQueue.main.async {
@@ -317,6 +334,7 @@ public struct StalledWorkInfo: Sendable, Equatable, Hashable {
 		// pattern ArticlesTable.saveUpdatedArticle uses after its own direct write.
 		if !updatedIDs.isEmpty {
 			articlesTable.removeArticleIDsFromCache(updatedIDs)
+			articlesTable.statusesTable.removeFromCache(updatedIDs)
 		}
 
 		let newArticles = newIDs.isEmpty ? nil : articlesTable.fetchArticles(articleIDs: newIDs)
@@ -1375,22 +1393,6 @@ public struct StalledWorkInfo: Sendable, Equatable, Hashable {
 		Self.logger.debug("ArticlesDatabase: \(#function, privacy: .public) \(self.accountID, privacy: .public)")
 		articlesTable.deleteArticlesNotInSubscribedToFeedIDs(subscribedToFeedIDs)
 		articlesTable.deleteOldStatuses()
-	}
-
-	/// Collapses duplicate article rows within `feedID` that share the same
-	/// `bookKey` -- see `ArticlesTable.deduplicateArticles(feedID:completion:)`
-	/// for the full rationale and per-group keep/delete rule. Called from
-	/// `LocalAccountDelegate.createFeed` once a feed's `feedID` is known, so
-	/// that re-adding a previously deleted feed doesn't leave old duplicate
-	/// rows visible under the new subscription. A no-op for a `feedID` with
-	/// no pre-existing rows, i.e. any genuinely new feed.
-	public func deduplicateArticlesAsync(feedID: String) async {
-		Self.logger.debug("ArticlesDatabase: \(#function, privacy: .public) \(self.accountID, privacy: .public)")
-		await withCheckedContinuation { continuation in
-			articlesTable.deduplicateArticles(feedID: feedID) {
-				continuation.resume()
-			}
-		}
 	}
 }
 

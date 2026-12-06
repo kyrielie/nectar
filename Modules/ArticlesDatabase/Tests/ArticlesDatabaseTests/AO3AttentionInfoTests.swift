@@ -20,7 +20,7 @@ struct AO3AttentionInfoTests {
 	private static let feedURL = "https://example.com/feed"
 
 	private static func articleID(_ uniqueID: String) -> String {
-		Article.calculatedArticleID(feedID: feedID, uniqueID: uniqueID)
+		TestFixtures.workID(feedID: feedID, uniqueID: uniqueID)
 	}
 
 	@discardableResult

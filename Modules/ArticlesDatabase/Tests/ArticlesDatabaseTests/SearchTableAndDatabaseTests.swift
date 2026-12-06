@@ -122,7 +122,7 @@ struct SearchTableAndDatabaseTests {
 		#expect(observedBusyTimeout.withLock { $0 } == 5000)
 
 		// Delete article directly and verify trigger cleans up FTS5 search row without trusted_schema = ON.
-		let articleID = Article.calculatedArticleID(feedID: Self.feedID, uniqueID: "del-1")
+		let articleID = TestFixtures.workID(feedID: Self.feedID, uniqueID: "del-1")
 		db.queue.runInDatabaseSync { database in
 			database.executeUpdate("DELETE FROM works WHERE workID = ?;", withArgumentsIn: [articleID])
 		}
@@ -144,7 +144,7 @@ struct SearchTableAndDatabaseTests {
 		}
 		_ = await db.updateAsync(parsedItems: Set(items), feedID: Self.feedID, deleteOlder: false)
 
-		let articleIDs = Set((0..<1100).map { Article.calculatedArticleID(feedID: Self.feedID, uniqueID: "bulk-\($0)") })
+		let articleIDs = Set((0..<1100).map { TestFixtures.workID(feedID: Self.feedID, uniqueID: "bulk-\($0)") })
 		let fetched = await db.fetchArticlesAsync(articleIDs: articleIDs)
 		#expect(fetched.count == 1100)
 	}

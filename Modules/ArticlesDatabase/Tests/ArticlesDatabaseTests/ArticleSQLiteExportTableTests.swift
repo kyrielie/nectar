@@ -55,7 +55,9 @@ struct ArticleSQLiteExportTableTests {
 		defer { try? FileManager.default.removeItem(atPath: destinationPath) }
 		try db.exportArticlesSQLite(feedIDs: nil, toPath: destinationPath)
 
-		#expect(rowCount(atPath: destinationPath, table: "articles") == 2)
+		#expect(rowCount(atPath: destinationPath, table: "works") == 2)
+		#expect(rowCount(atPath: destinationPath, table: "workState") == 2)
+		#expect(rowCount(atPath: destinationPath, table: "shelfMemberships") == 2)
 	}
 
 	@Test("a non-empty feedIDs set scopes the export to only that feed's articles")
@@ -68,7 +70,9 @@ struct ArticleSQLiteExportTableTests {
 		defer { try? FileManager.default.removeItem(atPath: destinationPath) }
 		try db.exportArticlesSQLite(feedIDs: ["feed-a"], toPath: destinationPath)
 
-		#expect(rowCount(atPath: destinationPath, table: "articles") == 1)
+		#expect(rowCount(atPath: destinationPath, table: "works") == 1)
+		#expect(rowCount(atPath: destinationPath, table: "workState") == 1)
+		#expect(rowCount(atPath: destinationPath, table: "shelfMemberships") == 1)
 	}
 
 	// MARK: - 2. statuses scoped by the articles join, not re-filtered by feedID
@@ -78,12 +82,11 @@ struct ArticleSQLiteExportTableTests {
 		let db = TestFixtures.makeDatabase()
 		_ = await db.updateAsync(parsedItems: [TestFixtures.makeParsedItem(uniqueID: "u1", feedURL: "https://example.com/feed-a")], feedID: "feed-a", deleteOlder: false)
 
-		// Seed an orphaned statuses row directly: a status for an articleID
-		// with no corresponding articles row, which can legitimately exist
-		// per ArticlesTable.deleteOldStatuses.
+		// Seed an orphaned workState row directly: a status for a workID
+		// with no corresponding works row.
 		db.queue.runInDatabaseSync { database in
 			_ = database.executeUpdate(
-				"INSERT INTO statuses (articleID, read, starred, loved, dateArrived) VALUES (?, ?, ?, ?, ?);",
+				"INSERT INTO workState (workID, read, starred, loved, updatedAt) VALUES (?, ?, ?, ?, ?);",
 				withArgumentsIn: ["orphaned-article-id", false, false, false, Date()]
 			)
 		}
@@ -92,20 +95,20 @@ struct ArticleSQLiteExportTableTests {
 		defer { try? FileManager.default.removeItem(atPath: destinationPath) }
 		try db.exportArticlesSQLite(feedIDs: nil, toPath: destinationPath)
 
-		// One real article's status should be present; the orphan should not.
+		// One real work's state should be present; the orphan should not.
 		guard let database = FMDatabase(path: destinationPath), database.open() else {
 			Issue.record("could not open exported file")
 			return
 		}
 		defer { database.close() }
-		guard let resultSet = database.executeQuery("SELECT articleID FROM statuses;", withArgumentsIn: []) else {
-			Issue.record("could not query exported statuses")
+		guard let resultSet = database.executeQuery("SELECT workID FROM workState;", withArgumentsIn: []) else {
+			Issue.record("could not query exported workState")
 			return
 		}
 		defer { resultSet.close() }
 		var exportedArticleIDs = Set<String>()
 		while resultSet.next() {
-			if let articleID = resultSet.swiftString(forColumn: "articleID") {
+			if let articleID = resultSet.swiftString(forColumn: "workID") {
 				exportedArticleIDs.insert(articleID)
 			}
 		}
@@ -126,8 +129,8 @@ struct ArticleSQLiteExportTableTests {
 		// saveAnnotation has to be given the same value the articles table
 		// actually stores, or the export's INNER JOIN against articles
 		// matches nothing.
-		let articleIDInScope = Article.calculatedArticleID(feedID: "feed-a", uniqueID: "u1")
-		let articleIDOutOfScope = Article.calculatedArticleID(feedID: "feed-b", uniqueID: "u2")
+		let articleIDInScope = TestFixtures.workID(feedID: "feed-a", uniqueID: "u1")
+		let articleIDOutOfScope = TestFixtures.workID(feedID: "feed-b", uniqueID: "u2")
 
 		let now = Date(timeIntervalSince1970: 1_700_000_000)
 		await db.saveAnnotation(Annotation(
@@ -201,5 +204,36 @@ struct ArticleSQLiteExportTableTests {
 		#expect(throws: ArticleSQLiteExportError.self) {
 			try db.exportArticlesSQLite(feedIDs: nil, toPath: destinationPath)
 		}
+	}
+
+	@Test("work on two shelves exports once, with both memberships when unscoped and one when scoped")
+	func sharedWorkExportAndMembershipScoping() async throws {
+		let db = TestFixtures.makeDatabase()
+		let itemA = TestFixtures.makeParsedItem(uniqueID: "shared-a", feedURL: "https://example.com/a", ao3WorkID: "12345")
+		let itemB = TestFixtures.makeParsedItem(uniqueID: "shared-b", feedURL: "https://example.com/b", ao3WorkID: "12345")
+		_ = await db.updateAsync(parsedItems: [itemA], feedID: "feed-a", deleteOlder: false)
+		_ = await db.updateAsync(parsedItems: [itemB], feedID: "feed-b", deleteOlder: false)
+
+		let unscopedPath = tempPath()
+		defer { try? FileManager.default.removeItem(atPath: unscopedPath) }
+		try db.exportArticlesSQLite(feedIDs: nil, toPath: unscopedPath)
+
+		#expect(rowCount(atPath: unscopedPath, table: "works") == 1)
+		#expect(rowCount(atPath: unscopedPath, table: "shelfMemberships") == 2)
+
+		let scopedPath = tempPath()
+		defer { try? FileManager.default.removeItem(atPath: scopedPath) }
+		try db.exportArticlesSQLite(feedIDs: ["feed-a"], toPath: scopedPath)
+
+		#expect(rowCount(atPath: scopedPath, table: "works") == 1)
+		#expect(rowCount(atPath: scopedPath, table: "shelfMemberships") == 1)
+
+		let database = try #require(FMDatabase(path: scopedPath))
+		try #require(database.open())
+		defer { database.close() }
+		let rs = try #require(database.executeQuery("SELECT searchRowID FROM works;", withArgumentsIn: []))
+		defer { rs.close() }
+		try #require(rs.next())
+		#expect(rs.columnIsNull("searchRowID"))
 	}
 }

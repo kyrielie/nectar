@@ -168,68 +168,44 @@ enum AmbrosiaSQLiteImportTable {
 			throw AmbrosiaSQLiteImportError.wireFormatVersionMismatch(found: foundVersion, expected: expectedWireFormatVersion)
 		}
 
-		// DatabaseBlock is declared `@Sendable`, so the compiler treats this
-		// closure as potentially concurrent even though runInDatabaseSync
-		// is a synchronous, single-threaded call -- this var is never touched
-		// from more than one thread at a time in practice.
-		nonisolated(unsafe) var importError: Error?
-		nonisolated(unsafe) var newIDs = Set<String>()
-		nonisolated(unsafe) var updatedIDs = Set<String>()
-
-		// runInDatabaseSync, not runInTransactionSync: the transaction has to
-		// be committed (or rolled back) *before* DETACH runs, not after, and
-		// runInTransactionSync only COMMITs once the whole block has
-		// returned -- see the DETACH comment below for why that ordering
-		// matters. Transaction control is therefore handled by hand here.
-		queue.runInDatabaseSync { database in
-			guard database.executeUpdate("ATTACH DATABASE ? AS \(attachedSchemaName);", withArgumentsIn: [temporaryFilePath]) else {
-				importError = AmbrosiaSQLiteImportError.attachFailed
-				return
+		do {
+			return try queue.withAttachedDatabase(atPath: temporaryFilePath, alias: attachedSchemaName) { database in
+				guard database.beginTransaction() else {
+					throw AmbrosiaSQLiteImportError.importFailed("begin transaction: \(database.lastErrorMessage() ?? "unknown error")")
+				}
+				do {
+					let result = try Self.copyItems(feedID: feedID, database: database)
+					guard database.commit() else {
+						throw AmbrosiaSQLiteImportError.importFailed("commit: \(database.lastErrorMessage() ?? "unknown error")")
+					}
+					database.clearCachedStatements()
+					return result
+				} catch {
+					database.rollback()
+					database.clearCachedStatements()
+					throw error
+				}
 			}
-
-			database.beginTransaction()
-			do {
-				(newIDs, updatedIDs) = try Self.copyItems(feedID: feedID, database: database)
-				database.commit()
-			} catch {
-				importError = error
-				database.rollback()
-			}
-
-			// DETACH must run only after the transaction that touched the
-			// attached database has itself been committed or rolled back --
-			// SQLite refuses to DETACH a database that's still part of an
-			// open transaction ("database ambrosia_transfer is locked"),
-			// independent of whether every statement against it has been
-			// finalized. Doing this inside runInTransactionSync's own outer
-			// transaction (COMMIT deferred until the whole block returns,
-			// with DETACH running before that) was exactly that case, and
-			// made DETACH fail every time -- silently, since its result was
-			// never checked. The alias then stayed attached, and the *next*
-			// importAmbrosiaSQLiteTransfer call's ATTACH under the same
-			// alias failed with attachFailed -- reproducible any time two
-			// imports run against the same DatabaseQueue in one process.
-			// Confirmed directly against sqlite3 (not just inferred from the
-			// symptom): the same ATTACH/BEGIN/DETACH/COMMIT ordering
-			// reproduces "database ... is locked" even with every statement
-			// explicitly finalized and statement caching disabled, and
-			// succeeds once DETACH is moved after COMMIT -- so clearing
-			// FMDB's statement cache first (the previous fix attempt here)
-			// was not actually what made this work; running DETACH outside
-			// the transaction is.
-			database.clearCachedStatements()
-			if !database.executeUpdate("DETACH DATABASE \(attachedSchemaName);", withArgumentsIn: []) {
-				Self.logger.error("AmbrosiaSQLiteImportTable: DETACH DATABASE \(attachedSchemaName, privacy: .public) failed -- \(database.lastErrorMessage(), privacy: .public)")
-			}
+		} catch let error as AmbrosiaSQLiteImportError {
+			Self.logger.error("AmbrosiaSQLiteImportTable: import failed for feedID \(feedID, privacy: .public): \(String(describing: error), privacy: .public)")
+			throw error
+		} catch let nsError as NSError where nsError.domain == "RSDatabase.AttachedDatabase" {
+			Self.logger.error("AmbrosiaSQLiteImportTable: ATTACH failed for feedID \(feedID, privacy: .public): \(nsError.localizedDescription, privacy: .public)")
+			throw AmbrosiaSQLiteImportError.attachFailed
+		} catch {
+			Self.logger.error("AmbrosiaSQLiteImportTable: import failed for feedID \(feedID, privacy: .public): \(String(describing: error), privacy: .public)")
+			throw error
 		}
-
-		if let importError {
-			Self.logger.error("AmbrosiaSQLiteImportTable: import failed for feedID \(feedID, privacy: .public): \(String(describing: importError), privacy: .public)")
-			throw importError
-		}
-
-		return (newIDs, updatedIDs)
 	}
+
+	/// Canonical `works.workID` SQL expression, mirrored from `WorkIdentity.workID`
+	/// for non-anthology, non-series wire rows. Covered by `WorkIdentitySQLParityTests`.
+	static let workIDSQLExpression = """
+	CASE
+	  WHEN ao3_work_id IS NOT NULL AND ao3_work_id != '' THEN '\(BookKeyPrefix.ao3Work)' || ao3_work_id
+	  ELSE 'ambrosia:' || id
+	END
+	"""
 
 	/// bookKey precedence, mirrored from ParsedItem.bookKey exactly:
 	/// 1. ao3_series_id non-empty                  -> "ao3-series:<id>"
@@ -259,124 +235,128 @@ enum AmbrosiaSQLiteImportTable {
 	"""
 
 	private static func copyItems(feedID: String, database: FMDatabase) throws -> (new: Set<String>, updated: Set<String>) {
-		// Read the incoming IDs off the attached transfer file, then check which
-		// of them already exist in `articles`, before running the INSERT OR
-		// REPLACE below -- INSERT OR REPLACE doesn't distinguish insert-vs-update
-		// in its result, and sqlite3_changes() isn't reliably per-row-classified
-		// either, so this is the simplest correct way to get the new/updated split.
-		guard let incomingIDsResultSet = database.executeQuery("SELECT id FROM \(attachedSchemaName).items WHERE COALESCE(is_anthology, 0) != 1 AND (ao3_series_id IS NULL OR ao3_series_id = '');", withArgumentsIn: []) else {
+		guard let incomingIDsResultSet = database.executeQuery(
+			"SELECT \(workIDSQLExpression) AS workID FROM \(attachedSchemaName).items AS t WHERE \(Self.nonAnthologyFilterSQL);",
+			withArgumentsIn: []
+		) else {
 			throw AmbrosiaSQLiteImportError.importFailed("incoming id read: \(database.lastErrorMessage() ?? "unknown error")")
 		}
-		var incomingIDs = Set<String>()
+		var incomingWorkIDs = Set<String>()
 		while incomingIDsResultSet.next() {
-			if let id = incomingIDsResultSet.swiftString(forColumn: "id") {
-				incomingIDs.insert(id)
+			if let id = incomingIDsResultSet.swiftString(forColumn: "workID") {
+				incomingWorkIDs.insert(id)
 			}
 		}
 		incomingIDsResultSet.close()
 
 		var existingIDsBeforeImport = Set<String>()
-		if let idFilter = SQLiteIDList.clause(column: "articleID", strings: incomingIDs) {
-			let sql = "SELECT articleID FROM articles WHERE \(idFilter.sql);"
+		if let idFilter = SQLiteIDList.clause(column: "workID", strings: incomingWorkIDs) {
+			let sql = "SELECT workID FROM works WHERE \(idFilter.sql);"
 			guard let existingIDsResultSet = database.executeQuery(sql, withArgumentsIn: [idFilter.parameter]) else {
 				throw AmbrosiaSQLiteImportError.importFailed("existing id read: \(database.lastErrorMessage() ?? "unknown error")")
 			}
 			while existingIDsResultSet.next() {
-				if let id = existingIDsResultSet.swiftString(forColumn: "articleID") {
+				if let id = existingIDsResultSet.swiftString(forColumn: "workID") {
 					existingIDsBeforeImport.insert(id)
 				}
 			}
 			existingIDsResultSet.close()
 		}
 
-		// articles.articleID is calculatedArticleID(feedID:uniqueID:) elsewhere in
-		// this codebase, but the wire `id` ("ambrosia-book-<calibre_id>") is already
-		// globally stable per the Wire Contract, so it's used directly as both
-		// articleID and uniqueID here -- there is no per-feed guid to combine it
-		// with the way JSONFeedParser does for ordinary feed items.
-		// contentHTML is deliberately left out of this bulk INSERT...SELECT and
-		// filled in afterward, one row at a time (below) -- SQL has no LZFSE
-		// primitive, so compression (Phase 3, "on both ingestion paths") has to
-		// happen in Swift, and ContentHTMLCompression is the same choke point
-		// the JSONFeedParser path's Article+Database.swift uses.
-		// isAmbrosiaItem is set to 1 unconditionally here, unlike the AO3
-		// Work Header stats columns above it (commentCount/kudosCount/
-		// bookmarkCount/hitCount), which are deliberately left out of this
-		// column list so they stay NULL. Every row on this import path came
-		// from an Ambrosia SQLite transfer by definition -- leaving this
-		// column NULL/default would be wrong here, not just harmlessly
-		// absent, since it's what lets AO3ChapterFetcher/ArticleRenderer
-		// tell an Ambrosia-sourced row from a native AO3 one.
-		// No `tags`/`t.tags_json` column here: `articles` has never had a `tags`
-		// column (confirmed against the schema in ArticlesDatabase.swift -- the
-		// only `tags` this database ever had was upstream NetNewsWire's separate
-		// relational tags table, dropped entirely, see the `DROP TABLE if EXISTS
-		// tags` migration). `ParsedItem.tags` (the standard JSON Feed field) is
-		// parsed but never persisted on the ordinary feed-import path -- this
-		// bulk INSERT previously referenced a `tags` column that has never
-		// existed, which made every `.sqlite` transfer import throw. Dropping
-		// it here matches the ordinary path's existing (silent) behavior.
-		//
-		// v2 wire format (`?wire_version=2`) adds `ao3_language`, `collections_json`,
-		// `kudos`, `additional_tags_json`, and `is_restricted`. `collections_json`
-		// is normalized per-row in `copyNormalizedCollections` below because
-		// Ambrosia emits `[String]` while `articles.collections` stores
-		// `[ArticleCollectionEntry]` JSON.
-		let insertArticlesSQL = """
-		INSERT OR REPLACE INTO articles (
-		  articleID, feedID, uniqueID, title, url, externalURL, summary,
+		let now = Date().timeIntervalSince1970
+
+		// Upsert works: on conflict, coalesce non-null metadata while preserving
+		// existing contentHTML, live AO3 stats (kudosCount if already fetched),
+		// preface fetch date, pending/regression flags, firstAddedAt, and searchRowID.
+		let upsertWorksSQL = """
+		INSERT INTO works (
+		  workID, uniqueID, title, url, externalURL, summary,
 		  authors,
 		  wordCount, chapterCurrent, chapterTotal, isComplete,
 		  fandoms, relationships, characters, ratings, warnings, categories, additionalTags, series,
 		  kudosCount, isRestricted, language,
-		  isAmbrosiaItem, bookKey
+		  isAmbrosiaItem, bookKey, firstAddedAt
 		)
 		SELECT
-		  t.id, ?, t.id, t.title, t.url, t.url, t.summary,
+		  \(workIDSQLExpression), t.id, t.title, t.url, t.url, t.summary,
 		  t.authors_json,
 		  t.word_count, t.chapter_current, t.chapter_total, t.is_complete,
 		  t.fandoms_json, t.relationships_json, t.characters_json, t.ratings_json,
 		  t.warnings_json, t.categories_json, t.additional_tags_json, t.series_json,
 		  t.kudos, t.is_restricted, t.ao3_language,
-		  1, \(bookKeySQLExpression)
+		  1, \(bookKeySQLExpression), ?
 		FROM \(attachedSchemaName).items AS t
-		WHERE \(Self.nonAnthologyFilterSQL);
+		WHERE \(Self.nonAnthologyFilterSQL)
+		ON CONFLICT(workID) DO UPDATE SET
+		  title = COALESCE(excluded.title, works.title),
+		  url = COALESCE(excluded.url, works.url),
+		  externalURL = COALESCE(excluded.externalURL, works.externalURL),
+		  summary = COALESCE(excluded.summary, works.summary),
+		  authors = COALESCE(excluded.authors, works.authors),
+		  wordCount = COALESCE(excluded.wordCount, works.wordCount),
+		  chapterCurrent = COALESCE(excluded.chapterCurrent, works.chapterCurrent),
+		  chapterTotal = COALESCE(excluded.chapterTotal, works.chapterTotal),
+		  isComplete = COALESCE(excluded.isComplete, works.isComplete),
+		  fandoms = COALESCE(excluded.fandoms, works.fandoms),
+		  relationships = COALESCE(excluded.relationships, works.relationships),
+		  characters = COALESCE(excluded.characters, works.characters),
+		  ratings = COALESCE(excluded.ratings, works.ratings),
+		  warnings = COALESCE(excluded.warnings, works.warnings),
+		  categories = COALESCE(excluded.categories, works.categories),
+		  additionalTags = COALESCE(excluded.additionalTags, works.additionalTags),
+		  series = COALESCE(excluded.series, works.series),
+		  kudosCount = COALESCE(works.kudosCount, excluded.kudosCount),
+		  isRestricted = COALESCE(excluded.isRestricted, works.isRestricted),
+		  language = COALESCE(excluded.language, works.language),
+		  bookKey = COALESCE(excluded.bookKey, works.bookKey);
 		"""
-		guard database.executeUpdate(insertArticlesSQL, withArgumentsIn: [feedID]) else {
-			throw AmbrosiaSQLiteImportError.importFailed("articles insert: \(database.lastErrorMessage() ?? "unknown error")")
+		guard database.executeUpdate(upsertWorksSQL, withArgumentsIn: [now]) else {
+			throw AmbrosiaSQLiteImportError.importFailed("works upsert: \(database.lastErrorMessage() ?? "unknown error")")
 		}
 
 		try Self.copyItemPayloads(database: database)
 
-		// Status field mapping, from the Wire Contract:
-		//   is_read_later    -> starred
-		//   is_liked         -> loved
-		//   is_finished      -> read
-		//   reading_progress -> readingProgress
-		// dateArrived defaults to "now" (import time) for newly inserted rows;
-		// ON CONFLICT preserves existing dateArrived, scrollPosition, and lastOpenedAt.
-		let insertStatusesSQL = """
-		INSERT INTO statuses (
-		  articleID, read, starred, loved, dateArrived, readingProgress
+		// Upsert workState: OR booleans; keep local readingProgress if the work has
+		// already been opened locally (or already has local progress).
+		let upsertWorkStateSQL = """
+		INSERT INTO workState (
+		  workID, read, starred, loved, readingProgress, updatedAt
 		)
 		SELECT
-		  t.id, t.is_finished, t.is_read_later, t.is_liked, ?, t.reading_progress
+		  \(workIDSQLExpression), COALESCE(t.is_finished, 0), COALESCE(t.is_read_later, 0), COALESCE(t.is_liked, 0), t.reading_progress, ?
 		FROM \(attachedSchemaName).items AS t
 		WHERE \(Self.nonAnthologyFilterSQL)
-		ON CONFLICT(articleID) DO UPDATE SET
-		  read = excluded.read,
-		  starred = excluded.starred,
-		  loved = excluded.loved,
-		  readingProgress = excluded.readingProgress;
+		ON CONFLICT(workID) DO UPDATE SET
+		  read = (workState.read OR excluded.read),
+		  starred = (workState.starred OR excluded.starred),
+		  loved = (workState.loved OR excluded.loved),
+		  readingProgress = CASE
+		    WHEN workState.lastOpenedAt IS NOT NULL AND workState.readingProgress IS NOT NULL THEN workState.readingProgress
+		    ELSE COALESCE(excluded.readingProgress, workState.readingProgress)
+		  END,
+		  updatedAt = MAX(workState.updatedAt, excluded.updatedAt);
 		"""
-		guard database.executeUpdate(insertStatusesSQL, withArgumentsIn: [Date().timeIntervalSince1970]) else {
-			throw AmbrosiaSQLiteImportError.importFailed("statuses insert: \(database.lastErrorMessage() ?? "unknown error")")
+		guard database.executeUpdate(upsertWorkStateSQL, withArgumentsIn: [now]) else {
+			throw AmbrosiaSQLiteImportError.importFailed("workState upsert: \(database.lastErrorMessage() ?? "unknown error")")
 		}
 
-		ArticleTagIndexer.backfillArticles(articleIDs: incomingIDs, in: database)
-		TagIgnoreEvaluator.evaluateHiddenArticles(forArticleIDs: incomingIDs, in: database)
+		let insertMembershipsSQL = """
+		INSERT OR IGNORE INTO shelfMemberships (
+		  feedID, workID, dateAdded, sourceUniqueID, isAmbrosiaSource
+		)
+		SELECT
+		  ?, \(workIDSQLExpression), ?, t.id, 1
+		FROM \(attachedSchemaName).items AS t
+		WHERE \(Self.nonAnthologyFilterSQL);
+		"""
+		guard database.executeUpdate(insertMembershipsSQL, withArgumentsIn: [feedID, now]) else {
+			throw AmbrosiaSQLiteImportError.importFailed("shelfMemberships insert: \(database.lastErrorMessage() ?? "unknown error")")
+		}
 
-		return (incomingIDs.subtracting(existingIDsBeforeImport), incomingIDs.intersection(existingIDsBeforeImport))
+		ArticleTagIndexer.backfillArticles(articleIDs: incomingWorkIDs, in: database)
+		TagIgnoreEvaluator.evaluateHiddenArticles(forArticleIDs: incomingWorkIDs, in: database)
+
+		return (incomingWorkIDs.subtracting(existingIDsBeforeImport), incomingWorkIDs.intersection(existingIDsBeforeImport))
 	}
 
 	private static let nonAnthologyFilterSQL = "COALESCE(t.is_anthology, 0) != 1 AND (t.ao3_series_id IS NULL OR t.ao3_series_id = '')"
@@ -386,7 +366,7 @@ enum AmbrosiaSQLiteImportTable {
 	/// applying compression, ISO 8601 date parsing, and collection normalization.
 	private static func copyItemPayloads(database: FMDatabase) throws {
 		let query = """
-		SELECT t.id, t.content_html, t.date_published, t.date_modified, t.collections_json
+		SELECT \(workIDSQLExpression) AS workID, t.content_html, t.date_published, t.date_modified, t.collections_json
 		FROM \(attachedSchemaName).items AS t
 		WHERE \(nonAnthologyFilterSQL);
 		"""
@@ -397,7 +377,7 @@ enum AmbrosiaSQLiteImportTable {
 		let encoder = JSONEncoder()
 		let decoder = JSONDecoder()
 		while resultSet.next() {
-			guard let id = resultSet.swiftString(forColumn: "id") else {
+			guard let workID = resultSet.swiftString(forColumn: "workID") else {
 				continue
 			}
 			let compressed = ContentHTMLCompression.compress(resultSet.swiftString(forColumn: "content_html"))
@@ -414,8 +394,8 @@ enum AmbrosiaSQLiteImportTable {
 				}
 			}
 			guard database.executeUpdate(
-				"UPDATE articles SET contentHTML = ?, datePublished = ?, dateModified = ?, collections = ? WHERE articleID = ?;",
-				withArgumentsIn: [compressed as Any, datePublished as Any, dateModified as Any, normalizedJSON as Any, id]
+				"UPDATE works SET contentHTML = COALESCE(contentHTML, ?), datePublished = COALESCE(?, datePublished), dateModified = COALESCE(?, dateModified), collections = COALESCE(?, collections) WHERE workID = ?;",
+				withArgumentsIn: [compressed as Any, datePublished as Any, dateModified as Any, normalizedJSON as Any, workID]
 			) else {
 				resultSet.close()
 				throw AmbrosiaSQLiteImportError.importFailed("item payloads update: \(database.lastErrorMessage() ?? "unknown error")")

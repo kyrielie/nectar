@@ -85,4 +85,20 @@ enum TestFixtures {
 			seriesName: seriesName
 		)
 	}
+
+	static func workID(
+		feedID: String,
+		uniqueID: String,
+		ao3WorkID: String? = nil,
+		bookKey: String? = nil,
+		isAmbrosiaItem: Bool = true
+	) -> String {
+		WorkIdentity.workID(
+			feedID: feedID,
+			uniqueID: uniqueID,
+			ao3WorkID: ao3WorkID,
+			bookKey: bookKey,
+			isAmbrosiaItem: isAmbrosiaItem
+		)
+	}
 }

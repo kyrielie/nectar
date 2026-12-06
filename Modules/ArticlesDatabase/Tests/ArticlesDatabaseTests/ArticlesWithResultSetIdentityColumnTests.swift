@@ -23,7 +23,7 @@ struct ArticlesWithResultSetIdentityColumnTests {
 		let db = TestFixtures.makeDatabase()
 		let item = TestFixtures.makeParsedItem(uniqueID: "u1", feedURL: "https://example.com/feed", title: "Identity Row")
 		_ = await db.updateAsync(parsedItems: [item], feedID: "feed-1", deleteOlder: false)
-		return (db, Article.calculatedArticleID(feedID: "feed-1", uniqueID: "u1"))
+		return (db, TestFixtures.workID(feedID: "feed-1", uniqueID: "u1"))
 	}
 
 	// `select works.*, workState.*, ... as feedID` (fetchArticlesWithWhereClause).
@@ -54,7 +54,7 @@ struct ArticlesWithResultSetIdentityColumnTests {
 		let db = TestFixtures.makeDatabase()
 		let items = ["u1", "u2", "u3"].map { TestFixtures.makeParsedItem(uniqueID: $0, feedURL: "https://example.com/feed", title: "Title \($0)") }
 		_ = await db.updateAsync(parsedItems: Set(items), feedID: "feed-1", deleteOlder: false)
-		let ids = Set(["u1", "u2", "u3"].map { Article.calculatedArticleID(feedID: "feed-1", uniqueID: $0) })
+		let ids = Set(["u1", "u2", "u3"].map { TestFixtures.workID(feedID: "feed-1", uniqueID: $0) })
 		let articles = await db.fetchArticlesAsync(articleIDs: ids)
 		#expect(Set(articles.map(\.articleID)) == ids)
 	}

@@ -126,25 +126,23 @@ Indexes: `articles(feedID, datePublished, articleID)`,
 `statuses(starred)`, `annotations(articleID)`, and `annotations(bookKey)`.
 
 `ArticlesDatabase.init` runs `tableCreationStatements` via
-`runCreateStatements`. On a fresh install (`user_version == 0`), it stamps
-`PRAGMA user_version = 5` and returns immediately. Version **1** was the
-original public baseline; version **2** upgraded `contentHTML` and
-`pendingUpdateContentHTML` to native SQLite `BLOB` (saving ~33% Base64 storage
-inflation) and upgraded `search` from FTS4 to FTS5. Version **3** added
-normalized `tags` and `article_tags` tables (`ArticleTagIndexer`) for faceted
-local library search and tag autocomplete. Version **4** added
-`tags.normalizedName` (`TagNormalizer`: NFKC, whitespace collapse, case +
-diacritic folding), `ignoreRules`, and `hiddenArticles` for display-only tag
-and metadata filtering. Version **5** removes unsupported anthology rows
-(`bookKey LIKE 'ao3-series:%'` or `'calibre-series:%'`) from `articles` and
-adds the `allowlistRules` table for the Crossover Allowlist feature
-(`TagIgnoreEvaluator`). For existing version 1 databases,
-migration drops the legacy FTS4 `search` table, recreates it using FTS5, and sets
-`searchRowID = NULL` on articles so `indexUnindexedArticles()` reindexes them cleanly;
-for existing version 2 databases, migration backfills `tags` and `article_tags`
-inside a single transaction via `ArticleTagIndexer.backfillAllArticles(in:)`;
-for existing version 3 databases, migration backfills `tags.normalizedName` via
-`ArticleTagIndexer.backfillNormalizedNames(in:)`.
+`runCreateStatements`, then gates on `PRAGMA user_version`:
+
+- **Version 6 (current).** `works`, `workState`, `shelfMemberships` replace the
+  per-feed `articles` + `statuses` + `bookState` tables (see "Schema v6" below).
+  A fresh install (`user_version == 0`) stamps 6 and returns.
+- **Version 5 to 6** runs once through `SchemaV6Migration.migrateIfNeeded`, the
+  only supported upgrade path (the last release shipped version 5). It requires
+  `articles`, `statuses`, and `bookState` to exist. The set-based SQL, the tag and
+  hidden-article rebuild, and the `user_version = 6` stamp commit in one
+  transaction, so a failure rolls back and leaves the version at 5 with the
+  legacy tables intact; the next launch retries.
+- **Versions 1 to 4 are unsupported.** They are not migrated and not stamped.
+- **Failure surface.** When the migration cannot run or fails, `init` logs at
+  fault level, skips the column repair, version stamp, search indexing, and
+  authors backfill, and sets `ArticlesDatabase.migrationFailed` (with
+  `migrationFailureReason`). The v6 tables are empty until a retry succeeds, so
+  callers must not treat the library as intact while the flag is set.
 
 ### Columns Inventory
 
@@ -324,7 +322,11 @@ updates, `AmbrosiaSQLiteImportTable`, and `BackupSQLiteImportTable`.
 fetch, count, and search queries apply `TagIgnoreEvaluator.visibleArticlePredicateSQL`
 (keeping starred, loved, `readingProgress > 0`, and annotated works visible),
 while internal/sync/storage/`articleIDs`/`bookKeys`/`includeHidden: true` tag
-suggestions remain unfiltered. `ArticlesTable+LibrarySearch.swift` compiles `LibrarySearchState`
+suggestions remain unfiltered. Feed-scoped counts (`fetchReadArticlesCount`,
+`fetchStarredArticlesCount`, `fetchLovedArticlesCount`, `articleCounts`) scope
+through `shelfMemberships` with an `exists` subquery, so a work on two
+requested shelves counts once; a failed count query is logged at error level
+instead of silently returning 0. `ArticlesTable+LibrarySearch.swift` compiles `LibrarySearchState`
 queries (combining optional FTS5 `search` matches with tag include/exclude
 clauses, completion/crossover/language/word-count filters, and custom sort
 orders) and powers fandom-scoped tag prefix autocomplete (`fetchTagSuggestions`)
@@ -421,4 +423,4 @@ they describe account/feed configuration rather than article content.
   - `works` (keyed by canonical `workID` from `WorkIdentity`)
   - `workState` (keyed by `workID`, single source of truth for `read`, `starred`, `loved`, `scrollPosition`, `readingProgress`, `lastOpenedAt`, `updatedAt`, `kudosAttemptedAt`, `kudosAttemptedAuthenticated`)
   - `shelfMemberships` (keyed by `(feedID, workID)`)
-- One-time v5 → v6 migration lives in `SchemaV6Migration.swift` and runs in a single set-based SQL transaction.
+- One-time v5 → v6 migration lives in `SchemaV6Migration.swift` and runs in a single set-based SQL transaction that also stamps `user_version = 6`. It returns a `Result`; on failure nothing is stamped (see above).
