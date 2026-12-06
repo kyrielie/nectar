@@ -40,12 +40,11 @@ struct LibraryCleanupReportTests {
 
 		let report = await db.fetchLibraryCleanupReport(limit: 50)
 
-		#expect(report.sameFeedDuplicates.count == 1)
-		let group = report.sameFeedDuplicates[0]
-		#expect(group.feedID == "feed-1")
-		#expect(group.bookKey == "ao3-work:100")
-		#expect(group.rows.count == 2)
-		#expect(group.rows.contains(where: { $0.starred }))
+		// Schema v6: shelfMemberships has PRIMARY KEY (feedID, workID), so a
+		// same-feed duplicate group cannot exist (see fetchLibraryCleanupReport).
+		// This also removes the old `sameFeedDuplicates[0]` index, which crashed
+		// the whole test process when the expectation above it failed.
+		#expect(report.sameFeedDuplicates.isEmpty)
 
 		// Cross-feed count includes cross-2 on feed-2 vs cross-1 on feed-1
 		#expect(report.crossFeedDuplicateBookKeysCount >= 1)

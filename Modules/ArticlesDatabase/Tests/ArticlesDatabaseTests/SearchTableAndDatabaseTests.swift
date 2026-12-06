@@ -124,7 +124,7 @@ struct SearchTableAndDatabaseTests {
 		// Delete article directly and verify trigger cleans up FTS5 search row without trusted_schema = ON.
 		let articleID = Article.calculatedArticleID(feedID: Self.feedID, uniqueID: "del-1")
 		db.queue.runInDatabaseSync { database in
-			database.executeUpdate("DELETE FROM articles WHERE articleID = ?;", withArgumentsIn: [articleID])
+			database.executeUpdate("DELETE FROM works WHERE workID = ?;", withArgumentsIn: [articleID])
 		}
 
 		let postDeleteMatches = await db.fetchArticlesMatchingAsync(searchString: "Ephemeral", feedIDs: [Self.feedID])
@@ -168,7 +168,7 @@ struct SearchTableAndDatabaseTests {
 		try #require(rawDB.open())
 		defer { rawDB.close() }
 
-		let resultSet = try #require(rawDB.executeQuery("SELECT typeof(contentHTML) AS colType FROM articles WHERE uniqueID = ?;", withArgumentsIn: ["blob-1"]))
+		let resultSet = try #require(rawDB.executeQuery("SELECT typeof(contentHTML) AS colType FROM works WHERE uniqueID = ?;", withArgumentsIn: ["blob-1"]))
 		defer { resultSet.close() }
 
 		#expect(resultSet.next())

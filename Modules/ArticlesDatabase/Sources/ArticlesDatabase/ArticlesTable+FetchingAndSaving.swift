@@ -357,7 +357,10 @@ nonisolated extension ArticlesTable {
 	}
 
 	func fetchArticles(articleIDs: Set<String>, _ database: FMDatabase) -> Set<Article> {
-		guard let filter = SQLiteIDList.clause(column: DatabaseKey.workID, strings: articleIDs) else {
+		// Qualified: this query joins `works` and `workState`, which both have a
+		// `workID` column, so a bare `workID` is an "ambiguous column name" error
+		// (executeQuery returns nil and the fetch silently comes back empty).
+		guard let filter = SQLiteIDList.clause(column: "works.workID", strings: articleIDs) else {
 			return Set<Article>()
 		}
 		return fetchArticlesWithWhereClause(database, whereClause: filter.sql, parameters: [filter.parameter as AnyObject], includeHidden: true)
@@ -397,20 +400,24 @@ nonisolated extension ArticlesTable {
 	}
 
 	func fetchArticlesSince(_ feedIDs: Set<String>, _ cutoffDate: Date, _ limit: Int?, _ database: FMDatabase) -> Set<Article> {
-		// Used by the Recently Added smart feed: dateArrived is when the
-		// article/book entered the library, which is what "recently added"
-		// means. Deliberately not datePublished -- a book's publish/added
+		// Used by the Recently Added smart feed: `shelfMemberships.dateAdded`
+		// is when the work entered one of the requested shelves, which is what
+		// "recently added" means (and what the unread-count queries already
+		// filter on). Deliberately not datePublished -- a book's publish/added
 		// date on the wire (Calibre's metadata) has no bearing on when you
 		// actually got it, unlike a blog post where "published" and
 		// "arrived" are close to the same moment.
-		guard let filter = SQLiteIDList.clause(column: DatabaseKey.feedID, strings: feedIDs) else {
+		guard let filter = SQLiteIDList.clause(column: "sm.feedID", strings: feedIDs) else {
 			return Set<Article>()
 		}
-		var whereClause = "\(filter.sql) and dateArrived > ?"
+		var whereClause = "exists (select 1 from shelfMemberships sm where sm.workID = works.workID and \(filter.sql) and sm.dateAdded > ?)"
+		var parameters: [AnyObject] = [filter.parameter as AnyObject, cutoffDate as AnyObject]
 		if let limit = limit {
-			whereClause.append(" order by dateArrived desc limit \(limit)")
+			// Parameters bind in order of appearance, so the ordering subquery's feed list is appended last.
+			whereClause.append(" order by (select max(sm.dateAdded) from shelfMemberships sm where sm.workID = works.workID and \(filter.sql)) desc limit \(limit)")
+			parameters.append(filter.parameter as AnyObject)
 		}
-		return fetchArticlesWithWhereClause(database, whereClause: whereClause, parameters: [filter.parameter as AnyObject, cutoffDate as AnyObject])
+		return fetchArticlesWithWhereClause(database, whereClause: whereClause, parameters: parameters)
 	}
 
 	func fetchStarredArticles(_ feedIDs: Set<String>, _ limit: Int?, _ database: FMDatabase) -> Set<Article> {

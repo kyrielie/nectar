@@ -56,7 +56,10 @@ final class ArticlesTable: DatabaseTable, Sendable {
 	static let logger = Logger(subsystem: Bundle.main.bundleIdentifier!, category: "ArticlesTable")
 
 	// SQL equivalent of Article.logicalDatePublished (Shared/Extensions/ArticleUtilities.swift):
-	// the later of datePublished/dateModified, falling back to dateArrived when neither is set.
+	// the later of datePublished/dateModified, falling back to the work's earliest shelf
+	// membership (`shelfMemberships.dateAdded`, the Schema v6 home of the old per-feed
+	// `dateArrived`) when neither is set. The fallback is a correlated subquery on
+	// `works.workID`, so it is valid in every query that selects from `works`.
 	// SQLite's multi-argument max() returns NULL if *either* argument is NULL (unlike coalesce),
 	// so the outer coalesce is required -- max(datePublished, dateModified) only resolves
 	// anything when both columns are non-null; the three-argument fallback chain after it
@@ -64,7 +67,7 @@ final class ArticlesTable: DatabaseTable, Sendable {
 	// `coalesce(datePublished, dateModified, dateArrived)` at every call site below, which
 	// (like logicalDatePublished's old implementation) preferred datePublished unconditionally
 	// even when dateModified was later -- see database.md.
-	static let logicalDatePublishedSQL = "coalesce(max(datePublished, dateModified), datePublished, dateModified, dateArrived)"
+	static let logicalDatePublishedSQL = "coalesce(max(datePublished, dateModified), datePublished, dateModified, (select min(sm.dateAdded) from shelfMemberships sm where sm.workID = works.workID))"
 	static let signposter = OSSignposter(subsystem: Bundle.main.bundleIdentifier!, category: .pointsOfInterest)
 
 	var articleCutoffDate: Date {

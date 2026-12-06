@@ -202,9 +202,15 @@ Three distinct date columns, not interchangeable:
   `datePublished` (and vice versa) when only one of Atom's two elements is
   present in the feed itself — that in-parser fallback is unrelated to the
   storage-layer one described below and is not affected by it.
-- **`dateArrived`** (statuses) — when the article/book entered the local
-  library (`ArticlesTable.swift:1637`'s "Recently Added" comment). Never
-  derived from the other two; always set once, at first insert.
+- **`dateArrived`** (v5 statuses; Schema v6: `shelfMemberships.dateAdded`) —
+  when the article/book entered the local library, per shelf. Never derived
+  from the other two; set once, at first insert (`INSERT OR IGNORE`). The
+  Recently Added list (`fetchArticlesSince`), its unread counts, and the SQL
+  effective-date fallback all use `shelfMemberships.dateAdded`.
+  `works.firstAddedAt` (earliest across shelves) comes from the v5 to v6
+  migration; do not use it for new queries unless the save path writes it.
+  `workState.updatedAt` is not an arrival date (the migration fills it from
+  `lastOpenedAt`).
 
 **AO3 items specifically expose these two dates across two separate
 fetches, not one:** `AO3SearchResultsExtractor` (a feed/search-results row)
@@ -252,7 +258,8 @@ limit-bounded fetches in `ArticlesTable.swift`, plus the Dinosaurs debug
 screen's per-feed latest-date aggregate) uses the same logic via the shared
 `ArticlesTable.logicalDatePublishedSQL` SQL fragment,
 `coalesce(max(datePublished, dateModified), datePublished, dateModified,
-dateArrived)` — the outer `coalesce` is required because SQLite's
+(select min(sm.dateAdded) from shelfMemberships sm where sm.workID =
+works.workID))` — the outer `coalesce` is required because SQLite's
 multi-argument `max()` returns `NULL` if *either* argument is `NULL`
 (unlike `coalesce`), so `max(datePublished, dateModified)` only resolves
 anything when both columns are non-null. Any new query that needs "this

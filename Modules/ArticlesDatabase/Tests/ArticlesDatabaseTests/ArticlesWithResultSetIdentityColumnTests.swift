@@ -46,4 +46,16 @@ struct ArticlesWithResultSetIdentityColumnTests {
 		#expect(articles.count == 1)
 		#expect(article.articleID == articleID)
 	}
+
+	// The by-ID query joins works and workState, which share `workID`; an
+	// unqualified column there is ambiguous and the fetch returns nothing.
+	@Test("fetch by several articleIDs returns each article once")
+	func fetchBySeveralArticleIDs() async {
+		let db = TestFixtures.makeDatabase()
+		let items = ["u1", "u2", "u3"].map { TestFixtures.makeParsedItem(uniqueID: $0, feedURL: "https://example.com/feed", title: "Title \($0)") }
+		_ = await db.updateAsync(parsedItems: Set(items), feedID: "feed-1", deleteOlder: false)
+		let ids = Set(["u1", "u2", "u3"].map { Article.calculatedArticleID(feedID: "feed-1", uniqueID: $0) })
+		let articles = await db.fetchArticlesAsync(articleIDs: ids)
+		#expect(Set(articles.map(\.articleID)) == ids)
+	}
 }
