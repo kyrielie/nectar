@@ -74,23 +74,28 @@ def _get_libcompression():
     return _libcompression if _libcompression is not False else None
 
 
-def decompress_content_html(stored_val: Optional[str]) -> Optional[str]:
+def decompress_content_html(stored_val: Union[bytes, str, None]) -> Optional[str]:
     """
     Decompresses Nectar's stored contentHTML.
-    In Nectar, contentHTML is compressed using NSData.compressed(using: .lzfse)
-    and then Base64-encoded. If decompression fails or input is uncompressed,
-    it falls back to returning the stored string as-is.
+    Schema v6 stores raw LZFSE-compressed BLOBs (`bytes` starting with `bvx`),
+    while older backups stored Base64-encoded LZFSE strings. If decompression
+    fails or input is uncompressed HTML, it returns the decoded/plain string.
     """
     if not stored_val:
-        return stored_val
+        return None if stored_val is None else ""
 
-    try:
-        compressed_bytes = base64.b64decode(stored_val)
-    except Exception:
-        return stored_val
+    if isinstance(stored_val, bytes):
+        compressed_bytes = stored_val
+        fallback_str: Optional[str] = None
+    else:
+        fallback_str = stored_val
+        try:
+            compressed_bytes = base64.b64decode(stored_val)
+        except Exception:
+            return stored_val
 
     lib = _get_libcompression()
-    if lib:
+    if lib and compressed_bytes.startswith(b"bvx"):
         buf_size = max(65536, len(compressed_bytes) * 4)
         max_size = 64 * 1024 * 1024
         while buf_size <= max_size:
@@ -104,10 +109,9 @@ def decompress_content_html(stored_val: Optional[str]) -> Optional[str]:
                 return dst.raw[:res].decode("utf-8", errors="replace")
             buf_size *= 4
 
-    if "<html" in stored_val or "<div" in stored_val or "<p" in stored_val:
-        return stored_val
-
-    return stored_val
+    if fallback_str is not None:
+        return fallback_str
+    return stored_val.decode("utf-8", errors="replace")
 
 
 # ---------------------------------------------------------------------------

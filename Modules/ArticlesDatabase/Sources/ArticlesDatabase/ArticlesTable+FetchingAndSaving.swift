@@ -76,7 +76,10 @@ nonisolated extension ArticlesTable {
 				continue
 			}
 
-			if let cachedArticle = articlesCache.withLock({ $0[articleID] }) {
+			let feedID = resultSet.swiftString(forColumn: DatabaseKey.feedID) ?? ""
+			let cacheKey = ArticleCacheKey(workID: articleID, feedID: feedID)
+
+			if let cachedArticle = articlesCache.withLock({ $0[cacheKey] }) {
 				cacheHits += 1
 				articles.insert(cachedArticle)
 				continue
@@ -94,7 +97,7 @@ nonisolated extension ArticlesTable {
 				droppedInitFailed.append(articleID)
 				continue
 			}
-			articlesCache.withLock { $0[articleID] = article }
+			articlesCache.withLock { $0[cacheKey] = article }
 			articles.insert(article)
 		}
 
@@ -726,7 +729,7 @@ nonisolated extension ArticlesTable {
 		}
 		articlesCache.withLock { articlesCache in
 			for article in articles {
-				articlesCache[article.articleID] = article
+				articlesCache[ArticleCacheKey(workID: article.articleID, feedID: article.feedID)] = article
 			}
 		}
 	}

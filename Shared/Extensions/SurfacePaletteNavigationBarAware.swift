@@ -121,6 +121,29 @@ extension SurfacePaletteNavigationBarAware {
 	/// whatever Apple ships by default" -- and ArticleViewController's own
 	/// now-redundant viewDidLoad setup of the same appearance can be removed,
 	/// since this is the only place that baseline needs to be defined.
+	func applySurfacePaletteBottomToolbarStyle() {
+		guard let toolbar = navigationController?.toolbar else { return }
+		switch AppDefaults.shared.toolbarStyle {
+		case .system:
+			toolbar.standardAppearance = UIToolbarAppearance()
+			toolbar.compactAppearance = nil
+			toolbar.tintColor = nil
+			toolbarItems?.forEach { $0.tintColor = nil }
+		case .tinted, .blend:
+			let backgroundColor = Assets.Colors.navigationBarBackground(for: traitCollection)
+			let tintColor = Assets.Colors.navigationBarTint(for: traitCollection)
+			let appearance = UIToolbarAppearance()
+			appearance.configureWithDefaultBackground()
+			appearance.backgroundColor = backgroundColor
+			toolbar.standardAppearance = appearance
+			toolbar.compactAppearance = appearance
+			if let tintColor {
+				toolbar.tintColor = tintColor
+			}
+			toolbarItems?.forEach { $0.tintColor = tintColor }
+		}
+	}
+
 	private func resetToSystemNavigationBarAppearance() {
 		guard wantsTransparentScrollEdgeAppearance else {
 			let appearance = Self.opaqueSystemBackgroundAppearance()

@@ -307,6 +307,8 @@ extension Notification.Name {
 	public static let highlightPaletteDidChange = Notification.Name("HighlightPaletteDidChangeNotification")
 	public static let statsVisibilityDidChange = Notification.Name("StatsVisibilityDidChangeNotification")
 	public static let articleThemeOverridesDidChange = Notification.Name("ArticleThemeOverridesDidChangeNotification")
+	public static let timelineSortDidChange = Notification.Name("TimelineSortDidChangeNotification")
+	public static let articleNavigationGesturesDidChange = Notification.Name("ArticleNavigationGesturesDidChangeNotification")
 	public static let readingTimeUsageDidChange = Notification.Name("ReadingTimeUsageDidChangeNotification")
 	public static let readingTimeLimitReached = Notification.Name("ReadingTimeLimitReachedNotification")
 	public static let readingTimeEnforcementDidClear = Notification.Name("ReadingTimeEnforcementDidClearNotification")
@@ -334,9 +336,11 @@ final class AppDefaults: Sendable {
 	struct Key {
 		// MARK: - Appearance, timeline layout, and reader behavior
 		static let userInterfaceColorPalette = "userInterfaceColorPalette"
+		static let keepProtectedWorksVisible = "tagBlacklistKeepProtectedWorksVisible"
 		static let folderCustomIcons = "folderCustomIcons"
 		static let lastImportManualShelfFeedID = "lastImportManualShelfFeedID"
 		static let savedLibrarySearches = "savedLibrarySearches"
+		static let includeOrphanedWorksInSearch = "includeOrphanedWorksInSearch"
 		static let lastImageCacheFlushDate = "lastImageCacheFlushDate"
 		static let firstRunDate = "firstRunDate"
 		static let timelineGroupByFeed = "timelineGroupByFeed"
@@ -619,8 +623,28 @@ final class AppDefaults: Sendable {
 		Key.readingStatsProgressByBookKey, Key.readingStatsAllTimeWords,
 		Key.useSystemBrowser,
 		Key.currentThemeName,
-		Key.savedLibrarySearches
+		Key.savedLibrarySearches,
+		Key.includeOrphanedWorksInSearch,
+		Key.keepProtectedWorksVisible
 	]
+
+	func postBackupRestoreNotifications() {
+		let center = NotificationCenter.default
+		center.post(name: .userInterfaceColorPaletteDidUpdate, object: self)
+		center.post(name: .timelineIconSizeDidChange, object: self)
+		center.post(name: .timelineNumberOfLinesDidChange, object: self)
+		center.post(name: .timelineTagDisplayModeDidChange, object: self)
+		center.post(name: .badgeColorModeDidChange, object: self)
+		center.post(name: .accentColorDidChange, object: self)
+		center.post(name: .surfaceTintDidChange, object: self)
+		center.post(name: .highlightPaletteDidChange, object: self)
+		center.post(name: .statsVisibilityDidChange, object: self)
+		center.post(name: .articleThemeOverridesDidChange, object: self)
+		center.post(name: .toolbarConfigurationDidChange, object: self)
+		center.post(name: .timelineSortDidChange, object: self)
+		center.post(name: .articleNavigationGesturesDidChange, object: self)
+		center.post(name: .CurrentArticleThemeDidChangeNotification, object: self)
+	}
 
 	// MARK: - Build and first-run info
 
@@ -638,6 +662,15 @@ final class AppDefaults: Sendable {
 		firstRunDate = Date()
 		return true
 	}()
+
+	var includeOrphanedWorksInSearch: Bool {
+		get {
+			Self.bool(for: Key.includeOrphanedWorksInSearch)
+		}
+		set {
+			Self.setBool(for: Key.includeOrphanedWorksInSearch, newValue)
+		}
+	}
 
 	// MARK: - Interface color palette
 
@@ -709,6 +742,7 @@ final class AppDefaults: Sendable {
 		}
 		set {
 			AppDefaults.setBool(for: Key.timelineGroupByFeed, newValue)
+			NotificationCenter.default.post(name: .timelineSortDidChange, object: self)
 		}
 	}
 
@@ -727,6 +761,7 @@ final class AppDefaults: Sendable {
 		}
 		set {
 			AppDefaults.setSortDirection(for: Key.timelineSortDirection, newValue)
+			NotificationCenter.default.post(name: .timelineSortDidChange, object: self)
 		}
 	}
 
@@ -737,6 +772,7 @@ final class AppDefaults: Sendable {
 		}
 		set {
 			AppDefaults.setInt(for: Key.timelineSortField, newValue.rawValue)
+			NotificationCenter.default.post(name: .timelineSortDidChange, object: self)
 		}
 	}
 
@@ -773,6 +809,7 @@ final class AppDefaults: Sendable {
 		}
 		set {
 			AppDefaults.setBool(for: Key.articleBackSwipeEnabled, newValue)
+			NotificationCenter.default.post(name: .articleNavigationGesturesDidChange, object: self)
 		}
 	}
 
@@ -801,6 +838,7 @@ final class AppDefaults: Sendable {
 		}
 		set {
 			AppDefaults.setBool(for: Key.articlePagingSwipeEnabled, newValue)
+			NotificationCenter.default.post(name: .articleNavigationGesturesDidChange, object: self)
 		}
 	}
 

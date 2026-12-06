@@ -19,14 +19,14 @@ struct ToolbarBarConfiguration: Codable, Equatable, Sendable {
 		switch bar {
 		case .top:
 			return ToolbarBarConfiguration(
-				inline: [.tableOfContents, .prevNext, .lock, .settings],
-				overflow: [.theme, .find, .annotations, .checkForUpdates],
+				inline: [.workInfo, .tableOfContents, .lock],
+				overflow: [.theme, .find, .checkForUpdates, .annotations, .ignore, .readingStats, .scrollBack, .scrollToTop, .scrollToBottom, .settings],
 				overflowEnabled: true,
 				order: AppDefaults.defaultToolbarFunctionOrder(for: .top)
 			)
 		case .bottom:
 			return ToolbarBarConfiguration(
-				inline: [.read, .star, .heart, .nextUnread, .action],
+				inline: [.read, .star, .heart, .action],
 				overflow: [],
 				overflowEnabled: false,
 				order: AppDefaults.defaultToolbarFunctionOrder(for: .bottom)
@@ -88,34 +88,56 @@ extension AppDefaults {
 		}
 	}
 
-	func migrateLegacyToolbarConfigurationIfNeeded() {
-		guard !AppDefaults.bool(for: Key.toolbarConfigurationMigratedV1) else { return }
-		for bar in [ToolbarBar.top, ToolbarBar.bottom] {
-			let key = Self.configurationKey(for: bar)
-			if AppDefaults.store.data(forKey: key) == nil {
-				var inline: [ToolbarFunction] = []
-				var overflow: [ToolbarFunction] = []
-				for function in ToolbarFunction.allCases {
-					let keys = toolbarKeys(function, bar)
-					if AppDefaults.bool(for: keys.inline) {
-						inline.append(function)
-					} else if AppDefaults.bool(for: keys.overflow) {
-						overflow.append(function)
+	func migrateLegacyToolbarConfigurationIfNeeded(
+		in store: UserDefaults = AppDefaults.store,
+		suiteName: String? = Bundle.main.bundleIdentifier,
+		isFirstRun: Bool = AppDefaults.shared.isFirstRun
+	) {
+		guard !store.bool(forKey: Key.toolbarConfigurationMigratedV1) else { return }
+
+		let legacyKeys: [String] = [ToolbarBar.top, ToolbarBar.bottom].flatMap { bar in
+			ToolbarFunction.allCases.flatMap { function -> [String] in
+				let keys = toolbarKeys(function, bar)
+				return [keys.inline, keys.overflow]
+			}
+		} + [
+			Key.toolbarTopUseOverflowMenu,
+			Key.toolbarBottomUseOverflowMenu,
+			Key.toolbarTopFunctionOrder,
+			Key.toolbarBottomFunctionOrder
+		]
+
+		let persistentDomain = suiteName.flatMap { store.persistentDomain(forName: $0) } ?? [:]
+		let hasPersistedLegacyKeys = !isFirstRun && legacyKeys.contains { persistentDomain[$0] != nil }
+
+		if hasPersistedLegacyKeys {
+			for bar in [ToolbarBar.top, ToolbarBar.bottom] {
+				let key = Self.configurationKey(for: bar)
+				if store.data(forKey: key) == nil {
+					var inline: [ToolbarFunction] = []
+					var overflow: [ToolbarFunction] = []
+					for function in ToolbarFunction.allCases {
+						let keys = toolbarKeys(function, bar)
+						if store.bool(forKey: keys.inline) {
+							inline.append(function)
+						} else if store.bool(forKey: keys.overflow) {
+							overflow.append(function)
+						}
 					}
-				}
-				let overflowKey = bar == .top ? Key.toolbarTopUseOverflowMenu : Key.toolbarBottomUseOverflowMenu
-				let overflowEnabled = AppDefaults.bool(for: overflowKey)
-				let orderKey = bar == .top ? Key.toolbarTopFunctionOrder : Key.toolbarBottomFunctionOrder
-				let storedOrder = (AppDefaults.stringArray(for: orderKey) ?? []).compactMap { ToolbarFunction(rawValue: $0) }
-				let missing = ToolbarFunction.allCases.filter { !storedOrder.contains($0) }
-				let order = storedOrder + AppDefaults.defaultToolbarFunctionOrder(for: bar).filter { missing.contains($0) }
-				let config = ToolbarBarConfiguration(inline: inline, overflow: overflow, overflowEnabled: overflowEnabled, order: order)
-				if let data = try? JSONEncoder().encode(config) {
-					AppDefaults.store.set(data, forKey: key)
+					let overflowKey = bar == .top ? Key.toolbarTopUseOverflowMenu : Key.toolbarBottomUseOverflowMenu
+					let overflowEnabled = store.bool(forKey: overflowKey)
+					let orderKey = bar == .top ? Key.toolbarTopFunctionOrder : Key.toolbarBottomFunctionOrder
+					let storedOrder = (store.stringArray(forKey: orderKey) ?? []).compactMap { ToolbarFunction(rawValue: $0) }
+					let missing = ToolbarFunction.allCases.filter { !storedOrder.contains($0) }
+					let order = storedOrder + AppDefaults.defaultToolbarFunctionOrder(for: bar).filter { missing.contains($0) }
+					let config = ToolbarBarConfiguration(inline: inline, overflow: overflow, overflowEnabled: overflowEnabled, order: order)
+					if let data = try? JSONEncoder().encode(config) {
+						store.set(data, forKey: key)
+					}
 				}
 			}
 		}
-		AppDefaults.setBool(for: Key.toolbarConfigurationMigratedV1, true)
+		store.set(true, forKey: Key.toolbarConfigurationMigratedV1)
 	}
 
 	func isToolbarFunctionEnabled(_ function: ToolbarFunction, on bar: ToolbarBar) -> Bool {

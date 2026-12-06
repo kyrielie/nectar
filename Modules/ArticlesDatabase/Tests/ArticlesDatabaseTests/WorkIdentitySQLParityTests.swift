@@ -32,49 +32,6 @@ struct WorkIdentitySQLParityTests {
 		Row(label: "generic RSS feed item", feedID: "feed-6", uniqueID: "guid-abc", bookKey: nil, isAmbrosiaItem: false)
 	]
 
-	@Test("Swift WorkIdentity.workID agrees with SchemaV6Migration SQL CASE", arguments: matrix)
-	private func migrationSQLParity(row: Row) throws {
-		guard let database = FMDatabase(path: ":memory:"), database.open() else {
-			Issue.record("could not open in-memory scratch database")
-			return
-		}
-		defer { database.close() }
-
-		database.executeStatements("""
-		CREATE TABLE articles (
-			articleID TEXT, feedID TEXT, uniqueID TEXT, bookKey TEXT, isAmbrosiaItem INTEGER
-		);
-		""")
-
-		let legacyArticleID = Article.calculatedArticleID(feedID: row.feedID, uniqueID: row.uniqueID)
-		let inserted = database.executeUpdate(
-			"INSERT INTO articles (articleID, feedID, uniqueID, bookKey, isAmbrosiaItem) VALUES (?, ?, ?, ?, ?);",
-			withArgumentsIn: [
-				legacyArticleID,
-				row.feedID,
-				row.uniqueID,
-				row.bookKey as Any,
-				row.isAmbrosiaItem ? 1 : 0
-			]
-		)
-		try #require(inserted, "insert failed for \(row.label)")
-
-		let sql = "SELECT \(SchemaV6Migration.workIDDerivationSQLExpression) FROM articles a;"
-		let resultSet = try #require(database.executeQuery(sql, withArgumentsIn: []))
-		defer { resultSet.close() }
-		try #require(resultSet.next())
-		let sqlWorkID = try #require(resultSet.string(forColumnIndex: 0))
-
-		let swiftWorkID = WorkIdentity.workID(
-			feedID: row.feedID,
-			uniqueID: row.uniqueID,
-			ao3WorkID: nil,
-			bookKey: row.bookKey,
-			isAmbrosiaItem: row.isAmbrosiaItem
-		)
-		#expect(sqlWorkID == swiftWorkID, "mismatch for \(row.label): sql=\(sqlWorkID) swift=\(swiftWorkID)")
-	}
-
 	@Test("Swift WorkIdentity.workID agrees with AmbrosiaSQLiteImportTable.workIDSQLExpression")
 	private func ambrosiaSQLParity() throws {
 		guard let database = FMDatabase(path: ":memory:"), database.open() else {

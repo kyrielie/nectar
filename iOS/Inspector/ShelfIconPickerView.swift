@@ -139,7 +139,7 @@ struct ShelfIconPickerView: View {
 								}
 							} label: {
 								Circle()
-									.fill(swatch.hex.flatMap { Color(hex: $0) } ?? Color.accentColor)
+									.fill(swatch.hex.flatMap { Color(hex: $0) } ?? Color(Assets.Colors.primaryAccent))
 									.frame(width: 28, height: 28)
 									.overlay(
 										Circle()
@@ -170,6 +170,7 @@ struct ShelfIconPickerView: View {
 						} label: {
 							Image(systemName: symbol)
 								.font(.title3)
+								.foregroundStyle(selectedColorHex.flatMap { Color(hex: $0) } ?? Color(Assets.Colors.primaryAccent))
 								.frame(width: 44, height: 44)
 								.background(Color(.secondarySystemBackground))
 								.clipShape(RoundedRectangle(cornerRadius: 8))
@@ -194,16 +195,28 @@ struct ShelfIconPickerView: View {
 					.textFieldStyle(.roundedBorder)
 					.padding(.horizontal)
 					.onChange(of: emojiInput) { newValue in
-						if let last = newValue.last {
+						let emojiChars = newValue.filter { char in
+							char.unicodeScalars.contains { $0.properties.isEmojiPresentation || ($0.properties.isEmoji && $0.value > 0x238C) }
+						}
+						if let last = emojiChars.last {
 							let single = String(last)
-							emojiInput = single
+							if newValue != single {
+								DispatchQueue.main.async {
+									emojiInput = single
+								}
+							}
 							selectedIcon = .emoji(single)
+						} else if !newValue.isEmpty {
+							DispatchQueue.main.async {
+								emojiInput = ""
+							}
 						}
 					}
 
 				LazyVGrid(columns: [GridItem(.adaptive(minimum: 48))], spacing: 12) {
 					ForEach(Self.quickEmojis, id: \.self) { emoji in
 						Button {
+							emojiInput = emoji
 							selectedIcon = .emoji(emoji)
 						} label: {
 							Text(emoji)

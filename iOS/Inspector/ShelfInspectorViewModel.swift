@@ -182,7 +182,6 @@ final class ShelfInspectorViewModel: ObservableObject {
 				if granted {
 					self.notificationsEnabled = enabled
 					self.feed.newArticleNotificationsEnabled = enabled
-					UIApplication.shared.registerForRemoteNotifications()
 				} else {
 					self.notificationsEnabled = self.feed.newArticleNotificationsEnabled
 				}
@@ -258,7 +257,7 @@ final class ShelfInspectorViewModel: ObservableObject {
 		guard let challengedURL = challengedAO3URL,
 		      let page = pendingChallengedPage,
 		      let account = feed.account,
-		      let presenter = coordinator?.rootSplitViewController else {
+		      let presenter = coordinator?.rootSplitViewController.topmostPresentedViewController else {
 			return
 		}
 		isFetchingAO3Page = true

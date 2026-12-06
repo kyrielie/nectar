@@ -143,15 +143,35 @@ import AO3Kit
 	}
 
 	func refresh() {
+		let defaults = AppDefaults.shared
 		let latestTransfer = AmbrosiaTransferFormatPreference.current
 		if feedTransferFormat != latestTransfer {
 			feedTransferFormat = latestTransfer
+		}
+		if timelineSortField != defaults.timelineSortField {
+			timelineSortField = defaults.timelineSortField
+		}
+		if timelineSortDirection != defaults.timelineSortDirection {
+			timelineSortDirection = defaults.timelineSortDirection
+		}
+		if showLastUpdatedLabel != defaults.showLastUpdatedLabel {
+			showLastUpdatedLabel = defaults.showLastUpdatedLabel
+		}
+		let latestOpenLinksInNectar = !defaults.useSystemBrowser
+		if openLinksInNectar != latestOpenLinksInNectar {
+			openLinksInNectar = latestOpenLinksInNectar
+		}
+		if disableArticleLinks != defaults.disableArticleLinks {
+			disableArticleLinks = defaults.disableArticleLinks
+		}
+		if showFeedNameInReaderView != defaults.showFeedNameInReaderView {
+			showFeedNameInReaderView = defaults.showFeedNameInReaderView
 		}
 		isAO3SignedIn = AO3SessionStore.isSignedIn
 		ao3HasSessionEnded = !AO3SessionStore.isSignedIn && AO3SessionStore.lastEnded != nil
 		ao3HasActiveRateLimit = AO3RateLimit.activeResumeDate() != nil
 		currentThemeName = ArticleThemesManager.shared.currentTheme.name
 		colorPaletteDescription = String(describing: AppDefaults.userInterfaceColorPalette)
-		accentColorDescription = AppDefaults.shared.accentColor.description
+		accentColorDescription = defaults.accentColor.description
 	}
 }

@@ -330,6 +330,10 @@ public actor AO3RequestCoordinator {
 		let waiterID = UUID()
 		return await withTaskCancellationHandler {
 			await withCheckedContinuation { continuation in
+				if Task.isCancelled {
+					continuation.resume(returning: false)
+					return
+				}
 				let record = WaiterRecord(id: waiterID, continuation: continuation)
 				waiters.append(record)
 			}

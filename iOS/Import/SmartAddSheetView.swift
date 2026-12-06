@@ -80,7 +80,7 @@ struct SmartAddSheetView: View {
 								await model.submit()
 							}
 						}
-						.disabled(model.isSubmitting)
+						.disabled(!model.hasAnySelection || model.isSubmitting)
 					}
 				}
 			}
@@ -105,11 +105,14 @@ struct SmartAddSheetView: View {
 					.font(.subheadline)
 					.foregroundStyle(.secondary)
 					.multilineTextAlignment(.center)
-				PasteButton(payloadType: String.self) { strings in
-					let joined = strings.joined(separator: "\n")
-					if !joined.isEmpty {
-						model.appendPastedText(joined)
-					}
+				PasteButton(payloadType: SmartAddPastedPayload.self) { items in
+					let joined = items.map(\.text).filter { !$0.isEmpty }.joined(separator: "\n")
+					model.appendPastedText(joined)
+				}
+				if let pasteFeedback = model.pasteFeedback {
+					Text(pasteFeedback)
+						.font(.caption)
+						.foregroundStyle(.secondary)
 				}
 			}
 			.frame(maxWidth: .infinity)
@@ -123,11 +126,9 @@ struct SmartAddSheetView: View {
 	private var utilityBarSection: some View {
 		Section {
 			HStack {
-				PasteButton(payloadType: String.self) { strings in
-					let joined = strings.joined(separator: "\n")
-					if !joined.isEmpty {
-						model.appendPastedText(joined)
-					}
+				PasteButton(payloadType: SmartAddPastedPayload.self) { items in
+					let joined = items.map(\.text).filter { !$0.isEmpty }.joined(separator: "\n")
+					model.appendPastedText(joined)
 				}
 				Spacer()
 				Button(model.isEditingText ? "Done Editing" : "Edit Text") {
@@ -136,6 +137,11 @@ struct SmartAddSheetView: View {
 				Button("Clear", role: .destructive) {
 					model.clearText()
 				}
+			}
+			if let pasteFeedback = model.pasteFeedback {
+				Text(pasteFeedback)
+					.font(.caption)
+					.foregroundStyle(.secondary)
 			}
 		}
 	}
@@ -172,7 +178,7 @@ struct SmartAddSheetView: View {
 							.font(.subheadline)
 							.lineLimit(1)
 						if case .series = item.kind {
-							Text(AO3PrefetchNewWorksPreference.isEnabled ? "Expands up to 3 pages" : "Adds series placeholder")
+							Text(model.fetchMetadataInBackground ? "Expands up to 3 pages" : "Adds series placeholder")
 								.font(.caption)
 								.foregroundStyle(.secondary)
 						}
@@ -209,10 +215,14 @@ struct SmartAddSheetView: View {
 	}
 
 	private var liveShelvesSection: some View {
-		Section("Live Shelves (\(model.triageResult.liveShelves.count))") {
+		Section {
 			ForEach(model.triageResult.liveShelves) { candidate in
 				liveShelfRow(for: candidate)
 			}
+		} header: {
+			Text("Subscribable Shelves (\(model.triageResult.liveShelves.count))")
+		} footer: {
+			Text("Off by default. Turning a shelf on subscribes and fetches page 1 immediately; AO3 listing shelves do not auto-refresh in the background.")
 		}
 	}
 
@@ -228,10 +238,17 @@ struct SmartAddSheetView: View {
 					}
 				}
 			)) {
-				TextField("Title", text: Binding(
-					get: { model.shelfTitles[candidate.id] ?? candidate.suggestedTitle },
-					set: { model.shelfTitles[candidate.id] = $0 }
-				))
+				VStack(alignment: .leading, spacing: 2) {
+					TextField("Title", text: Binding(
+						get: { model.shelfTitles[candidate.id] ?? candidate.suggestedTitle },
+						set: { model.shelfTitles[candidate.id] = $0 }
+					))
+					Text(candidate.url.absoluteString)
+						.font(.caption2)
+						.foregroundStyle(.secondary)
+						.lineLimit(1)
+						.truncationMode(.middle)
+				}
 			}
 
 			if candidate.wasNormalizedFromBareProfileOrCollection {
@@ -254,7 +271,7 @@ struct SmartAddSheetView: View {
 				.font(.caption)
 			}
 
-			if candidate.requiresAO3SignIn && !AO3SessionStore.isSignedIn {
+			if candidate.requiresAO3SignIn && !model.isAO3SignedIn {
 				Button("Sign In to AO3") {
 					isShowingLogin = true
 				}
@@ -338,7 +355,7 @@ struct SmartAddSheetView: View {
 					}
 				}
 			}
-			if model.queueTotal > 0 {
+			if model.fetchMetadataInBackground && model.queueTotal > 0 {
 				VStack(alignment: .leading, spacing: 8) {
 					ProgressView(value: Double(model.queueCompleted), total: Double(max(1, model.queueTotal)))
 					Text("Metadata: \(model.queueCompleted) / \(model.queueTotal)")
@@ -366,9 +383,31 @@ struct SmartAddSheetView: View {
 					onOpenFeed?(feed)
 				}
 			}
-			Button("Continue in Background") {
-				dismiss()
+			if model.queueIsDraining || model.liveShelfResults.contains(where: {
+				if case .pending = $0.outcome { return true }
+				return false
+			}) {
+				Button("Continue in Background") {
+					dismiss()
+				}
+			} else {
+				Button("Done") {
+					dismiss()
+				}
 			}
 		}
+	}
+}
+
+private struct SmartAddPastedPayload: Transferable {
+	let text: String
+
+	static var transferRepresentation: some TransferRepresentation {
+		ProxyRepresentation(importing: { (url: URL) in
+			SmartAddPastedPayload(text: url.absoluteString)
+		})
+		ProxyRepresentation(importing: { (string: String) in
+			SmartAddPastedPayload(text: string)
+		})
 	}
 }

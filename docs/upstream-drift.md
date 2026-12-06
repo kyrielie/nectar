@@ -382,7 +382,7 @@ input on top of the already-noted `nectar-architecture.md` discrepancy.
 - `iOS/Settings/ArticleThemeListView.swift`
 - `iOS/Settings/ArticleThemePreviewWebView.swift`
 - `iOS/Settings/BadgeColorPalettePreviewCell.swift`
-- `iOS/Settings/ManageStorageCollectionViewController.swift`
+- `iOS/AccountStats/AccountStatsView.swift` (merged Library Stats & Storage)
 - `iOS/Settings/SettingsBackgroundPalette.swift`
 - `iOS/Settings/StatsVisibilityCell.swift`
 - `iOS/Settings/SurfacePaletteAware.swift`

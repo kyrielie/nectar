@@ -56,10 +56,11 @@ extension ArticlesTable {
 
 	func fetchAvailableLanguagesAsync(
 		feedIDs: Set<String>,
+		includeOrphanedWorks: Bool = false,
 		_ completion: @escaping @Sendable ([String]) -> Void
 	) {
 		queue.runInDatabase { database in
-			let languages = self.fetchAvailableLanguages(feedIDs: feedIDs, database)
+			let languages = self.fetchAvailableLanguages(feedIDs: feedIDs, includeOrphanedWorks: includeOrphanedWorks, database)
 			DispatchQueue.main.async {
 				completion(languages)
 			}
@@ -90,7 +91,11 @@ extension ArticlesTable {
 			parameters.append(sqlSearchString as AnyObject)
 		}
 
-		whereClauses.append("exists (select 1 from shelfMemberships sm where sm.workID = works.workID and \(feedFilter.sql))")
+		if state.includeOrphanedWorks {
+			whereClauses.append("(exists (select 1 from shelfMemberships sm where sm.workID = works.workID and \(feedFilter.sql)) or not exists (select 1 from shelfMemberships sm where sm.workID = works.workID))")
+		} else {
+			whereClauses.append("exists (select 1 from shelfMemberships sm where sm.workID = works.workID and \(feedFilter.sql))")
+		}
 		parameters.append(feedFilter.parameter as AnyObject)
 		whereClauses.append(TagIgnoreEvaluator.visibleArticlePredicateSQL)
 
@@ -218,11 +223,14 @@ extension ArticlesTable {
 		return suggestions
 	}
 
-	func fetchAvailableLanguages(feedIDs: Set<String>, _ database: FMDatabase) -> [String] {
+	func fetchAvailableLanguages(feedIDs: Set<String>, includeOrphanedWorks: Bool = false, _ database: FMDatabase) -> [String] {
 		guard let feedFilter = SQLiteIDList.clause(column: "sm.feedID", strings: feedIDs) else {
 			return []
 		}
-		let sql = "select distinct works.language from works join workState on workState.workID = works.workID where \(TagIgnoreEvaluator.visibleArticlePredicateSQL) and exists (select 1 from shelfMemberships sm where sm.workID = works.workID and \(feedFilter.sql)) and works.language is not null and trim(works.language) != '' order by works.language collate nocase asc;"
+		let membershipPredicate = includeOrphanedWorks
+			? "(exists (select 1 from shelfMemberships sm where sm.workID = works.workID and \(feedFilter.sql)) or not exists (select 1 from shelfMemberships sm where sm.workID = works.workID))"
+			: "exists (select 1 from shelfMemberships sm where sm.workID = works.workID and \(feedFilter.sql))"
+		let sql = "select distinct works.language from works join workState on workState.workID = works.workID where \(TagIgnoreEvaluator.visibleArticlePredicateSQL) and \(membershipPredicate) and works.language is not null and trim(works.language) != '' order by works.language collate nocase asc;"
 		guard let resultSet = database.executeQuery(sql, withArgumentsIn: [feedFilter.parameter as AnyObject]) else {
 			return []
 		}

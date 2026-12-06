@@ -22,7 +22,7 @@ public actor AO3ImportMetadataQueue {
 
 	private static let logger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "Nectar", category: "AO3ImportMetadataQueue")
 
-	public static let defaultDelayBetweenRequests: TimeInterval = 3.0
+	public static let defaultDelayBetweenRequests: TimeInterval = 5.5
 
 	// MARK: - Notifications
 
@@ -92,7 +92,7 @@ public actor AO3ImportMetadataQueue {
 
 		if !isDraining {
 			isDraining = true
-			Task {
+			drainTask = Task {
 				await drain()
 			}
 		}
@@ -110,7 +110,7 @@ public actor AO3ImportMetadataQueue {
 		notifyProgress()
 		if !isDraining && !pending.isEmpty {
 			isDraining = true
-			Task {
+			drainTask = Task {
 				await drain()
 			}
 		}
@@ -126,10 +126,13 @@ public actor AO3ImportMetadataQueue {
 		resume()
 	}
 
+	private var drainTask: Task<Void, Never>?
+
 	public func cancelPending() {
 		pending.removeAll()
 		queuedWorkIDs.removeAll()
-		isDraining = false
+		drainTask?.cancel()
+		drainTask = nil
 		isPaused = false
 		isManuallyPaused = false
 		notifyProgress()
@@ -140,7 +143,14 @@ public actor AO3ImportMetadataQueue {
 	private func drain() async {
 		defer {
 			isDraining = false
+			drainTask = nil
 			notifyProgress()
+			if !pending.isEmpty && !isPaused {
+				isDraining = true
+				drainTask = Task {
+					await drain()
+				}
+			}
 		}
 
 		while !pending.isEmpty {
@@ -156,14 +166,20 @@ public actor AO3ImportMetadataQueue {
 			}
 
 			let item = pending.removeFirst()
-			await fetchAndProcess(item: item)
+			let outcome = await fetchAndProcess(item: item)
+			switch outcome {
+			case .completed:
+				completedCount += 1
+				notifyProgress()
+			case .requeuedForRateLimit:
+				pending.insert(item, at: 0)
+				notifyProgress()
+				continue
+			}
 
-			completedCount += 1
-			notifyProgress()
-
-			// 2. Pace between requests: delayBetweenRequests + 0.0...0.8s jitter
+			// 2. Pace between requests: delayBetweenRequests + 0.0...1.5s jitter
 			if !pending.isEmpty && !isPaused {
-				let jitter = delayBetweenRequests > 0 ? Double.random(in: 0.0...0.8) : 0
+				let jitter = delayBetweenRequests > 0 ? Double.random(in: 0.0...1.5) : 0
 				let totalDelay = delayBetweenRequests + jitter
 				do {
 					try await Task.sleep(nanoseconds: UInt64(totalDelay * 1_000_000_000))
@@ -194,43 +210,46 @@ public actor AO3ImportMetadataQueue {
 		}
 	}
 
-	private func fetchAndProcess(item: WorkItem) async {
+	private enum FetchItemOutcome {
+		case completed
+		case requeuedForRateLimit
+	}
+
+	private func fetchAndProcess(item: WorkItem) async -> FetchItemOutcome {
 		guard let url = AO3Link.workURL(id: item.workID, fullWork: false, adultView: true) else {
 			Self.logger.warning("Invalid work ID: \(item.workID, privacy: .public)")
-			return
+			return .completed
 		}
 
 		do {
 			let (data, response) = try await performFetch(url: url)
 
 			if let response, response.statusCode == 429 {
-				queuedWorkIDs.remove(item.workID)
-				Self.logger.warning("AO3ImportMetadataQueue received 429 for work \(item.workID, privacy: .public)")
+				Self.logger.warning("AO3ImportMetadataQueue received 429 for work \(item.workID, privacy: .public); re-queueing")
 				let resumeDate = await MainActor.run {
 					AO3RateLimit.record(url: url, response: response)
 				}
-				if let resumeDate, resumeDate > Date() {
-					let wait = resumeDate.timeIntervalSince(Date())
-					try? await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000))
+				if let resumeDate {
+					cooldownUntil = resumeDate
 				}
-				return
+				return .requeuedForRateLimit
 			}
 
 			guard let data, let html = String(data: data, encoding: .utf8) else {
 				queuedWorkIDs.remove(item.workID)
-				return
+				return .completed
 			}
 
 			if AO3WorkPageClassifier.isInterstitial(html) {
 				queuedWorkIDs.remove(item.workID)
 				Self.logger.info("Skipping metadata update for work \(item.workID, privacy: .public): received interstitial page")
-				return
+				return .completed
 			}
 
 			guard let metadata = AO3ChapterHTMLExtractor.extractLightweightMetadata(fromWorkPageHTML: html) else {
 				queuedWorkIDs.remove(item.workID)
 				Self.logger.info("Could not extract metadata for work \(item.workID, privacy: .public)")
-				return
+				return .completed
 			}
 
 			await applyMetadata(metadata, for: item)
@@ -238,6 +257,7 @@ public actor AO3ImportMetadataQueue {
 			queuedWorkIDs.remove(item.workID)
 			Self.logger.error("Error fetching metadata for work \(item.workID, privacy: .public): \(error.localizedDescription, privacy: .public)")
 		}
+		return .completed
 	}
 
 	private func performFetch(url: URL) async throws -> (Data?, HTTPURLResponse?) {
@@ -245,7 +265,22 @@ public actor AO3ImportMetadataQueue {
 			return try await customFetchHandler(url)
 		}
 
-		// Production transport: acquired via coordinator to respect global AO3 limit
+		let isSignedIn = await MainActor.run { AO3SessionStore.isSignedIn }
+		if isSignedIn {
+			let result = try await AO3AuthenticatedFetcher.fetch(url)
+			switch result {
+			case .response(let data, let response):
+				return (data, response)
+			case .rateLimited(let until):
+				cooldownUntil = until
+				let response = HTTPURLResponse(url: url, statusCode: 429, httpVersion: nil, headerFields: nil)
+				return (nil, response)
+			case .noSession:
+				break
+			}
+		}
+
+		// Production anonymous transport: acquired via coordinator to respect global AO3 limit
 		return try await AO3RequestCoordinator.shared.withSlot {
 			let downloadResponse = try await Downloader.shared.download(url, shouldCache: { data, _ in
 				guard let data, let html = String(data: data, encoding: .utf8) else { return true }

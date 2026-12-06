@@ -186,9 +186,9 @@ enum SettingsSearchIndex {
 		),
 		SettingsSearchItem(
 			id: "troubleshooting-stats",
-			title: NSLocalizedString("Library Stats", comment: "Library Stats"),
+			title: NSLocalizedString("Library Stats & Storage", comment: "Library Stats & Storage"),
 			breadcrumb: ["Troubleshooting"],
-			keywords: ["database", "vacuum", "feeds", "works", "size"],
+			keywords: ["database", "vacuum", "feeds", "works", "size", "storage", "manage", "cache", "html", "space", "orphaned"],
 			systemImage: "internaldrive.fill",
 			badgeColor: .gray,
 			destination: .accountStats
@@ -210,17 +210,6 @@ enum SettingsSearchIndex {
 			systemImage: "fossil.shell.fill",
 			badgeColor: .green,
 			destination: .dinosaurs
-		),
-
-		// Storage & Backup
-		SettingsSearchItem(
-			id: "storage-manage",
-			title: NSLocalizedString("Manage Storage", comment: "Manage Storage"),
-			breadcrumb: ["Storage & Backup"],
-			keywords: ["cache", "delete", "html", "space", "size"],
-			systemImage: "externaldrive.fill.badge.minus",
-			badgeColor: .gray,
-			destination: .manageStorage
 		),
 
 		// Help

@@ -80,7 +80,7 @@ public extension Notification.Name {
 			return
 		}
 		refresher.accountID = account.accountID
-		await refresher.refreshFeeds([feed])
+		await refresher.refreshFeeds([feed], forceRefresh: true)
 		account.lastRefreshCompletedDate = Date()
 
 		if !refresher.interruptedFeedURLs.isEmpty {
@@ -189,7 +189,7 @@ public extension Notification.Name {
 		removeFromSidebar(duplicateFeed, account: account)
 
 		refresher.accountID = account.accountID
-		await refresher.refreshFeeds([staleFeed])
+		await refresher.refreshFeeds([staleFeed], forceRefresh: true)
 	}
 
 	/// Removes `feed` from every container it's in. Deliberately leaves its

@@ -156,12 +156,65 @@ public struct LibraryCleanupReport: Sendable, Equatable {
 	public let crossFeedDuplicateBookKeysCount: Int
 	public let anthologyRows: [LibraryCleanupWorkItem]
 	public let unfetchableRows: [LibraryCleanupWorkItem]
+	public let orphanedWorkCount: Int
+	public let orphanedStoredContentBytes: Int
 
-	public init(sameFeedDuplicates: [LibraryCleanupDuplicateGroup], crossFeedDuplicateBookKeysCount: Int, anthologyRows: [LibraryCleanupWorkItem], unfetchableRows: [LibraryCleanupWorkItem]) {
+	public init(
+		sameFeedDuplicates: [LibraryCleanupDuplicateGroup],
+		crossFeedDuplicateBookKeysCount: Int,
+		anthologyRows: [LibraryCleanupWorkItem],
+		unfetchableRows: [LibraryCleanupWorkItem],
+		orphanedWorkCount: Int = 0,
+		orphanedStoredContentBytes: Int = 0
+	) {
 		self.sameFeedDuplicates = sameFeedDuplicates
 		self.crossFeedDuplicateBookKeysCount = crossFeedDuplicateBookKeysCount
 		self.anthologyRows = anthologyRows
 		self.unfetchableRows = unfetchableRows
+		self.orphanedWorkCount = orphanedWorkCount
+		self.orphanedStoredContentBytes = orphanedStoredContentBytes
+	}
+}
+
+public struct StorageBreakdown: Sendable, Equatable {
+	public let totalStoredTextBytes: Int
+	public let largeWorksOver1MBCount: Int
+	public let largeWorksOver1MBBytes: Int
+	public let readUnprotectedWorksWithTextCount: Int
+	public let readUnprotectedWorksWithTextBytes: Int
+	public let orphanedWorksCount: Int
+	public let orphanedWorksWithTextCount: Int
+	public let orphanedWorksWithTextBytes: Int
+
+	public static let empty = StorageBreakdown(
+		totalStoredTextBytes: 0,
+		largeWorksOver1MBCount: 0,
+		largeWorksOver1MBBytes: 0,
+		readUnprotectedWorksWithTextCount: 0,
+		readUnprotectedWorksWithTextBytes: 0,
+		orphanedWorksCount: 0,
+		orphanedWorksWithTextCount: 0,
+		orphanedWorksWithTextBytes: 0
+	)
+
+	public init(
+		totalStoredTextBytes: Int,
+		largeWorksOver1MBCount: Int,
+		largeWorksOver1MBBytes: Int,
+		readUnprotectedWorksWithTextCount: Int,
+		readUnprotectedWorksWithTextBytes: Int,
+		orphanedWorksCount: Int,
+		orphanedWorksWithTextCount: Int = 0,
+		orphanedWorksWithTextBytes: Int
+	) {
+		self.totalStoredTextBytes = totalStoredTextBytes
+		self.largeWorksOver1MBCount = largeWorksOver1MBCount
+		self.largeWorksOver1MBBytes = largeWorksOver1MBBytes
+		self.readUnprotectedWorksWithTextCount = readUnprotectedWorksWithTextCount
+		self.readUnprotectedWorksWithTextBytes = readUnprotectedWorksWithTextBytes
+		self.orphanedWorksCount = orphanedWorksCount
+		self.orphanedWorksWithTextCount = orphanedWorksWithTextCount
+		self.orphanedWorksWithTextBytes = orphanedWorksWithTextBytes
 	}
 }
 
@@ -196,15 +249,10 @@ public struct StalledWorkInfo: Sendable, Equatable, Hashable {
 
 	public nonisolated let databasePath: String
 
-	/// True when this launch could not bring the database to Schema v6 (unsupported version,
-	/// missing legacy tables, or migration SQL failure). `user_version` and the legacy tables
-	/// are left untouched so the next launch retries, and the v6 tables are empty meanwhile,
-	/// so the app should not present the library as if it were intact.
-	public private(set) var migrationFailed = false
-	/// Human-readable reason when `migrationFailed` is true.
-	public private(set) var migrationFailureReason: String?
-
-	private let articlesTable: ArticlesTable
+	/// Non-nil when this launch found a legacy database schema version (< 6)
+	/// and left the database untouched to avoid mixing incompatible tables.
+	public let unsupportedLegacySchemaVersion: UInt32?
+	let articlesTable: ArticlesTable
 	// Internal, not private: AmbrosiaSQLiteImportTable (Phase 2 SQLite transfer
 	// import) needs direct queue access to ATTACH DATABASE the downloaded
 	// transfer file and bulk-copy into articles/statuses on the same
@@ -218,10 +266,9 @@ public struct StalledWorkInfo: Sendable, Equatable, Hashable {
 
 	nonisolated private static let logger = Logger(subsystem: Bundle.main.bundleIdentifier!, category: "ArticlesDatabase")
 
-	/// Gates the one-time migration block in `init` below, via `PRAGMA user_version`.
 	/// Version 6 (current) normalizes per-feed articles into `works`, `workState`, and
-	/// `shelfMemberships`. The only supported upgrade is the last release's version 5 via
-	/// `SchemaV6Migration`; earlier versions are unsupported (see `database.md`).
+	/// `shelfMemberships`. Databases with `0 < user_version < 6` are rejected fail-fast
+	/// before creating any v6 tables so legacy data is left untouched.
 	nonisolated private static let currentSchemaVersion: UInt32 = 6
 
 	public init(databaseFilePath: String, accountID: String, retentionStyle: RetentionStyle) {
@@ -234,58 +281,47 @@ public struct StalledWorkInfo: Sendable, Equatable, Hashable {
 		self.retentionStyle = retentionStyle
 		self.accountID = accountID
 
+		nonisolated(unsafe) var unsupportedLegacyVersion: UInt32?
+		queue.runInDatabaseSync { database in
+			let existingVersion = database.userVersion()
+			if existingVersion > 0 && existingVersion < Self.currentSchemaVersion {
+				unsupportedLegacyVersion = existingVersion
+			}
+		}
+		if let unsupportedLegacyVersion {
+			self.unsupportedLegacySchemaVersion = unsupportedLegacyVersion
+			Self.logger.fault("ArticlesDatabase: unsupported legacy schema version \(unsupportedLegacyVersion, privacy: .public) for account \(accountID, privacy: .public); leaving database untouched.")
+			return
+		}
+		self.unsupportedLegacySchemaVersion = nil
+
 		queue.runCreateStatements(ArticlesDatabase.tableCreationStatements)
-		// DatabaseBlock is @Sendable but runInDatabaseSync is synchronous and single-threaded,
-		// so this var is never touched concurrently.
-		nonisolated(unsafe) var migrationError: SchemaV6MigrationError?
 		queue.runInDatabaseSync { database in
 			Self.logger.debug("ArticlesDatabase: checking schema version \(accountID, privacy: .public)")
 
 			let existingVersion = database.userVersion()
-			guard existingVersion < Self.currentSchemaVersion else {
-				Self.ensureAllColumns(in: database)
-				ArticleTagIndexer.backfillNormalizedNames(in: database)
-				return
-			}
-
-			// Newly created database: stamp baseline version and return.
-			if existingVersion == 0 {
-				Self.ensureAllColumns(in: database)
-				database.setUserVersion(Self.currentSchemaVersion)
-				return
-			}
-
-			// Ensure tag/ignore tables exist before v5 -> v6 migration backfills them.
-			database.executeStatements(ArticleTagIndexer.tableCreationStatements)
-			Self.ensureColumns([("normalizedName", "TEXT NOT NULL DEFAULT ''")], in: "tags", database: database)
-
-			// On success the migration stamps `user_version` itself, inside its transaction.
-			if case .failure(let error) = SchemaV6Migration.migrateIfNeeded(in: database, existingVersion: existingVersion, searchTableCreationStatement: Self.searchTableCreationStatement) {
-				migrationError = error
-				return
-			}
-
 			Self.ensureAllColumns(in: database)
-			database.setUserVersion(Self.currentSchemaVersion)
-		}
-
-		if let migrationError {
-			Self.logger.fault("ArticlesDatabase: schema migration failed for account \(accountID, privacy: .public): \(migrationError.description, privacy: .public)")
-			migrationFailed = true
-			migrationFailureReason = migrationError.description
-			// Do not index or backfill on top of empty v6 tables.
-			return
+			if existingVersion == 0 {
+				database.setUserVersion(Self.currentSchemaVersion)
+			} else {
+				ArticleTagIndexer.backfillNormalizedNames(in: database)
+			}
 		}
 
 		DispatchQueue.main.async {
 			self.articlesTable.indexUnindexedArticles()
 		}
 
-		// Backfill the authors JSON column cooperatively, yielding between batches
-		// so that other database work (fetches, etc.) can interleave.
-		Task.detached { [accountID, queue] in
-			let migration = AuthorsSchemaMigration(accountID: accountID, queue: queue)
-			await migration.run()
+		// Backfill the authors JSON column cooperatively only if legacy authors tables exist.
+		nonisolated(unsafe) var hasLegacyAuthorsTables = false
+		queue.runInDatabaseSync { database in
+			hasLegacyAuthorsTables = database.tableExists("authors") || database.tableExists("authorsLookup")
+		}
+		if hasLegacyAuthorsTables {
+			Task.detached { [accountID, queue] in
+				let migration = AuthorsSchemaMigration(accountID: accountID, queue: queue)
+				await migration.run()
+			}
 		}
 	}
 
@@ -543,13 +579,64 @@ public struct StalledWorkInfo: Sendable, Equatable, Hashable {
 		}
 	}
 
-	/// Total stored (compressed) `contentHTML` size across all articles --
-	/// backs the Manage Storage screen's total-on-disk-size figure.
+	/// Total stored (compressed) `contentHTML` + `pendingUpdateContentHTML` size across all works.
 	public func fetchTotalContentHTMLSize() async -> Int {
 		Self.logger.debug("ArticlesDatabase: \(#function, privacy: .public) \(self.accountID, privacy: .public)")
 		return await withCheckedContinuation { continuation in
 			articlesTable.fetchTotalContentHTMLSizeAsync { size in
 				continuation.resume(returning: size)
+			}
+		}
+	}
+
+	public func fetchOrphanedArticles(limit: Int? = nil) -> Set<Article> {
+		articlesTable.fetchOrphanedArticles(limit)
+	}
+
+	public func fetchOrphanedArticlesAsync(limit: Int? = nil) async -> Set<Article> {
+		await withCheckedContinuation { continuation in
+			articlesTable.fetchOrphanedArticlesAsync(limit) { articles in
+				continuation.resume(returning: articles)
+			}
+		}
+	}
+
+	public func fetchOrphanedArticlesCountAsync() async -> Int {
+		await withCheckedContinuation { continuation in
+			articlesTable.fetchOrphanedArticlesCountAsync { count in
+				continuation.resume(returning: count)
+			}
+		}
+	}
+
+	public func fetchStorageBreakdownAsync() async -> StorageBreakdown {
+		await withCheckedContinuation { continuation in
+			articlesTable.fetchStorageBreakdownAsync { breakdown in
+				continuation.resume(returning: breakdown)
+			}
+		}
+	}
+
+	public func clearContentForWorksAboveSizeAsync(_ minimumBytes: Int) async -> Int {
+		await withCheckedContinuation { continuation in
+			articlesTable.clearContentForWorksAboveSize(minimumBytes) { count in
+				continuation.resume(returning: count)
+			}
+		}
+	}
+
+	public func clearContentForReadUnprotectedWorksAsync() async -> Int {
+		await withCheckedContinuation { continuation in
+			articlesTable.clearContentForReadUnprotectedWorks { count in
+				continuation.resume(returning: count)
+			}
+		}
+	}
+
+	public func clearContentForOrphanedWorksAsync() async -> Int {
+		await withCheckedContinuation { continuation in
+			articlesTable.clearContentForOrphanedWorks { count in
+				continuation.resume(returning: count)
 			}
 		}
 	}
@@ -928,9 +1015,9 @@ public struct StalledWorkInfo: Sendable, Equatable, Hashable {
 		}
 	}
 
-	public func fetchAvailableLanguagesAsync(feedIDs: Set<String>) async -> [String] {
+	public func fetchAvailableLanguagesAsync(feedIDs: Set<String>, includeOrphanedWorks: Bool = false) async -> [String] {
 		await withCheckedContinuation { continuation in
-			articlesTable.fetchAvailableLanguagesAsync(feedIDs: feedIDs) { languages in
+			articlesTable.fetchAvailableLanguagesAsync(feedIDs: feedIDs, includeOrphanedWorks: includeOrphanedWorks) { languages in
 				continuation.resume(returning: languages)
 			}
 		}

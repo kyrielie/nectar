@@ -59,6 +59,18 @@ import Testing
 		#expect(!AppDefaults.backupEligibleKeys.contains(AppDefaults.Key.expandedContainers))
 	}
 
+	@Test func cleanSuiteMigrationPreservesDefaultToolbarConfiguration() {
+		let suiteName = "AppDefaultsToolbarMigrationTest-\(UUID().uuidString)"
+		let suite = UserDefaults(suiteName: suiteName)!
+		defer { suite.removePersistentDomain(forName: suiteName) }
+
+		AppDefaults.shared.migrateLegacyToolbarConfigurationIfNeeded(in: suite, suiteName: suiteName, isFirstRun: true)
+
+		#expect(suite.bool(forKey: AppDefaults.Key.toolbarConfigurationMigratedV1))
+		#expect(suite.data(forKey: AppDefaults.Key.toolbarTopConfiguration) == nil)
+		#expect(suite.data(forKey: AppDefaults.Key.toolbarBottomConfiguration) == nil)
+	}
+
 	@Test func smartFeedsHidingReadArticlesIsExcluded() {
 		#expect(!AppDefaults.backupEligibleKeys.contains(AppDefaults.Key.smartFeedsHidingReadArticles))
 	}

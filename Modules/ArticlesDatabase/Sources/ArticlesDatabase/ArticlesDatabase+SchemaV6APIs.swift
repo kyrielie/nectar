@@ -102,30 +102,49 @@ public extension ArticlesDatabase {
 					workID
 				]
 				database.executeUpdate(sql, withArgumentsIn: args)
+				let shouldReindexSearch = update.title != nil || update.summary != nil
+				if shouldReindexSearch {
+					database.executeUpdate(
+						"DELETE FROM search WHERE rowid = (SELECT searchRowID FROM works WHERE workID = ?);",
+						withArgumentsIn: [workID]
+					)
+					database.executeUpdate(
+						"UPDATE works SET searchRowID = NULL WHERE workID = ?;",
+						withArgumentsIn: [workID]
+					)
+				}
+				self.articlesTable.removeArticleIDsFromCache([workID])
+				if shouldReindexSearch {
+					DispatchQueue.main.async {
+						self.articlesTable.indexUnindexedArticles()
+					}
+				}
 				continuation.resume()
 			}
 		}
 	}
 
 	func addMembership(workID: String, toFeedID feedID: String) async {
-		await withCheckedContinuation { continuation in
+		await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
 			queue.runInDatabase { database in
 				database.executeUpdate(
 					"INSERT OR IGNORE INTO shelfMemberships (feedID, workID, dateAdded, isAmbrosiaSource) VALUES (?, ?, ?, 0);",
 					withArgumentsIn: [feedID, workID, Date()]
 				)
+				self.articlesTable.removeArticleIDsFromCache([workID])
 				continuation.resume()
 			}
 		}
 	}
 
 	func removeMembership(workID: String, fromFeedID feedID: String) async {
-		await withCheckedContinuation { continuation in
+		await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
 			queue.runInDatabase { database in
 				database.executeUpdate(
 					"DELETE FROM shelfMemberships WHERE feedID = ? AND workID = ?;",
 					withArgumentsIn: [feedID, workID]
 				)
+				self.articlesTable.removeArticleIDsFromCache([workID])
 				continuation.resume()
 			}
 		}
@@ -133,7 +152,7 @@ public extension ArticlesDatabase {
 
 	func moveMembership(workID: String, fromFeedID: String, toFeedID: String) async {
 		guard fromFeedID != toFeedID else { return }
-		await withCheckedContinuation { continuation in
+		await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
 			queue.runInDatabase { database in
 				database.beginTransaction()
 				let insertSucceeded = database.executeUpdate(
@@ -151,6 +170,7 @@ public extension ArticlesDatabase {
 						withArgumentsIn: [fromFeedID, workID]
 					)
 					database.commit()
+					self.articlesTable.removeArticleIDsFromCache([workID])
 				} else {
 					database.rollback()
 				}

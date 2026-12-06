@@ -113,6 +113,7 @@ struct SidebarItemNode: Hashable, Sendable {
 
 	var isTimelineViewControllerPending = false
 	var isArticleViewControllerPending = false
+	var inFlightSeriesExpansions = Set<String>()
 
 	/// Temporary, in-memory session lock on both article paging and
 	/// back-swipe, toggled from ArticleViewController's optional lock
@@ -416,6 +417,8 @@ struct SidebarItemNode: Hashable, Sendable {
 		NotificationCenter.default.addObserver(self, selector: #selector(feedSettingDidChange(_:)), name: .feedSettingDidChange, object: nil)
 		NotificationCenter.default.addObserver(self, selector: #selector(shelfMembershipsDidChange(_:)), name: .ShelfMembershipsDidChange, object: nil)
 
+		NotificationCenter.default.addObserver(self, selector: #selector(timelineSortDidChange(_:)), name: .timelineSortDidChange, object: nil)
+		NotificationCenter.default.addObserver(self, selector: #selector(articleNavigationGesturesDidChange(_:)), name: .articleNavigationGesturesDidChange, object: nil)
 		userDefaultsObserver = NotificationCenter.default.addObserver(forName: .toolbarConfigurationDidChange, object: nil, queue: .main) { [weak self] _ in
 			Task { @MainActor in
 				self?.userDefaultsDidChange()
@@ -444,8 +447,6 @@ struct SidebarItemNode: Hashable, Sendable {
 
 	func restoreWindowState(_ stateInfo: StateRestorationInfo) {
 		Self.logger.debug("SceneCoordinator: restoreWindowState")
-
-		guard !presentMigrationFailureAlertIfNeeded() else { return }
 
 		isRestoringState = true
 
@@ -820,6 +821,14 @@ struct SidebarItemNode: Hashable, Sendable {
 			return
 		}
 		discloseFeed(feed, animations: [.scroll, .navigation])
+	}
+
+	@objc func timelineSortDidChange(_ note: Notification) {
+		userDefaultsDidChange()
+	}
+
+	@objc func articleNavigationGesturesDidChange(_ note: Notification) {
+		userDefaultsDidChange()
 	}
 
 	func userDefaultsDidChange() {
@@ -1364,7 +1373,15 @@ struct SidebarItemNode: Hashable, Sendable {
 		mainTimelineViewController?.focus()
 	}
 
+	private var previousSavedSearchCount = SavedSearchStore.shared.savedSearches.count
+
 	@objc func savedSearchesDidChange(_ note: Notification) {
+		let newCount = SavedSearchStore.shared.savedSearches.count
+		if previousSavedSearchCount == 0 && newCount > 0 {
+			markExpanded(SavedSearchesController.shared)
+			saveExpandedContainers()
+		}
+		previousSavedSearchCount = newCount
 		queueRebuildBackingStores()
 	}
 
@@ -1689,18 +1706,18 @@ struct SidebarItemNode: Hashable, Sendable {
 			return
 		}
 
-		let parentFolder = account.sortedFolders?.first(where: { $0.objectIsChild(feed) })
-
 		markExpanded(account)
-		if let parentFolder = parentFolder {
-			markExpanded(parentFolder)
+		var currentFolder = account.existingContainers(withFeed: feed).compactMap { $0 as? Folder }.first
+		while let folder = currentFolder {
+			markExpanded(folder)
+			if let folderSidebarItemID = folder.sidebarItemID {
+				self.treeControllerDelegate.addFilterException(folderSidebarItemID)
+			}
+			currentFolder = folder.parent as? Folder
 		}
 
 		if let feedSidebarItemID = feed.sidebarItemID {
 			self.treeControllerDelegate.addFilterException(feedSidebarItemID)
-		}
-		if let parentFolderSidebarItemID = parentFolder?.sidebarItemID {
-			self.treeControllerDelegate.addFilterException(parentFolderSidebarItemID)
 		}
 
 		rebuildBackingStores(initialLoad: initialLoad, completion: {
@@ -1925,72 +1942,5 @@ struct SidebarItemNode: Hashable, Sendable {
 		}
 		selectArticle(article)
 		queueFetchAndMergeArticles()
-	}
-
-	func openAO3SeriesTimeline(for entry: ArticleSeriesEntry, article: Article) async {
-		guard let account = article.account else { return }
-		let smartFeed = SmartFeed(delegate: AO3SeriesFeedDelegate(seriesEntry: entry, account: account, preferredFeedID: article.feedID))
-		rootSplitViewController.show(.supplementary)
-		setTimelineFeed(smartFeed, animated: true)
-		if let ao3ID = entry.ao3ID, !ao3ID.isEmpty {
-			_ = await AO3SeriesNavigator.stubImportSeries(ao3SeriesID: ao3ID, seriesName: entry.name, feedID: article.feedID, account: account)
-			guard timelineFeed?.sidebarItemID == smartFeed.sidebarItemID else { return }
-			setTimelineFeed(smartFeed, animated: false)
-		}
-	}
-
-	func importTheme(filename: String) {
-		do {
-			try ArticleThemeImporter.importTheme(controller: rootSplitViewController, url: URL(fileURLWithPath: filename))
-		} catch {
-			NotificationCenter.default.post(name: .didFailToImportThemeWithError, object: nil, userInfo: ["error": error])
-		}
-
-	}
-
-	/// This will dismiss the foremost view controller if the user
-	/// has launched from an external action (i.e., selecting an
-	/// article via a notification).
-	///
-	/// The dismiss is only applicable if the view controller is a
-	/// `SFSafariViewController` or `SettingsViewController`,
-	/// otherwise, this function does nothing.
-	func dismissIfLaunchingFromExternalAction() {
-		guard let presentedController = mainFeedCollectionViewController.presentedViewController else {
-			return
-		}
-
-		if presentedController.isKind(of: SFSafariViewController.self) {
-			presentedController.dismiss(animated: true, completion: nil)
-		}
-		guard presentedController is SettingsHostingController else {
-			return
-		}
-		presentedController.dismiss(animated: true, completion: nil)
-	}
-
-	func showHiddenWorksTimeline() {
-		rootSplitViewController.show(.supplementary)
-		setTimelineFeed(SmartFeed(delegate: HiddenArticlesFeedDelegate()), animated: true)
-	}
-}
-
-private extension SceneCoordinator {
-
-	func presentMigrationFailureAlertIfNeeded() -> Bool {
-		guard AccountManager.shared.hasMigrationFailure else {
-			return false
-		}
-		let reasons = AccountManager.shared.migrationFailureReasons.joined(separator: "\n")
-		let message = reasons.isEmpty
-			? NSLocalizedString("Nectar could not migrate your library database. Sync has been paused to protect your existing data.", comment: "Database migration failure message")
-			: String(format: NSLocalizedString("Nectar could not migrate your library database. Sync has been paused to protect your existing data.\n\n%@", comment: "Database migration failure message with reason"), reasons)
-		DispatchQueue.main.async { [weak self] in
-			self?.rootSplitViewController.presentError(
-				title: NSLocalizedString("Database Migration Failed", comment: "Database migration failure title"),
-				message: message
-			)
-		}
-		return true
 	}
 }

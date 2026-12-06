@@ -948,7 +948,13 @@ private extension WebViewController {
 		scrollRestoreFailsafeWorkItem = failsafe
 		DispatchQueue.main.asyncAfter(deadline: .now() + 5.0, execute: failsafe)
 
-		var html = try! MacroProcessor.renderedText(withTemplate: ArticleRenderer.page.html, substitutions: substitutions)
+		var html: String
+		do {
+			html = try MacroProcessor.renderedText(withTemplate: ArticleRenderer.page.html, substitutions: substitutions)
+		} catch {
+			Self.logger.error("WebViewController: failed to render article template: \(error.localizedDescription, privacy: .public)")
+			html = rendering.html
+		}
 		html = ArticleRenderingSpecialCases.filterHTMLIfNeeded(baseURL: rendering.baseURL, html: html)
 
 		// To debug article HTML/CSS, write `html` to a file (e.g. under AppConfig.dataSubfolder(named: "debug")).

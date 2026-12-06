@@ -69,16 +69,13 @@ import ActivityLog
 		Array(accountsDictionary.values)
 	}
 
-	public var hasMigrationFailure: Bool {
-		accounts.contains(where: \.hasMigrationFailure)
-	}
-
-	public var migrationFailureReasons: [String] {
-		accounts.filter(\.hasMigrationFailure).compactMap(\.migrationFailureReason)
-	}
-
 	public var sortedAccounts: [Account] {
 		sortByName(accounts)
+	}
+
+	/// Non-nil when any account has an unsupported legacy database schema (< 6).
+	public var unsupportedLegacySchemaVersion: UInt32? {
+		accounts.compactMap(\.unsupportedLegacySchemaVersion).first
 	}
 
 	public var activeAccounts: [Account] {
@@ -312,7 +309,7 @@ import ActivityLog
 		}
 
 		await withTaskGroup(of: Void.self, isolation: MainActor.shared) { group in
-			for account in activeAccounts where !account.hasMigrationFailure {
+			for account in activeAccounts {
 				group.addTask {
 					do {
 						try await account.refreshAll()

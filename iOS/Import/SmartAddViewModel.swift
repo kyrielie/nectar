@@ -31,7 +31,8 @@ final class SmartAddViewModel: ObservableObject {
 	@Published var newShelfName: String = "Imported Links"
 	@Published var newShelfIcon: CustomIcon?
 	@Published var newShelfContainer: Container?
-	@Published var fetchMetadataInBackground: Bool = true
+	@Published var fetchMetadataInBackground: Bool = AO3PrefetchNewWorksPreference.isEnabled
+	@Published var pasteFeedback: String?
 
 	@Published var isSubmitting: Bool = false
 	@Published var hasSubmitted: Bool = false
@@ -46,9 +47,15 @@ final class SmartAddViewModel: ObservableObject {
 	@Published var queueIsDraining: Bool = false
 	@Published var queueIsPaused: Bool = false
 	@Published var rateLimitResumeDate: Date?
+	@Published private(set) var isAO3SignedIn: Bool = AO3SessionStore.isSignedIn
+
+	var hasAnySelection: Bool {
+		!selectedOneTimeIDs.isEmpty || !selectedLiveShelfIDs.isEmpty || !selectedIgnoredIDs.isEmpty
+	}
 
 	let account: Account
 	private var hasCheckedClipboardOnAppear = false
+	nonisolated(unsafe) private var ao3SessionObserver: NSObjectProtocol?
 
 	init(account: Account, initialText: String? = nil) {
 		self.account = account
@@ -68,6 +75,18 @@ final class SmartAddViewModel: ObservableObject {
 			self.rawText = initialText
 			self.hasCheckedClipboardOnAppear = true
 		}
+
+		ao3SessionObserver = NotificationCenter.default.addObserver(forName: .ao3SessionDidChange, object: nil, queue: .main) { [weak self] _ in
+			Task { @MainActor in
+				self?.isAO3SignedIn = AO3SessionStore.isSignedIn
+			}
+		}
+	}
+
+	deinit {
+		if let ao3SessionObserver {
+			NotificationCenter.default.removeObserver(ao3SessionObserver)
+		}
 	}
 
 	func checkClipboardOnAppearIfNeeded() {
@@ -84,15 +103,31 @@ final class SmartAddViewModel: ObservableObject {
 	}
 
 	func appendPastedText(_ text: String) {
+		let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+		guard !trimmed.isEmpty else {
+			pasteFeedback = "Clipboard had no text."
+			return
+		}
+		let beforeCount = triageResult.oneTimeItems.count + triageResult.liveShelves.count + triageResult.ignoredLinks.count
 		if rawText.isEmpty {
-			rawText = text
+			rawText = trimmed
 		} else {
-			rawText += "\n" + text
+			rawText += "\n" + trimmed
+		}
+		let afterCount = triageResult.oneTimeItems.count + triageResult.liveShelves.count + triageResult.ignoredLinks.count
+		let added = afterCount - beforeCount
+		if added > 0 {
+			pasteFeedback = "Added \(added) link(s)."
+		} else if afterCount > 0 {
+			pasteFeedback = "Link(s) already in list."
+		} else {
+			pasteFeedback = "No supported links found."
 		}
 	}
 
 	func clearText() {
 		rawText = ""
+		pasteFeedback = nil
 		isEditingText = false
 	}
 
@@ -106,11 +141,14 @@ final class SmartAddViewModel: ObservableObject {
 	}
 
 	var showLargeBatchNudge: Bool {
-		selectedOneTimeIDs.count > 10 || selectedLiveShelfIDs.count > 3
+		(fetchMetadataInBackground && selectedOneTimeIDs.count > 10) || selectedLiveShelfIDs.count > 3
 	}
 
 	var estimatedBatchSeconds: Int {
-		(selectedOneTimeIDs.count * 3) + (selectedLiveShelfIDs.count * 4)
+		let oneTimeSeconds = fetchMetadataInBackground
+			? Int((Double(selectedOneTimeIDs.count) * AO3ImportMetadataQueue.defaultDelayBetweenRequests).rounded())
+			: 0
+		return oneTimeSeconds + (selectedLiveShelfIDs.count * 4)
 	}
 
 	func submit() async {
@@ -192,7 +230,14 @@ final class SmartAddViewModel: ObservableObject {
 			}
 		}
 
-		await refreshQueueState()
+		if fetchMetadataInBackground {
+			await refreshQueueState()
+		} else {
+			queueCompleted = 0
+			queueTotal = 0
+			queueIsDraining = false
+			queueIsPaused = false
+		}
 		hasSubmitted = true
 	}
 
@@ -222,7 +267,6 @@ final class SmartAddViewModel: ObservableObject {
 
 	private func reparse() {
 		let previousOneTimeIDs = Set(triageResult.oneTimeItems.map(\.id))
-		let previousLiveShelfIDs = Set(triageResult.liveShelves.map(\.id))
 
 		let parsed = LinkTriageParser.parse(rawText)
 		let newOneTimeIDs = Set(parsed.oneTimeItems.map(\.id))
@@ -233,9 +277,9 @@ final class SmartAddViewModel: ObservableObject {
 		selectedOneTimeIDs = selectedOneTimeIDs
 			.intersection(newOneTimeIDs)
 			.union(newOneTimeIDs.subtracting(previousOneTimeIDs))
+		// Live/subscribable shelves default to OFF unless the user explicitly toggled one on.
 		selectedLiveShelfIDs = selectedLiveShelfIDs
 			.intersection(newLiveShelfIDs)
-			.union(newLiveShelfIDs.subtracting(previousLiveShelfIDs))
 		selectedIgnoredIDs.formIntersection(newIgnoredIDs)
 		longURLConfirmedIDs.formIntersection(newLiveShelfIDs.union(newIgnoredIDs))
 

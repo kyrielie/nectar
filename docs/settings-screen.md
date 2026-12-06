@@ -15,9 +15,7 @@ with `SurfacePaletteAware` applied at the root. It replaces the former
 usage frequency (`.timeline`, **Reading Activity**, `.articles`/Reader,
 `.appearance`, `.ao3Account`, `.backup` / Storage & Backup, `.feeds`/Import &
 Export, `.troubleshooting`, `.help`) plus `.searchable` (backed by
-`SettingsSearchIndex`) and a selectable build-version footer.
-`ManageStorageCollectionViewController` is instantiated in code and pushed via
-`UIViewControllerRepresentable`.
+`SettingsSearchIndex`) and a selectable build-version footer. Library Stats and Manage Storage are merged into `AccountStatsView` ("Library Stats & Storage").
 
 ## Row inventory by section
 

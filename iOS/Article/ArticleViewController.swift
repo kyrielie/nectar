@@ -327,6 +327,7 @@ final class ArticleViewController: UIViewController, SurfacePaletteNavigationBar
 		NotificationCenter.default.addObserver(self, selector: #selector(contentSizeCategoryDidChange(_:)), name: UIContentSizeCategory.didChangeNotification, object: nil)
 		NotificationCenter.default.addObserver(self, selector: #selector(willEnterForeground(_:)), name: UIApplication.willEnterForegroundNotification, object: nil)
 		NotificationCenter.default.addObserver(self, selector: #selector(userDefaultsDidChange(_:)), name: .toolbarConfigurationDidChange, object: nil)
+		NotificationCenter.default.addObserver(self, selector: #selector(articleNavigationGesturesDidChange(_:)), name: .articleNavigationGesturesDidChange, object: nil)
 		// Top-toolbar-colors-wrong-on-live-switch bug: this screen used to rely
 		// solely on the generic UserDefaults.didChangeNotification observer
 		// above to repaint the nav bar on a Surface Palette change, unlike
@@ -918,6 +919,13 @@ final class ArticleViewController: UIViewController, SurfacePaletteNavigationBar
 		overflowItem.menu = actions.isEmpty ? nil : UIMenu(title: "", children: actions)
 	}
 
+	@objc nonisolated func articleNavigationGesturesDidChange(_ note: Notification) {
+		Task { @MainActor in
+			coordinator.applyArticleBackSwipeGating()
+			pageViewController.scrollViewInsidePageControl?.isScrollEnabled = AppDefaults.shared.articlePagingSwipeEnabled && !coordinator.isArticleGesturesLocked
+		}
+	}
+
 	@objc nonisolated func userDefaultsDidChange(_ note: Notification) {
 		Task { @MainActor in
 			coordinator.applyArticleBackSwipeGating()
@@ -1356,17 +1364,21 @@ final class ArticleViewController: UIViewController, SurfacePaletteNavigationBar
 	/// presentation chain owned by SettingsViewController, not this one,
 	/// so popViewController(animated:) here only ever affects the
 	/// toolbar-button path's own stack.
-	func navigateToAnnotation(_ annotation: Annotation, account: Account) {
-		if article?.articleID == annotation.articleID {
+	func navigateToAnnotation(_ annotation: Annotation, account: Account, popAfterNavigating: Bool = true, waitForPageLoad: Bool = false) {
+		if article?.articleID == annotation.articleID && !waitForPageLoad {
 			currentWebViewController?.scrollToAnnotation(annotationID: annotation.annotationID)
 			updateUI()
-			navigationController?.popViewController(animated: true)
+			if popAfterNavigating {
+				navigationController?.popViewController(animated: true)
+			}
 			return
 		}
 
 		Task { [weak self] in
 			guard let self else { return }
-			await self.coordinator.selectArticleDirectly(annotation.articleID, account: account)
+			if self.article?.articleID != annotation.articleID {
+				await self.coordinator.selectArticleDirectly(annotation.articleID, account: account)
+			}
 			// selectArticleDirectly resolves once the Article model is
 			// selected, not once the new WebViewController has actually
 			// finished loading that content -- scrollToAnnotation would
@@ -1377,7 +1389,9 @@ final class ArticleViewController: UIViewController, SurfacePaletteNavigationBar
 			// delay.
 			await self.currentWebViewController?.awaitNextPageLoad()
 			self.currentWebViewController?.scrollToAnnotation(annotationID: annotation.annotationID)
-			self.navigationController?.popViewController(animated: true)
+			if popAfterNavigating {
+				self.navigationController?.popViewController(animated: true)
+			}
 		}
 	}
 

@@ -19,14 +19,10 @@ public enum NectarAppGroupUserDefaults {
 	// global `let` of it still trips the concurrency checker; nonisolated(unsafe)
 	// reflects the actual (safe) runtime behavior here.
 	public nonisolated(unsafe) static let store: UserDefaults = {
-		if let appIdentifierPrefix = Bundle.main.object(forInfoDictionaryKey: "AppIdentifierPrefix") as? String,
-		   let bundleIdentifier = Bundle.main.bundleIdentifier,
-		   let suiteDefaults = UserDefaults(suiteName: "\(appIdentifierPrefix)group.\(bundleIdentifier)") {
-			return suiteDefaults
-		}
-		// Fall back to .standard rather than force-unwrapping: this type is
-		// also reachable from non-app contexts (e.g. unit tests) where the
-		// AppIdentifierPrefix Info.plist key isn't present.
+		// Nectar ships as a single-target sideloaded app without an App Group
+		// entitlement (`com.apple.security.application-groups`), so both app
+		// preferences and AO3Kit/Account preferences read/write `.standard`
+		// uniformly instead of splitting across suites.
 		return .standard
 	}()
 }

@@ -107,11 +107,10 @@ struct AO3ConfirmedMissingMigrationTests {
 			database.close()
 		}
 
-		let db = open(path)
-		#expect(db.migrationFailed)
-		#expect(db.migrationFailureReason?.contains("version 3") == true)
+		let repaired = open(path)
 		#expect(try readUserVersion(path: path) == 3)
 		#expect(try tableExists("articles", path: path))
+		#expect(try !tableExists("works", path: path))
 		#expect(try scalar(path: path, sql: "SELECT count(*) FROM articles;") == 1)
 	}
 
@@ -121,7 +120,7 @@ struct AO3ConfirmedMissingMigrationTests {
 		defer { try? FileManager.default.removeItem(atPath: path) }
 
 		do {
-			_ = open(path)
+			let repaired = open(path)
 		}
 
 		do {
@@ -137,7 +136,6 @@ struct AO3ConfirmedMissingMigrationTests {
 		}
 
 		let repaired = open(path)
-		#expect(!repaired.migrationFailed)
 		for column in ["isRestricted", "language", "collections"] {
 			#expect(try scalar(path: path, sql: "SELECT count(*) FROM pragma_table_info('works') WHERE name = '\(column)';") == 1)
 		}

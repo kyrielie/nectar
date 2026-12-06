@@ -378,10 +378,10 @@
     "Are you sure you want to delete the “%@” shelf? Works you've read, starred, loved, or started stay in your library. Works you haven't touched are removed." : {
       "comment" : "Feed delete text"
     },
-    "Are you sure you want to delete the feed ”%@”?" : {
+    "Are you sure you want to delete the feed “%@”?" : {
       "comment" : "Delete feed confirmation text."
     },
-    "Are you sure you want to delete the theme “%@”?." : {
+    "Are you sure you want to delete the theme “%@”?" : {
       "comment" : "Delete Theme Message"
     },
     "Are you sure you want to remove this account? This cannot be undone." : {
@@ -1270,7 +1270,7 @@
     "Language" : {
 
     },
-    "Large batch selected (~\\(model.estimatedBatchSeconds)s paced). AO3 requests are spaced automatically to avoid rate limits." : {
+    "Large batch selected (~%llds paced). AO3 requests are spaced automatically to avoid rate limits." : {
 
     },
     "Last 7 days" : {
@@ -2060,7 +2060,7 @@
     "See first unread work" : {
       "comment" : "First Unread"
     },
-    "See works in  “%@”" : {
+    "See works in “%@”" : {
       "comment" : "See articles in Folder"
     },
     "Select Next Down" : {
@@ -2328,13 +2328,13 @@
     "This theme cannot be used because of data corruption in the Info.plist. %@." : {
       "comment" : "Decoding key missing"
     },
-    "This theme cannot be used because the the key—“%@”—is not found in the Info.plist." : {
+    "This theme cannot be used because the key—“%@”—is not found in the Info.plist." : {
       "comment" : "Decoding key missing"
     },
-    "This theme cannot be used because the the type—“%@”—is mismatched in the Info.plist" : {
+    "This theme cannot be used because the type—“%@”—is mismatched in the Info.plist" : {
       "comment" : "Type mismatch"
     },
-    "This theme cannot be used because the the value—“%@”—is not found in the Info.plist." : {
+    "This theme cannot be used because the value—“%@”—is not found in the Info.plist." : {
       "comment" : "Decoding value missing"
     },
     "This will discard all custom font, layout, and color overrides." : {

@@ -19,7 +19,7 @@
 	"testTargets" : [
 		{
 			"target" : {
-				"containerPath" : "container:NetNewsWire.xcodeproj",
+				"containerPath" : "container:Modules/AnnotationsKit",
 				"identifier" : "AnnotationsKitTests",
 				"name" : "AnnotationsKitTests"
 			}

@@ -23,6 +23,7 @@ final class OPMLImportCoordinator: NSObject {
 
 	private weak var presentingController: UIViewController?
 	private var account: Account?
+	private var pendingFileURL: URL?
 	private var barButtonItem: UIBarButtonItem?
 	private var sourceView: UIView?
 	private var sourceRect: CGRect = .zero
@@ -42,6 +43,14 @@ final class OPMLImportCoordinator: NSObject {
 		coordinator.start()
 	}
 
+	static func begin(presentingController: UIViewController, fileURL: URL) {
+		let coordinator = OPMLImportCoordinator()
+		coordinator.presentingController = presentingController
+		coordinator.pendingFileURL = fileURL
+		current = coordinator
+		coordinator.start()
+	}
+
 	private func start() {
 		switch AccountManager.shared.activeAccounts.count {
 		case 0:
@@ -49,7 +58,11 @@ final class OPMLImportCoordinator: NSObject {
 			Self.current = nil
 		case 1:
 			account = AccountManager.shared.activeAccounts.first
-			presentDocumentPicker()
+			if let pendingFileURL {
+				importOPMLFile(pendingFileURL)
+			} else {
+				presentDocumentPicker()
+			}
 		default:
 			presentAccountPicker()
 		}
@@ -87,6 +100,10 @@ final class OPMLImportCoordinator: NSObject {
 	}
 
 	private func presentDocumentPicker() {
+		if let pendingFileURL {
+			importOPMLFile(pendingFileURL)
+			return
+		}
 		guard let presentingController else { Self.current = nil; return }
 
 		var contentTypes: [UTType] = []
@@ -110,6 +127,21 @@ final class OPMLImportCoordinator: NSObject {
 }
 
 extension OPMLImportCoordinator: UIDocumentPickerDelegate {
+
+	private func importOPMLFile(_ url: URL) {
+		let presentingController = self.presentingController
+		account?.importOPML(url) { result in
+			switch result {
+			case .success:
+				break
+			case .failure:
+				let title = NSLocalizedString("Import Failed", comment: "Import Failed")
+				let message = NSLocalizedString("We were unable to process the selected file.  Please ensure that it is a properly formatted OPML file.", comment: "Import Failed Message")
+				presentingController?.presentError(title: title, message: message)
+			}
+		}
+		Self.current = nil
+	}
 
 	func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
 		let presentingController = self.presentingController

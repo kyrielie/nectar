@@ -156,6 +156,7 @@
 		689B75E62FCF9874D8FD0288 /* ThemeColorTableTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 163DE2F34A4B0B812A3549E0 /* ThemeColorTableTests.swift */; };
 		69090766A36958B9702CF751 /* AppNotifications.swift in Sources */ = {isa = PBXBuildFile; fileRef = 634024D7DB275B29230F60F5 /* AppNotifications.swift */; };
 		699EF4D9B0507CC9B686FB17 /* SidebarTreeControllerDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2A2CEA9E5E12154C49D84EF1 /* SidebarTreeControllerDelegate.swift */; };
+		6A0EE4597BA31D567ECB8580 /* OrphanedWorksFeedDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = A5BD62DD6C5CEE568AF40851 /* OrphanedWorksFeedDelegate.swift */; };
 		6A6169277BFDBC3B1FACF43C /* DinosaursViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9C47592158ABEC8111DB9779 /* DinosaursViewModel.swift */; };
 		6B9747BEC3D508BF9DB96245 /* AccountStatsViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = B4AA5C3AF2D66603B137286C /* AccountStatsViewModel.swift */; };
 		6C33D8DA9CE65788E95CABF7 /* WebViewController+Progress.swift in Sources */ = {isa = PBXBuildFile; fileRef = D32668AF83E3FAB547B0D048 /* WebViewController+Progress.swift */; };
@@ -327,7 +328,6 @@
 		DCABF51CBA46331097D9F21F /* ImageTransition.swift in Sources */ = {isa = PBXBuildFile; fileRef = F502449414B28CC8609B62FC /* ImageTransition.swift */; };
 		DE717CF540395E1CBC64DEA6 /* BadgeColorTable.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8DC1BC8906EFD78B8DDC7C87 /* BadgeColorTable.swift */; };
 		DF43AF97D30C0CF9C2489A99 /* AppDefaults+ReadingStats.swift in Sources */ = {isa = PBXBuildFile; fileRef = EF806B64F78F1200A0666429 /* AppDefaults+ReadingStats.swift */; };
-		DFC1142B9D6BBA23F66D8550 /* ManageStorageCollectionViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 58DD787FD23F8CE9B951A23E /* ManageStorageCollectionViewController.swift */; };
 		E0CFD853361806ABA5CEABF3 /* IconView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 068E82C6329A25AC92B31B1C /* IconView.swift */; };
 		E1AD853F02A9448990E8CB92 /* AboutCreditView.swift in Sources */ = {isa = PBXBuildFile; fileRef = CA4C66C869290F6EDA7F3E70 /* AboutCreditView.swift */; };
 		E223A61C4E9CB13FE18BCAAE /* AppDefaults+TextReplacement.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6ED26E5EBFAD827088C11837 /* AppDefaults+TextReplacement.swift */; };
@@ -553,7 +553,6 @@
 		57F67ECAE0E6C59B171389C1 /* MainFeedCollectionViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MainFeedCollectionViewController.swift; sourceTree = "<group>"; };
 		57FE45B6BA716CEB68E7E3D8 /* MainTimelineModernViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MainTimelineModernViewController.swift; sourceTree = "<group>"; };
 		582127E86C4807B8A27FAD41 /* DinosaursView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DinosaursView.swift; sourceTree = "<group>"; };
-		58DD787FD23F8CE9B951A23E /* ManageStorageCollectionViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ManageStorageCollectionViewController.swift; sourceTree = "<group>"; };
 		592E25A74431291C0AF61880 /* MainFeedCollectionViewFolderCell.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MainFeedCollectionViewFolderCell.swift; sourceTree = "<group>"; };
 		5942F27246AF8846BE9F9EF9 /* HighlightColorPopover.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HighlightColorPopover.swift; sourceTree = "<group>"; };
 		59AF7CC16EB713B75FA9E683 /* MainTimelineDataSource.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MainTimelineDataSource.swift; sourceTree = "<group>"; };
@@ -644,6 +643,7 @@
 		A41F57E3BEE70260170C3D17 /* AddFeedDefaultContainer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AddFeedDefaultContainer.swift; sourceTree = "<group>"; };
 		A4FD081876054F057E1DFF4F /* AO3AccountSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AO3AccountSettingsView.swift; sourceTree = "<group>"; };
 		A5994234741BCD86648B5DDA /* BadgeColorPaletteMigrationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BadgeColorPaletteMigrationTests.swift; sourceTree = "<group>"; };
+		A5BD62DD6C5CEE568AF40851 /* OrphanedWorksFeedDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OrphanedWorksFeedDelegate.swift; sourceTree = "<group>"; };
 		A717FA6334C142D41B535687 /* Thanks.rtf */ = {isa = PBXFileReference; lastKnownFileType = text.rtf; path = Thanks.rtf; sourceTree = "<group>"; };
 		A76D25654EA755DDA2BA82DF /* ShareAO3SeriesLinkActivity.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShareAO3SeriesLinkActivity.swift; sourceTree = "<group>"; };
 		A7E4182681904059C4FDC62C /* RSWeb */ = {isa = PBXFileReference; lastKnownFileType = folder; name = RSWeb; path = Modules/RSWeb; sourceTree = SOURCE_ROOT; };
@@ -913,6 +913,7 @@
 				E51E189C5C802C477B6F3531 /* AO3SeriesFeedDelegate.swift */,
 				67DA9E3DE55F00F8FDBD9AA6 /* LastOpenedFeedDelegate.swift */,
 				56B5AEC3BF212A00A58A16AA /* LovedFeedDelegate.swift */,
+				A5BD62DD6C5CEE568AF40851 /* OrphanedWorksFeedDelegate.swift */,
 				138A81C39C635A84A3FBA3C2 /* PseudoFeed.swift */,
 				48955878779452CF41F91954 /* ReadFeedDelegate.swift */,
 				6BFAFF4B301F19CCE45954A2 /* SavedSearchStore.swift */,
@@ -1286,7 +1287,6 @@
 				6302B1EF19CD4D69C018D21B /* LibraryCleanupView.swift */,
 				C248794D83F23661C311E30C /* LibraryCleanupViewModel.swift */,
 				45B1C13D05DA2716F9D3773E /* LogViewerContainer.swift */,
-				58DD787FD23F8CE9B951A23E /* ManageStorageCollectionViewController.swift */,
 				612DF9D3EB2EEC71DDA0C4AB /* SettingsModel.swift */,
 				82784048589BE71D8CB4D80B /* SettingsSearchIndex.swift */,
 				DC36DFE304D48E1F0F9907DE /* SettingsView.swift */,
@@ -1913,7 +1913,6 @@
 				D24385C1CFDA8187B239CD4F /* MainTimelineDataSource.swift in Sources */,
 				7E2DD38325134779E4C39DE3 /* MainTimelineModernViewController+Extensions.swift in Sources */,
 				71CBD04D0572D50A98B3FB89 /* MainTimelineModernViewController.swift in Sources */,
-				DFC1142B9D6BBA23F66D8550 /* ManageStorageCollectionViewController.swift in Sources */,
 				4DBF15DF1511F6638C973C81 /* ManageStorageViewModel.swift in Sources */,
 				10ADFDA2D6AB049326667DB8 /* ManualShelfPickerSheet.swift in Sources */,
 				216B6E497363612E969630E8 /* MarkAsReadAlertController.swift in Sources */,
@@ -1925,6 +1924,7 @@
 				96DFE385B2B481A0F7004FB2 /* OPMLExporter.swift in Sources */,
 				08BFA0E4BEC0ECAF6534281B /* OPMLImportCoordinator.swift in Sources */,
 				4E7362661B0643809D41364A /* OpenInSafariActivity.swift in Sources */,
+				6A0EE4597BA31D567ECB8580 /* OrphanedWorksFeedDelegate.swift in Sources */,
 				3285C1FDAE9B53072301A90A /* PreloadedWebView.swift in Sources */,
 				40A2D7BAF98A3C69E20E06A0 /* PseudoFeed.swift in Sources */,
 				C9A0AA97EC069BAC8A96FE3A /* RSImage+Extensions.swift in Sources */,

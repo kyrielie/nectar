@@ -81,6 +81,7 @@ struct ManualShelfPickerSheet: View {
 		} label: {
 			HStack {
 				let iconImage = (shelf.customIcon.flatMap { CustomIconRenderer.iconImage(for: $0) }
+					?? shelf.archiveOfOurOwnBundledIcon
 					?? CustomIconRenderer.defaultAutoIcon(for: shelf))?.image
 				if let icon = iconImage {
 					Image(uiImage: icon)

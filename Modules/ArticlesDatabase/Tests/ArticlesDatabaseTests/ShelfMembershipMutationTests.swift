@@ -86,4 +86,66 @@ struct ShelfMembershipMutationTests {
 			}
 		}
 	}
+
+	@MainActor
+	@Test("articlesCache keeps distinct feedID and dateAdded per shelf and invalidates on moveMembership")
+	func multiShelfCacheIdentityAndInvalidation() async throws {
+		let dir = FileManager.default.temporaryDirectory.appendingPathComponent("MultiShelfCache-\(UUID().uuidString)", isDirectory: true)
+		try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+		defer { try? FileManager.default.removeItem(at: dir) }
+
+		let dbPath = dir.appendingPathComponent("Articles.sqlite3").path
+		let db = ArticlesDatabase(databaseFilePath: dbPath, accountID: "test-account", retentionStyle: .feedBased)
+
+		let item = TestFixtures.makeParsedItem(uniqueID: "u-multi", feedURL: "https://archiveofourown.org/works/99", title: "Shared Work")
+		_ = await db.updateAsync(parsedItems: [item], feedID: "shelf-A", deleteOlder: false)
+		let workID = TestFixtures.workID(feedID: "shelf-A", uniqueID: "u-multi")
+
+		await db.addMembership(workID: workID, toFeedID: "shelf-B")
+		let dateA = Date(timeIntervalSince1970: 1_700_000_000)
+		let dateB = Date(timeIntervalSince1970: 1_700_086_400)
+		db.queue.runInDatabaseSync { database in
+			database.executeUpdate("UPDATE shelfMemberships SET dateAdded = ? WHERE feedID = 'shelf-A' AND workID = ?;", withArgumentsIn: [dateA, workID])
+			database.executeUpdate("UPDATE shelfMemberships SET dateAdded = ? WHERE feedID = 'shelf-B' AND workID = ?;", withArgumentsIn: [dateB, workID])
+		}
+		db.emptyCaches()
+
+		let articlesA = await db.fetchArticlesAsync(feedID: "shelf-A")
+		let articlesB = await db.fetchArticlesAsync(feedID: "shelf-B")
+		let articleA = try #require(articlesA.first)
+		let articleB = try #require(articlesB.first)
+
+		#expect(articleA.feedID == "shelf-A")
+		#expect(articleB.feedID == "shelf-B")
+		#expect(abs((articleA.membershipDateAdded?.timeIntervalSince1970 ?? 0) - dateA.timeIntervalSince1970) < 0.001)
+		#expect(abs((articleB.membershipDateAdded?.timeIntervalSince1970 ?? 0) - dateB.timeIntervalSince1970) < 0.001)
+
+		await db.moveMembership(workID: workID, fromFeedID: "shelf-B", toFeedID: "shelf-C")
+		let articlesBAfter = await db.fetchArticlesAsync(feedID: "shelf-B")
+		let articlesCAfter = await db.fetchArticlesAsync(feedID: "shelf-C")
+		#expect(articlesBAfter.isEmpty)
+		#expect(articlesCAfter.first?.feedID == "shelf-C")
+	}
+
+	@MainActor
+	@Test("Updating an orphaned work with empty feedID does not insert a bogus shelfMemberships row")
+	func emptyFeedIDDoesNotCreateShelfMembership() async throws {
+		let dir = FileManager.default.temporaryDirectory.appendingPathComponent("OrphanUpdate-\(UUID().uuidString)", isDirectory: true)
+		try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+		defer { try? FileManager.default.removeItem(at: dir) }
+
+		let dbPath = dir.appendingPathComponent("Articles.sqlite3").path
+		let db = ArticlesDatabase(databaseFilePath: dbPath, accountID: "test-account", retentionStyle: .feedBased)
+
+		let item = TestFixtures.makeParsedItem(uniqueID: "u-orphan", feedURL: "https://archiveofourown.org/works/123", title: "Orphan Work")
+		_ = await db.updateAsync(parsedItems: [item], feedID: "shelf-1", deleteOlder: false)
+		let workID = TestFixtures.workID(feedID: "shelf-1", uniqueID: "u-orphan")
+		await db.removeMembership(workID: workID, fromFeedID: "shelf-1")
+
+		let updatedItem = TestFixtures.makeParsedItem(uniqueID: "u-orphan", feedURL: "", title: "Orphan Work Updated", contentHTML: "<p>Chapter 1</p>")
+		_ = await db.updateAsync(parsedItems: [updatedItem], feedID: "", deleteOlder: false)
+
+		let memberships = await db.fetchShelfMembershipsByWorkIDAsync(workIDs: [workID])
+		#expect(memberships[workID] == nil)
+	}
 }

@@ -41,6 +41,13 @@ final class BackupRestoreCoordinator: NSObject {
 		coordinator.presentDocumentPicker()
 	}
 
+	static func begin(presentingController: UIViewController, zipURL: URL) {
+		let coordinator = BackupRestoreCoordinator()
+		coordinator.presentingController = presentingController
+		current = coordinator
+		coordinator.presentMergeOptions(for: zipURL)
+	}
+
 	private func presentDocumentPicker() {
 		guard let presentingController else { Self.current = nil; return }
 
@@ -63,9 +70,17 @@ final class BackupRestoreCoordinator: NSObject {
 	/// a clear "not a valid backup" error if the file truly is bad).
 	private func presentMergeOptions(for zipURL: URL) {
 		Task {
-			let settingsIncluded = await Task.detached(priority: .userInitiated) {
-				(try? BackupManager.peekSettingsIncluded(zipURL: zipURL)) ?? false
-			}.value
+			let settingsIncluded: Bool
+			do {
+				settingsIncluded = try await Task.detached(priority: .userInitiated) {
+					try BackupManager.peekSettingsIncluded(zipURL: zipURL)
+				}.value
+			} catch {
+				let title = NSLocalizedString("Restore Failed", comment: "Restore Failed")
+				presentingController?.presentError(title: title, message: error.localizedDescription)
+				Self.current = nil
+				return
+			}
 			guard let presentingController else { Self.current = nil; return }
 
 			let alert = UIAlertController(
@@ -92,8 +107,14 @@ final class BackupRestoreCoordinator: NSObject {
 			})
 
 			if let presented = presentingController.presentedViewController {
-				presented.dismiss(animated: true) {
-					presentingController.present(alert, animated: true)
+				if presented.isBeingDismissed {
+					DispatchQueue.main.async {
+						presentingController.present(alert, animated: true)
+					}
+				} else {
+					presented.dismiss(animated: true) {
+						presentingController.present(alert, animated: true)
+					}
 				}
 			} else {
 				presentingController.present(alert, animated: true)
@@ -127,6 +148,7 @@ final class BackupRestoreCoordinator: NSObject {
 					try await BackupManager.importBackup(from: zipURL, includeSettings: includeSettings)
 				}
 				if includeSettings {
+					AppDefaults.shared.postBackupRestoreNotifications()
 					SavedSearchStore.shared.reload()
 				}
 				Self.presentResultAlert(result, on: presentingController)

@@ -103,6 +103,7 @@ import os
 	/// with it.
 	private var isRefreshing = false
 	private var pendingFeeds: Set<Feed> = []
+	private var pendingForcedFeeds: Set<Feed> = []
 	private var pendingCompletions: [() -> Void] = []
 
 	private lazy var downloadSession: DownloadSession = {
@@ -126,19 +127,24 @@ import os
 
 	private static let logger = Logger(subsystem: Bundle.main.bundleIdentifier!, category: "LocalAccountRefresher")
 
-	@MainActor public func refreshFeeds(_ feeds: Set<Feed>) async {
+	@MainActor public func refreshFeeds(_ feeds: Set<Feed>, forceRefresh: Bool = false) async {
 		await withCheckedContinuation { continuation in
 			Task { @MainActor in
-				refreshFeeds(feeds) {
+				refreshFeeds(feeds, forceRefresh: forceRefresh) {
 					continuation.resume()
 				}
 			}
 		}
 	}
 
-	@MainActor private func refreshFeeds(_ feeds: Set<Feed>, completion: (() -> Void)? = nil) {
+	@MainActor private func refreshFeeds(_ feeds: Set<Feed>, forceRefresh: Bool = false, forcedFeeds: Set<Feed> = [], completion: (() -> Void)? = nil) {
 		guard !isRefreshing else {
 			pendingFeeds.formUnion(feeds)
+			if forceRefresh {
+				pendingForcedFeeds.formUnion(feeds)
+			} else if !forcedFeeds.isEmpty {
+				pendingForcedFeeds.formUnion(forcedFeeds)
+			}
 			if let completion {
 				pendingCompletions.append(completion)
 			}
@@ -155,7 +161,8 @@ import os
 		var skippedFeeds = [(Feed, String)]() // feed and skip reason
 
 		for feed in feeds {
-			let (shouldSkip, reason) = Self.feedShouldBeSkipped(feed, redditURLToRefresh)
+			let shouldForce = forceRefresh || forcedFeeds.contains(feed)
+			let (shouldSkip, reason) = Self.feedShouldBeSkipped(feed, redditURLToRefresh, forceRefresh: shouldForce)
 			if shouldSkip, let reason {
 				skippedFeeds.append((feed, reason))
 			} else {
@@ -251,8 +258,8 @@ import os
 			fetchAndImportAmbrosiaSQLiteTransfer(feed: feed)
 		}
 
-		for feed in ao3SearchResultFeeds {
-			fetchAndImportAO3SearchResults(feed: feed)
+		if !ao3SearchResultFeeds.isEmpty {
+			fetchAndImportAO3SearchResultsSerially(feeds: Array(ao3SearchResultFeeds))
 		}
 
 		guard !downloadFeeds.isEmpty else {
@@ -349,30 +356,35 @@ import os
 	/// page 1 is a partial view of the search, not the whole feed (pagination
 	/// is lazy), so treating it as authoritative for pruning
 	/// would delete every work that only shows up on page 2+.
-	@MainActor private func fetchAndImportAO3SearchResults(feed: Feed) {
-		guard let url = Self.url(for: feed), let account = feed.account else {
-			return
-		}
-
-		let activityKind = ActivityKind.refreshFeedContent(feedURL: feed.url)
-
+	@MainActor private func fetchAndImportAO3SearchResultsSerially(feeds: [Feed]) {
 		trackParseTask { [weak self] in
 			guard let self else { return }
-
-			feed.lastCheckDate = Date()
-
-			let result = await AO3SearchFeedRefresher.refresh(url: url, feedURL: feed.url, feedID: feed.feedID, tracker: feed, updater: account, activity: activityOwner.map { ($0, activityKind) })
-
-			switch result {
-			case .imported:
-				break
-			case .noResults:
-				break
-			case .failure(let failure):
-				if case .network = failure {
-					Self.logger.error("LocalAccountRefresher: AO3 search-results fetch failed for \(url.absoluteString): \(failure.localizedMessage)")
+			for (index, feed) in feeds.enumerated() {
+				if Task.isCancelled { break }
+				if let resumeDate = AO3RateLimit.activeResumeDate(), resumeDate > Date() {
+					Self.logger.info("LocalAccountRefresher: stopping AO3 listing batch due to active rate-limit cooldown until \(resumeDate, privacy: .public)")
+					break
 				}
-				self.reportFeedRefreshError(feed: feed, error: NSError(domain: "Nectar", code: -1, userInfo: [NSLocalizedDescriptionKey: failure.localizedMessage]), activityKind: activityKind)
+				guard let url = Self.url(for: feed), let account = feed.account else {
+					continue
+				}
+				let activityKind = ActivityKind.refreshFeedContent(feedURL: feed.url)
+				feed.lastCheckDate = Date()
+
+				let result = await AO3SearchFeedRefresher.refresh(url: url, feedURL: feed.url, feedID: feed.feedID, tracker: feed, updater: account, activity: self.activityOwner.map { ($0, activityKind) })
+				switch result {
+				case .imported, .noResults:
+					break
+				case .failure(let failure):
+					if case .network = failure {
+						Self.logger.error("LocalAccountRefresher: AO3 search-results fetch failed for \(url.absoluteString): \(failure.localizedMessage)")
+					}
+					self.reportFeedRefreshError(feed: feed, error: NSError(domain: "Nectar", code: -1, userInfo: [NSLocalizedDescriptionKey: failure.localizedMessage]), activityKind: activityKind)
+				}
+
+				if index + 1 < feeds.count && !Task.isCancelled {
+					try? await Task.sleep(nanoseconds: 3_500_000_000)
+				}
 			}
 		}
 	}
@@ -890,10 +902,12 @@ import os
 			// first pass was still fetching.
 			let nextFeeds = pendingFeeds
 			pendingFeeds = []
+			let nextForcedFeeds = pendingForcedFeeds
+			pendingForcedFeeds = []
 			let queuedCompletions = pendingCompletions
 			pendingCompletions = []
 			isRefreshing = false
-			refreshFeeds(nextFeeds) {
+			refreshFeeds(nextFeeds, forcedFeeds: nextForcedFeeds) {
 				for queuedCompletion in queuedCompletions {
 					queuedCompletion()
 				}
@@ -944,18 +958,20 @@ extension LocalAccountRefresher {
 	/// AO3's public tag/user RSS and Atom feeds receive a 15-minute
 	/// per-feed courtesy interval below. Ordinary Ambrosia feeds remain
 	/// immediately refreshable.
-	private static func feedShouldBeSkipped(_ feed: Feed, _ redditURLToRefresh: String?) -> (Bool, String?) {
+	static func feedShouldBeSkipped(_ feed: Feed, _ redditURLToRefresh: String?, forceRefresh: Bool = false) -> (Bool, String?) {
 		let (skipForDisallowedHost, disallowedHostReason) = feedShouldBeSkippedForDisallowedHostReasons(feed)
 		if skipForDisallowedHost {
 			return (true, disallowedHostReason)
 		}
-		let (skipForAO3Search, ao3SearchReason) = feedShouldBeSkippedForAO3SearchResultsReasons(feed)
-		if skipForAO3Search {
-			return (true, ao3SearchReason)
-		}
-		let (skipForAO3NativeFeed, ao3NativeFeedReason) = feedShouldBeSkippedForAO3NativeFeedReasons(feed)
-		if skipForAO3NativeFeed {
-			return (true, ao3NativeFeedReason)
+		if !forceRefresh {
+			let (skipForAO3Search, ao3SearchReason) = feedShouldBeSkippedForAO3SearchResultsReasons(feed)
+			if skipForAO3Search {
+				return (true, ao3SearchReason)
+			}
+			let (skipForAO3NativeFeed, ao3NativeFeedReason) = feedShouldBeSkippedForAO3NativeFeedReasons(feed)
+			if skipForAO3NativeFeed {
+				return (true, ao3NativeFeedReason)
+			}
 		}
 		let (skipForReddit, redditReason) = feedShouldBeSkippedForRedditReasons(feed, redditURLToRefresh)
 		if skipForReddit {

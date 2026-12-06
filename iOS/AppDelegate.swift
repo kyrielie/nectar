@@ -221,7 +221,10 @@ import BackupRestore
 				AccountManager.shared.refreshAllWithoutWaiting(errorHandler: ErrorHandler.log)
 			}
 		} else {
-			AccountManager.shared.refreshAllWithoutWaiting(errorHandler: ErrorHandler.log)
+			// Fresh install or post-restore: avoid firing a bulk refresh of all
+			// shelves immediately on foreground; let the user pull-to-refresh or
+			// wait for the normal 15-minute window.
+			AppDefaults.shared.lastRefresh = Date()
 		}
 	}
 
@@ -277,7 +280,11 @@ private extension AppDelegate {
 	private func initializeDownloaders() {
 		let tempDir = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first!
 		let imagesFolderURL = tempDir.appendingPathComponent("Images")
-		try! FileManager.default.createDirectory(at: imagesFolderURL, withIntermediateDirectories: true, attributes: nil)
+		do {
+			try FileManager.default.createDirectory(at: imagesFolderURL, withIntermediateDirectories: true, attributes: nil)
+		} catch {
+			Self.logger.error("AppDelegate: failed to create Images cache directory: \(error.localizedDescription, privacy: .public)")
+		}
 	}
 
 	private func initializeHomeScreenQuickActions() {
@@ -289,7 +296,7 @@ private extension AppDelegate {
 		let searchIcon = UIApplicationShortcutIcon(systemImageName: "magnifyingglass")
 		let searchItem = UIApplicationShortcutItem(type: "com.ranchero.NetNewsWire.ShowSearch", localizedTitle: searchTitle, localizedSubtitle: nil, icon: searchIcon, userInfo: nil)
 
-		let addTitle = NSLocalizedString("Add AO3 Feed", comment: "Add menu: subscribe to an AO3 search/tag/author listing or feed URL")
+		let addTitle = NSLocalizedString("Add Links", comment: "Add menu: add links or subscribe to an AO3/feed URL")
 		let addIcon = UIApplicationShortcutIcon(systemImageName: "plus")
 		let addItem = UIApplicationShortcutItem(type: "com.ranchero.NetNewsWire.ShowAdd", localizedTitle: addTitle, localizedSubtitle: nil, icon: addIcon, userInfo: nil)
 

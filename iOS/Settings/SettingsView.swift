@@ -32,13 +32,12 @@ enum SettingsDestination: Hashable {
 	case accountStats
 	case libraryCleanup
 	case dinosaurs
-	case manageStorage
 	case about
 }
 
 final class SettingsHostingController: UIHostingController<AnyView> {}
 
-@MainActor final class SettingsActionCoordinator: ObservableObject {
+@MainActor final class SettingsActionCoordinator: NSObject, ObservableObject, UIDocumentPickerDelegate {
 
 	enum AccountExportKind {
 		case opml
@@ -52,13 +51,16 @@ final class SettingsHostingController: UIHostingController<AnyView> {}
 
 	@Published var isTransferFormatDialogPresented = false
 	@Published var isExportArticlesFormatDialogPresented = false
+	@Published var isExportingBackup = false
 	@Published var accountPickerKind: AccountExportKind?
 	@Published var errorAlert: (title: String, message: String)?
 
 	private var pendingArticlesAccount: Account?
+	private var pendingExportCleanupURL: URL?
 
 	init(presentingParentController: UIViewController?) {
 		self.presentingParentController = presentingParentController
+		super.init()
 	}
 
 	var currentWorkForTextReplacementOverride: (bookKey: String, title: String)? {
@@ -136,14 +138,19 @@ final class SettingsHostingController: UIHostingController<AnyView> {}
 	}
 
 	func exportBackup() {
-		let includeSettings = AppDefaults.backupEligibleKeys.contains { AppDefaults.store.object(forKey: $0) != nil }
-		do {
-			let zipURL = try ActivityLog.shared.logActivity(owner: .app, kind: .exportBackup) {
-				try BackupManager.exportBackup(includeSettings: includeSettings)
+		guard !isExportingBackup else { return }
+		isExportingBackup = true
+		let includeSettings = BackupManager.settingsStore.eligibleKeys.contains { BackupManager.settingsStore.object(forKey: $0) != nil }
+		Task {
+			defer { isExportingBackup = false }
+			do {
+				let zipURL = try await ActivityLog.shared.logActivity(owner: .app, kind: .exportBackup) {
+					try await BackupManager.exportBackup(includeSettings: includeSettings)
+				}
+				presentDocumentPicker(for: zipURL, cleanupURL: zipURL.deletingLastPathComponent())
+			} catch {
+				errorAlert = (title: "Backup Error", message: error.localizedDescription)
 			}
-			presentDocumentPicker(for: zipURL)
-		} catch {
-			errorAlert = (title: "Backup Error", message: error.localizedDescription)
 		}
 	}
 
@@ -166,6 +173,17 @@ final class SettingsHostingController: UIHostingController<AnyView> {}
 			if let rootSplit = presentingParentController as? RootSplitViewController {
 				rootSplit.coordinator.discloseFeed(dinosaur.feed, animations: [.scroll, .navigation])
 			}
+		}
+	}
+
+	func openOrphanedWorksShelf() {
+		guard let host = hostingController,
+			  let rootSplit = presentingParentController as? RootSplitViewController else {
+			return
+		}
+		let coordinator = rootSplit.coordinator
+		host.dismiss(animated: true) {
+			coordinator?.openOrphanedWorksShelf()
 		}
 	}
 
@@ -202,8 +220,16 @@ final class SettingsHostingController: UIHostingController<AnyView> {}
 		let coordinator = rootSplit.coordinator
 		host.dismiss(animated: true) {
 			Task {
-				await coordinator?.selectArticleDirectly(annotation.articleID, account: account)
-				coordinator?.currentArticleViewController?.navigateToAnnotation(annotation, account: account)
+				let alreadyOpen = coordinator?.currentArticleViewController?.article?.articleID == annotation.articleID
+				if !alreadyOpen {
+					await coordinator?.selectArticleDirectly(annotation.articleID, account: account)
+				}
+				coordinator?.currentArticleViewController?.navigateToAnnotation(
+					annotation,
+					account: account,
+					popAfterNavigating: false,
+					waitForPageLoad: !alreadyOpen
+				)
 			}
 		}
 	}
@@ -228,17 +254,23 @@ final class SettingsHostingController: UIHostingController<AnyView> {}
 		let accountName = account.nameForDisplay.replacingOccurrences(of: " ", with: "").trimmingCharacters(in: .whitespaces)
 		let filename = "Articles-\(accountName).csv"
 		let tempFile = FileManager.default.temporaryDirectory.appendingPathComponent(filename)
-		do {
-			let articles = account.flattenedFeeds().reduce(into: Set<Article>()) { result, feed in
-				result.formUnion(feed.fetchArticles())
+		Task {
+			do {
+				let articles = account.flattenedFeeds().reduce(into: Set<Article>()) { result, feed in
+					result.formUnion(feed.fetchArticles())
+				}
+				let articleArray = Array(articles)
+				try await Task.detached(priority: .userInitiated) {
+					let csvString = await MainActor.run {
+						ArticleCSVExporter.CSVString(with: articleArray)
+					}
+					try csvString.write(to: tempFile, atomically: true, encoding: .utf8)
+				}.value
+				presentDocumentPicker(for: tempFile, cleanupURL: tempFile)
+			} catch {
+				errorAlert = (title: "CSV Export Error", message: error.localizedDescription)
 			}
-			let csvString = ArticleCSVExporter.CSVString(with: Array(articles))
-			try csvString.write(to: tempFile, atomically: true, encoding: .utf8)
-		} catch {
-			errorAlert = (title: "CSV Export Error", message: error.localizedDescription)
-			return
 		}
-		presentDocumentPicker(for: tempFile)
 	}
 
 	private func exportArticlesSQLiteDocumentPicker(for account: Account) {
@@ -252,7 +284,7 @@ final class SettingsHostingController: UIHostingController<AnyView> {}
 			errorAlert = (title: "SQLite Export Error", message: error.localizedDescription)
 			return
 		}
-		presentDocumentPicker(for: tempFile)
+		presentDocumentPicker(for: tempFile, cleanupURL: tempFile)
 	}
 
 	private func exportAnnotationsCSVDocumentPicker(for account: Account) {
@@ -278,11 +310,37 @@ final class SettingsHostingController: UIHostingController<AnyView> {}
 		}
 	}
 
-	private func presentDocumentPicker(for url: URL) {
-		guard let host = hostingController else { return }
+	private func presentDocumentPicker(for url: URL, cleanupURL: URL? = nil) {
+		guard let host = hostingController else {
+			if let cleanupURL {
+				try? FileManager.default.removeItem(at: cleanupURL)
+			}
+			return
+		}
+		cleanupPendingExportURL()
+		pendingExportCleanupURL = cleanupURL
 		let docPicker = UIDocumentPickerViewController(forExporting: [url])
+		docPicker.delegate = self
 		docPicker.modalPresentationStyle = .formSheet
 		host.present(docPicker, animated: true)
+	}
+
+	private func cleanupPendingExportURL() {
+		guard let url = pendingExportCleanupURL else { return }
+		pendingExportCleanupURL = nil
+		try? FileManager.default.removeItem(at: url)
+	}
+
+	nonisolated func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
+		Task { @MainActor in
+			cleanupPendingExportURL()
+		}
+	}
+
+	nonisolated func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
+		Task { @MainActor in
+			cleanupPendingExportURL()
+		}
 	}
 }
 
@@ -755,7 +813,7 @@ struct SettingsView: View {
 			}
 			NavigationLink(value: SettingsDestination.accountStats) {
 				Label {
-					Text("Library Stats", comment: "Library Stats")
+					Text("Library Stats & Storage", comment: "Library Stats & Storage")
 				} icon: {
 					SettingsIconBadge(systemImage: "internaldrive.fill", color: .gray)
 				}
@@ -805,23 +863,23 @@ struct SettingsView: View {
 
 	private var storageAndBackupSection: some View {
 		Section {
-			NavigationLink(value: SettingsDestination.manageStorage) {
-				Label {
-					Text("Manage Storage", comment: "Manage Storage")
-				} icon: {
-					SettingsIconBadge(systemImage: "externaldrive.fill.badge.minus", color: .gray)
-				}
-			}
 			Button {
 				actions.exportBackup()
 			} label: {
-				Label {
-					Text("Backup", comment: "Backup")
-						.foregroundStyle(.primary)
-				} icon: {
-					SettingsIconBadge(systemImage: "externaldrive.fill.badge.plus", color: .blue)
+				HStack {
+					Label {
+						Text("Backup", comment: "Backup")
+							.foregroundStyle(.primary)
+					} icon: {
+						SettingsIconBadge(systemImage: "externaldrive.fill.badge.plus", color: .blue)
+					}
+					if actions.isExportingBackup {
+						Spacer()
+						ProgressView()
+					}
 				}
 			}
+			.disabled(actions.isExportingBackup)
 			Button {
 				actions.restoreBackup()
 			} label: {
@@ -902,9 +960,13 @@ struct SettingsView: View {
 		case .activityLog:
 			ActivityLogView()
 		case .accountStats:
-			AccountStatsView()
+			AccountStatsView(onOpenOrphanedWorksShelf: {
+				actions.openOrphanedWorksShelf()
+			})
 		case .libraryCleanup:
-			LibraryCleanupView()
+			LibraryCleanupView(onOpenOrphanedWorksShelf: {
+				actions.openOrphanedWorksShelf()
+			})
 		case .dinosaurs:
 			DinosaursView(
 				dismissAndPresent: { dinosaur in
@@ -914,10 +976,6 @@ struct SettingsView: View {
 					actions.openArticleFromSettings(articleID: articleID, accountID: accountID)
 				}
 			)
-		case .manageStorage:
-			ManageStorageRepresentable()
-				.navigationTitle(Text("Manage Storage", comment: "Manage Storage"))
-				.navigationBarTitleDisplayMode(.inline)
 		case .about:
 			AboutView()
 		}
@@ -938,12 +996,4 @@ private struct SettingsIconBadge: View {
 			.frame(width: 29, height: 29)
 			.background(color, in: RoundedRectangle(cornerRadius: 6.5, style: .continuous))
 	}
-}
-
-private struct ManageStorageRepresentable: UIViewControllerRepresentable {
-	func makeUIViewController(context: Context) -> ManageStorageCollectionViewController {
-		ManageStorageCollectionViewController()
-	}
-
-	func updateUIViewController(_ uiViewController: ManageStorageCollectionViewController, context: Context) {}
 }

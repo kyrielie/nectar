@@ -127,7 +127,7 @@ same reasoning; `ColorPaletteTableViewController`, `AccentColorTableViewControll
 and `SettingsBackgroundPalette`/`SurfacePaletteAware` (SwiftUI-facing), which
 repaint the Settings screens' own `settingsBackground`/
 `settingsCellBackground` fills; `SettingsViewController`;
-`TimelineCustomizerCollectionViewController`, `ManageStorageCollectionViewController`,
+`TimelineCustomizerCollectionViewController`,
 and `ArticleToolbarCustomizerViewController` (each repainting its own
 `paletteBackgroundView`/collection background, same reasoning as the other
 Settings screens above); `ArticleViewController`,

@@ -52,7 +52,10 @@ struct LibrarySearchSheetView: View {
 		onSave: @escaping (SavedSearch) -> Void,
 		onCancel: @escaping () -> Void
 	) {
-		let resolvedState = editingSavedSearch?.state ?? initialState
+		var resolvedState = editingSavedSearch?.state ?? initialState
+		if editingSavedSearch == nil && !initialState.includeOrphanedWorks {
+			resolvedState.includeOrphanedWorks = AppDefaults.shared.includeOrphanedWorksInSearch
+		}
 		_state = State(initialValue: resolvedState)
 		_wordsFromText = State(initialValue: resolvedState.wordsFrom.map(String.init) ?? "")
 		_wordsToText = State(initialValue: resolvedState.wordsTo.map(String.init) ?? "")
@@ -154,6 +157,11 @@ struct LibrarySearchSheetView: View {
 						Text("Hits").tag(LibrarySearchSort.hitCount)
 						Text("Date Bookmarked").tag(LibrarySearchSort.dateBookmarked)
 					}
+
+					Toggle("Include Orphaned Works", isOn: $state.includeOrphanedWorks)
+						.onChange(of: state.includeOrphanedWorks) { newValue in
+							AppDefaults.shared.includeOrphanedWorksInSearch = newValue
+						}
 				}
 
 				Section {

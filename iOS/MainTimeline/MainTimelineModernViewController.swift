@@ -180,17 +180,15 @@ final class MainTimelineModernViewController: UIViewController, UndoableCommandR
 		configureCollectionView(dataSource!)
 		applyListBackground()
 		applySurfacePaletteNavigationBarAppearance()
+		applySurfacePaletteBottomToolbarStyle()
 		observeTraits([.userInterfaceStyle]) { (self: MainTimelineModernViewController, previousTraitCollection: UITraitCollection) in
 			guard self.traitCollection.userInterfaceStyle != previousTraitCollection.userInterfaceStyle else { return }
 			self.applyListBackground()
-			// applySurfacePaletteNavigationBarAppearance() also recolors
-			// navigationBarTitleLabel/navigationBarSubtitleTitleLabel via
-			// applyPaletteTintToCustomTitleViews(_:) below -- no separate
-			// reload needed for the collection view itself: MainTimelineCell's
-			// resting-state background is .clear (transparent, painted by
-			// listBackground above), not a baked hex color, so there's
-			// nothing per-cell left that goes stale on a trait change.
 			self.applySurfacePaletteNavigationBarAppearance()
+			self.applySurfacePaletteBottomToolbarStyle()
+			if let dataSource = self.dataSource {
+				dataSource.applySnapshotUsingReloadData(dataSource.snapshot())
+			}
 		}
 
 		configureSearchController()
@@ -241,6 +239,7 @@ final class MainTimelineModernViewController: UIViewController, UndoableCommandR
 
 		super.viewWillAppear(animated)
 		self.navigationController?.isToolbarHidden = false
+		applySurfacePaletteBottomToolbarStyle()
 
 		// If the nav bar is hidden, fade it in to avoid it showing stuff as it is getting laid out
 		if navigationController?.navigationBar.isHidden ?? false {

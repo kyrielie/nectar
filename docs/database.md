@@ -125,24 +125,14 @@ Indexes: `articles(feedID, datePublished, articleID)`,
 `articles(bookKey)`, `articles(uniqueID)`, `articles(searchRowID)`,
 `statuses(starred)`, `annotations(articleID)`, and `annotations(bookKey)`.
 
-`ArticlesDatabase.init` runs `tableCreationStatements` via
-`runCreateStatements`, then gates on `PRAGMA user_version`:
+`ArticlesDatabase.init` checks `PRAGMA user_version` first:
 
 - **Version 6 (current).** `works`, `workState`, `shelfMemberships` replace the
   per-feed `articles` + `statuses` + `bookState` tables (see "Schema v6" below).
-  A fresh install (`user_version == 0`) stamps 6 and returns.
-- **Version 5 to 6** runs once through `SchemaV6Migration.migrateIfNeeded`, the
-  only supported upgrade path (the last release shipped version 5). It requires
-  `articles`, `statuses`, and `bookState` to exist. The set-based SQL, the tag and
-  hidden-article rebuild, and the `user_version = 6` stamp commit in one
-  transaction, so a failure rolls back and leaves the version at 5 with the
-  legacy tables intact; the next launch retries.
-- **Versions 1 to 4 are unsupported.** They are not migrated and not stamped.
-- **Failure surface.** When the migration cannot run or fails, `init` logs at
-  fault level, skips the column repair, version stamp, search indexing, and
-  authors backfill, and sets `ArticlesDatabase.migrationFailed` (with
-  `migrationFailureReason`). The v6 tables are empty until a retry succeeds, so
-  callers must not treat the library as intact while the flag is set.
+  A fresh install (`user_version == 0`) creates tables, ensures columns, and stamps 6.
+- **Versions 1 to 5 are unsupported.** If `0 < user_version < 6`, `init` logs at
+  fault level and returns early before creating any v6 tables so legacy data is
+  left untouched.
 
 ### Columns Inventory
 
@@ -423,4 +413,4 @@ they describe account/feed configuration rather than article content.
   - `works` (keyed by canonical `workID` from `WorkIdentity`)
   - `workState` (keyed by `workID`, single source of truth for `read`, `starred`, `loved`, `scrollPosition`, `readingProgress`, `lastOpenedAt`, `updatedAt`, `kudosAttemptedAt`, `kudosAttemptedAuthenticated`)
   - `shelfMemberships` (keyed by `(feedID, workID)`)
-- One-time v5 → v6 migration lives in `SchemaV6Migration.swift` and runs in a single set-based SQL transaction that also stamps `user_version = 6`. It returns a `Result`; on failure nothing is stamped (see above).
+- Legacy v5 → v6 migration code has been removed; databases with `0 < user_version < 6` are rejected fail-fast before creating v6 tables.

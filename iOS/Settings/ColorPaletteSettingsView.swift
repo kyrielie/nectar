@@ -34,6 +34,7 @@ import HexColor
 	}
 
 	nonisolated(unsafe) private var observer: NSObjectProtocol?
+	nonisolated(unsafe) private var paletteObserver: NSObjectProtocol?
 
 	init(notificationCenter: NotificationCenter = .default) {
 		self.userInterfaceColorPalette = AppDefaults.userInterfaceColorPalette
@@ -53,11 +54,24 @@ import HexColor
 				}
 			}
 		}
+
+		paletteObserver = notificationCenter.addObserver(forName: .userInterfaceColorPaletteDidUpdate, object: nil, queue: .main) { [weak self] _ in
+			MainActor.assumeIsolated {
+				guard let self else { return }
+				let latestPalette = AppDefaults.userInterfaceColorPalette
+				if self.userInterfaceColorPalette != latestPalette {
+					self.userInterfaceColorPalette = latestPalette
+				}
+			}
+		}
 	}
 
 	deinit {
 		if let observer {
 			NotificationCenter.default.removeObserver(observer)
+		}
+		if let paletteObserver {
+			NotificationCenter.default.removeObserver(paletteObserver)
 		}
 	}
 }

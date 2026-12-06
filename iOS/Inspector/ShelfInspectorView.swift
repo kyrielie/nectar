@@ -23,7 +23,7 @@ struct ShelfInspectorView: View {
 
 	var body: some View {
 		inspectorForm
-			.navigationTitle(model.feed.nameForDisplay)
+			.navigationTitle(model.name.isEmpty ? model.feed.nameForDisplay : model.name)
 			.navigationBarTitleDisplayMode(.inline)
 			.toolbar {
 				ToolbarItem(placement: .confirmationAction) {
@@ -70,11 +70,7 @@ struct ShelfInspectorView: View {
 			) {
 				deleteConfirmActions
 			} message: {
-				if model.hasTouchedWorks {
-					Text("This shelf will be removed from your library. Works you've read, starred, or loved will remain in your library.")
-				} else {
-					Text("This shelf and its unread works will be removed from your library.")
-				}
+				Text("This shelf will be removed from your library. Any works not on other shelves will remain in your library under Orphaned Works.")
 			}
 	}
 
@@ -270,9 +266,14 @@ struct ShelfInspectorView: View {
 				}
 
 				if let browserURL = model.openInBrowserURL {
-					Button("Open in Browser") {
-						let safari = SFSafariViewController(url: browserURL)
-						model.coordinator?.rootSplitViewController.topmostPresentedViewController.present(safari, animated: true)
+					Button(AO3Link.isAO3Host(browserURL) ? "Open on AO3" : "Open in Browser") {
+						guard let presenter = model.coordinator?.rootSplitViewController.topmostPresentedViewController else { return }
+						if AO3Link.isAO3Host(browserURL) {
+							let nav = UINavigationController(rootViewController: AO3AuthenticatedWebViewController(url: browserURL))
+							presenter.present(nav, animated: true)
+						} else if let safari = SFSafariViewController.safeSafariViewController(browserURL) {
+							presenter.present(safari, animated: true)
+						}
 					}
 				}
 
@@ -376,10 +377,18 @@ private struct ShelfIconPreview: View {
 				.scaledToFit()
 				.padding(10)
 		} else if let fallback {
-			Image(uiImage: fallback.image)
-				.resizable()
-				.scaledToFit()
-				.padding(10)
+			if fallback.isSymbol {
+				Image(uiImage: fallback.image.withRenderingMode(.alwaysTemplate))
+					.resizable()
+					.scaledToFit()
+					.foregroundStyle(Color(fallback.preferredColor ?? Assets.Colors.secondaryAccent))
+					.padding(10)
+			} else {
+				Image(uiImage: fallback.image)
+					.resizable()
+					.scaledToFit()
+					.padding(10)
+			}
 		} else {
 			Image(systemName: "books.vertical")
 				.font(.title2)

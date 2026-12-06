@@ -60,8 +60,8 @@ private actor TestProgressTracker {
 
 	// MARK: - Default Pacing Constant
 
-	func testDefaultPacingIntervalIsThreeSeconds() {
-		XCTAssertEqual(AO3ImportMetadataQueue.defaultDelayBetweenRequests, 3.0, accuracy: 0.001)
+	func testDefaultPacingIntervalIsFivePointFiveSeconds() {
+		XCTAssertEqual(AO3ImportMetadataQueue.defaultDelayBetweenRequests, 5.5, accuracy: 0.001)
 	}
 
 	// MARK: - Pacing Interval Verification
@@ -128,8 +128,8 @@ private actor TestProgressTracker {
 
 		let requestCount = await tracker.count
 		let times = await tracker.times
-		XCTAssertEqual(requestCount, 2)
-		if times.count == 2 {
+		XCTAssertEqual(requestCount, 3)
+		if times.count >= 2 {
 			let gap = times[1].timeIntervalSince(times[0])
 			XCTAssertGreaterThanOrEqual(gap, 0.8, "Expected queue to suspend for 429 cooldown, gap was \(gap)s")
 		}

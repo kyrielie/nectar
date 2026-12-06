@@ -138,8 +138,18 @@ enum BackupSQLiteImportTable {
 	}
 
 	private static func mergeWorks(database: FMDatabase) throws {
-		let columnList = workColumns.joined(separator: ", ")
-		let selectList = workColumns.map { "b.\($0)" }.joined(separator: ", ")
+		var snapshotWorkColumns = Set<String>()
+		if let rs = database.executeQuery("PRAGMA \(attachedSchemaName).table_info(works);", withArgumentsIn: []) {
+			while rs.next() {
+				if let name = rs.string(forColumn: "name") {
+					snapshotWorkColumns.insert(name)
+				}
+			}
+			rs.close()
+		}
+		let availableColumns = workColumns.filter { snapshotWorkColumns.isEmpty || snapshotWorkColumns.contains($0) }
+		let columnList = availableColumns.joined(separator: ", ")
+		let selectList = availableColumns.map { "b.\($0)" }.joined(separator: ", ")
 		let sql = """
 		INSERT OR IGNORE INTO works (\(columnList))
 		SELECT \(selectList)
@@ -147,6 +157,22 @@ enum BackupSQLiteImportTable {
 		"""
 		guard database.executeUpdate(sql, withArgumentsIn: []) else {
 			throw BackupSQLiteImportError.importFailed("works merge: \(database.lastErrorMessage() ?? "unknown error")")
+		}
+
+		// Backfill stored work text onto existing local stubs that lack contentHTML.
+		if snapshotWorkColumns.isEmpty || snapshotWorkColumns.contains("contentHTML") {
+			let backfillSQL = """
+			UPDATE works
+			SET
+				contentHTML = (SELECT b.contentHTML FROM \(attachedSchemaName).works AS b WHERE b.workID = works.workID),
+				contentText = COALESCE(works.contentText, (SELECT b.contentText FROM \(attachedSchemaName).works AS b WHERE b.workID = works.workID)),
+				markdown = COALESCE(works.markdown, (SELECT b.markdown FROM \(attachedSchemaName).works AS b WHERE b.workID = works.workID))
+			WHERE works.contentHTML IS NULL
+			  AND EXISTS (SELECT 1 FROM \(attachedSchemaName).works AS b WHERE b.workID = works.workID AND b.contentHTML IS NOT NULL);
+			"""
+			guard database.executeUpdate(backfillSQL, withArgumentsIn: []) else {
+				throw BackupSQLiteImportError.importFailed("works contentHTML backfill: \(database.lastErrorMessage() ?? "unknown error")")
+			}
 		}
 	}
 

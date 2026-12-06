@@ -13,6 +13,7 @@
 //  when the Keychain refuses the write.
 //
 import XCTest
+import RSParser
 import RSWeb
 import Articles
 import ArticlesDatabase
@@ -219,5 +220,75 @@ import AO3Kit
 		XCTAssertEqual(requestCount, 2)
 		let flag = try await confirmedMissingAt()
 		XCTAssertNotNil(flag)
+	}
+
+	func testUpdateGateFailuresClearInFlightAndAllowRetry() async throws {
+		let seedItem = ParsedItem(
+			syncServiceID: articleID,
+			uniqueID: workID,
+			feedURL: feedID,
+			url: "https://archiveofourown.org/works/\(workID)",
+			externalURL: nil,
+			title: "Seeded Work",
+			language: nil,
+			contentHTML: "<p>Existing chapter text</p>",
+			contentText: nil,
+			markdown: nil,
+			summary: nil,
+			imageURL: nil,
+			bannerImageURL: nil,
+			datePublished: nil,
+			dateModified: nil,
+			authors: nil,
+			tags: nil,
+			attachments: nil,
+			ao3WorkID: workID
+		)
+		_ = await account.updateAsync(feedID: feedID, parsedItems: [seedItem], deleteOlder: false)
+		let articles = await account.fetchArticlesAsync(.articleIDs([articleID]))
+		let article = try XCTUnwrap(articles.first)
+
+		let cases: [(Int, String)] = [
+			(429, ""),
+			(503, Self.unavailableHTML),
+			(404, Self.notFoundHTML),
+			(502, "")
+		]
+
+		for (statusCode, body) in cases {
+			TestingURLProtocol.reset()
+			DownloadCache.shared.removeAll()
+			Downloader.shared.clearCooldown(forHost: Self.host)
+
+			respond(statusCode: statusCode, body: body, headers: statusCode == 429 ? ["Retry-After": "1"] : [:])
+
+			let finished = expectation(forNotification: .ao3UpdateCheckDidFinish, object: nil) { note in
+				guard let id = note.userInfo?[AO3ChapterFetchUserInfoKey.articleID] as? String,
+				      id == self.articleID,
+				      let outcome = note.userInfo?[AO3ChapterFetchUserInfoKey.outcome] as? AO3UpdateCheckOutcome else {
+					return false
+				}
+				if case .failed = outcome {
+					return true
+				}
+				return false
+			}
+
+			let start = AO3ChapterFetcher.shared.checkForUpdatesWithResult(for: article)
+			XCTAssertEqual(start, .started)
+			await fulfillment(of: [finished], timeout: 8)
+			XCTAssertFalse(AO3ChapterFetcher.shared.isFetching(articleID: articleID), "inFlightArticleIDs must clear after status \(statusCode)")
+		}
+
+		// Subsequent retry must start cleanly and not be stuck behind an in-flight lock.
+		TestingURLProtocol.reset()
+		DownloadCache.shared.removeAll()
+		Downloader.shared.clearCooldown(forHost: Self.host)
+		respond(statusCode: 503, body: Self.unavailableHTML)
+		let retryFinished = expectation(forNotification: .ao3UpdateCheckDidFinish, object: nil)
+		let retryStart = AO3ChapterFetcher.shared.checkForUpdatesWithResult(for: article)
+		XCTAssertEqual(retryStart, .started)
+		await fulfillment(of: [retryFinished], timeout: 8)
+		XCTAssertFalse(AO3ChapterFetcher.shared.isFetching(articleID: articleID))
 	}
 }

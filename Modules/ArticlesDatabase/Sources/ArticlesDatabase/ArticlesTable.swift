@@ -30,7 +30,12 @@ final class ArticlesTable: DatabaseTable, Sendable {
 	let annotationsTable: AnnotationsTable
 	let searchTable: SearchTable
 	let retentionStyle: ArticlesDatabase.RetentionStyle
-	let articlesCache = OSAllocatedUnfairLock(initialState: [String: Article]())
+	struct ArticleCacheKey: Hashable, Sendable {
+		let workID: String
+		let feedID: String
+	}
+
+	let articlesCache = OSAllocatedUnfairLock(initialState: [ArticleCacheKey: Article]())
 
 	// Not private (see the accountID comment above for why): callers outside
 	// this file that write articles via raw SQL rather than this table's own
@@ -40,9 +45,10 @@ final class ArticlesTable: DatabaseTable, Sendable {
 	// just overwrote, the same way saveUpdatedArticle does below for its
 	// own direct write.
 	func removeArticleIDsFromCache(_ articleIDs: Set<String>) {
+		guard !articleIDs.isEmpty else { return }
 		articlesCache.withLock { articlesCache in
-			for articleID in articleIDs {
-				articlesCache[articleID] = nil
+			for key in articlesCache.keys where articleIDs.contains(key.workID) {
+				articlesCache[key] = nil
 			}
 		}
 	}
@@ -253,7 +259,7 @@ final class ArticlesTable: DatabaseTable, Sendable {
 	}
 
 	func fetchArticleStorageInfo(limit: Int, _ database: FMDatabase) -> [ArticleStorageInfo] {
-		let query = "select workID as articleID, title, bookKey, length(contentHTML) as storedSize from works where contentHTML is not null order by storedSize desc limit ?;"
+		let query = "select workID as articleID, title, bookKey, (coalesce(length(contentHTML), 0) + coalesce(length(pendingUpdateContentHTML), 0)) as storedSize from works where (contentHTML is not null or pendingUpdateContentHTML is not null) order by storedSize desc limit ?;"
 		guard let resultSet = database.executeQuery(query, withArgumentsIn: [limit]) else {
 			return []
 		}
@@ -370,11 +376,29 @@ final class ArticlesTable: DatabaseTable, Sendable {
 		"""
 		let unfetchableRows = Self.fetchWorkItems(sql: unfetchableSQL, limit: limit, database: database)
 
+		// 5. Orphaned works (not currently on any shelf).
+		var orphanedWorkCount = 0
+		var orphanedStoredContentBytes = 0
+		let orphanSQL = """
+		select count(*), coalesce(sum(coalesce(length(contentHTML), 0) + coalesce(length(pendingUpdateContentHTML), 0)), 0)
+		from works
+		where not exists (select 1 from shelfMemberships m where m.workID = works.workID);
+		"""
+		if let orphanRS = database.executeQuery(orphanSQL, withArgumentsIn: []) {
+			if orphanRS.next() {
+				orphanedWorkCount = Int(orphanRS.longLongInt(forColumnIndex: 0))
+				orphanedStoredContentBytes = Int(orphanRS.longLongInt(forColumnIndex: 1))
+			}
+			orphanRS.close()
+		}
+
 		return LibraryCleanupReport(
 			sameFeedDuplicates: sameFeedDuplicates,
 			crossFeedDuplicateBookKeysCount: crossFeedCount,
 			anthologyRows: anthologyRows,
-			unfetchableRows: unfetchableRows
+			unfetchableRows: unfetchableRows,
+			orphanedWorkCount: orphanedWorkCount,
+			orphanedStoredContentBytes: orphanedStoredContentBytes
 		)
 	}
 
@@ -471,7 +495,7 @@ final class ArticlesTable: DatabaseTable, Sendable {
 	func fetchTotalContentHTMLSize(_ database: FMDatabase) -> Int {
 		// Same LENGTH() the per-row query above reads -- the compressed,
 		// base64-encoded size actually stored, not a decompressed estimate.
-		guard let resultSet = database.executeQuery("select sum(length(contentHTML)) as totalSize from works;", withArgumentsIn: []) else {
+		guard let resultSet = database.executeQuery("select sum(coalesce(length(contentHTML), 0) + coalesce(length(pendingUpdateContentHTML), 0)) as totalSize from works;", withArgumentsIn: []) else {
 			return 0
 		}
 		defer {
@@ -481,6 +505,125 @@ final class ArticlesTable: DatabaseTable, Sendable {
 			return Int(resultSet.longLongInt(forColumn: "totalSize"))
 		}
 		return 0
+	}
+
+	func fetchOrphanedArticles(_ limit: Int?) -> Set<Article> {
+		fetchArticles { database in
+			var whereClause = "not exists (select 1 from shelfMemberships sm where sm.workID = works.workID)"
+			if let limit {
+				whereClause.append(" order by coalesce(works.firstAddedAt, works.datePublished, 0) desc limit \(limit)")
+			}
+			return self.fetchArticlesWithWhereClause(database, whereClause: whereClause, parameters: [])
+		}
+	}
+
+	func fetchOrphanedArticlesAsync(_ limit: Int?, _ completion: @escaping ArticleSetResultBlock) {
+		fetchArticlesAsync({ database in
+			var whereClause = "not exists (select 1 from shelfMemberships sm where sm.workID = works.workID)"
+			if let limit {
+				whereClause.append(" order by coalesce(works.firstAddedAt, works.datePublished, 0) desc limit \(limit)")
+			}
+			return self.fetchArticlesWithWhereClause(database, whereClause: whereClause, parameters: [])
+		}, completion)
+	}
+
+	func fetchOrphanedArticlesCountAsync(_ completion: @escaping SingleUnreadCountCompletionBlock) {
+		queue.runInDatabase { database in
+			let count = self.fetchArticleCountsWithWhereClause(
+				database,
+				whereClause: "not exists (select 1 from shelfMemberships sm where sm.workID = works.workID)",
+				parameters: []
+			)
+			DispatchQueue.main.async {
+				completion(count)
+			}
+		}
+	}
+
+	func fetchStorageBreakdownAsync(_ completion: @escaping @Sendable (StorageBreakdown) -> Void) {
+		queue.runInDatabase { database in
+			let sql = """
+			select
+				coalesce(sum(coalesce(length(w.contentHTML), 0) + coalesce(length(w.pendingUpdateContentHTML), 0)), 0) as totalTextBytes,
+				coalesce(sum(case when (coalesce(length(w.contentHTML), 0) + coalesce(length(w.pendingUpdateContentHTML), 0)) >= 1048576 then 1 else 0 end), 0) as largeWorksCount,
+				coalesce(sum(case when (coalesce(length(w.contentHTML), 0) + coalesce(length(w.pendingUpdateContentHTML), 0)) >= 1048576 then (coalesce(length(w.contentHTML), 0) + coalesce(length(w.pendingUpdateContentHTML), 0)) else 0 end), 0) as largeWorksBytes,
+				coalesce(sum(case when ws.read = 1 and ws.starred = 0 and ws.loved = 0 and not exists (select 1 from annotations a where a.articleID = w.workID) and (w.contentHTML is not null or w.pendingUpdateContentHTML is not null) then 1 else 0 end), 0) as readWorksCount,
+				coalesce(sum(case when ws.read = 1 and ws.starred = 0 and ws.loved = 0 and not exists (select 1 from annotations a where a.articleID = w.workID) then (coalesce(length(w.contentHTML), 0) + coalesce(length(w.pendingUpdateContentHTML), 0)) else 0 end), 0) as readWorksBytes,
+				coalesce(sum(case when not exists (select 1 from shelfMemberships m where m.workID = w.workID) then 1 else 0 end), 0) as orphanedWorksCount,
+				coalesce(sum(case when not exists (select 1 from shelfMemberships m where m.workID = w.workID) and (w.contentHTML is not null or w.pendingUpdateContentHTML is not null) then 1 else 0 end), 0) as orphanedWorksWithTextCount,
+				coalesce(sum(case when not exists (select 1 from shelfMemberships m where m.workID = w.workID) and (w.contentHTML is not null or w.pendingUpdateContentHTML is not null) then (coalesce(length(w.contentHTML), 0) + coalesce(length(w.pendingUpdateContentHTML), 0)) else 0 end), 0) as orphanedWorksBytes
+			from works w
+			left join workState ws on ws.workID = w.workID;
+			"""
+			var breakdown = StorageBreakdown.empty
+			if let rs = database.executeQuery(sql, withArgumentsIn: []) {
+				if rs.next() {
+					breakdown = StorageBreakdown(
+						totalStoredTextBytes: Int(rs.longLongInt(forColumn: "totalTextBytes")),
+						largeWorksOver1MBCount: Int(rs.longLongInt(forColumn: "largeWorksCount")),
+						largeWorksOver1MBBytes: Int(rs.longLongInt(forColumn: "largeWorksBytes")),
+						readUnprotectedWorksWithTextCount: Int(rs.longLongInt(forColumn: "readWorksCount")),
+						readUnprotectedWorksWithTextBytes: Int(rs.longLongInt(forColumn: "readWorksBytes")),
+						orphanedWorksCount: Int(rs.longLongInt(forColumn: "orphanedWorksCount")),
+						orphanedWorksWithTextCount: Int(rs.longLongInt(forColumn: "orphanedWorksWithTextCount")),
+						orphanedWorksWithTextBytes: Int(rs.longLongInt(forColumn: "orphanedWorksBytes"))
+					)
+				}
+				rs.close()
+			}
+			DispatchQueue.main.async {
+				completion(breakdown)
+			}
+		}
+	}
+
+	func clearContentForWorksAboveSize(_ minimumBytes: Int, completion: @escaping @Sendable (Int) -> Void) {
+		clearContentMatching(
+			whereClause: "(coalesce(length(contentHTML), 0) + coalesce(length(pendingUpdateContentHTML), 0)) >= ?",
+			arguments: [minimumBytes],
+			completion: completion
+		)
+	}
+
+	func clearContentForReadUnprotectedWorks(completion: @escaping @Sendable (Int) -> Void) {
+		clearContentMatching(
+			whereClause: "(contentHTML is not null or pendingUpdateContentHTML is not null) and workID in (select workID from workState where read = 1 and starred = 0 and loved = 0) and not exists (select 1 from annotations where articleID = works.workID)",
+			arguments: [],
+			completion: completion
+		)
+	}
+
+	func clearContentForOrphanedWorks(completion: @escaping @Sendable (Int) -> Void) {
+		clearContentMatching(
+			whereClause: "(contentHTML is not null or pendingUpdateContentHTML is not null) and not exists (select 1 from shelfMemberships m where m.workID = works.workID)",
+			arguments: [],
+			completion: completion
+		)
+	}
+
+	private func clearContentMatching(whereClause: String, arguments: [any Sendable], completion: @escaping @Sendable (Int) -> Void) {
+		queue.runInTransaction { database in
+			var clearedIDs = Set<String>()
+			if let rs = database.executeQuery("select workID from works where \(whereClause);", withArgumentsIn: arguments) {
+				while rs.next() {
+					if let id = rs.string(forColumnIndex: 0) {
+						clearedIDs.insert(id)
+					}
+				}
+				rs.close()
+			}
+			if !clearedIDs.isEmpty {
+				database.executeUpdate(
+					"update works set contentHTML = null, contentText = null, pendingUpdateContentHTML = null, pendingUpdateDetectedAt = null, wordCountRegressionFlaggedAt = null, ao3ConfirmedMissingAt = null where \(whereClause);",
+					withArgumentsIn: arguments
+				)
+				self.removeArticleIDsFromCache(clearedIDs)
+			}
+			let count = clearedIDs.count
+			DispatchQueue.main.async {
+				completion(count)
+			}
+		}
 	}
 
 	// MARK: - Fetching Search Articles
@@ -762,18 +905,19 @@ final class ArticlesTable: DatabaseTable, Sendable {
             }
 
 			let fetchedArticles = self.fetchArticlesForFeedID(feedID, database) // 4
-			let fetchedArticlesDictionary = fetchedArticles.dictionary()
 			let globalExistingDictionary = self.fetchArticles(articleIDs: articleIDs, database).dictionary()
 
 			let newArticles = self.findAndSaveNewArticles(incomingArticles, globalExistingDictionary, database) // 5
 			let updatedArticles = self.findAndSaveUpdatedArticles(incomingArticles, globalExistingDictionary, database) // 6
 
-			let membershipNow = Date()
-			for article in incomingArticles {
-				database.executeUpdate(
-					"INSERT OR IGNORE INTO shelfMemberships (feedID, workID, dateAdded, sourceUniqueID, isAmbrosiaSource) VALUES (?, ?, ?, ?, ?);",
-					withArgumentsIn: [feedID, article.articleID, membershipNow, article.uniqueID, article.isAmbrosiaItem]
-				)
+			if !feedID.isEmpty {
+				let membershipNow = Date()
+				for article in incomingArticles {
+					database.executeUpdate(
+						"INSERT OR IGNORE INTO shelfMemberships (feedID, workID, dateAdded, sourceUniqueID, isAmbrosiaSource) VALUES (?, ?, ?, ?, ?);",
+						withArgumentsIn: [feedID, article.articleID, membershipNow, article.uniqueID, article.isAmbrosiaItem]
+					)
+				}
 			}
 
 			// Articles to delete are 1) not starred, not loved, and 2) shelfMemberships.dateAdded older than 30 days and 3) no longer in feed.
@@ -1695,7 +1839,7 @@ final class ArticlesTable: DatabaseTable, Sendable {
 	/// default `true`.
 	func emptyCaches(clearStatusesCache: Bool = true) {
 		queue.runInDatabase { _ in
-			self.articlesCache.withLock { $0 = [String: Article]() }
+			self.articlesCache.withLock { $0 = [ArticleCacheKey: Article]() }
 			// Same queue as this closure itself runs on, so this preserves
 			// FIFO ordering relative to any runInDatabaseSync fetch a caller
 			// issues right after calling emptyCaches() -- see
@@ -1736,43 +1880,15 @@ final class ArticlesTable: DatabaseTable, Sendable {
 		}
 	}
 
-	/// Delete articles from feeds that are no longer in the current set of subscribed-to feeds.
-	/// This deletes from the articles and articleStatuses tables,
-	/// and, via a trigger, it also deletes from the search index.
-	///
-	/// Only articles with no user-generated state are eligible: this must never
-	/// delete anything the person has read, starred, loved, or made reading
-	/// progress on. A feed going missing from the subscribed set isn't
-	/// necessarily "the person doesn't want this anymore" -- for a paired
-	/// local-server account (Ambrosia), it can simply mean the server's
-	/// address changed and the old feed entry hasn't been cleaned up yet.
-	/// Treating that the same as an intentional unsubscribe would silently
-	/// delete books out from under the person. Only fully untouched articles
-	/// (never opened, not starred, not loved) are reaped here.
+	/// Remove shelf memberships for feeds that are no longer subscribed to.
+	/// Works and their `workState` rows (including stubs with or without metadata)
+	/// are never deleted — unreferenced works remain preserved as orphaned works.
 	func deleteArticlesNotInSubscribedToFeedIDs(_ feedIDs: Set<String>) {
 		guard let filter = SQLiteIDList.clause(column: DatabaseKey.feedID, strings: feedIDs) else {
 			return
 		}
 		queue.runInTransaction { database in
 			database.executeUpdate("DELETE FROM shelfMemberships WHERE NOT (\(filter.sql));", withArgumentsIn: [filter.parameter])
-			let sql = """
-			SELECT works.workID FROM works
-			INNER JOIN workState ON workState.workID = works.workID
-			WHERE NOT EXISTS (SELECT 1 FROM shelfMemberships m WHERE m.workID = works.workID)
-			AND workState.read = 0
-			AND workState.starred = 0
-			AND workState.loved = 0
-			AND (workState.readingProgress IS NULL OR workState.readingProgress <= 0)
-			AND NOT EXISTS (SELECT 1 FROM annotations an WHERE an.articleID = works.workID);
-			"""
-			guard let resultSet = database.executeQuery(sql, withArgumentsIn: []) else {
-				return
-			}
-			let workIDs = resultSet.mapToSet { $0.swiftString(forColumnIndex: 0) }
-			if !workIDs.isEmpty {
-				self.removeArticles(workIDs, database)
-				self.statusesTable.removeStatuses(workIDs, database)
-			}
 		}
 	}
 

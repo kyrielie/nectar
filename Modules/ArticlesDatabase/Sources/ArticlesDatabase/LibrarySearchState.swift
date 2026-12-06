@@ -42,6 +42,7 @@ public struct LibrarySearchState: Codable, Sendable, Hashable {
 	public var wordsFrom: Int?
 	public var wordsTo: Int?
 	public var sort: LibrarySearchSort
+	public var includeOrphanedWorks: Bool
 
 	public init(
 		query: String = "",
@@ -52,7 +53,8 @@ public struct LibrarySearchState: Codable, Sendable, Hashable {
 		language: String? = nil,
 		wordsFrom: Int? = nil,
 		wordsTo: Int? = nil,
-		sort: LibrarySearchSort = .relevance
+		sort: LibrarySearchSort = .relevance,
+		includeOrphanedWorks: Bool = false
 	) {
 		self.query = query
 		self.includedTags = includedTags
@@ -63,6 +65,21 @@ public struct LibrarySearchState: Codable, Sendable, Hashable {
 		self.wordsFrom = wordsFrom
 		self.wordsTo = wordsTo
 		self.sort = sort
+		self.includeOrphanedWorks = includeOrphanedWorks
+	}
+
+	public init(from decoder: Decoder) throws {
+		let container = try decoder.container(keyedBy: CodingKeys.self)
+		query = try container.decodeIfPresent(String.self, forKey: .query) ?? ""
+		includedTags = try container.decodeIfPresent([ArticleTagCategory: Set<String>].self, forKey: .includedTags) ?? [:]
+		excludedTags = try container.decodeIfPresent([ArticleTagCategory: Set<String>].self, forKey: .excludedTags) ?? [:]
+		completion = try container.decodeIfPresent(LibrarySearchCompletionFilter.self, forKey: .completion) ?? .any
+		crossover = try container.decodeIfPresent(LibrarySearchCrossoverFilter.self, forKey: .crossover) ?? .any
+		language = try container.decodeIfPresent(String.self, forKey: .language)
+		wordsFrom = try container.decodeIfPresent(Int.self, forKey: .wordsFrom)
+		wordsTo = try container.decodeIfPresent(Int.self, forKey: .wordsTo)
+		sort = try container.decodeIfPresent(LibrarySearchSort.self, forKey: .sort) ?? .relevance
+		includeOrphanedWorks = try container.decodeIfPresent(Bool.self, forKey: .includeOrphanedWorks) ?? false
 	}
 
 	public var hasActiveFilters: Bool {

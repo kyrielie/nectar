@@ -9,14 +9,59 @@ import SwiftUI
 import UIKit
 import RSCore
 import Account
+import ArticlesDatabase
 
 struct AccountStatsView: View {
 
-	private let model = AccountStatsViewModel()
+	var onOpenOrphanedWorksShelf: (() -> Void)?
+
+	private let statsModel = AccountStatsViewModel()
+	private let storageModel = ManageStorageViewModel()
 
 	@State private var rows = [AccountStatsRowData]()
 	@State private var totals: AccountStatsTotals?
+	@State private var storageRows = [ManageStorageRowData]()
+	@State private var totalStoredTextSize = 0
+	@State private var breakdown = StorageBreakdown.empty
 	@State private var isVacuuming = false
+	@State private var isClearingBulk = false
+	@State private var pendingBulkAction: BulkClearAction?
+
+	private enum BulkClearAction: Identifiable {
+		case largeOver1MB(count: Int, bytes: Int)
+		case readUnprotected(count: Int, bytes: Int)
+		case orphaned(count: Int, bytes: Int)
+
+		var id: String {
+			switch self {
+			case .largeOver1MB: return "largeOver1MB"
+			case .readUnprotected: return "readUnprotected"
+			case .orphaned: return "orphaned"
+			}
+		}
+
+		var title: String {
+			switch self {
+			case .largeOver1MB:
+				return NSLocalizedString("Clear Stored Text (> 1 MB)", comment: "Bulk clear title")
+			case .readUnprotected:
+				return NSLocalizedString("Clear Stored Text for Read Works", comment: "Bulk clear title")
+			case .orphaned:
+				return NSLocalizedString("Clear Stored Text for Orphaned Works", comment: "Bulk clear title")
+			}
+		}
+
+		var message: String {
+			switch self {
+			case .largeOver1MB(let count, let bytes):
+				return "Clears stored text from \(count) work(s) over 1 MB (\(AccountStatsView.formattedSize(bytes))). Work metadata, reading progress, stars, loves, and annotations are never deleted, and text can be re-fetched later."
+			case .readUnprotected(let count, let bytes):
+				return "Clears stored text from \(count) read work(s) that are not starred or loved (\(AccountStatsView.formattedSize(bytes))). Work metadata, reading progress, and annotations are never deleted."
+			case .orphaned(let count, let bytes):
+				return "Clears stored text from \(count) orphaned work(s) not currently on any shelf (\(AccountStatsView.formattedSize(bytes))). Work entries and metadata are never deleted."
+			}
+		}
+	}
 
 	var body: some View {
 		List {
@@ -41,22 +86,9 @@ struct AccountStatsView: View {
 				}
 			}
 
-			Section {
-				Button(NSLocalizedString("Vacuum Databases", comment: "Vacuum databases button")) {
-					vacuum()
-				}
-				.frame(maxWidth: .infinity)
-				.disabled(isVacuuming)
-			} footer: {
-				VStack(spacing: 8) {
-					Text(NSLocalizedString("Vacuuming may make databases faster.", comment: "Vacuum explanation"))
-						.frame(maxWidth: .infinity, alignment: .center)
-						.multilineTextAlignment(.center)
-					ProgressView()
-						.controlSize(.small)
-						.opacity(isVacuuming ? 1 : 0)
-				}
-			}
+			storageSummaryAndBulkSection
+			vacuumSection
+			largestStoredWorksSection
 
 			Section {
 			} footer: {
@@ -64,7 +96,7 @@ struct AccountStatsView: View {
 			}
 		}
 		.surfacePaletteListBackground()
-		.navigationTitle(NSLocalizedString("Library Stats", comment: "Library Stats screen title"))
+		.navigationTitle(NSLocalizedString("Library Stats & Storage", comment: "Library Stats & Storage screen title"))
 		.navigationBarTitleDisplayMode(.inline)
 		.toolbar {
 			ToolbarItem(placement: .topBarTrailing) {
@@ -75,26 +107,30 @@ struct AccountStatsView: View {
 				} label: {
 					Label(NSLocalizedString("Refresh", comment: "Refresh"), systemImage: "arrow.clockwise")
 				}
-				.disabled(isVacuuming)
+				.disabled(isVacuuming || isClearingBulk)
 			}
+		}
+		.alert(item: $pendingBulkAction) { action in
+			Alert(
+				title: Text(action.title),
+				message: Text(action.message),
+				primaryButton: .destructive(Text("Clear Stored Text")) {
+					runBulkClear(action)
+				},
+				secondaryButton: .cancel()
+			)
 		}
 		.task {
 			await refresh()
 		}
 		.onReceive(NotificationCenter.default.publisher(for: .UserDidAddAccount)) { _ in
-			Task {
-				await refresh()
-			}
+			Task { await refresh() }
 		}
 		.onReceive(NotificationCenter.default.publisher(for: .UserDidDeleteAccount)) { _ in
-			Task {
-				await refresh()
-			}
+			Task { await refresh() }
 		}
 		.onReceive(NotificationCenter.default.publisher(for: .AccountStateDidChange)) { _ in
-			Task {
-				await refresh()
-			}
+			Task { await refresh() }
 		}
 	}
 }
@@ -104,15 +140,141 @@ struct AccountStatsView: View {
 private extension AccountStatsView {
 
 	struct StatItem: Identifiable {
-
 		let label: String
 		let value: String
-
 		var id: String { label }
 	}
 
+	var storageSummaryAndBulkSection: some View {
+		Section {
+			HStack {
+				Text(NSLocalizedString("Stored Work Text", comment: "Stored work text total label"))
+				Spacer()
+				Text(Self.formattedSize(totalStoredTextSize))
+					.monospacedDigit()
+					.fontWeight(.semibold)
+			}
+
+			if breakdown.largeWorksOver1MBCount > 0 {
+				Button {
+					pendingBulkAction = .largeOver1MB(count: breakdown.largeWorksOver1MBCount, bytes: breakdown.largeWorksOver1MBBytes)
+				} label: {
+					HStack {
+						Text("Clear Text for Works > 1 MB (\(breakdown.largeWorksOver1MBCount))")
+						Spacer()
+						Text(Self.formattedSize(breakdown.largeWorksOver1MBBytes))
+							.foregroundStyle(.secondary)
+							.monospacedDigit()
+					}
+				}
+				.disabled(isClearingBulk || isVacuuming)
+			}
+
+			if breakdown.readUnprotectedWorksWithTextCount > 0 {
+				Button {
+					pendingBulkAction = .readUnprotected(count: breakdown.readUnprotectedWorksWithTextCount, bytes: breakdown.readUnprotectedWorksWithTextBytes)
+				} label: {
+					HStack {
+						Text("Clear Text for Read Works (\(breakdown.readUnprotectedWorksWithTextCount))")
+						Spacer()
+						Text(Self.formattedSize(breakdown.readUnprotectedWorksWithTextBytes))
+							.foregroundStyle(.secondary)
+							.monospacedDigit()
+					}
+				}
+				.disabled(isClearingBulk || isVacuuming)
+			}
+
+			if breakdown.orphanedWorksWithTextBytes > 0 {
+				Button {
+					pendingBulkAction = .orphaned(count: breakdown.orphanedWorksWithTextCount, bytes: breakdown.orphanedWorksWithTextBytes)
+				} label: {
+					HStack {
+						Text("Clear Text for Orphaned Works (\(breakdown.orphanedWorksWithTextCount))")
+						Spacer()
+						Text(Self.formattedSize(breakdown.orphanedWorksWithTextBytes))
+							.foregroundStyle(.secondary)
+							.monospacedDigit()
+					}
+				}
+				.disabled(isClearingBulk || isVacuuming)
+			}
+
+			if breakdown.orphanedWorksCount > 0, let onOpenOrphanedWorksShelf {
+				Button {
+					onOpenOrphanedWorksShelf()
+				} label: {
+					HStack {
+						Text("Open Orphaned Works Shelf (\(breakdown.orphanedWorksCount))")
+						Spacer()
+						Image(systemName: "chevron.right")
+							.font(.caption.weight(.semibold))
+							.foregroundStyle(.tertiary)
+					}
+				}
+			}
+		} header: {
+			Text(NSLocalizedString("Stored Work Text", comment: "Stored work text section header"))
+		} footer: {
+			Text("Clearing stored text frees space while keeping all work entries, metadata, reading progress, stars, loves, and annotations intact. Run Vacuum Databases below to shrink the database file on disk.")
+		}
+	}
+
+	var vacuumSection: some View {
+		Section {
+			Button(NSLocalizedString("Vacuum Databases", comment: "Vacuum databases button")) {
+				vacuum()
+			}
+			.frame(maxWidth: .infinity)
+			.disabled(isVacuuming || isClearingBulk)
+		} footer: {
+			VStack(spacing: 8) {
+				Text(NSLocalizedString("Reclaims free space inside SQLite after clearing stored text and may make databases faster.", comment: "Vacuum explanation"))
+					.frame(maxWidth: .infinity, alignment: .center)
+					.multilineTextAlignment(.center)
+				ProgressView()
+					.controlSize(.small)
+					.opacity(isVacuuming ? 1 : 0)
+			}
+		}
+	}
+
+	@ViewBuilder
+	var largestStoredWorksSection: some View {
+		if !storageRows.isEmpty {
+			Section {
+				ForEach(storageRows, id: \.articleID) { row in
+					HStack {
+						Text(row.title)
+							.lineLimit(1)
+						Spacer()
+						Text(Self.formattedSize(row.storedContentHTMLSize))
+							.foregroundStyle(.secondary)
+							.monospacedDigit()
+					}
+					.swipeActions(edge: .trailing) {
+						Button(role: .destructive) {
+							Task {
+								await storageModel.clearContent(row)
+								storageRows = storageModel.rows
+								totalStoredTextSize = storageModel.totalStoredContentHTMLSize
+								await refreshBreakdown()
+							}
+						} label: {
+							Label("Clear Text", systemImage: "text.badge.minus")
+						}
+					}
+				}
+			} header: {
+				Text("Largest Stored Works (Top \(storageRows.count))")
+			} footer: {
+				Text("Swipe left on a work to clear its stored text. Stubs and metadata are never deleted.")
+			}
+		}
+	}
+
 	var helpFooter: some View {
-		Text("Databases adds up the sizes of each account's article, feed-settings, and sync-queue databases. Some counts can look out of step with the main window — for example, status records for articles that no longer appear in a feed — which is expected, not an error.", comment: "Account Stats explainer")
+		Text("Databases adds up the sizes of each account's work, shelf-settings, and sync-queue databases. Some counts can look out of step with the main window — for example, orphaned works that are no longer on any shelf — which is expected.", comment: "Account Stats explainer")
 			.font(.footnote)
 			.foregroundStyle(.secondary)
 			.frame(maxWidth: .infinity, alignment: .leading)
@@ -149,9 +311,67 @@ private extension AccountStatsView {
 	}
 
 	func refresh() async {
-		await model.refresh()
-		rows = model.sortedAccountStats
-		totals = model.totals
+		async let statsRefresh: Void = statsModel.refresh()
+		async let storageRefresh: Void = storageModel.refresh()
+		_ = await (statsRefresh, storageRefresh)
+		rows = statsModel.sortedAccountStats
+		totals = statsModel.totals
+		storageRows = storageModel.rows
+		totalStoredTextSize = storageModel.totalStoredContentHTMLSize
+		await refreshBreakdown()
+	}
+
+	func refreshBreakdown() async {
+		var totalText = 0
+		var largeCount = 0
+		var largeBytes = 0
+		var readCount = 0
+		var readBytes = 0
+		var orphanCount = 0
+		var orphanWithTextCount = 0
+		var orphanBytes = 0
+
+		for account in AccountManager.shared.sortedAccounts {
+			let b = await account.fetchStorageBreakdownAsync()
+			totalText += b.totalStoredTextBytes
+			largeCount += b.largeWorksOver1MBCount
+			largeBytes += b.largeWorksOver1MBBytes
+			readCount += b.readUnprotectedWorksWithTextCount
+			readBytes += b.readUnprotectedWorksWithTextBytes
+			orphanCount += b.orphanedWorksCount
+			orphanWithTextCount += b.orphanedWorksWithTextCount
+			orphanBytes += b.orphanedWorksWithTextBytes
+		}
+
+		breakdown = StorageBreakdown(
+			totalStoredTextBytes: totalText,
+			largeWorksOver1MBCount: largeCount,
+			largeWorksOver1MBBytes: largeBytes,
+			readUnprotectedWorksWithTextCount: readCount,
+			readUnprotectedWorksWithTextBytes: readBytes,
+			orphanedWorksCount: orphanCount,
+			orphanedWorksWithTextCount: orphanWithTextCount,
+			orphanedWorksWithTextBytes: orphanBytes
+		)
+	}
+
+	private func runBulkClear(_ action: BulkClearAction) {
+		guard !isClearingBulk else { return }
+		isClearingBulk = true
+		Task {
+			for account in AccountManager.shared.sortedAccounts {
+				switch action {
+				case .largeOver1MB:
+					_ = await account.clearContentForWorksAboveSize(1_048_576)
+				case .readUnprotected:
+					_ = await account.clearContentForReadUnprotectedWorks()
+				case .orphaned:
+					_ = await account.clearContentForOrphanedWorks()
+				}
+			}
+			isClearingBulk = false
+			await refresh()
+		}
 	}
 
 	func vacuum() {
@@ -170,7 +390,7 @@ private extension AccountStatsView {
 		value.formatted(.number)
 	}
 
-	static func formattedSize(_ bytes: Int) -> String {
+	nonisolated static func formattedSize(_ bytes: Int) -> String {
 		Int64(bytes).formatted(.byteCount(style: .file))
 	}
 }

@@ -362,25 +362,68 @@ nonisolated extension AO3ChapterFetcher {
 
 			activityLog.updateProgress(id: activityID, message: "Checking work header metadata...")
 
-			let fetchResult: AO3WorkPageFetch
-			if AO3SessionStore.isSignedIn {
-				fetchResult = await AO3RetryPolicy.perform(interactive: interactive, url: page1URL) {
+			let signedIn = AO3SessionStore.isSignedIn
+			var authenticatedAttemptMade = signedIn
+			var authenticatedAttemptSawMissing = false
+			var effectiveFetchResult: AO3WorkPageFetch
+
+			if signedIn {
+				let authResult = await AO3RetryPolicy.perform(interactive: interactive, url: page1URL) {
 					try await Self.authenticatedFetch(url: page1URL)
 				}
+				switch authResult.result {
+				case .success:
+					effectiveFetchResult = authResult
+				case .failure(let failure):
+					switch failure {
+					case .registrationRequired:
+						AO3SessionStore.endSession(reason: .rejectedByAO3)
+						fail(articleID: articleID, activityID: activityID, activityLog: activityLog, failure: .sessionEnded)
+						return
+					case .rateLimited, .challenge, .serviceUnavailable, .hiddenUntilRevealed, .permissionDenied, .adultGate:
+						fail(articleID: articleID, activityID: activityID, activityLog: activityLog, failure: failure)
+						return
+					case .workMissing:
+						authenticatedAttemptSawMissing = true
+						activityLog.updateProgress(id: activityID, message: "AO3 authenticated metadata check found nothing -- retrying anonymously")
+					case .signInRequired:
+						authenticatedAttemptMade = false
+						activityLog.updateProgress(id: activityID, message: "AO3 authenticated fetch reported no session unexpectedly -- retrying anonymously")
+					default:
+						activityLog.updateProgress(id: activityID, message: "AO3 authenticated metadata check failed (\(failure.localizedMessage)) -- retrying anonymously")
+					}
+
+					let anonymous = await AO3RetryPolicy.perform(interactive: interactive, url: page1URL) {
+						try await Self.anonymousFetch(url: page1URL)
+					}
+					switch anonymous.result {
+					case .success:
+						effectiveFetchResult = anonymous
+					case .failure(let anonFailure):
+						if anonFailure.evidencesMissing, !authenticatedAttemptMade || authenticatedAttemptSawMissing {
+							await account.setAO3ConfirmedMissingAsync(forArticleID: articleID)
+						}
+						fail(articleID: articleID, activityID: activityID, activityLog: activityLog, failure: anonFailure)
+						return
+					}
+				}
 			} else {
-				fetchResult = await AO3RetryPolicy.perform(interactive: interactive, url: page1URL) {
+				let anonymous = await AO3RetryPolicy.perform(interactive: interactive, url: page1URL) {
 					try await Self.anonymousFetch(url: page1URL)
 				}
-			}
-
-			guard case .success = fetchResult.result else {
-				if case .failure(.registrationRequired) = fetchResult.result, AO3SessionStore.isSignedIn {
-					AO3SessionStore.endSession(reason: .rejectedByAO3)
+				switch anonymous.result {
+				case .success:
+					effectiveFetchResult = anonymous
+				case .failure(let failure):
+					if failure.evidencesMissing {
+						await account.setAO3ConfirmedMissingAsync(forArticleID: articleID)
+					}
+					fail(articleID: articleID, activityID: activityID, activityLog: activityLog, failure: failure)
+					return
 				}
-				return
 			}
 
-			guard let data = fetchResult.data,
+			guard let data = effectiveFetchResult.data,
 			      let html = String(data: data, encoding: .utf8),
 			      let metadata = AO3ChapterHTMLExtractor.extractLightweightMetadata(fromWorkPageHTML: html) else {
 				// Fall through to full work download only when lightweight metadata extraction is inconclusive on a 200 page
@@ -424,6 +467,15 @@ nonisolated extension AO3ChapterFetcher {
 					return nil
 				}()
 
+				let preservedAuthors: Set<ParsedAuthor>? = metadata.authors.isEmpty
+					? article.authors.map { Set($0.map { ParsedAuthor(name: $0.name, url: $0.url, avatarURL: $0.avatarURL, emailAddress: $0.emailAddress) }) }
+					: metadata.authors
+				let preservedSeries: [ParsedSeriesEntry]? = article.series?.map {
+					ParsedSeriesEntry(name: $0.name, index: $0.index, ao3ID: $0.ao3ID, previousWorkURL: $0.previousWorkURL, nextWorkURL: $0.nextWorkURL)
+				}
+				let preservedCollections: [ParsedCollectionEntry]? = metadata.collections
+					?? article.collections.map { $0.map { ParsedCollectionEntry(name: $0.name, slug: $0.slug) } }
+
 				let updatedItem = ParsedItem(
 					syncServiceID: article.articleID,
 					uniqueID: article.uniqueID,
@@ -440,7 +492,7 @@ nonisolated extension AO3ChapterFetcher {
 					bannerImageURL: nil,
 					datePublished: metadata.datePublished ?? article.datePublished,
 					dateModified: metadata.dateModified ?? article.dateModified,
-					authors: nil,
+					authors: preservedAuthors,
 					tags: additionalTags,
 					attachments: nil,
 					isAmbrosiaItem: article.isAmbrosiaItem,
@@ -454,21 +506,21 @@ nonisolated extension AO3ChapterFetcher {
 					ratings: metadata.ratings.isEmpty ? article.ratings : metadata.ratings,
 					warnings: metadata.warnings.isEmpty ? article.warnings : metadata.warnings,
 					categories: metadata.categories.isEmpty ? article.categories : metadata.categories,
-					series: nil,
+					series: preservedSeries,
 					commentCount: metadata.commentCount ?? article.commentCount,
 					kudosCount: metadata.kudosCount ?? article.kudosCount,
 					bookmarkCount: metadata.bookmarkCount ?? article.bookmarkCount,
 					hitCount: metadata.hitCount ?? article.hitCount,
 					isRestricted: metadata.isRestricted ?? article.isRestricted,
 					ao3Language: metadata.language ?? article.language,
-					collections: nil,
+					collections: preservedCollections,
 					lastPrefaceFetchDate: Date(),
 					ao3WorkID: workID
 				)
 				_ = await account.updateAsync(feedID: article.feedID, parsedItems: [updatedItem], deleteOlder: false)
 				let currentChapterStr = article.chapterCurrent.map(String.init) ?? "1"
 				let totalChapterStr = article.chapterTotal.map(String.init) ?? "?"
-				activityLog.didComplete(id: activityID, message: "Work is up to date (Ch. \(currentChapterStr)/\(totalChapterStr)) -- no new content", returnedFromCache: fetchResult.returnedFromCache)
+				activityLog.didComplete(id: activityID, message: "Work is up to date (Ch. \(currentChapterStr)/\(totalChapterStr)) -- no new content", returnedFromCache: effectiveFetchResult.returnedFromCache)
 				inFlightArticleIDs.withLock { _ = $0.remove(articleID) }
 				self.failures.withLock { $0[articleID] = nil }
 				postUpdateCheckDidFinish(

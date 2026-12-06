@@ -6,14 +6,25 @@
 import SwiftUI
 import ArticlesDatabase
 
-/// Read-only audit for cross-shelf works, anthologies, and unfetchable works
-/// in the local library.
+/// Actionable audit for orphaned works, cross-shelf works, anthologies,
+/// and unfetchable works in the local library. Never deletes work rows or stubs.
 struct LibraryCleanupView: View {
 
+	var onOpenOrphanedWorksShelf: (() -> Void)?
+
 	@StateObject private var viewModel = LibraryCleanupViewModel()
+	@State private var isConfirmingClearOrphans = false
 
 	var body: some View {
 		List {
+			if let statusMessage = viewModel.statusMessage {
+				Section {
+					Text(statusMessage)
+						.font(.footnote)
+						.foregroundStyle(.secondary)
+				}
+			}
+
 			if viewModel.isLoading && viewModel.isEmpty {
 				Section {
 					HStack {
@@ -27,13 +38,14 @@ struct LibraryCleanupView: View {
 					VStack(alignment: .leading, spacing: 6) {
 						Text("Library looks clean")
 							.font(.headline)
-						Text("No cross-shelf works, anthologies or unfetchable works were found.")
+						Text("No orphaned works, cross-shelf works, anthologies, or unfetchable works were found.")
 							.font(.subheadline)
 							.foregroundStyle(.secondary)
 					}
 					.padding(.vertical, 6)
 				}
 			} else {
+				orphanedWorksSection
 				crossShelfSummarySection
 				anthologiesSection
 				unfetchableWorksSection
@@ -41,11 +53,70 @@ struct LibraryCleanupView: View {
 		}
 		.navigationTitle(Text("Library Cleanup", comment: "Library Cleanup"))
 		.navigationBarTitleDisplayMode(.inline)
+		.alert("Clear Stored Text for Orphaned Works?", isPresented: $isConfirmingClearOrphans) {
+			Button("Clear Stored Text", role: .destructive) {
+				Task {
+					await viewModel.clearAllOrphanedStoredText()
+				}
+			}
+			Button("Cancel", role: .cancel) {}
+		} message: {
+			Text("Clears stored HTML text from \(viewModel.orphanedWorkCount) orphaned work(s) (\(Int64(viewModel.orphanedStoredContentBytes).formatted(.byteCount(style: .file)))). Work entries, stubs, metadata, reading progress, stars, loves, and annotations are never deleted.")
+		}
 		.task {
 			await viewModel.reload()
 		}
 		.refreshable {
 			await viewModel.reload()
+		}
+	}
+
+	@ViewBuilder
+	private var orphanedWorksSection: some View {
+		if viewModel.orphanedWorkCount > 0 {
+			Section {
+				HStack {
+					Text("Orphaned works")
+					Spacer()
+					Text("\(viewModel.orphanedWorkCount)")
+						.foregroundStyle(.secondary)
+						.monospacedDigit()
+				}
+
+				if viewModel.orphanedStoredContentBytes > 0 {
+					HStack {
+						Text("Stored text size")
+						Spacer()
+						Text(Int64(viewModel.orphanedStoredContentBytes).formatted(.byteCount(style: .file)))
+							.foregroundStyle(.secondary)
+							.monospacedDigit()
+					}
+				}
+
+				if let onOpenOrphanedWorksShelf {
+					Button {
+						onOpenOrphanedWorksShelf()
+					} label: {
+						HStack {
+							Text("Open Orphaned Works Shelf")
+							Spacer()
+							Image(systemName: "chevron.right")
+								.font(.caption.weight(.semibold))
+								.foregroundStyle(.tertiary)
+						}
+					}
+				}
+
+				if viewModel.orphanedStoredContentBytes > 0 {
+					Button("Clear Stored Text for Orphaned Works", role: .destructive) {
+						isConfirmingClearOrphans = true
+					}
+				}
+			} header: {
+				Text("Orphaned Works")
+			} footer: {
+				Text("Works not currently on any shelf (for example, after deleting a shelf or aging out of a feed). Works and stubs are never deleted; you can browse them in the Orphaned Works shelf or clear their stored text to save space.")
+			}
 		}
 	}
 
@@ -80,11 +151,20 @@ struct LibraryCleanupView: View {
 							.font(.caption)
 							.foregroundStyle(.secondary)
 					}
+					.swipeActions(edge: .trailing) {
+						Button(role: .destructive) {
+							Task {
+								await viewModel.clearStoredText(for: item)
+							}
+						} label: {
+							Label("Clear Text", systemImage: "text.badge.minus")
+						}
+					}
 				}
 			} header: {
 				Text("Anthologies (\(viewModel.anthologyItems.count))")
 			} footer: {
-				Text("Series anthologies combine multiple works into one entry and are not updated per work automatically.")
+				Text("Series anthologies combine multiple works into one entry and are not updated per work automatically. Swipe left to clear stored text while keeping metadata.")
 			}
 		}
 	}
@@ -102,11 +182,20 @@ struct LibraryCleanupView: View {
 							.font(.caption)
 							.foregroundStyle(.secondary)
 					}
+					.swipeActions(edge: .trailing) {
+						Button(role: .destructive) {
+							Task {
+								await viewModel.clearStoredText(for: item)
+							}
+						} label: {
+							Label("Clear Text", systemImage: "text.badge.minus")
+						}
+					}
 				}
 			} header: {
 				Text("Unfetchable Works (\(viewModel.unfetchableItems.count))")
 			} footer: {
-				Text("Items without an AO3 work ID cannot be checked on AO3. Works imported from Ambrosia may still have their local EPUB copy intact.")
+				Text("Items without an AO3 work ID cannot be checked on AO3. Works imported from Ambrosia may still have their local EPUB copy intact. Swipe left to clear stored text while keeping metadata.")
 			}
 		}
 	}

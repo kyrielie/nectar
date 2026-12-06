@@ -20,7 +20,7 @@ enum CustomIconRenderer {
 			}
 			let tintColor = colorHex.flatMap { UIColor(hexString: $0) } ?? Assets.Colors.primaryAccent
 			let tinted = base.withTintColor(tintColor, renderingMode: .alwaysOriginal)
-			return IconImage(tinted)
+			return IconImage(tinted, isSymbol: true, isBackgroundSuppressed: true, preferredColor: tintColor)
 
 		case .emoji(let string):
 			let size = CGSize(width: 48, height: 48)
@@ -37,7 +37,7 @@ enum CustomIconRenderer {
 				)
 				string.draw(in: rect, withAttributes: attributes)
 			}
-			return IconImage(image)
+			return IconImage(image, isBackgroundSuppressed: true)
 
 		case .ao3Mark:
 			return Feed.archiveOfOurOwnIcon

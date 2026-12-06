@@ -334,25 +334,18 @@ extension MainTimelineModernViewController {
 
 	@objc func badgeColorModeDidChange(_ note: Notification) {
 		Self.logger.debug("MainTimelineModernViewController: badgeColorModeDidChange")
-		// Unlike tagDisplayMode/numberOfLines/iconSize, badgeColorMode isn't cached on
-		// self -- updateMetadataBadges() reads AppDefaults.shared.badgeColorMode fresh
-		// each call, so there's no local value to compare/update here, just a repaint
-		// to trigger. It doesn't affect row height (unlike tagDisplayMode, which can
-		// add/remove rows), so a repaint is correct without a layout invalidation.
-		reloadVisibleCells()
+		if let dataSource {
+			dataSource.applySnapshotUsingReloadData(dataSource.snapshot())
+		}
 	}
 
 	@objc func accentColorDidChange(_ note: Notification) {
 		Self.logger.debug("MainTimelineModernViewController: accentColorDidChange")
-		// Same shape as badgeColorModeDidChange: no local cached value, just a
-		// repaint so progressFillView/indicatorView pick up the new
-		// Assets.Colors.secondaryAccent on their next updateColors()/
-		// updateIndicatorView() call.
-		reloadVisibleCells()
-		// filterButton.tintColor is set explicitly from Assets.Colors.primaryAccent
-		// only when isReadArticlesFiltered flips (see resetUI(resetScroll:)) --
-		// wasn't previously re-applied here, so it could keep showing the old
-		// accent color until the filter was next toggled.
+		if let dataSource {
+			dataSource.applySnapshotUsingReloadData(dataSource.snapshot())
+		}
+		applySurfacePaletteNavigationBarAppearance()
+		applySurfacePaletteBottomToolbarStyle()
 		if isReadArticlesFiltered {
 			filterButton.tintColor = Assets.Colors.primaryAccent
 		}
@@ -365,6 +358,7 @@ extension MainTimelineModernViewController {
 		Self.logger.debug("MainTimelineModernViewController: surfaceTintDidChange")
 		applyListBackground()
 		applySurfacePaletteNavigationBarAppearance()
+		applySurfacePaletteBottomToolbarStyle()
 		// Rows paint their own settingsCellBackground fill in the default
 		// (non-selected/non-preview) state -- see
 		// MainTimelineCell.updateConfiguration(using:) -- so a palette

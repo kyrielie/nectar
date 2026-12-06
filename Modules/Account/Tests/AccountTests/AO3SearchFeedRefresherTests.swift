@@ -26,6 +26,25 @@ final class AO3SearchFeedRefresherTests: XCTestCase {
 		XCTAssertFalse(LocalAccountRefresher.shouldThrottleAO3NativeFeed(lastCheckDate: now.addingTimeInterval(-interval), now: now))
 	}
 
+	func testFeedShouldBeSkippedAllowsAO3ListingWhenForceRefreshIsTrue() {
+		let account = TestAccountManager.shared.createAccount(type: .onMyMac)
+		defer { TestAccountManager.shared.deleteAccount(account) }
+
+		let feed = account.createFeed(
+			with: "AO3 Search",
+			url: "https://archiveofourown.org/works?work_search%5Bquery%5D=test",
+			feedID: "ao3-search-test",
+			homePageURL: nil
+		)
+		feed.lastCheckDate = Date()
+
+		let normalSkip = LocalAccountRefresher.feedShouldBeSkipped(feed, nil, forceRefresh: false)
+		XCTAssertTrue(normalSkip.0)
+
+		let forcedSkip = LocalAccountRefresher.feedShouldBeSkipped(feed, nil, forceRefresh: true)
+		XCTAssertFalse(forcedSkip.0)
+	}
+
 	private final class FakeFeed: AO3SearchFeedPageTracking {
 		let feedID = "refresher-feed"
 		let url = "https://archiveofourown.org/works?work_search%5Bquery%5D=refresher"

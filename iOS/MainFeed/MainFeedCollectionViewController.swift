@@ -117,6 +117,7 @@ final class MainFeedCollectionViewController: UICollectionViewController, Undoab
 	override func viewWillAppear(_ animated: Bool) {
 		Self.logger.debug("MainFeedCollectionViewController: viewWillAppear")
 		navigationController?.isToolbarHidden = false
+		applySurfacePaletteBottomToolbarStyle()
 		updateUI()
 		super.viewWillAppear(animated)
 
@@ -199,18 +200,16 @@ final class MainFeedCollectionViewController: UICollectionViewController, Undoab
 		}
 
 		applySurfacePaletteNavigationBarAppearance()
+		applySurfacePaletteBottomToolbarStyle()
+		updateUI()
 	}
 
 	@objc func surfaceTintDidChange(_ note: Notification) {
 		applyListBackground()
 		applySurfacePaletteNavigationBarAppearance()
-		// The container's own background updates above, but each row's
-		// backgroundConfiguration.backgroundColor (MainFeedCollectionViewCell /
-		// MainFeedCollectionViewFolderCell) is only computed in
-		// updateConfiguration(using:) -- reload so rows actually re-run it and
-		// pick up the new listBackground, instead of staying whatever color
-		// was live when they were last configured.
-		collectionView.reloadData()
+		applySurfacePaletteBottomToolbarStyle()
+		updateUI()
+		dataSource.applySnapshotUsingReloadData(currentSidebarSnapshot)
 	}
 
 	private func applyListBackground() {
@@ -754,7 +753,9 @@ final class MainFeedCollectionViewController: UICollectionViewController, Undoab
 	}
 
 	func configureCellsForRepresentedObject(_ representedObject: AnyObject) {
-//		applyToCellsForRepresentedObject(representedObject, configure)
+		applyToCellsForRepresentedObject(representedObject) { cell, indexPath in
+			configureIcon(cell, indexPath)
+		}
 	}
 
 	func applyToCellsForRepresentedObject(_ representedObject: AnyObject, _ completion: (MainFeedCollectionViewCell, IndexPath) -> Void) {
@@ -854,7 +855,12 @@ final class MainFeedCollectionViewController: UICollectionViewController, Undoab
 	}
 
 	func setFilterButtonToInactive() {
-		filterButton.tintColor = .label
+		if AppDefaults.shared.toolbarStyle == .tinted,
+		   let paletteTint = Assets.Colors.navigationBarTint(for: traitCollection) {
+			filterButton.tintColor = paletteTint
+		} else {
+			filterButton.tintColor = .label
+		}
 		filterButton?.accLabelText = NSLocalizedString("Filter Read Shelves", comment: "Filter Read Feeds")
 	}
 
@@ -874,7 +880,9 @@ final class MainFeedCollectionViewController: UICollectionViewController, Undoab
 	// empty-then-reload pattern as preferredContentSizeCategoryDidChange above.
 	@objc func accentColorDidChange(_ note: Notification) {
 		IconImageCache.shared.emptyCache()
-		reloadAllVisibleCells()
+		dataSource.applySnapshotUsingReloadData(currentSidebarSnapshot)
+		applySurfacePaletteNavigationBarAppearance()
+		applySurfacePaletteBottomToolbarStyle()
 		// The filter button sets its tint from Assets.Colors.primaryAccent
 		// when its active state changes; refresh it along with the sidebar.
 		updateUI()
@@ -918,7 +926,8 @@ final class MainFeedCollectionViewController: UICollectionViewController, Undoab
 	}
 
 	@objc func folderCustomIconsDidChange(_ note: Notification) {
-		applyToAvailableCells(configureIcon)
+		IconImageCache.shared.emptyCache()
+		dataSource.applySnapshotUsingReloadData(currentSidebarSnapshot)
 	}
 
 	@objc func faviconDidBecomeAvailable(_ note: Notification) {
@@ -1114,10 +1123,6 @@ extension MainFeedCollectionViewController {
 				menuElements.append(UIMenu(title: "", options: .displayInline, children: [inspectorAction]))
 			}
 
-			if let homePageAction = self.homePageAction(indexPath: indexPath) {
-				menuElements.append(UIMenu(title: "", options: .displayInline, children: [homePageAction]))
-			}
-
 			var pageActions = [UIAction]()
 			if let copyFeedPageAction = self.copyFeedPageAction(indexPath: indexPath) {
 				pageActions.append(copyFeedPageAction)
@@ -1141,7 +1146,6 @@ extension MainFeedCollectionViewController {
 				menuElements.append(UIMenu(title: "",
 										   options: .displayInline,
 										   children: [
-											self.renameAction(indexPath: indexPath),
 											self.deleteAction(indexPath: indexPath)
 										   ]))
 			}

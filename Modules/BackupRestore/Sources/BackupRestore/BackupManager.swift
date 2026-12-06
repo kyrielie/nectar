@@ -121,7 +121,7 @@ public enum BackupManager {
 	/// No credential of any kind is ever written into the zip (Correction
 	/// 5) -- AO3SessionStore/AO3ChallengeSessionStore are Keychain-backed
 	/// and never touched here.
-	public static func exportBackup(includeSettings: Bool) throws -> URL {
+	public static func exportBackup(includeSettings: Bool) async throws -> URL {
 		let accounts = AccountManager.shared.accounts
 		guard !accounts.isEmpty else {
 			throw BackupManagerError.noAccountsToBackUp
@@ -135,6 +135,8 @@ public enum BackupManager {
 		let accountsRoot = workingDirectory.appendingPathComponent("Accounts", isDirectory: true)
 		try FileManager.default.createDirectory(at: accountsRoot, withIntermediateDirectories: true)
 
+		var opmlCopyPairs: [(source: String, destination: String)] = []
+
 		for account in accounts {
 			let accountFolderName = (account.dataFolder as NSString).lastPathComponent
 			accountFolderNames.append(accountFolderName)
@@ -142,10 +144,9 @@ public enum BackupManager {
 			let destinationFolder = accountsRoot.appendingPathComponent(accountFolderName, isDirectory: true)
 			try FileManager.default.createDirectory(at: destinationFolder, withIntermediateDirectories: true)
 
-			// Subscriptions.opml -- copied as-is.
 			let opmlSource = (account.dataFolder as NSString).appendingPathComponent("Subscriptions.opml")
 			if FileManager.default.fileExists(atPath: opmlSource) {
-				try FileManager.default.copyItem(atPath: opmlSource, toPath: destinationFolder.appendingPathComponent("Subscriptions.opml").path)
+				opmlCopyPairs.append((opmlSource, destinationFolder.appendingPathComponent("Subscriptions.opml").path))
 			}
 
 			// FeedSettings.db -- exported via VACUUM INTO with orphaned rows
@@ -157,31 +158,13 @@ public enum BackupManager {
 			}
 
 			// DB.sqlite3 -- a full, atomic, consistent snapshot (VACUUM
-			// INTO), not the partial ATTACH-based per-feed export. This is
-			// the only path that includes bookState and the FTS search
-			// table, per exportFullSnapshot's own doc comment.
+			// INTO), not the partial ATTACH-based per-feed export.
 			let dbDestination = destinationFolder.appendingPathComponent("DB.sqlite3").path
 			try account.exportFullSnapshot(toPath: dbDestination)
 		}
 
-		// Custom-installed themes: unconditional, not gated by
-		// includeSettings -- a custom theme file is user content the same
-		// way a feed subscription is, not a preference. Only the
-		// installed-folder contents, not the app-bundled themes (which
-		// ship with every install already).
 		let themesSourceFolder = ArticleThemesManager.shared.folderPath
-		if FileManager.default.fileExists(atPath: themesSourceFolder) {
-			let themesDestination = workingDirectory.appendingPathComponent("Themes", isDirectory: true)
-			try FileManager.default.copyItem(atPath: themesSourceFolder, toPath: themesDestination.path)
-		}
-
-		// IgnoreList.json -- user content like the themes above, so not gated
-		// by includeSettings. Skipped when there are no rules.
-		let ignoreListIncluded = false
-
-		// Settings.plist -- gated by includeSettings, filtered through the
-		// explicit backupEligibleKeys allowlist (Stage 2), not "every key
-		// minus known system prefixes."
+		var settingsPlistData: Data?
 		if includeSettings {
 			var settingsDictionary: [String: Any] = [:]
 			for key in settingsStore.eligibleKeys {
@@ -189,12 +172,9 @@ public enum BackupManager {
 					settingsDictionary[key] = value
 				}
 			}
-			let settingsPlistPath = workingDirectory.appendingPathComponent("Settings.plist").path
-			let plistData = try PropertyListSerialization.data(fromPropertyList: settingsDictionary, format: .xml, options: 0)
-			try plistData.write(to: URL(fileURLWithPath: settingsPlistPath))
+			settingsPlistData = try PropertyListSerialization.data(fromPropertyList: settingsDictionary, format: .xml, options: 0)
 		}
 
-		// manifest.json
 		let bundle = Bundle.main
 		let appVersion = bundle.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "unknown"
 		let appBuild = bundle.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "unknown"
@@ -205,31 +185,49 @@ public enum BackupManager {
 			exportDate: Date(),
 			accountFolderNames: accountFolderNames,
 			settingsIncluded: includeSettings,
-			ignoreListIncluded: ignoreListIncluded
+			ignoreListIncluded: false
 		)
 		let encoder = JSONEncoder()
 		encoder.dateEncodingStrategy = .iso8601
 		encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
 		let manifestData = try encoder.encode(manifest)
-		try manifestData.write(to: workingDirectory.appendingPathComponent("manifest.json"))
 
-		let exportsFolder = FileManager.default.temporaryDirectory.appendingPathComponent("NectarBackupExport-\(UUID().uuidString)", isDirectory: true)
-		try FileManager.default.createDirectory(at: exportsFolder, withIntermediateDirectories: true)
-		let dateFormatter = DateFormatter()
-		dateFormatter.dateFormat = "yyyy-MM-dd"
-		let zipFilename = "Nectar Backup \(dateFormatter.string(from: Date())).zip"
-		let zipDestination = exportsFolder.appendingPathComponent(zipFilename)
+		let zipDestination = try await Task.detached(priority: .userInitiated) {
+			for pair in opmlCopyPairs {
+				try FileManager.default.copyItem(atPath: pair.source, toPath: pair.destination)
+			}
 
-		do {
-			// `shouldKeepParent: false` places manifest.json/Accounts/Themes/Settings.plist
-			// directly at the archive root, matching the backup layout contract.
-			try FileManager.default.zipItem(at: workingDirectory, to: zipDestination, shouldKeepParent: false)
-		} catch {
+			if FileManager.default.fileExists(atPath: themesSourceFolder) {
+				let themesDestination = workingDirectory.appendingPathComponent("Themes", isDirectory: true)
+				try FileManager.default.copyItem(atPath: themesSourceFolder, toPath: themesDestination.path)
+			}
+
+			if let settingsPlistData {
+				let settingsPlistURL = workingDirectory.appendingPathComponent("Settings.plist")
+				try settingsPlistData.write(to: settingsPlistURL)
+			}
+
+			try manifestData.write(to: workingDirectory.appendingPathComponent("manifest.json"))
+
+			let exportsFolder = FileManager.default.temporaryDirectory.appendingPathComponent("NectarBackupExport-\(UUID().uuidString)", isDirectory: true)
+			try FileManager.default.createDirectory(at: exportsFolder, withIntermediateDirectories: true)
+			let dateFormatter = DateFormatter()
+			dateFormatter.dateFormat = "yyyy-MM-dd"
+			let zipFilename = "Nectar Backup \(dateFormatter.string(from: Date())).zip"
+			let zipDestination = exportsFolder.appendingPathComponent(zipFilename)
+
+			do {
+				// `shouldKeepParent: false` places manifest.json/Accounts/Themes/Settings.plist
+				// directly at the archive root, matching the backup layout contract.
+				try FileManager.default.zipItem(at: workingDirectory, to: zipDestination, shouldKeepParent: false, compressionMethod: .deflate)
+			} catch {
+				try? FileManager.default.removeItem(at: workingDirectory)
+				throw BackupManagerError.zipFailed(error.localizedDescription)
+			}
+
 			try? FileManager.default.removeItem(at: workingDirectory)
-			throw BackupManagerError.zipFailed(error.localizedDescription)
-		}
-
-		try? FileManager.default.removeItem(at: workingDirectory)
+			return zipDestination
+		}.value
 
 		Self.logger.debug("BackupManager: exportBackup produced \(zipDestination.path, privacy: .public)")
 		return zipDestination
@@ -249,19 +247,26 @@ public enum BackupManager {
 	/// the plan's "should not show the toggle" default for anything short
 	/// of a confirmed settingsIncluded: true.
 	public nonisolated static func peekSettingsIncluded(zipURL: URL) throws -> Bool {
-		let peekDirectory = FileManager.default.temporaryDirectory.appendingPathComponent("NectarRestorePeek-\(UUID().uuidString)", isDirectory: true)
-		defer { try? FileManager.default.removeItem(at: peekDirectory) }
-
+		let archive: Archive
 		do {
-			try FileManager.default.unzipItem(at: zipURL, to: peekDirectory)
+			archive = try Archive(url: zipURL, accessMode: .read)
 		} catch {
 			throw BackupManagerError.unzipFailed(error.localizedDescription)
 		}
 
-		let manifestURL = peekDirectory.appendingPathComponent("manifest.json")
-		guard let manifestData = try? Data(contentsOf: manifestURL) else {
+		guard let entry = archive["manifest.json"] else {
 			throw BackupManagerError.manifestMissingOrUnreadable
 		}
+
+		var manifestData = Data()
+		do {
+			_ = try archive.extract(entry) { data in
+				manifestData.append(data)
+			}
+		} catch {
+			throw BackupManagerError.manifestMissingOrUnreadable
+		}
+
 		let decoder = JSONDecoder()
 		decoder.dateDecodingStrategy = .iso8601
 		guard let manifest = try? decoder.decode(BackupManifest.self, from: manifestData) else {
@@ -293,11 +298,13 @@ public enum BackupManager {
 		let workingDirectory = FileManager.default.temporaryDirectory.appendingPathComponent("NectarRestore-\(UUID().uuidString)", isDirectory: true)
 		defer { try? FileManager.default.removeItem(at: workingDirectory) }
 
-		do {
-			try FileManager.default.unzipItem(at: zipURL, to: workingDirectory)
-		} catch {
-			throw BackupManagerError.unzipFailed(error.localizedDescription)
-		}
+		try await Task.detached(priority: .userInitiated) {
+			do {
+				try FileManager.default.unzipItem(at: zipURL, to: workingDirectory)
+			} catch {
+				throw BackupManagerError.unzipFailed(error.localizedDescription)
+			}
+		}.value
 
 		// manifest.json is read and validated before anything else is touched
 		// (plan's Import step 1) -- a corrupt/missing manifest must fail here,
@@ -405,22 +412,15 @@ public enum BackupManager {
 			// BackupSQLiteImportTable -- see FeedSettingsRestoreImportTable.
 			let backupFeedSettingsPath = backupAccountFolder.appendingPathComponent("FeedSettings.db").path
 			if FileManager.default.fileExists(atPath: backupFeedSettingsPath) {
-				do {
-					try await account.mergeFeedSettings(fromBackupAtPath: backupFeedSettingsPath)
-				} catch {
-					Self.logger.error("BackupManager: importBackup FeedSettings merge failed for \(accountFolderName, privacy: .public): \(error.localizedDescription, privacy: .public)")
-				}
+				try await account.mergeFeedSettings(fromBackupAtPath: backupFeedSettingsPath)
 			}
 
-			// DB.sqlite3 (articles/statuses/bookState/annotations): the
+			// DB.sqlite3 (works/workState/shelfMemberships/annotations): the
 			// non-destructive merge built in BackupSQLiteImportTable.
+			// Propagate failures instead of silently continuing to OPML-only restore.
 			let backupDatabasePath = backupAccountFolder.appendingPathComponent("DB.sqlite3").path
 			if FileManager.default.fileExists(atPath: backupDatabasePath) {
-				do {
-					try account.importBackupSnapshot(backupDatabasePath: backupDatabasePath)
-				} catch {
-					Self.logger.error("BackupManager: importBackup DB.sqlite3 merge failed for \(accountFolderName, privacy: .public): \(error.localizedDescription, privacy: .public)")
-				}
+				try account.importBackupSnapshot(backupDatabasePath: backupDatabasePath)
 			}
 
 			// Subscriptions.opml: reuse account.importOPML directly
@@ -433,12 +433,15 @@ public enum BackupManager {
 			// subscriptions until the next scheduled refresh.
 			let backupOPMLPath = backupAccountFolder.appendingPathComponent("Subscriptions.opml")
 			if FileManager.default.fileExists(atPath: backupOPMLPath.path) {
-				await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
-					account.importOPML(backupOPMLPath) { result in
-						if case .failure(let error) = result {
+				try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+					account.importOPML(backupOPMLPath, refreshAfterImport: false) { result in
+						switch result {
+						case .success:
+							continuation.resume()
+						case .failure(let error):
 							Self.logger.error("BackupManager: importBackup OPML import failed for \(accountFolderName, privacy: .public): \(error.localizedDescription, privacy: .public)")
+							continuation.resume(throwing: error)
 						}
-						continuation.resume()
 					}
 				}
 			}

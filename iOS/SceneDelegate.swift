@@ -55,6 +55,7 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
 		NotificationCenter.default.addObserver(self, selector: #selector(readingTimeBreakDidClear(_:)), name: .readingTimeBreakDidClear, object: nil)
 
 		coordinator.restoreWindowState()
+		presentUnsupportedLegacySchemaAlertIfNeeded(on: rootViewController)
 
 		updateUserInterfaceStyle()
 
@@ -122,12 +123,18 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
 	func sceneDidEnterBackground(_ scene: UIScene) {
 		coordinator.didEnterBackground()
 		appDelegate.prepareAccountsForBackground()
+		Task {
+			await AO3ImportMetadataQueue.shared.pauseForBackground()
+		}
 	}
 
 	func sceneWillEnterForeground(_ scene: UIScene) {
 		appDelegate.resumeIfNecessary()
 		appDelegate.prepareAccountsForForeground()
 		coordinator.resetFocus()
+		Task {
+			await AO3ImportMetadataQueue.shared.resumeFromBackground()
+		}
 	}
 
 	func stateRestorationActivity(for scene: UIScene) -> NSUserActivity? {
@@ -147,6 +154,28 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
 
 	func cleanUp(conditional: Bool) {
 		coordinator.cleanUp(conditional: conditional)
+	}
+
+	private func presentUnsupportedLegacySchemaAlertIfNeeded(on rootViewController: RootSplitViewController) {
+		guard let legacyVersion = AccountManager.shared.unsupportedLegacySchemaVersion else {
+			return
+		}
+		DispatchQueue.main.async {
+			let presenter = rootViewController.topmostPresentedViewController
+			let alert = UIAlertController(
+				title: NSLocalizedString("Incompatible Library Database", comment: "Legacy database alert title"),
+				message: String.localizedStringWithFormat(
+					NSLocalizedString(
+						"The on-disk library uses schema v%u, which cannot be opened directly in this release. Restore from a v2 backup or reinstall the app to start with a fresh database.",
+						comment: "Legacy database alert message"
+					),
+					legacyVersion
+				),
+				preferredStyle: .alert
+			)
+			alert.addAction(UIAlertAction(title: NSLocalizedString("OK", comment: "OK"), style: .default))
+			presenter.present(alert, animated: true)
+		}
 	}
 
 	// Handle Opening of URLs
@@ -174,6 +203,32 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
 			if filename.hasSuffix(ArticleTheme.nnwThemeSuffix) {
 				self.coordinator.importTheme(filename: filename)
 				return
+			}
+
+			if context.url.isFileURL {
+				let ext = context.url.pathExtension.lowercased()
+				if ext == "zip" || ext == "opml" {
+					let didAccess = context.url.startAccessingSecurityScopedResource()
+					defer {
+						if didAccess {
+							context.url.stopAccessingSecurityScopedResource()
+						}
+					}
+					let tempCopy = FileManager.default.temporaryDirectory
+						.appendingPathComponent("OpenIn-\(UUID().uuidString)-\(context.url.lastPathComponent)")
+					do {
+						try FileManager.default.copyItem(at: context.url, to: tempCopy)
+						let presenter = self.coordinator.rootSplitViewController.topmostPresentedViewController
+						if ext == "zip" {
+							BackupRestoreCoordinator.begin(presentingController: presenter, zipURL: tempCopy)
+						} else {
+							OPMLImportCoordinator.begin(presentingController: presenter, fileURL: tempCopy)
+						}
+					} catch {
+						self.coordinator.rootSplitViewController.presentError(error)
+					}
+					return
+				}
 			}
 
 			// Handle theme URLs: nectar://theme/add?url={url}

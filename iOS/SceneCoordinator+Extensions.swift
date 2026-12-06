@@ -630,19 +630,25 @@ extension SceneCoordinator {
 		}
 		let feedID = article.feedID
 		let placeholderWorkID = article.articleID
+		guard !inFlightSeriesExpansions.contains(placeholderWorkID) else {
+			return true
+		}
+		inFlightSeriesExpansions.insert(placeholderWorkID)
 		Task { @MainActor [weak self] in
+			defer { self?.inFlightSeriesExpansions.remove(placeholderWorkID) }
 			let result = await AO3SeriesNavigator.importSeriesOneTime(ao3SeriesID: seriesID, feedID: feedID, account: account)
 			if result.newWorkCount + result.existingWorkCount > 0 {
 				await account.removeMembership(workID: placeholderWorkID, fromFeedID: feedID)
 				self?.refreshTimeline(resetScroll: false)
-			} else if let failure = result.failure {
+			} else {
+				let message = result.failure?.localizedMessage ?? NSLocalizedString("No works were found in this series.", comment: "Empty series expansion message")
 				let alert = UIAlertController(
 					title: NSLocalizedString("Couldn't Expand Series", comment: "Series placeholder expansion failure title"),
-					message: failure.localizedMessage,
+					message: message,
 					preferredStyle: .alert
 				)
 				alert.addAction(UIAlertAction(title: NSLocalizedString("OK", comment: "OK"), style: .default))
-				self?.rootSplitViewController.present(alert, animated: true)
+				self?.rootSplitViewController.topmostPresentedViewController.present(alert, animated: true)
 			}
 		}
 		return true
@@ -733,7 +739,7 @@ extension SceneCoordinator {
 				if !unsortedArticleIDs.contains(article.articleID) {
 					updatedArticles.insert(article)
 				}
-				if article.account?.existingFeed(withFeedID: article.feedID) == nil {
+				if !article.feedID.isEmpty, article.account?.existingFeed(withFeedID: article.feedID) == nil {
 					updatedArticles.remove(article)
 				}
 			}
@@ -1000,5 +1006,56 @@ extension SceneCoordinator {
 		}
 
 		return true
+	}
+
+	func openOrphanedWorksShelf() {
+		currentFeedIndexPath = nil
+		mainFeedCollectionViewController.updateFeedSelection(animations: [])
+		activityManager.invalidateSelecting()
+		rootSplitViewController.show(.supplementary)
+		setTimelineFeed(SmartFeed(delegate: OrphanedWorksFeedDelegate()), animated: true)
+	}
+
+	func openAO3SeriesTimeline(for entry: ArticleSeriesEntry, article: Article) async {
+		guard let account = article.account else { return }
+		let smartFeed = SmartFeed(delegate: AO3SeriesFeedDelegate(seriesEntry: entry, account: account, preferredFeedID: article.feedID))
+		rootSplitViewController.show(.supplementary)
+		setTimelineFeed(smartFeed, animated: true)
+		if let ao3ID = entry.ao3ID, !ao3ID.isEmpty {
+			_ = await AO3SeriesNavigator.stubImportSeries(ao3SeriesID: ao3ID, seriesName: entry.name, feedID: article.feedID, account: account)
+			guard timelineFeed?.sidebarItemID == smartFeed.sidebarItemID else { return }
+			setTimelineFeed(smartFeed, animated: false)
+		}
+	}
+
+	func importTheme(filename: String) {
+		do {
+			try ArticleThemeImporter.importTheme(controller: rootSplitViewController, url: URL(fileURLWithPath: filename))
+		} catch {
+			NotificationCenter.default.post(name: .didFailToImportThemeWithError, object: nil, userInfo: ["error": error])
+		}
+	}
+
+	/// This will dismiss the foremost view controller if the user
+	/// has launched from an external action (i.e., selecting an
+	/// article via a notification).
+	func dismissIfLaunchingFromExternalAction() {
+		let presentedController = rootSplitViewController.presentedViewController ?? mainFeedCollectionViewController.presentedViewController
+		guard let presentedController else {
+			return
+		}
+
+		if presentedController.isKind(of: SFSafariViewController.self) {
+			presentedController.dismiss(animated: true, completion: nil)
+			return
+		}
+		if presentedController is SettingsHostingController {
+			presentedController.dismiss(animated: true, completion: nil)
+		}
+	}
+
+	func showHiddenWorksTimeline() {
+		rootSplitViewController.show(.supplementary)
+		setTimelineFeed(SmartFeed(delegate: HiddenArticlesFeedDelegate()), animated: true)
 	}
 }

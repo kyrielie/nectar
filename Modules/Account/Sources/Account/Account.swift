@@ -64,6 +64,7 @@ public enum FetchType {
 	case loved(_: Int? = nil)
 	case unread(_: Int? = nil)
 	case read(_: Int? = nil)
+	case orphaned(_: Int? = nil)
 	case today(_: Int? = nil)
 	case lastOpened(_: Int? = nil)
 	case folder(Folder, Bool)
@@ -246,15 +247,12 @@ public enum FetchType {
 
 	public let dataFolder: String
 	let database: ArticlesDatabase
+
+	/// Non-nil when the underlying database is an older schema version (< 6) that cannot be opened directly.
+	public var unsupportedLegacySchemaVersion: UInt32? {
+		database.unsupportedLegacySchemaVersion
+	}
 	var delegate: AccountDelegate
-
-	public var hasMigrationFailure: Bool {
-		database.migrationFailed
-	}
-
-	public var migrationFailureReason: String? {
-		database.migrationFailureReason
-	}
 
 	private var unreadCounts = [String: Int]() // [feedID: Int]
 
@@ -348,7 +346,6 @@ public enum FetchType {
 		// live settings. See feed-repointing.md.
 
 		DispatchQueue.main.async {
-			guard !self.hasMigrationFailure else { return }
 			self.database.cleanupDatabaseAtStartup(subscribedToFeedIDs: self.flattenedFeedsIDs)
 			self._fetchAllUnreadCounts()
 		}
@@ -367,7 +364,6 @@ public enum FetchType {
 	}
 
 	public func refreshAll() async throws {
-		guard !hasMigrationFailure else { return }
 		try await delegate.refreshAll()
 	}
 
@@ -402,7 +398,7 @@ public enum FetchType {
 
 	// MARK: - OPML
 
-	public func importOPML(_ opmlFile: URL, completion: @escaping (Result<Void, Error>) -> Void) {
+	public func importOPML(_ opmlFile: URL, refreshAfterImport: Bool = true, completion: @escaping (Result<Void, Error>) -> Void) {
 		guard !delegate.isOPMLImportInProgress else {
 			completion(.failure(AccountError.opmlImportInProgress))
 			return
@@ -411,9 +407,11 @@ public enum FetchType {
 		Task { @MainActor in
 			do {
 				try await delegate.importOPML(opmlFile: opmlFile)
-				// Reset the last fetch date to get the article history for the added feeds.
-				lastArticleFetchStartTime = nil
-				try? await delegate.refreshAll()
+				if refreshAfterImport {
+					// Reset the last fetch date to get the article history for the added feeds.
+					lastArticleFetchStartTime = nil
+					try? await delegate.refreshAll()
+				}
 				completion(.success(()))
 			} catch {
 				completion(.failure(error))
@@ -1119,6 +1117,7 @@ public enum FetchType {
 	/// module, so BackupManager can't call it directly).
 	public func importBackupSnapshot(backupDatabasePath: String) throws {
 		try database.importBackupSnapshot(backupDatabasePath: backupDatabasePath)
+		_fetchAllUnreadCounts()
 	}
 
 	/// Backup/restore: pass-through to
@@ -1128,6 +1127,12 @@ public enum FetchType {
 	/// methods above.
 	public func mergeFeedSettings(fromBackupAtPath backupPath: String) async throws {
 		try await feedSettingsDatabase.mergeFromBackup(atPath: backupPath)
+		populateFeedSettingsCache()
+		for feed in flattenedFeeds() {
+			if let refreshed = feedSettingsCache[feed.url] {
+				feed.settings = refreshed
+			}
+		}
 	}
 
 	public func fetchArticles(_ fetchType: FetchType) -> Set<Article> {
@@ -1140,6 +1145,8 @@ public enum FetchType {
 			return _fetchUnreadArticles(limit: limit)
 		case .read(let limit):
 			return _fetchReadArticles(limit: limit)
+		case .orphaned(let limit):
+			return database.fetchOrphanedArticles(limit: limit)
 		case .today(let limit):
 			return _fetchTodayArticles(limit: limit)
 		case .lastOpened(let limit):
@@ -1171,6 +1178,8 @@ public enum FetchType {
 			return await _fetchUnreadArticlesAsync(limit: limit)
 		case .read(let limit):
 			return await _fetchReadArticlesAsync(limit: limit)
+		case .orphaned(let limit):
+			return await database.fetchOrphanedArticlesAsync(limit: limit)
 		case .today(let limit):
 			return await _fetchTodayArticlesAsync(limit: limit)
 		case .lastOpened(let limit):
@@ -1392,10 +1401,29 @@ public enum FetchType {
 		await database.fetchStalledWorks(olderThan: cutoffDate, limit: limit)
 	}
 
-	/// Total stored `contentHTML` size across all of this account's
-	/// articles, for the Manage Storage screen's total-size figure.
+	/// Total stored `contentHTML` + `pendingUpdateContentHTML` size across all works.
 	public func fetchTotalContentHTMLSize() async -> Int {
 		await database.fetchTotalContentHTMLSize()
+	}
+
+	public func fetchOrphanedArticlesCountAsync() async -> Int {
+		await database.fetchOrphanedArticlesCountAsync()
+	}
+
+	public func fetchStorageBreakdownAsync() async -> StorageBreakdown {
+		await database.fetchStorageBreakdownAsync()
+	}
+
+	public func clearContentForWorksAboveSize(_ minimumBytes: Int) async -> Int {
+		await database.clearContentForWorksAboveSizeAsync(minimumBytes)
+	}
+
+	public func clearContentForReadUnprotectedWorks() async -> Int {
+		await database.clearContentForReadUnprotectedWorksAsync()
+	}
+
+	public func clearContentForOrphanedWorks() async -> Int {
+		await database.clearContentForOrphanedWorksAsync()
 	}
 
 	// MARK: - Kudos-on-like (Task 6)

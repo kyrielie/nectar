@@ -118,7 +118,9 @@ struct Assets {
 			IconImage(heartClosed, isSymbol: true, isBackgroundSuppressed: true, preferredColor: Assets.Colors.iconColor(\.loved, fallback: RSColor.systemRed))
 		}
 
-		static let searchFeed = IconImage(RSImage(symbol: "magnifyingglass")!, isSymbol: true)
+		static var searchFeed: IconImage {
+			IconImage(RSImage(symbol: "magnifyingglass")!, isSymbol: true, isBackgroundSuppressed: true, preferredColor: Assets.Colors.iconColor(\.unreadFeed, fallback: Assets.Colors.secondaryAccent))
+		}
 		// mainFolder/unreadFeed/readFeed/lastOpenedFeed/unreadCellIndicator were
 		// `static let`s that captured Assets.Colors.secondaryAccent's value once,
 		// at first access -- Swift only evaluates a struct's `static let` a single

@@ -7,7 +7,7 @@ CODE_SIGN_STYLE = Automatic
 // Nectar is a fork of NetNewsWire; do not ship under Ranchero's
 // bundle ID or team. Set your own DEVELOPMENT_TEAM in a local
 // DeveloperSettings.xcconfig override (see below) before building for a device.
-ORGANIZATION_IDENTIFIER = com.ambrosia
+ORGANIZATION_IDENTIFIER = com.kyrielie
 DEVELOPMENT_TEAM =
 PROVISIONING_PROFILE_SPECIFIER =
 DEVELOPER_ENTITLEMENTS =

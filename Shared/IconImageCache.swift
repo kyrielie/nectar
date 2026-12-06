@@ -35,6 +35,9 @@ import Images
 		if let smartFeed = SmartFeedsController.shared.find(by: feedID) {
 			return imageForFeed(smartFeed)
 		}
+		if let savedSearch = SavedSearchesController.shared.find(by: feedID) {
+			return imageForFeed(savedSearch)
+		}
 		if let feed = AccountManager.shared.existingFeed(with: feedID) {
 			return imageForFeed(feed)
 		}
@@ -156,11 +159,11 @@ private extension IconImageCache {
 		if Self.isNetNewsWireBrandedFeed(feed) {
 			return IconImage.nnwFeedIcon
 		}
-		if let autoIcon = CustomIconRenderer.defaultAutoIcon(for: feed) {
-			return autoIcon
-		}
 		if let iconImage = feed.archiveOfOurOwnBundledIcon {
 			return iconImage
+		}
+		if let autoIcon = CustomIconRenderer.defaultAutoIcon(for: feed) {
+			return autoIcon
 		}
 		if let iconImage = feedIconImageCache[feedID] {
 			return iconImage
