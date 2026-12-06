@@ -374,7 +374,7 @@ final class FeedSettingsDatabase: Sendable {
 		    lastResponseCode = NULL
 		WHERE lastCheckDate IS NOT NULL AND lastCheckDate < ?;
 		"""
-		snapshot.executeUpdate(clearStaleCacheSQL, withArgumentsIn: [staleCutoff.timeIntervalSince1970])
+		snapshot.executeUpdate(clearStaleCacheSQL, withArgumentsIn: [staleCutoff.timeIntervalSinceReferenceDate])
 		snapshot.executeStatements("VACUUM;")
 	}
 

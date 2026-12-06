@@ -129,6 +129,7 @@ public enum BackupManager {
 
 		let workingDirectory = FileManager.default.temporaryDirectory.appendingPathComponent("NectarBackup-\(UUID().uuidString)", isDirectory: true)
 		try FileManager.default.createDirectory(at: workingDirectory, withIntermediateDirectories: true)
+		defer { try? FileManager.default.removeItem(at: workingDirectory) }
 
 		var accountFolderNames: [String] = []
 
@@ -144,6 +145,10 @@ public enum BackupManager {
 			let destinationFolder = accountsRoot.appendingPathComponent(accountFolderName, isDirectory: true)
 			try FileManager.default.createDirectory(at: destinationFolder, withIntermediateDirectories: true)
 
+			// Flush any debounced OPML changes before copying Subscriptions.opml.
+			await MainActor.run {
+				account.save()
+			}
 			let opmlSource = (account.dataFolder as NSString).appendingPathComponent("Subscriptions.opml")
 			if FileManager.default.fileExists(atPath: opmlSource) {
 				opmlCopyPairs.append((opmlSource, destinationFolder.appendingPathComponent("Subscriptions.opml").path))
@@ -445,6 +450,14 @@ public enum BackupManager {
 					}
 				}
 			}
+
+			await account.refreshUnreadCountsAfterRestore()
+			await MainActor.run {
+				let center = NotificationCenter.default
+				center.post(name: .StatusesDidChange, object: account, userInfo: nil)
+				center.post(name: .ShelfMembershipsDidChange, object: account, userInfo: nil)
+				center.post(name: .TagIgnoreRulesDidChange, object: account, userInfo: nil)
+			}
 		}
 
 		Self.logger.debug("BackupManager: importBackup matched \(matchedAccountFolderNames.count, privacy: .public) account(s), \(unmatchedAccountFolderNames.count, privacy: .public) unmatched")
@@ -458,16 +471,5 @@ public enum BackupManager {
 			skippedThemeFilenames: skippedThemeFilenames,
 			ignoreRulesAdded: ignoreRulesAdded
 		)
-	}
-
-	// MARK: - Ignore list
-
-	@discardableResult
-	static func writeIgnoreList(to directory: URL) throws -> Bool {
-		return false
-	}
-
-	static func importIgnoreList(from directory: URL) -> Int {
-		return 0
 	}
 }

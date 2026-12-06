@@ -43,6 +43,7 @@ struct DinosaursView: View {
 					}
 				}
 			}
+			.surfacePaletteRowBackground()
 
 			if model.mode == .shelves {
 				shelvesSection
@@ -82,7 +83,7 @@ struct DinosaursView: View {
 				Text("Delete", comment: "Delete button")
 			}
 		}, message: {
-			Text("Are you sure you want to delete the feed ”\(dinosaurPendingDeletion?.feedName ?? "")”?", comment: "Delete feed confirmation text.")
+			Text("Are you sure you want to delete the feed “\(dinosaurPendingDeletion?.feedName ?? "")”?", comment: "Delete feed confirmation text.")
 		})
 
 	}
@@ -163,6 +164,7 @@ private extension DinosaursView {
 					.padding(.top, 8)
 			}
 		}
+		.surfacePaletteRowBackground()
 	}
 
 	var stalledWorksSection: some View {
@@ -265,6 +267,7 @@ private extension DinosaursView {
 					.padding(.top, 8)
 			}
 		}
+		.surfacePaletteRowBackground()
 	}
 
 	var helpFooter: some View {

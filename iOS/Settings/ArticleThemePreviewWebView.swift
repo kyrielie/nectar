@@ -68,12 +68,18 @@ struct ArticleThemePreviewWebView: UIViewRepresentable {
 	/// and third-party theme's `template.html`) unless the `<img>` carries
 	/// `data-nnw-keep`, the same per-element opt-in `removeArticleIconAvatar()` in
 	/// `main.js` honors. The removal does not depend on `showFeedName`.
-	private static let removeFeedNameLinkScript = """
+	private static let removeArticleIconAvatarScript = """
 	<script>
 	function removeArticleIconAvatar() {
 		var icon = document.getElementById("nnwImageIcon");
 		if (icon && !icon.hasAttribute("data-nnw-keep")) { icon.remove(); }
 	}
+	document.addEventListener("DOMContentLoaded", removeArticleIconAvatar);
+	</script>
+	"""
+
+	private static let removeFeedNameLinkScript = """
+	<script>
 	function removeFeedNameLink() {
 		var links = document.querySelectorAll("a[href]");
 		for (var i = 0; i < links.length; i++) {
@@ -92,7 +98,6 @@ struct ArticleThemePreviewWebView: UIViewRepresentable {
 			}
 		}
 	}
-	document.addEventListener("DOMContentLoaded", removeArticleIconAvatar);
 	document.addEventListener("DOMContentLoaded", removeFeedNameLink);
 	</script>
 	"""
@@ -217,7 +222,7 @@ struct ArticleThemePreviewWebView: UIViewRepresentable {
 		let templateText = template ?? ArticleThemeSampleContent.fallbackTemplate
 		let renderedBody = (try? MacroProcessor.renderedText(withTemplate: templateText, substitutions: ArticleThemeSampleContent.substitutions(showFeedName: showFeedName)))
 			?? templateText
-		let body = renderedBody + (showFeedName ? "" : Self.removeFeedNameLinkScript) + Self.versalAndDividerScript
+		let body = renderedBody + Self.removeArticleIconAvatarScript + (showFeedName ? "" : Self.removeFeedNameLinkScript) + Self.versalAndDividerScript
 
 		// Same page skeleton and style macro pass the reader uses (`page.html`), so
 		// canvas, viewport and margin behavior match a real article.

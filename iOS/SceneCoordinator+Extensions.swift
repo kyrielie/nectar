@@ -608,7 +608,7 @@ extension SceneCoordinator {
 			if affectedFeeds == nil || affectedFeeds?.contains(activeFeed) == true {
 				refreshTimeline(resetScroll: false)
 			}
-		} else if timelineFeed is SmartFeed {
+		} else if timelineFeed is PseudoFeed || timelineFeed is Folder {
 			refreshTimeline(resetScroll: false)
 		}
 	}
@@ -638,7 +638,7 @@ extension SceneCoordinator {
 			defer { self?.inFlightSeriesExpansions.remove(placeholderWorkID) }
 			let result = await AO3SeriesNavigator.importSeriesOneTime(ao3SeriesID: seriesID, feedID: feedID, account: account)
 			if result.newWorkCount + result.existingWorkCount > 0 {
-				await account.removeMembership(workID: placeholderWorkID, fromFeedID: feedID)
+				await account.delete(articleIDs: [placeholderWorkID])
 				self?.refreshTimeline(resetScroll: false)
 			} else {
 				let message = result.failure?.localizedMessage ?? NSLocalizedString("No works were found in this series.", comment: "Empty series expansion message")

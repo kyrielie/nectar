@@ -13,6 +13,7 @@
 
 import XCTest
 import RSDatabaseObjC
+import RSWeb
 @testable import Account
 
 @MainActor final class FeedSettingsDatabaseMigrationTests: XCTestCase {
@@ -91,32 +92,42 @@ import RSDatabaseObjC
 		let staleDate = now.addingTimeInterval(-100 * 86400)
 		let recentDate = now.addingTimeInterval(-5 * 86400)
 
-		// Seed three rows directly via FMDatabase: active stale, active recent, and orphaned.
-		let seedDB = FMDatabase(path: databasePath)!
-		XCTAssertTrue(seedDB.open())
-		let insertSQL = """
-		INSERT INTO feedSettings (
-		  feedURL, feedID, editedName,
-		  conditionalGetInfoLastModified, conditionalGetInfoEtag, conditionalGetInfoDate,
-		  cacheControlInfoDateCreated, cacheControlInfoMaxAge, lastCheckDate, lastResponseCode
-		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
-		"""
-		XCTAssertTrue(seedDB.executeUpdate(insertSQL, withArgumentsIn: [
-			"https://example.com/stale", "feed-stale", "Stale Custom Name",
-			"Mon, 01 Jan 2024 00:00:00 GMT", "\"etag-stale\"", staleDate.timeIntervalSince1970,
-			staleDate.timeIntervalSince1970, 3600.0, staleDate.timeIntervalSince1970, 200
-		]))
-		XCTAssertTrue(seedDB.executeUpdate(insertSQL, withArgumentsIn: [
-			"https://example.com/recent", "feed-recent", "Recent Custom Name",
-			"Tue, 02 Jan 2024 00:00:00 GMT", "\"etag-recent\"", recentDate.timeIntervalSince1970,
-			recentDate.timeIntervalSince1970, 3600.0, recentDate.timeIntervalSince1970, 304
-		]))
-		XCTAssertTrue(seedDB.executeUpdate(insertSQL, withArgumentsIn: [
-			"https://example.com/orphan", "feed-orphan", "Orphan Feed",
-			"Wed, 03 Jan 2024 00:00:00 GMT", "\"etag-orphan\"", staleDate.timeIntervalSince1970,
-			staleDate.timeIntervalSince1970, 3600.0, staleDate.timeIntervalSince1970, 200
-		]))
-		seedDB.close()
+		// Seed three rows via FeedSettingsDatabase public/internal APIs: active stale, active recent, and orphaned.
+		let staleURL = "https://example.com/stale"
+		feedSettingsDB.ensureFeedExists(staleURL, feedID: "feed-stale")
+		feedSettingsDB.setString("Stale Custom Name", for: staleURL, column: .editedName)
+		feedSettingsDB.setConditionalGetInfo(
+			HTTPConditionalGetInfo(lastModified: "Mon, 01 Jan 2024 00:00:00 GMT", etag: "\"etag-stale\""),
+			for: staleURL
+		)
+		feedSettingsDB.setDate(staleDate, for: staleURL, column: .conditionalGetInfoDate)
+		feedSettingsDB.setCacheControlInfo(CacheControlInfo(dateCreated: staleDate, maxAge: 3600.0), for: staleURL)
+		feedSettingsDB.setDate(staleDate, for: staleURL, column: .lastCheckDate)
+		feedSettingsDB.setInt(200, for: staleURL, column: .lastResponseCode)
+
+		let recentURL = "https://example.com/recent"
+		feedSettingsDB.ensureFeedExists(recentURL, feedID: "feed-recent")
+		feedSettingsDB.setString("Recent Custom Name", for: recentURL, column: .editedName)
+		feedSettingsDB.setConditionalGetInfo(
+			HTTPConditionalGetInfo(lastModified: "Tue, 02 Jan 2024 00:00:00 GMT", etag: "\"etag-recent\""),
+			for: recentURL
+		)
+		feedSettingsDB.setDate(recentDate, for: recentURL, column: .conditionalGetInfoDate)
+		feedSettingsDB.setCacheControlInfo(CacheControlInfo(dateCreated: recentDate, maxAge: 3600.0), for: recentURL)
+		feedSettingsDB.setDate(recentDate, for: recentURL, column: .lastCheckDate)
+		feedSettingsDB.setInt(304, for: recentURL, column: .lastResponseCode)
+
+		let orphanURL = "https://example.com/orphan"
+		feedSettingsDB.ensureFeedExists(orphanURL, feedID: "feed-orphan")
+		feedSettingsDB.setString("Orphan Feed", for: orphanURL, column: .editedName)
+		feedSettingsDB.setConditionalGetInfo(
+			HTTPConditionalGetInfo(lastModified: "Wed, 03 Jan 2024 00:00:00 GMT", etag: "\"etag-orphan\""),
+			for: orphanURL
+		)
+		feedSettingsDB.setDate(staleDate, for: orphanURL, column: .conditionalGetInfoDate)
+		feedSettingsDB.setCacheControlInfo(CacheControlInfo(dateCreated: staleDate, maxAge: 3600.0), for: orphanURL)
+		feedSettingsDB.setDate(staleDate, for: orphanURL, column: .lastCheckDate)
+		feedSettingsDB.setInt(200, for: orphanURL, column: .lastResponseCode)
 
 		let exportPath = FileManager.default.temporaryDirectory
 			.appendingPathComponent("FeedSettingsExport-\(UUID().uuidString).sqlite3").path
@@ -140,6 +151,7 @@ import RSDatabaseObjC
 		XCTAssertNotNil(recentRow.conditionalGetInfo)
 		XCTAssertNotNil(recentRow.cacheControlInfo)
 		XCTAssertEqual(recentRow.lastResponseCode, 304)
+		XCTAssertLessThan(abs((recentRow.lastCheckDate?.timeIntervalSinceReferenceDate ?? 0) - recentDate.timeIntervalSinceReferenceDate), 1.0)
 
 		// Live database remains untouched.
 		let liveRows = feedSettingsDB.allRows()

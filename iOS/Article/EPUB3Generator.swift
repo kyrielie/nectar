@@ -285,6 +285,17 @@ public final class EPUB3Generator {
 		}
 	}
 
+	/// Extracts a UTF-8 text entry from a generated `.epub` archive for unit tests.
+	static func readEPUBEntryForTesting(_ path: String, from epubURL: URL) throws -> String? {
+		let archive = try Archive(url: epubURL, accessMode: .read)
+		guard let entry = archive[path] else { return nil }
+		var data = Data()
+		_ = try archive.extract(entry) { chunk in
+			data.append(chunk)
+		}
+		return String(data: data, encoding: .utf8)
+	}
+
 	// MARK: - Workskin & Chapter Parsing
 
 	private static func extractWorkskinAndChapters(from html: String, workTitle: String) -> ([Chapter], String, String?, String?) {
@@ -345,7 +356,7 @@ public final class EPUB3Generator {
 				let chNum = chapterID.hasPrefix("chapter-") ? String(chapterID.dropFirst("chapter-".count)) : "\(index + 1)"
 
 				var chTitle = "Chapter \(chNum)"
-				if let titleEl = try? chapterEl.select("h3.title").first() {
+				if let titleEl = try? chapterEl.select("h3.title, h2.heading").first() {
 					let rawTitle = ((try? titleEl.text()) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
 					if !rawTitle.isEmpty {
 						chTitle = rawTitle

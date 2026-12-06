@@ -749,6 +749,7 @@ struct SidebarItemNode: Hashable, Sendable {
 			}
 		} else {
 			queueRebuildBackingStores()
+			clearTimelineIfNoLongerAvailable()
 		}
 	}
 

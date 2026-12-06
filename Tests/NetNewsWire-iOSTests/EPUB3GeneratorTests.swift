@@ -10,6 +10,7 @@
 import Foundation
 import Testing
 import Articles
+import AO3Kit
 @testable import Nectar
 
 @MainActor @Suite struct EPUB3GeneratorTests {
@@ -86,5 +87,77 @@ import Articles
 		#expect(zipData.range(of: Data("EPUB/text/preface.xhtml".utf8)) != nil)
 		#expect(zipData.range(of: Data("EPUB/text/reader-notes.xhtml".utf8)) == nil)
 		#expect(zipData.range(of: Data("EPUB/css/annotations.css".utf8)) == nil)
+	}
+
+	@Test func extractorMultiChapterOutputProducesRealTOCTitlesWithoutDuplicateHeadings() async throws {
+		let workPageHTML = """
+		<html><body>
+		<div id="workskin">
+			<div class="preface group"><h2 class="title heading">Extracted Work</h2></div>
+			<div id="chapters" role="article">
+				<div class="chapter" id="chapter-1">
+					<div class="chapter preface group">
+						<h3 class="title"><a href="/works/12345/chapters/1">Chapter 1</a>: The Beginning</h3>
+					</div>
+					<div class="userstuff module"><p>First chapter prose that is definitely long enough for EPUB3Generator.</p></div>
+				</div>
+				<div class="chapter" id="chapter-2">
+					<div class="chapter preface group">
+						<h3 class="title"><a href="/works/12345/chapters/2">Chapter 2</a>: The Twist</h3>
+					</div>
+					<div class="userstuff module"><p>Second chapter prose that is also long enough for EPUB3Generator.</p></div>
+				</div>
+			</div>
+		</div>
+		</body></html>
+		"""
+
+		let outcome = AO3ChapterHTMLExtractor.extract(fromWorkPageHTML: workPageHTML)
+		guard case .success(let extracted) = outcome else {
+			Issue.record("Expected AO3ChapterHTMLExtractor.extract to succeed, got \(outcome)")
+			return
+		}
+
+		let status = ArticleStatus(articleID: "art-extracted", read: false, starred: false, dateArrived: Date())
+		let article = Article(
+			accountID: "acct-1",
+			articleID: "art-extracted",
+			feedID: "feed-1",
+			uniqueID: "12345",
+			title: "Extracted Work",
+			contentHTML: extracted.contentHTML,
+			contentText: nil,
+			markdown: nil,
+			url: "https://archiveofourown.org/works/12345?view_adult=true",
+			externalURL: nil,
+			summary: nil,
+			imageURL: nil,
+			datePublished: nil,
+			dateModified: nil,
+			authors: nil,
+			bookKey: "ao3-work:12345",
+			status: status
+		)
+
+		let epubURL = try await EPUB3Generator.generateEPUB(for: article, account: nil, includeAnnotations: false)
+		defer { try? FileManager.default.removeItem(at: epubURL) }
+
+		func readEntry(_ path: String) throws -> String {
+			try #require(try EPUB3Generator.readEPUBEntryForTesting(path, from: epubURL), "Missing EPUB entry \(path)")
+		}
+
+		let tocXHTML = try readEntry("EPUB/toc.xhtml")
+		#expect(tocXHTML.contains("Chapter 1: The Beginning"))
+		#expect(tocXHTML.contains("Chapter 2: The Twist"))
+
+		let ch1XHTML = try readEntry("EPUB/text/chapter-1.xhtml")
+		let ch1Body = try #require(ch1XHTML.components(separatedBy: "<body epub:type=\"bodymatter\">").last)
+		#expect(ch1Body.components(separatedBy: "Chapter 1: The Beginning").count - 1 == 1)
+		#expect(!ch1Body.contains("<h2 class=\"heading\">"))
+
+		let ch2XHTML = try readEntry("EPUB/text/chapter-2.xhtml")
+		let ch2Body = try #require(ch2XHTML.components(separatedBy: "<body epub:type=\"bodymatter\">").last)
+		#expect(ch2Body.components(separatedBy: "Chapter 2: The Twist").count - 1 == 1)
+		#expect(!ch2Body.contains("<h2 class=\"heading\">"))
 	}
 }

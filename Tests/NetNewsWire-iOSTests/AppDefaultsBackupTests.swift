@@ -14,12 +14,15 @@
 //  not wrong-looking on its own.
 //
 
-import Account
+import Foundation
+@testable import Account
 import AO3Kit
+import ArticlesDatabase
+import BackupRestore
 import Testing
 @testable import Nectar
 
-@Suite struct AppDefaultsBackupTests {
+@Suite(.serialized) struct AppDefaultsBackupTests {
 
 	// MARK: - Migration / one-time-onboarding gates
 	// Replaying `true` onto a fresh install would skip onboarding or a
@@ -268,5 +271,149 @@ import Testing
 
 	@Test func appGroupKeysAreNeverAlsoAppDefaultsKeys() {
 		#expect(Set(AppDefaults.appGroupBackupEligibleKeys).isDisjoint(with: AppDefaults.backupEligibleKeys))
+	}
+
+	// MARK: - Notification contracts
+
+	@MainActor
+	@Test func postBackupRestoreNotificationsMatchesProductionObserverFilters() {
+		final class CountsBox: @unchecked Sendable {
+			var counts: [Notification.Name: Int] = [:]
+		}
+		let center = NotificationCenter.default
+		let box = CountsBox()
+
+		let expectedFilters: [(Notification.Name, AnyObject?)] = [
+			(.userInterfaceColorPaletteDidUpdate, AppDefaults.self),
+			(.folderCustomIconsDidChange, nil),
+			(.TagIgnoreRulesDidChange, nil),
+			(.toolbarConfigurationDidChange, nil),
+			(.CurrentArticleThemeDidChangeNotification, nil)
+		]
+
+		let tokens = expectedFilters.map { name, object in
+			center.addObserver(forName: name, object: object, queue: nil) { _ in
+				box.counts[name, default: 0] += 1
+			}
+		}
+		defer {
+			for token in tokens {
+				center.removeObserver(token)
+			}
+		}
+
+		AppDefaults.shared.postBackupRestoreNotifications()
+
+		for (name, _) in expectedFilters {
+			#expect(box.counts[name] == 1, "Expected observer for \(name.rawValue) to fire once")
+		}
+	}
+
+	@MainActor
+	@Test func twoAccountBackupRestoreRoundTrip() async throws {
+		let sharedFolderName = "onmymac_roundtrip_\(UUID().uuidString)"
+		let sourceRoot = FileManager.default.temporaryDirectory.appendingPathComponent("BackupRoundTrip-Src-\(UUID().uuidString)", isDirectory: true)
+		let destRoot = FileManager.default.temporaryDirectory.appendingPathComponent("BackupRoundTrip-Dst-\(UUID().uuidString)", isDirectory: true)
+		let sourceFolder = sourceRoot.appendingPathComponent(sharedFolderName, isDirectory: true)
+		let destFolder = destRoot.appendingPathComponent(sharedFolderName, isDirectory: true)
+		try FileManager.default.createDirectory(at: sourceFolder, withIntermediateDirectories: true)
+		try FileManager.default.createDirectory(at: destFolder, withIntermediateDirectories: true)
+		defer {
+			try? FileManager.default.removeItem(at: sourceRoot)
+			try? FileManager.default.removeItem(at: destRoot)
+		}
+
+		let sourceAccount = Account(dataFolder: sourceFolder.path, type: .onMyMac, accountID: "src-\(UUID().uuidString)")
+		AccountManager.shared.testOnly_registerAccount(sourceAccount)
+
+		let importResult = await sourceAccount.importAO3Links(
+			"https://archiveofourown.org/works/777888",
+			destination: .newShelf(name: "Weekend TBR", container: sourceAccount, customIcon: .emoji("📖"))
+		)
+		let sourceFeed = try #require(importResult.feed)
+		sourceFeed.editedName = "Custom Restored Shelf"
+		sourceFeed.customIcon = .emoji("📖")
+		_ = await sourceAccount.addTagIgnoreRuleAsync(kind: .fandom, value: "Excluded Fandom")
+		#expect(sourceAccount.unreadCount == 1)
+
+		let zipURL = try await BackupManager.exportBackup(includeSettings: true)
+		defer { try? FileManager.default.removeItem(at: zipURL) }
+
+		AccountManager.shared.deleteAccount(sourceAccount)
+
+		let destAccount = Account(dataFolder: destFolder.path, type: .onMyMac, accountID: "dst-\(UUID().uuidString)")
+		AccountManager.shared.testOnly_registerAccount(destAccount)
+		defer { AccountManager.shared.deleteAccount(destAccount) }
+
+		final class Counter: @unchecked Sendable {
+			var count = 0
+		}
+		let statusesDidChange = Counter()
+		let membershipsDidChange = Counter()
+		let tagIgnoreDidChange = Counter()
+		let center = NotificationCenter.default
+		let tokens = [
+			center.addObserver(forName: .StatusesDidChange, object: destAccount, queue: .main) { _ in
+				statusesDidChange.count += 1
+			},
+			center.addObserver(forName: .ShelfMembershipsDidChange, object: destAccount, queue: .main) { _ in
+				membershipsDidChange.count += 1
+			},
+			center.addObserver(forName: .TagIgnoreRulesDidChange, object: destAccount, queue: .main) { _ in
+				tagIgnoreDidChange.count += 1
+			}
+		]
+		defer {
+			for token in tokens {
+				center.removeObserver(token)
+			}
+		}
+
+		let backupResult = try await BackupManager.importBackup(from: zipURL, includeSettings: true)
+		#expect(backupResult.matchedAccountFolderNames.contains(sharedFolderName))
+
+		// Assert without recreating destAccount: FeedSettings, unread counts, tag ignore rules, and notifications.
+		let restoredFeed = try #require(destAccount.flattenedFeeds().first(where: { $0.url == sourceFeed.url }))
+		#expect(restoredFeed.editedName == "Custom Restored Shelf")
+		#expect(restoredFeed.customIcon == .emoji("📖"))
+		#expect(destAccount.unreadCount == 1)
+		let restoredRules = await destAccount.fetchTagIgnoreRulesAsync()
+		#expect(restoredRules.contains(where: { $0.value == "Excluded Fandom" }))
+		#expect(statusesDidChange.count == 1)
+		#expect(membershipsDidChange.count == 1)
+		#expect(tagIgnoreDidChange.count == 1)
+	}
+
+	@MainActor
+	@Test func importBackupWithIncludeSettingsFalseLeavesLocalAppDefaultsUntouched() async throws {
+		let sharedFolderName = "onmymac_nosettings_\(UUID().uuidString)"
+		let sourceRoot = FileManager.default.temporaryDirectory.appendingPathComponent("BackupNoSettings-Src-\(UUID().uuidString)", isDirectory: true)
+		let destRoot = FileManager.default.temporaryDirectory.appendingPathComponent("BackupNoSettings-Dst-\(UUID().uuidString)", isDirectory: true)
+		let sourceFolder = sourceRoot.appendingPathComponent(sharedFolderName, isDirectory: true)
+		let destFolder = destRoot.appendingPathComponent(sharedFolderName, isDirectory: true)
+		try FileManager.default.createDirectory(at: sourceFolder, withIntermediateDirectories: true)
+		try FileManager.default.createDirectory(at: destFolder, withIntermediateDirectories: true)
+		defer {
+			try? FileManager.default.removeItem(at: sourceRoot)
+			try? FileManager.default.removeItem(at: destRoot)
+		}
+
+		let originalSort = AppDefaults.shared.timelineSortDirection
+		defer { AppDefaults.shared.timelineSortDirection = originalSort }
+
+		let sourceAccount = Account(dataFolder: sourceFolder.path, type: .onMyMac, accountID: "src-\(UUID().uuidString)")
+		AccountManager.shared.testOnly_registerAccount(sourceAccount)
+		AppDefaults.shared.timelineSortDirection = .orderedAscending
+		let zipURL = try await BackupManager.exportBackup(includeSettings: true)
+		defer { try? FileManager.default.removeItem(at: zipURL) }
+		AccountManager.shared.deleteAccount(sourceAccount)
+
+		let destAccount = Account(dataFolder: destFolder.path, type: .onMyMac, accountID: "dst-\(UUID().uuidString)")
+		AccountManager.shared.testOnly_registerAccount(destAccount)
+		defer { AccountManager.shared.deleteAccount(destAccount) }
+
+		AppDefaults.shared.timelineSortDirection = .orderedDescending
+		_ = try await BackupManager.importBackup(from: zipURL, includeSettings: false)
+		#expect(AppDefaults.shared.timelineSortDirection == .orderedDescending)
 	}
 }

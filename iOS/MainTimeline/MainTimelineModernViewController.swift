@@ -1103,7 +1103,11 @@ extension MainTimelineModernViewController {
 			filterButton.tintColor = Assets.Colors.primaryAccent
 			filterButton.accLabelText = NSLocalizedString("Selected - Filter Read Works", comment: "Selected - Filter Read Articles")
 		} else {
-			filterButton.tintColor = .label
+			if AppDefaults.shared.toolbarStyle == .tinted {
+				filterButton.tintColor = Assets.Colors.navigationBarTint(for: traitCollection) ?? .label
+			} else {
+				filterButton.tintColor = .label
+			}
 			filterButton.accLabelText = NSLocalizedString("Filter Read Works", comment: "Filter Read Articles")
 		}
 

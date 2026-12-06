@@ -23,6 +23,7 @@ struct LibraryCleanupView: View {
 						.font(.footnote)
 						.foregroundStyle(.secondary)
 				}
+				.surfacePaletteRowBackground()
 			}
 
 			if viewModel.isLoading && viewModel.isEmpty {
@@ -33,6 +34,7 @@ struct LibraryCleanupView: View {
 						Spacer()
 					}
 				}
+				.surfacePaletteRowBackground()
 			} else if viewModel.isEmpty {
 				Section {
 					VStack(alignment: .leading, spacing: 6) {
@@ -44,6 +46,7 @@ struct LibraryCleanupView: View {
 					}
 					.padding(.vertical, 6)
 				}
+				.surfacePaletteRowBackground()
 			} else {
 				orphanedWorksSection
 				crossShelfSummarySection
@@ -51,6 +54,7 @@ struct LibraryCleanupView: View {
 				unfetchableWorksSection
 			}
 		}
+		.surfacePaletteListBackground()
 		.navigationTitle(Text("Library Cleanup", comment: "Library Cleanup"))
 		.navigationBarTitleDisplayMode(.inline)
 		.alert("Clear Stored Text for Orphaned Works?", isPresented: $isConfirmingClearOrphans) {
@@ -117,6 +121,7 @@ struct LibraryCleanupView: View {
 			} footer: {
 				Text("Works not currently on any shelf (for example, after deleting a shelf or aging out of a feed). Works and stubs are never deleted; you can browse them in the Orphaned Works shelf or clear their stored text to save space.")
 			}
+			.surfacePaletteRowBackground()
 		}
 	}
 
@@ -135,6 +140,7 @@ struct LibraryCleanupView: View {
 			} footer: {
 				Text("Informational only. Keeping the same work on different shelves is intentional for separate collections.")
 			}
+			.surfacePaletteRowBackground()
 		}
 	}
 
@@ -166,6 +172,7 @@ struct LibraryCleanupView: View {
 			} footer: {
 				Text("Series anthologies combine multiple works into one entry and are not updated per work automatically. Swipe left to clear stored text while keeping metadata.")
 			}
+			.surfacePaletteRowBackground()
 		}
 	}
 
@@ -197,6 +204,7 @@ struct LibraryCleanupView: View {
 			} footer: {
 				Text("Items without an AO3 work ID cannot be checked on AO3. Works imported from Ambrosia may still have their local EPUB copy intact. Swipe left to clear stored text while keeping metadata.")
 			}
+			.surfacePaletteRowBackground()
 		}
 	}
 }

@@ -30,6 +30,8 @@ final class BackupRestoreCoordinator: NSObject {
 	private var barButtonItem: UIBarButtonItem?
 	private var sourceView: UIView?
 	private var sourceRect: CGRect = .zero
+	private var securityScopedZipURL: URL?
+	private var temporaryZipURL: URL?
 
 	static func begin(presentingController: UIViewController, barButtonItem: UIBarButtonItem? = nil, sourceView: UIView? = nil, sourceRect: CGRect = .zero) {
 		let coordinator = BackupRestoreCoordinator()
@@ -44,8 +46,25 @@ final class BackupRestoreCoordinator: NSObject {
 	static func begin(presentingController: UIViewController, zipURL: URL) {
 		let coordinator = BackupRestoreCoordinator()
 		coordinator.presentingController = presentingController
+		if zipURL.startAccessingSecurityScopedResource() {
+			coordinator.securityScopedZipURL = zipURL
+		}
+		let tempDir = FileManager.default.temporaryDirectory.standardizedFileURL
+		if zipURL.deletingLastPathComponent().standardizedFileURL == tempDir,
+		   zipURL.lastPathComponent.hasPrefix("OpenIn-") {
+			coordinator.temporaryZipURL = zipURL
+		}
 		current = coordinator
 		coordinator.presentMergeOptions(for: zipURL)
+	}
+
+	private func stopSecurityScopedAccess() {
+		securityScopedZipURL?.stopAccessingSecurityScopedResource()
+		securityScopedZipURL = nil
+		if let temporaryZipURL {
+			try? FileManager.default.removeItem(at: temporaryZipURL)
+			self.temporaryZipURL = nil
+		}
 	}
 
 	private func presentDocumentPicker() {
@@ -76,12 +95,17 @@ final class BackupRestoreCoordinator: NSObject {
 					try BackupManager.peekSettingsIncluded(zipURL: zipURL)
 				}.value
 			} catch {
+				stopSecurityScopedAccess()
 				let title = NSLocalizedString("Restore Failed", comment: "Restore Failed")
 				presentingController?.presentError(title: title, message: error.localizedDescription)
 				Self.current = nil
 				return
 			}
-			guard let presentingController else { Self.current = nil; return }
+			guard let presentingController else {
+				stopSecurityScopedAccess()
+				Self.current = nil
+				return
+			}
 
 			let alert = UIAlertController(
 				title: NSLocalizedString("Restore from Backup", comment: "Restore from Backup"),
@@ -102,7 +126,8 @@ final class BackupRestoreCoordinator: NSObject {
 			})
 
 			let cancelTitle = NSLocalizedString("Cancel", comment: "Cancel button")
-			alert.addAction(UIAlertAction(title: cancelTitle, style: .cancel) { _ in
+			alert.addAction(UIAlertAction(title: cancelTitle, style: .cancel) { [weak self] _ in
+				self?.stopSecurityScopedAccess()
 				Self.current = nil
 			})
 
@@ -156,6 +181,7 @@ final class BackupRestoreCoordinator: NSObject {
 				let title = NSLocalizedString("Restore Failed", comment: "Restore Failed")
 				presentingController?.presentError(title: title, message: error.localizedDescription)
 			}
+			stopSecurityScopedAccess()
 			Self.current = nil
 		}
 	}

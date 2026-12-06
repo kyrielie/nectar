@@ -25,6 +25,7 @@
 
 import Testing
 import UIKit
+import ArticleTheming
 @testable import Nectar
 
 /// Mirrors ArticleViewController's configuration: opaque bar in every scroll
@@ -129,5 +130,60 @@ private final class TransparentScrollEdgeScreen: UIViewController, SurfacePalett
 		nonBlendScreen.applySurfacePaletteNavigationBarAppearance()
 		#expect(nonBlendScreen.navigationItem.standardAppearance == nil)
 		#expect(nonBlendScreen.navigationItem.scrollEdgeAppearance == nil)
+	}
+
+	// MARK: Bottom toolbar
+
+	@MainActor
+	@Test func bottomToolbarBlendStyleRespectsSupportsBlendToolbarStyle() {
+		defer { resetDefaults() }
+		resetDefaults()
+		AppDefaults.shared.surfaceTint = .slate
+		AppDefaults.shared.toolbarStyle = .blend
+
+		// supportsBlendToolbarStyle == false -> resets to system appearance instead of applying SurfacePalette tint.
+		let nonBlendScreen = makeLoaded(TransparentScrollEdgeScreen.init)
+		let nonBlendToolbar = try? #require(nonBlendScreen.navigationController?.toolbar)
+		nonBlendScreen.applySurfacePaletteBottomToolbarStyle()
+		#expect(nonBlendToolbar?.compactAppearance == nil)
+		#expect(nonBlendToolbar?.scrollEdgeAppearance == nil)
+		#expect(nonBlendToolbar?.tintColor == UIView().tintColor)
+
+		// supportsBlendToolbarStyle == true -> applies ArticleResolvedColors, not SurfacePalette.
+		let blendScreen = makeLoaded(OpaqueBlendCapableScreen.init)
+		let blendToolbar = blendScreen.navigationController?.toolbar
+		blendScreen.applySurfacePaletteBottomToolbarStyle()
+		let isDark = blendScreen.traitCollection.userInterfaceStyle == .dark
+		let resolvedColors = ArticleResolvedColors.current(isDark: isDark)
+		#expect(blendToolbar?.standardAppearance.backgroundColor == resolvedColors.background)
+		#expect(blendToolbar?.compactAppearance?.backgroundColor == resolvedColors.background)
+		#expect(blendToolbar?.scrollEdgeAppearance?.backgroundColor == resolvedColors.background)
+		#expect(blendToolbar?.tintColor == resolvedColors.text)
+	}
+
+	@MainActor
+	@Test func bottomToolbarTintedStyleAppliesAndResetsToDefault() {
+		defer { resetDefaults() }
+		resetDefaults()
+		AppDefaults.shared.surfaceTint = .slate
+		AppDefaults.shared.toolbarStyle = .tinted
+
+		let screen = makeLoaded(TransparentScrollEdgeScreen.init)
+		let toolbar = screen.navigationController?.toolbar
+		screen.applySurfacePaletteBottomToolbarStyle()
+
+		let expectedBG = Assets.Colors.navigationBarBackground(for: screen.traitCollection)
+		let expectedTint = Assets.Colors.navigationBarTint(for: screen.traitCollection)
+		#expect(toolbar?.standardAppearance.backgroundColor == expectedBG)
+		#expect(toolbar?.compactAppearance?.backgroundColor == expectedBG)
+		#expect(toolbar?.scrollEdgeAppearance?.backgroundColor == expectedBG)
+		#expect(toolbar?.tintColor == expectedTint)
+
+		// Switching back to SurfacePalette.default resets tintColor and clears scrollEdgeAppearance.
+		AppDefaults.shared.surfaceTint = .default
+		screen.applySurfacePaletteBottomToolbarStyle()
+		#expect(toolbar?.tintColor == UIView().tintColor)
+		#expect(toolbar?.compactAppearance == nil)
+		#expect(toolbar?.scrollEdgeAppearance == nil)
 	}
 }

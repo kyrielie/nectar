@@ -319,12 +319,16 @@ import os
 				let result = try await AmbrosiaSQLiteTransferFetcher.fetchAndImportWalk(baseURL: url, feedID: feed.feedID, into: account.database)
 				switch result {
 				case .complete(let pagesImported, let rowsImported, let articleChanges):
+					self.newArticlesCount += articleChanges.new?.count ?? 0
+					self.updatedArticlesCount += articleChanges.updated?.count ?? 0
 					account.sendNotificationAbout(articleChanges)
 					Self.logger.notice("LocalAccountRefresher: SQLite transfer walk complete for \(feed.url) -- \(rowsImported) rows across \(pagesImported) page(s)")
 					if let activityOwner {
 						ActivityLog.shared.didComplete(activityOwner, kind: activityKind, message: "SQLite transfer: \(rowsImported) book\(rowsImported == 1 ? "" : "s") across \(pagesImported) page\(pagesImported == 1 ? "" : "s")")
 					}
 				case .incomplete(let pagesImported, let rowsImported, let expectedTotal, let lastPageAttempted, let articleChanges):
+					self.newArticlesCount += articleChanges.new?.count ?? 0
+					self.updatedArticlesCount += articleChanges.updated?.count ?? 0
 					if articleChanges.new?.isEmpty != false && articleChanges.updated?.isEmpty != false {
 						// sendNotificationAbout(_:) is a no-op for an empty ArticleChanges
 						// (see Account.sendNotificationAbout), so fall back to the old

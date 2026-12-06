@@ -15,23 +15,6 @@ import RSDatabaseObjC
 @Suite("WorkIdentity Swift / SQL parity")
 struct WorkIdentitySQLParityTests {
 
-	private struct Row: Sendable {
-		let label: String
-		let feedID: String
-		let uniqueID: String
-		let bookKey: String?
-		let isAmbrosiaItem: Bool
-	}
-
-	private static let matrix: [Row] = [
-		Row(label: "AO3 work via bookKey", feedID: "feed-1", uniqueID: "https://archiveofourown.org/works/12345", bookKey: "ao3-work:12345", isAmbrosiaItem: false),
-		Row(label: "AO3 work via bookKey overrides ambrosia flag", feedID: "feed-2", uniqueID: "item-2", bookKey: "ao3-work:99999", isAmbrosiaItem: true),
-		Row(label: "empty ao3-work: prefix falls through", feedID: "feed-3", uniqueID: "item-3", bookKey: "ao3-work:", isAmbrosiaItem: true),
-		Row(label: "series placeholder", feedID: "feed-4", uniqueID: "series-placeholder-54321", bookKey: "ao3-series:54321", isAmbrosiaItem: false),
-		Row(label: "Ambrosia non-AO3 work", feedID: "feed-5", uniqueID: "calibre-book-42", bookKey: "calibre-book-42", isAmbrosiaItem: true),
-		Row(label: "generic RSS feed item", feedID: "feed-6", uniqueID: "guid-abc", bookKey: nil, isAmbrosiaItem: false)
-	]
-
 	@Test("Swift WorkIdentity.workID agrees with AmbrosiaSQLiteImportTable.workIDSQLExpression")
 	private func ambrosiaSQLParity() throws {
 		guard let database = FMDatabase(path: ":memory:"), database.open() else {

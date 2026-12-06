@@ -75,7 +75,7 @@ struct ArticleThemeListView: View {
 				Text("Delete", comment: "Delete button")
 			}
 		} message: {
-			let localizedMessageText = NSLocalizedString("Are you sure you want to delete the theme “%@”?.", comment: "Delete Theme Message")
+			let localizedMessageText = NSLocalizedString("Are you sure you want to delete the theme “%@”?", comment: "Delete Theme Message")
 			Text(NSString.localizedStringWithFormat(localizedMessageText as NSString, model.currentTheme.name) as String)
 		}
 		.alert(Text("Reset Theme Overrides?", comment: "Reset Theme Overrides"), isPresented: $isResetAlertPresented) {

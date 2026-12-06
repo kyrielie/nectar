@@ -68,10 +68,13 @@ extension ArticlesTable {
 	}
 
 	func fetchArticleSearchMatches(for state: LibrarySearchState, feedIDs: Set<String>, _ database: FMDatabase) -> [ArticleSearchMatch] {
-		guard state.hasExecutableCriteria,
-			  let feedFilter = SQLiteIDList.clause(column: "sm.feedID", strings: feedIDs) else {
+		guard state.hasExecutableCriteria else {
 			return []
 		}
+		if feedIDs.isEmpty && !state.includeOrphanedWorks {
+			return []
+		}
+		let feedFilter = SQLiteIDList.clause(column: "sm.feedID", strings: feedIDs)
 
 		let trimmedQuery = state.query.trimmingCharacters(in: .whitespacesAndNewlines)
 		let sqlSearchString = trimmedQuery.count >= 3 ? sqliteSearchString(with: trimmedQuery) : nil
@@ -91,12 +94,16 @@ extension ArticlesTable {
 			parameters.append(sqlSearchString as AnyObject)
 		}
 
-		if state.includeOrphanedWorks {
-			whereClauses.append("(exists (select 1 from shelfMemberships sm where sm.workID = works.workID and \(feedFilter.sql)) or not exists (select 1 from shelfMemberships sm where sm.workID = works.workID))")
+		if let feedFilter {
+			if state.includeOrphanedWorks {
+				whereClauses.append("(exists (select 1 from shelfMemberships sm where sm.workID = works.workID and \(feedFilter.sql)) or not exists (select 1 from shelfMemberships sm where sm.workID = works.workID))")
+			} else {
+				whereClauses.append("exists (select 1 from shelfMemberships sm where sm.workID = works.workID and \(feedFilter.sql))")
+			}
+			parameters.append(feedFilter.parameter as AnyObject)
 		} else {
-			whereClauses.append("exists (select 1 from shelfMemberships sm where sm.workID = works.workID and \(feedFilter.sql))")
+			whereClauses.append("not exists (select 1 from shelfMemberships sm where sm.workID = works.workID)")
 		}
-		parameters.append(feedFilter.parameter as AnyObject)
 		whereClauses.append(TagIgnoreEvaluator.visibleArticlePredicateSQL)
 
 		appendTagFilterClauses(for: state, whereClauses: &whereClauses, parameters: &parameters)
@@ -224,14 +231,21 @@ extension ArticlesTable {
 	}
 
 	func fetchAvailableLanguages(feedIDs: Set<String>, includeOrphanedWorks: Bool = false, _ database: FMDatabase) -> [String] {
-		guard let feedFilter = SQLiteIDList.clause(column: "sm.feedID", strings: feedIDs) else {
+		let membershipPredicate: String
+		let parameters: [AnyObject]
+		if let feedFilter = SQLiteIDList.clause(column: "sm.feedID", strings: feedIDs) {
+			membershipPredicate = includeOrphanedWorks
+				? "(exists (select 1 from shelfMemberships sm where sm.workID = works.workID and \(feedFilter.sql)) or not exists (select 1 from shelfMemberships sm where sm.workID = works.workID))"
+				: "exists (select 1 from shelfMemberships sm where sm.workID = works.workID and \(feedFilter.sql))"
+			parameters = [feedFilter.parameter as AnyObject]
+		} else if includeOrphanedWorks {
+			membershipPredicate = "not exists (select 1 from shelfMemberships sm where sm.workID = works.workID)"
+			parameters = []
+		} else {
 			return []
 		}
-		let membershipPredicate = includeOrphanedWorks
-			? "(exists (select 1 from shelfMemberships sm where sm.workID = works.workID and \(feedFilter.sql)) or not exists (select 1 from shelfMemberships sm where sm.workID = works.workID))"
-			: "exists (select 1 from shelfMemberships sm where sm.workID = works.workID and \(feedFilter.sql))"
 		let sql = "select distinct works.language from works join workState on workState.workID = works.workID where \(TagIgnoreEvaluator.visibleArticlePredicateSQL) and \(membershipPredicate) and works.language is not null and trim(works.language) != '' order by works.language collate nocase asc;"
-		guard let resultSet = database.executeQuery(sql, withArgumentsIn: [feedFilter.parameter as AnyObject]) else {
+		guard let resultSet = database.executeQuery(sql, withArgumentsIn: parameters) else {
 			return []
 		}
 		defer { resultSet.close() }

@@ -630,7 +630,7 @@ final class AppDefaults: Sendable {
 
 	func postBackupRestoreNotifications() {
 		let center = NotificationCenter.default
-		center.post(name: .userInterfaceColorPaletteDidUpdate, object: self)
+		center.post(name: .userInterfaceColorPaletteDidUpdate, object: AppDefaults.self)
 		center.post(name: .timelineIconSizeDidChange, object: self)
 		center.post(name: .timelineNumberOfLinesDidChange, object: self)
 		center.post(name: .timelineTagDisplayModeDidChange, object: self)
@@ -644,6 +644,8 @@ final class AppDefaults: Sendable {
 		center.post(name: .timelineSortDidChange, object: self)
 		center.post(name: .articleNavigationGesturesDidChange, object: self)
 		center.post(name: .CurrentArticleThemeDidChangeNotification, object: self)
+		center.post(name: .folderCustomIconsDidChange, object: nil)
+		center.post(name: .TagIgnoreRulesDidChange, object: nil)
 	}
 
 	// MARK: - Build and first-run info

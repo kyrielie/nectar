@@ -346,6 +346,7 @@ struct AmbrosiaSQLiteImportTableTests {
 			feedURL: "https://archiveofourown.org/works/54321",
 			title: "Live AO3 Work",
 			contentHTML: "<p>Live AO3 chapter HTML</p>",
+			isAmbrosiaItem: false,
 			ao3WorkID: "54321"
 		)
 		_ = await db.updateAsync(parsedItems: [existing], feedID: "feed-a", deleteOlder: false)
@@ -372,5 +373,8 @@ struct AmbrosiaSQLiteImportTableTests {
 		#expect(onFeedB.status.read == true)
 		// Local readingProgress preserved because work was already opened locally.
 		#expect(onFeedB.status.readingProgress == 0.75)
+		// Cross-collection AO3 work keeps isAmbrosiaItem == false when it has a non-Ambrosia membership.
+		#expect(onFeedA.isAmbrosiaItem == false)
+		#expect(onFeedB.isAmbrosiaItem == false)
 	}
 }

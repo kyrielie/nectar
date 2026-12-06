@@ -1094,10 +1094,45 @@
 			var applied = 0;
 			sorted.forEach(function (item) {
 				if (typeof item.startOffset !== "number" || typeof item.endOffset !== "number" || typeof item.replacementText !== "string") return;
-				var range = rangeForOffsets(index, item.startOffset, item.endOffset);
+				var range = resolveDOMRange(index.entries, item.startOffset, item.endOffset);
 				if (!range) return;
-				applyTextEdit(range, item.replacementText);
+
+				var startWrap = range.startContainer.parentElement && range.startContainer.parentElement.closest
+					? range.startContainer.parentElement.closest("[data-annotation-id]")
+					: null;
+				var endWrap = range.endContainer.parentElement && range.endContainer.parentElement.closest
+					? range.endContainer.parentElement.closest("[data-annotation-id]")
+					: null;
+
+				if (startWrap || endWrap) {
+					// Inside a single annotation's text node: replace in-place so the <mark> wrapper stays intact.
+					if (startWrap && startWrap === endWrap && range.startContainer === range.endContainer && range.startContainer.nodeType === 3) {
+						var textNode = range.startContainer;
+						var value = textNode.nodeValue || "";
+						textNode.nodeValue = value.slice(0, range.startOffset) + item.replacementText + value.slice(range.endOffset);
+						applied += 1;
+						index = buildTextIndex(root);
+					}
+					// Cross-boundary overlap: skip rather than stripping <mark>.
+					return;
+				}
+
+				var ancestor = range.commonAncestorContainer;
+				if (ancestor && ancestor.nodeType === 1 && ancestor.querySelector && ancestor.querySelector("[data-annotation-id]")) {
+					// Range wraps an existing <mark>/annotation span; check if it actually intersects it.
+					var wrappers = ancestor.querySelectorAll("[data-annotation-id]");
+					for (var i = 0; i < wrappers.length; i += 1) {
+						if (range.intersectsNode && range.intersectsNode(wrappers[i])) {
+							return;
+						}
+					}
+				}
+
+				range.deleteContents();
+				var textNode = document.createTextNode(item.replacementText);
+				range.insertNode(textNode);
 				applied += 1;
+				index = buildTextIndex(root);
 			});
 			return applied;
 		} catch (e) {

@@ -125,6 +125,7 @@ public extension ArticlesDatabase {
 	}
 
 	func addMembership(workID: String, toFeedID feedID: String) async {
+		guard !feedID.isEmpty else { return }
 		await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
 			queue.runInDatabase { database in
 				database.executeUpdate(
@@ -151,7 +152,7 @@ public extension ArticlesDatabase {
 	}
 
 	func moveMembership(workID: String, fromFeedID: String, toFeedID: String) async {
-		guard fromFeedID != toFeedID else { return }
+		guard !toFeedID.isEmpty, fromFeedID != toFeedID else { return }
 		await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
 			queue.runInDatabase { database in
 				database.beginTransaction()

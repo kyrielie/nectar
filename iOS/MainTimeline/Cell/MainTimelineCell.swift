@@ -360,15 +360,15 @@ private extension MainTimelineCell {
 		// ever shown -- this is a single indicator slot, not a stack.
 		if cellData.starred {
 			indicatorView.iconImage = Assets.Images.starredFeed
-			indicatorView.tintColor = Assets.Colors.star
+			indicatorView.tintColor = indicatorView.iconImage?.preferredColor ?? Assets.Colors.star
 			indicatorView.isHidden = false
 		} else if cellData.loved {
 			indicatorView.iconImage = Assets.Images.lovedFeed
-			indicatorView.tintColor = RSColor.systemRed
+			indicatorView.tintColor = indicatorView.iconImage?.preferredColor ?? RSColor.systemRed
 			indicatorView.isHidden = false
 		} else if !cellData.read {
 			indicatorView.iconImage = Assets.Images.unreadCellIndicator
-			indicatorView.tintColor = Assets.Colors.secondaryAccent
+			indicatorView.tintColor = indicatorView.iconImage?.preferredColor ?? Assets.Colors.secondaryAccent
 			indicatorView.isHidden = false
 		} else {
 			indicatorView.isHidden = true

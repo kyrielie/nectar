@@ -55,6 +55,7 @@ final class SmartAddViewModel: ObservableObject {
 
 	let account: Account
 	private var hasCheckedClipboardOnAppear = false
+	private var liveShelvesTask: Task<Void, Never>?
 	nonisolated(unsafe) private var ao3SessionObserver: NSObjectProtocol?
 
 	init(account: Account, initialText: String? = nil) {
@@ -218,18 +219,6 @@ final class SmartAddViewModel: ObservableObject {
 			))
 		}
 
-		if !liveCandidates.isEmpty {
-			liveShelfResults = await SmartAddImportCoordinator.createLiveShelvesSerially(
-				candidates: liveCandidates,
-				titles: shelfTitles,
-				containers: [:],
-				icons: [:],
-				account: account
-			) { [weak self] updated in
-				self?.liveShelfResults = updated
-			}
-		}
-
 		if fetchMetadataInBackground {
 			await refreshQueueState()
 		} else {
@@ -238,7 +227,35 @@ final class SmartAddViewModel: ObservableObject {
 			queueIsDraining = false
 			queueIsPaused = false
 		}
+
 		hasSubmitted = true
+
+		if !liveCandidates.isEmpty {
+			liveShelfResults = liveCandidates.map { candidate in
+				let title = shelfTitles[candidate.id]?.trimmingCharacters(in: .whitespacesAndNewlines)
+				let resolvedTitle = (title?.isEmpty == false ? title! : candidate.suggestedTitle)
+				return SmartAddImportCoordinator.LiveShelfResult(
+					id: candidate.id,
+					url: candidate.url,
+					title: resolvedTitle,
+					outcome: .pending
+				)
+			}
+			let titlesSnapshot = shelfTitles
+			let accountRef = account
+			liveShelvesTask = Task { @MainActor [weak self] in
+				let finalResults = await SmartAddImportCoordinator.createLiveShelvesSerially(
+					candidates: liveCandidates,
+					titles: titlesSnapshot,
+					containers: [:],
+					icons: [:],
+					account: accountRef
+				) { [weak self] updated in
+					self?.liveShelfResults = updated
+				}
+				self?.liveShelfResults = finalResults
+			}
+		}
 	}
 
 	func refreshQueueState() async {

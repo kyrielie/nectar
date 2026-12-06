@@ -111,6 +111,7 @@ struct FullScreenReadingView: View {
 					}
 				}
 			}
+			.surfacePaletteRowBackground()
 
 			Section {
 				Picker("Page Counter", selection: $model.pageCounterDisplayMode) {
@@ -130,6 +131,7 @@ struct FullScreenReadingView: View {
 			} footer: {
 				Text("Hide Notch turns on automatically, and can't be turned off, while Page Counter is on.")
 			}
+			.surfacePaletteRowBackground()
 		}
 		.surfacePaletteListBackground()
 		.navigationTitle("Full Screen Reading")

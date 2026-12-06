@@ -25,12 +25,14 @@ struct AO3AccountSettingsView: View {
 				Section {
 					Text(sessionEndedText(date: sessionEnded.date))
 				}
+				.surfacePaletteRowBackground()
 			}
 
 			if let resumeDate = model.rateLimitResumeDate {
 				Section {
 					Text(rateLimitText(resumeDate: resumeDate))
 				}
+				.surfacePaletteRowBackground()
 			}
 
 			Section {
@@ -70,6 +72,7 @@ struct AO3AccountSettingsView: View {
 			} footer: {
 				Text(NSLocalizedString("Lets Nectar read works restricted to registered AO3 users. Nectar never sees your password.", comment: "AO3 account section footer"))
 			}
+			.surfacePaletteRowBackground()
 
 			Section {
 				Toggle(NSLocalizedString("Fetch updates for ambrosia feed works", comment: "Ambrosia AO3 updates toggle label"), isOn: $model.isAmbrosiaUpdatesEnabled)
@@ -84,6 +87,7 @@ struct AO3AccountSettingsView: View {
 			} footer: {
 				Text(NSLocalizedString("Fetch New Works Immediately downloads new stubs as they arrive. AO3 limits how fast apps can request pages, so Nectar paces downloads and pauses automatically if AO3 asks it to slow down.", comment: "AO3 prefetch-on-arrival toggle footer"))
 			}
+			.surfacePaletteRowBackground()
 
 			Section {
 				Toggle(NSLocalizedString("Leave Kudos When You Love a Work", comment: "AO3 kudos-on-like toggle label"), isOn: $model.isKudosOnLikeEnabled)
@@ -94,6 +98,7 @@ struct AO3AccountSettingsView: View {
 					 ? NSLocalizedString("Also leaves kudos on AO3 from your account.", comment: "AO3 kudos-on-like footer, signed in")
 					 : NSLocalizedString("Also leaves kudos on AO3 as a guest. Sign in to use your account.", comment: "AO3 kudos-on-like footer, signed out"))
 			}
+			.surfacePaletteRowBackground()
 
 			Section {
 				Button {
@@ -111,6 +116,7 @@ struct AO3AccountSettingsView: View {
 			} header: {
 				Text(NSLocalizedString("Works Needing Attention", comment: "AO3 settings: works needing attention section header"))
 			}
+			.surfacePaletteRowBackground()
 
 			Section {
 				LabeledContent {
@@ -131,6 +137,7 @@ struct AO3AccountSettingsView: View {
 			} footer: {
 				Text(NSLocalizedString("Use this if AO3 shows a Cloudflare challenge. Not tied to your account.", comment: "AO3 Cloudflare challenge section footer"))
 			}
+			.surfacePaletteRowBackground()
 		}
 		.surfacePaletteListBackground()
 		.navigationTitle(Text(verbatim: "Archive of Our Own"))

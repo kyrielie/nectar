@@ -258,6 +258,22 @@ extension Account {
 		}
 	}
 
+	@MainActor
+	public func refreshUnreadCountsAfterRestore() async {
+		fetchingAllUnreadCounts = true
+		guard let unreadCountDictionary = await database.fetchAllUnreadCountsAsync() else {
+			fetchingAllUnreadCounts = false
+			return
+		}
+		processUnreadCounts(unreadCountDictionary: unreadCountDictionary, feeds: flattenedFeeds())
+		fetchingAllUnreadCounts = false
+		updateUnreadCount()
+		if !areUnreadCountsInitialized {
+			areUnreadCountsInitialized = true
+			postUnreadCountDidInitializeNotification()
+		}
+	}
+
 	private func processUnreadCounts(unreadCountDictionary: UnreadCountDictionary, feeds: Set<Feed>) {
 		for feed in feeds {
 			// When the unread count is zero, it won’t appear in unreadCountDictionary.

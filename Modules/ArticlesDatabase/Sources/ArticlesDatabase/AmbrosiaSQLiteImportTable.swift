@@ -309,7 +309,7 @@ enum AmbrosiaSQLiteImportTable {
 		  isRestricted = COALESCE(excluded.isRestricted, works.isRestricted),
 		  language = COALESCE(excluded.language, works.language),
 		  bookKey = COALESCE(excluded.bookKey, works.bookKey),
-		  isAmbrosiaItem = 1;
+		  isAmbrosiaItem = works.isAmbrosiaItem;
 		"""
 		guard database.executeUpdate(upsertWorksSQL, withArgumentsIn: [now]) else {
 			throw AmbrosiaSQLiteImportError.importFailed("works upsert: \(database.lastErrorMessage() ?? "unknown error")")

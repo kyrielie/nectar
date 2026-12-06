@@ -135,6 +135,42 @@ private actor TestProgressTracker {
 		}
 	}
 
+	func test429ThroughTestingURLProtocolPreservesRetryAfterHeader() async throws {
+		TestingURLProtocol.reset()
+		for host in AO3Link.recognizedHosts {
+			Downloader.shared.clearCooldown(forHost: host)
+		}
+		defer {
+			TestingURLProtocol.reset()
+			for host in AO3Link.recognizedHosts {
+				Downloader.shared.clearCooldown(forHost: host)
+			}
+		}
+
+		TestingURLProtocol.responses["archiveofourown.org/works/55501"] = TestingURLProtocol.Response(
+			statusCode: 429,
+			headers: ["Retry-After": "45"]
+		)
+
+		let queue = AO3ImportMetadataQueue(delayBetweenRequests: 0.01)
+		let beforeEnqueue = Date()
+		await queue.enqueue(workIDs: ["55501"], accountID: account.accountID, feedID: Account.importedLinksFeedURL)
+
+		// Wait until TestingURLProtocol observes the request (up to 3s).
+		let deadline = Date().addingTimeInterval(3.0)
+		while !TestingURLProtocol.requestedURLs.contains(where: { $0.absoluteString.contains("/works/55501") }) && Date() < deadline {
+			try await Task.sleep(nanoseconds: 25_000_000)
+		}
+		// Give fetchAndProcess a moment to record the 429 and re-queue.
+		try await Task.sleep(nanoseconds: 100_000_000)
+		await queue.cancelPending()
+
+		let resumeDate = try XCTUnwrap(AO3RateLimit.activeResumeDate(), "Expected AO3RateLimit.activeResumeDate() to be set after 429")
+		let remaining = resumeDate.timeIntervalSince(beforeEnqueue)
+		XCTAssertGreaterThanOrEqual(remaining, 35.0, "Expected ~45s Retry-After cooldown, got \(remaining)s")
+		XCTAssertLessThanOrEqual(remaining, 60.0, "Expected ~45s Retry-After cooldown (not 10-minute fallback), got \(remaining)s")
+	}
+
 	// MARK: - Metadata Population & Content Invariant
 
 	func testImportMetadataPopulatesArticleAndLeavesContentHTMLNil() async throws {

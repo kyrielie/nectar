@@ -14,6 +14,7 @@ import HexColor
 struct ArticleThemePickerView: View {
 
 	@Environment(\.dismiss) private var dismiss
+	@Environment(\.surfacePaletteObserver) private var surfaceObserver
 
 	@State private var searchText = ""
 	@State private var isImporterPresented = false
@@ -51,6 +52,7 @@ struct ArticleThemePickerView: View {
 				} header: {
 					Text("Built-in Themes", comment: "Built-in Themes section header")
 				}
+				.surfacePaletteRowBackground()
 			}
 
 			if !filteredInstalledThemes.isEmpty {
@@ -62,6 +64,7 @@ struct ArticleThemePickerView: View {
 					let format = NSLocalizedString("Installed Themes (%d)", comment: "Installed Themes section header with count")
 					Text(String(format: format, filteredInstalledThemes.count))
 				}
+				.surfacePaletteRowBackground()
 			}
 
 			if filteredBuiltInThemes.isEmpty && filteredInstalledThemes.isEmpty {
@@ -126,7 +129,7 @@ struct ArticleThemePickerView: View {
 				if isSelected {
 					Image(systemName: "checkmark")
 						.font(.body.weight(.semibold))
-						.foregroundStyle(Color.accentColor)
+						.foregroundStyle(surfaceObserver?.accentColor ?? .accentColor)
 				}
 			}
 			.contentShape(Rectangle())

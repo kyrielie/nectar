@@ -195,3 +195,69 @@ test("applyTextEdit (internal) returns null when the span can't be resolved", ()
 
 	assert.equal(range, null);
 });
+
+test("applyEphemeralReplacementsEncoded applies multiple length-changing replacements without corrupting offsets or existing highlights", () => {
+	const { Annotations, document } = loadAnnotations(
+		'<div class="articleBody"><p>The quick brown fox jumps over the lazy dog.</p></div>'
+	);
+
+	// Pre-render a highlight in the middle of the paragraph before ephemeral replacements run.
+	Annotations.renderAnnotations([
+		{
+			annotationID: "hl-1",
+			startOffset: 10,
+			endOffset: 15, // "brown"
+			quoteExact: "brown",
+			color: "yellow",
+			hasHighlight: true
+		}
+	]);
+
+	const payload = [
+		{ startOffset: 4, endOffset: 9, replacementText: "extremely agile" }, // lengthening: "quick" -> "extremely agile"
+		{ startOffset: 35, endOffset: 39, replacementText: "old" } // shortening: "lazy" -> "old"
+	];
+
+	const appliedCount = Annotations.applyEphemeralReplacementsEncoded(encodeArgs(payload));
+
+	assert.equal(appliedCount, 2);
+	assert.equal(
+		document.querySelector("p").textContent,
+		"The extremely agile brown fox jumps over the old dog."
+	);
+	const mark = document.querySelector('mark[data-annotation-id="hl-1"]');
+	assert.ok(mark, "expected pre-existing <mark> highlight to remain intact");
+	assert.equal(mark.textContent, "brown");
+});
+
+test("applyEphemeralReplacementsEncoded preserves <mark> highlights on overlapping replacements", () => {
+	const { Annotations, document } = loadAnnotations(
+		'<div class="articleBody"><p>The quick brown fox jumps.</p></div>'
+	);
+
+	// Highlight "quick brown" (4..15).
+	Annotations.renderAnnotations([
+		{
+			annotationID: "hl-overlap",
+			startOffset: 4,
+			endOffset: 15,
+			quoteExact: "quick brown",
+			color: "yellow",
+			hasHighlight: true
+		}
+	]);
+
+	// One replacement completely inside <mark> ("brown" -> "red"), one crossing boundary ("The quick" -> "A fast").
+	const payload = [
+		{ startOffset: 10, endOffset: 15, replacementText: "red" },
+		{ startOffset: 0, endOffset: 9, replacementText: "A fast" }
+	];
+
+	const appliedCount = Annotations.applyEphemeralReplacementsEncoded(encodeArgs(payload));
+
+	assert.equal(appliedCount, 1);
+	assert.equal(document.querySelector("p").textContent, "The quick red fox jumps.");
+	const mark = document.querySelector('mark[data-annotation-id="hl-overlap"]');
+	assert.ok(mark, "expected overlapping <mark> to stay intact");
+	assert.equal(mark.textContent, "quick red");
+});

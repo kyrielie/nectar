@@ -73,6 +73,12 @@ public extension Notification.Name {
 		let feeds = account.flattenedFeeds()
 		refresher.accountID = account.accountID
 		await refresher.refreshFeeds(feeds)
+		account.lastRefreshCompletedDate = Date()
+
+		if !refresher.interruptedFeedURLs.isEmpty {
+			Self.logger.notice("LocalAccountDelegate: refresh completed with \(self.refresher.interruptedFeedURLs.count) feed(s) interrupted -- will need retrying")
+			NotificationCenter.default.post(name: .refreshDidCompleteWithInterruptedFeeds, object: account, userInfo: ["feedURLs": refresher.interruptedFeedURLs])
+		}
 	}
 
 	@MainActor func refreshFeed(_ feed: Feed) async {
@@ -253,6 +259,22 @@ public extension Notification.Name {
 		}
 		guard let url = URL(string: urlString) else {
 			throw AccountError.invalidParameter
+		}
+
+		if !validateFeed || url.scheme?.lowercased() == "nectar-import" {
+			guard !account.hasFeed(withURL: urlString) else {
+				throw AccountError.createErrorAlreadySubscribed
+			}
+			BatchUpdate.shared.start()
+			defer {
+				BatchUpdate.shared.end()
+			}
+			let feed = account.createFeed(with: nil, url: urlString, feedID: urlString, homePageURL: nil)
+			if let name, !name.isEmpty {
+				feed.editedName = name
+			}
+			container.addFeedToTreeAtTopLevel(feed)
+			return feed
 		}
 
 		return try await account.logActivity(kind: .subscribeFeed, detail: urlString) {

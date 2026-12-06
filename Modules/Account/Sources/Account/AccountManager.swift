@@ -502,11 +502,11 @@ import ActivityLog
 			.map { $0 }
 	}
 
-	public func fetchAvailableLanguagesAsync() async -> [String] {
+	public func fetchAvailableLanguagesAsync(includeOrphanedWorks: Bool = false) async -> [String] {
 		precondition(Thread.isMainThread)
 		var languages = Set<String>()
 		for account in activeAccounts {
-			for language in await account.fetchAvailableLanguagesAsync() {
+			for language in await account.fetchAvailableLanguagesAsync(includeOrphanedWorks: includeOrphanedWorks) {
 				languages.insert(language)
 			}
 		}

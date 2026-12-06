@@ -215,6 +215,11 @@ public actor AO3ImportMetadataQueue {
 		case requeuedForRateLimit
 	}
 
+	private enum PerformFetchResult {
+		case httpResponse(Data?, HTTPURLResponse?)
+		case rateLimited(until: Date)
+	}
+
 	private func fetchAndProcess(item: WorkItem) async -> FetchItemOutcome {
 		guard let url = AO3Link.workURL(id: item.workID, fullWork: false, adultView: true) else {
 			Self.logger.warning("Invalid work ID: \(item.workID, privacy: .public)")
@@ -222,12 +227,28 @@ public actor AO3ImportMetadataQueue {
 		}
 
 		do {
-			let (data, response) = try await performFetch(url: url)
+			let fetchResult = try await performFetch(url: url)
+			let data: Data?
+			let response: HTTPURLResponse?
+
+			switch fetchResult {
+			case .rateLimited(let until):
+				Self.logger.warning("AO3ImportMetadataQueue received 429 for work \(item.workID, privacy: .public); re-queueing")
+				cooldownUntil = until
+				return .requeuedForRateLimit
+			case .httpResponse(let fetchedData, let httpResponse):
+				data = fetchedData
+				response = httpResponse
+			}
 
 			if let response, response.statusCode == 429 {
 				Self.logger.warning("AO3ImportMetadataQueue received 429 for work \(item.workID, privacy: .public); re-queueing")
-				let resumeDate = await MainActor.run {
-					AO3RateLimit.record(url: url, response: response)
+				let resumeDate: Date? = await MainActor.run {
+					if response.value(forHTTPHeaderField: "Retry-After") == nil,
+					   let existingResume = AO3RateLimit.activeResumeDate() {
+						return existingResume
+					}
+					return AO3RateLimit.record(url: url, response: response)
 				}
 				if let resumeDate {
 					cooldownUntil = resumeDate
@@ -260,9 +281,10 @@ public actor AO3ImportMetadataQueue {
 		return .completed
 	}
 
-	private func performFetch(url: URL) async throws -> (Data?, HTTPURLResponse?) {
+	private func performFetch(url: URL) async throws -> PerformFetchResult {
 		if let customFetchHandler {
-			return try await customFetchHandler(url)
+			let (data, response) = try await customFetchHandler(url)
+			return .httpResponse(data, response)
 		}
 
 		let isSignedIn = await MainActor.run { AO3SessionStore.isSignedIn }
@@ -270,11 +292,9 @@ public actor AO3ImportMetadataQueue {
 			let result = try await AO3AuthenticatedFetcher.fetch(url)
 			switch result {
 			case .response(let data, let response):
-				return (data, response)
+				return .httpResponse(data, response)
 			case .rateLimited(let until):
-				cooldownUntil = until
-				let response = HTTPURLResponse(url: url, statusCode: 429, httpVersion: nil, headerFields: nil)
-				return (nil, response)
+				return .rateLimited(until: until)
 			case .noSession:
 				break
 			}
@@ -286,7 +306,7 @@ public actor AO3ImportMetadataQueue {
 				guard let data, let html = String(data: data, encoding: .utf8) else { return true }
 				return !AO3WorkPageClassifier.isInterstitial(html)
 			})
-			return (downloadResponse.data, downloadResponse.response as? HTTPURLResponse)
+			return .httpResponse(downloadResponse.data, downloadResponse.response as? HTTPURLResponse)
 		}
 	}
 

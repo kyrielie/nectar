@@ -145,4 +145,41 @@ struct LibrarySearchTests {
 		let filteredMatches = await db.fetchArticleSearchMatchesAsync(for: multiRatingPlusCategory, feedIDs: [Self.feedID])
 		#expect(filteredMatches.map(\.article.uniqueID) == ["work-1"])
 	}
+
+	@Test("orphan-only Library Search and languages work when feedIDs is empty and includeOrphanedWorks is true")
+	func orphanOnlySearchAndLanguagesWithEmptyFeedIDs() async throws {
+		let db = TestFixtures.makeDatabase()
+		let orphanItem = TestFixtures.makeParsedItem(
+			uniqueID: "orphan-work-1",
+			feedURL: "https://archiveofourown.org/works/9901",
+			title: "Orphaned Constellation",
+			contentHTML: "<p>Distinctive orphan body text</p>",
+			summary: "A quiet orphan work",
+			language: "Spanish"
+		)
+		_ = await db.updateAsync(parsedItems: [orphanItem], feedID: Self.feedID, deleteOlder: false)
+		let workID = TestFixtures.workID(feedID: Self.feedID, uniqueID: "orphan-work-1")
+		await db.updateAO3Metadata(AO3MetadataUpdate(language: "Spanish"), forWorkID: workID)
+		await db.removeMembership(workID: workID, fromFeedID: Self.feedID)
+
+		db.articlesTable.indexUnindexedArticles()
+		try await TestFixtures.waitForIndexing(db, workID: workID)
+
+		var state = LibrarySearchState()
+		state.query = "Constellation"
+		state.includeOrphanedWorks = true
+
+		let orphanMatches = await db.fetchArticleSearchMatchesAsync(for: state, feedIDs: [])
+		#expect(orphanMatches.map(\.article.articleID) == [workID])
+
+		state.includeOrphanedWorks = false
+		let excludedMatches = await db.fetchArticleSearchMatchesAsync(for: state, feedIDs: [])
+		#expect(excludedMatches.isEmpty)
+
+		let orphanLanguages = await db.fetchAvailableLanguagesAsync(feedIDs: [], includeOrphanedWorks: true)
+		#expect(orphanLanguages == ["Spanish"])
+
+		let noOrphanLanguages = await db.fetchAvailableLanguagesAsync(feedIDs: [], includeOrphanedWorks: false)
+		#expect(noOrphanLanguages.isEmpty)
+	}
 }

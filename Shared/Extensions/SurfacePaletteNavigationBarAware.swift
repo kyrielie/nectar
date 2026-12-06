@@ -125,23 +125,46 @@ extension SurfacePaletteNavigationBarAware {
 		guard let toolbar = navigationController?.toolbar else { return }
 		switch AppDefaults.shared.toolbarStyle {
 		case .system:
-			toolbar.standardAppearance = UIToolbarAppearance()
-			toolbar.compactAppearance = nil
-			toolbar.tintColor = nil
-			toolbarItems?.forEach { $0.tintColor = nil }
-		case .tinted, .blend:
+			resetToSystemBottomToolbarStyle(toolbar: toolbar)
+		case .tinted:
+			let isDark = traitCollection.userInterfaceStyle == .dark
+			let palette = AppDefaults.shared.surfaceTint
+			let hexSet = isDark ? palette.darkHexSet : palette.lightHexSet
+			guard hexSet != nil else {
+				resetToSystemBottomToolbarStyle(toolbar: toolbar)
+				return
+			}
 			let backgroundColor = Assets.Colors.navigationBarBackground(for: traitCollection)
 			let tintColor = Assets.Colors.navigationBarTint(for: traitCollection)
-			let appearance = UIToolbarAppearance()
-			appearance.configureWithDefaultBackground()
-			appearance.backgroundColor = backgroundColor
-			toolbar.standardAppearance = appearance
-			toolbar.compactAppearance = appearance
-			if let tintColor {
-				toolbar.tintColor = tintColor
+			applyOpaqueBottomToolbarStyle(toolbar: toolbar, backgroundColor: backgroundColor, tintColor: tintColor)
+		case .blend:
+			guard supportsBlendToolbarStyle else {
+				resetToSystemBottomToolbarStyle(toolbar: toolbar)
+				return
 			}
-			toolbarItems?.forEach { $0.tintColor = tintColor }
+			let isDark = traitCollection.userInterfaceStyle == .dark
+			let colors = ArticleResolvedColors.current(isDark: isDark)
+			applyOpaqueBottomToolbarStyle(toolbar: toolbar, backgroundColor: colors.background, tintColor: colors.text)
 		}
+	}
+
+	private func resetToSystemBottomToolbarStyle(toolbar: UIToolbar) {
+		toolbar.standardAppearance = UIToolbarAppearance()
+		toolbar.compactAppearance = nil
+		toolbar.scrollEdgeAppearance = nil
+		toolbar.tintColor = nil
+		toolbarItems?.forEach { $0.tintColor = nil }
+	}
+
+	private func applyOpaqueBottomToolbarStyle(toolbar: UIToolbar, backgroundColor: UIColor, tintColor: UIColor?) {
+		let appearance = UIToolbarAppearance()
+		appearance.configureWithDefaultBackground()
+		appearance.backgroundColor = backgroundColor
+		toolbar.standardAppearance = appearance
+		toolbar.compactAppearance = appearance
+		toolbar.scrollEdgeAppearance = appearance
+		toolbar.tintColor = tintColor
+		toolbarItems?.forEach { $0.tintColor = tintColor }
 	}
 
 	private func resetToSystemNavigationBarAppearance() {

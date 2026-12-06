@@ -443,6 +443,38 @@ struct BackupSQLiteImportTableTests {
 			}
 		}
 	}
+
+	@Test("backfilling contentHTML onto an already-indexed stub invalidates searchRowID so FTS5 indexes restored body text")
+	func contentHTMLBackfillReindexesFTS5() async throws {
+		let localDB = TestFixtures.makeDatabase()
+		let backupDB = TestFixtures.makeDatabase()
+
+		let stubItem = TestFixtures.makeParsedItem(uniqueID: "u-fts", feedURL: "https://example.com/feed-a", title: "Stub Title", contentHTML: nil)
+		_ = await localDB.updateAsync(parsedItems: [stubItem], feedID: "feed-a", deleteOlder: false)
+
+		let fullItem = TestFixtures.makeParsedItem(
+			uniqueID: "u-fts",
+			feedURL: "https://example.com/feed-a",
+			title: "Stub Title",
+			contentHTML: "<p>Distinctive restored body phrase xylophone</p>"
+		)
+		_ = await backupDB.updateAsync(parsedItems: [fullItem], feedID: "feed-a", deleteOlder: false)
+
+		// Index the local stub before merging so searchRowID is non-nil.
+		let workID = TestFixtures.workID(feedID: "feed-a", uniqueID: "u-fts")
+		localDB.articlesTable.indexUnindexedArticles()
+		try await TestFixtures.waitForIndexing(localDB, workID: workID)
+
+		let preMergeMatches = await localDB.fetchArticlesMatchingAsync(searchString: "xylophone", feedIDs: ["feed-a"])
+		#expect(preMergeMatches.isEmpty)
+
+		try mergeBackup(of: backupDB, into: localDB)
+		localDB.articlesTable.indexUnindexedArticles()
+		try await TestFixtures.waitForIndexing(localDB, workID: workID)
+
+		let postMergeMatches = await localDB.fetchArticlesMatchingAsync(searchString: "xylophone", feedIDs: ["feed-a"])
+		#expect(postMergeMatches.count == 1)
+	}
 }
 
 @Suite("BackupSchemaParity")

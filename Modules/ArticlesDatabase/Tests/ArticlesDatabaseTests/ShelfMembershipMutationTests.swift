@@ -148,4 +148,31 @@ struct ShelfMembershipMutationTests {
 		let memberships = await db.fetchShelfMembershipsByWorkIDAsync(workIDs: [workID])
 		#expect(memberships[workID] == nil)
 	}
+
+	@MainActor
+	@Test("addMembership and moveMembership ignore empty feedIDs, and cleanup with empty feedIDs clears all memberships while preserving works")
+	func emptyFeedIDAndEmptyCleanupGuards() async throws {
+		let dir = FileManager.default.temporaryDirectory.appendingPathComponent("EmptyGuard-\(UUID().uuidString)", isDirectory: true)
+		try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+		defer { try? FileManager.default.removeItem(at: dir) }
+
+		let dbPath = dir.appendingPathComponent("Articles.sqlite3").path
+		let db = ArticlesDatabase(databaseFilePath: dbPath, accountID: "test-account", retentionStyle: .feedBased)
+
+		let item = TestFixtures.makeParsedItem(uniqueID: "u-guard", feedURL: "https://archiveofourown.org/works/456", title: "Guarded Work")
+		_ = await db.updateAsync(parsedItems: [item], feedID: "shelf-1", deleteOlder: false)
+		let workID = TestFixtures.workID(feedID: "shelf-1", uniqueID: "u-guard")
+
+		await db.addMembership(workID: workID, toFeedID: "")
+		await db.moveMembership(workID: workID, fromFeedID: "shelf-1", toFeedID: "")
+		var memberships = await db.fetchShelfMembershipsByWorkIDAsync(workIDs: [workID])
+		#expect(memberships[workID] == ["shelf-1"])
+
+		db.cleanupDatabaseAtStartup(subscribedToFeedIDs: [])
+		memberships = await db.fetchShelfMembershipsByWorkIDAsync(workIDs: [workID])
+		#expect(memberships[workID] == nil)
+
+		let orphans = await db.fetchOrphanedArticlesAsync()
+		#expect(orphans.contains(where: { $0.articleID == workID }))
+	}
 }

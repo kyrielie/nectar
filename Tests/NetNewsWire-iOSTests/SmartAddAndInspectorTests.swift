@@ -125,4 +125,28 @@ struct SmartAddAndInspectorTests {
 		vm.applySortSelection()
 		#expect(feed.hasCustomSortOrder == false)
 	}
+
+	@Test("SmartAddViewModel.submit sets hasSubmitted immediately before live shelves finish")
+	func submitSetsHasSubmittedImmediately() async throws {
+		let account = try makeTestAccount()
+		let vm = SmartAddViewModel(account: account)
+		let ao3URL = URL(string: "https://archiveofourown.org/tags/Fluff/works")!
+		_ = AO3RateLimit.record(url: ao3URL, response: nil)
+		defer {
+			for host in AO3Link.recognizedHosts {
+				Downloader.shared.clearCooldown(forHost: host)
+			}
+		}
+
+		vm.rawText = ao3URL.absoluteString
+		let candidate = try #require(vm.triageResult.liveShelves.first)
+		vm.selectedLiveShelfIDs.insert(candidate.id)
+		#expect(!vm.selectedLiveShelfIDs.isEmpty)
+		#expect(vm.hasSubmitted == false)
+
+		await vm.submit()
+
+		#expect(vm.hasSubmitted == true)
+		#expect(vm.liveShelfResults.count == 1)
+	}
 }

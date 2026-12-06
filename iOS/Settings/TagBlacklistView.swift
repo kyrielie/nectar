@@ -48,6 +48,7 @@ struct TagBlocklistView: View {
 			allowlistSection
 			ignoredWorksLinkSection
 		}
+		.surfacePaletteListBackground()
 		.navigationTitle("Tag & Metadata Blacklist")
 		.navigationBarTitleDisplayMode(.inline)
 		.task {
@@ -112,6 +113,7 @@ struct TagBlocklistView: View {
 		} footer: {
 			Text("Blacklisted tags hide matching works from timelines, counts, search, notifications, and Spotlight without deleting them. Tap Hidden Works to browse them.")
 		}
+		.surfacePaletteRowBackground()
 	}
 
 	private var categoriesSection: some View {
@@ -156,6 +158,7 @@ struct TagBlocklistView: View {
 				.padding(.vertical, 2)
 			}
 		}
+		.surfacePaletteRowBackground()
 	}
 
 	private var allowlistSection: some View {
@@ -205,6 +208,7 @@ struct TagBlocklistView: View {
 		} footer: {
 			Text("Allowlisted fandoms and tags stay visible even if a crossover also matches a blacklisted tag.")
 		}
+		.surfacePaletteRowBackground()
 	}
 
 	private var ignoredWorksLinkSection: some View {
@@ -224,6 +228,7 @@ struct TagBlocklistView: View {
 				}
 			}
 		}
+		.surfacePaletteRowBackground()
 	}
 
 	private func reload() async {
@@ -233,6 +238,7 @@ struct TagBlocklistView: View {
 		rules = await loadedRules
 		allowlistRules = await loadedAllowlist
 		hiddenCount = await loadedCount
+		keepProtectedWorksVisible = Account.keepProtectedWorksVisible
 	}
 }
 
@@ -259,6 +265,7 @@ private struct IgnoredWorksListView: View {
 			if filteredRules.isEmpty {
 				Text(rules.isEmpty ? "No ignored works" : "No matching ignored works")
 					.foregroundStyle(.secondary)
+					.surfacePaletteRowBackground()
 			} else {
 				ForEach(filteredRules) { rule in
 					HStack {
@@ -279,8 +286,10 @@ private struct IgnoredWorksListView: View {
 						}
 					}
 				}
+				.surfacePaletteRowBackground()
 			}
 		}
+		.surfacePaletteListBackground()
 		.navigationTitle("Ignored Works")
 		.navigationBarTitleDisplayMode(.inline)
 		.searchable(text: $searchText, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search ignored works")
@@ -330,6 +339,7 @@ private struct TagBlocklistPickerView: View {
 					}
 					.padding(.vertical, 2)
 				}
+				.surfacePaletteRowBackground()
 			}
 
 			if showAddExactRow {
@@ -340,6 +350,7 @@ private struct TagBlocklistPickerView: View {
 						Label("\(isAllowlist ? "Allowlist" : "Blacklist") exact \"\(trimmedFilter)\"", systemImage: "plus.circle")
 					}
 				}
+				.surfacePaletteRowBackground()
 			}
 
 			Section {
@@ -388,7 +399,9 @@ private struct TagBlocklistPickerView: View {
 			} footer: {
 				Text(isAllowlist ? "Tap a tag to allowlist or un-allowlist it." : "Tap a tag to blacklist or un-blacklist it.")
 			}
+			.surfacePaletteRowBackground()
 		}
+		.surfacePaletteListBackground()
 		.navigationTitle(category.filterDisplayTitle)
 		.navigationBarTitleDisplayMode(.inline)
 		.searchable(text: $filterText, placement: .navigationBarDrawer(displayMode: .always), prompt: "Filter \(category.filterDisplayTitle.lowercased())")

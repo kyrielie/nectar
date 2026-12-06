@@ -589,8 +589,8 @@ extension WebViewController: WKNavigationDelegate {
 		initAnnotations()
 		applyHighlightPaletteColors()
 		Task {
-			await self.applyTextReplacementRulesIfNeeded()
 			await self.loadAndRenderAnnotations()
+			await self.applyTextReplacementRulesIfNeeded()
 			self.resumeAwaitingPageLoads()
 		}
 	}

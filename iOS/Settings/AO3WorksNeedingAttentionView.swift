@@ -57,6 +57,7 @@ struct AO3WorksNeedingAttentionView: View {
 					} footer: {
 						Text(NSLocalizedString("Retry Now checks AO3 again right away. Clear Content removes a work's stored text but keeps its title, status and notes.", comment: "Works Needing Attention footer"))
 					}
+					.surfacePaletteRowBackground()
 				}
 			}
 		}

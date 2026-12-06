@@ -797,26 +797,38 @@ public enum FetchType {
 		var firstFailure: AO3FetchFailure?
 
 		if !workLinks.isEmpty {
+			let incomingBookKeys = Set(workLinks.map { "ao3-work:\($0.ao3WorkID)" })
+			let existingArticles = await fetchArticlesAsync(bookKeys: incomingBookKeys)
+			var existingByBookKey: [String: Article] = [:]
+			for article in existingArticles {
+				if existingByBookKey[article.bookKey] == nil {
+					existingByBookKey[article.bookKey] = article
+				}
+			}
+
 			let parsedItems = Set(workLinks.map { link in
-				ParsedItem(syncServiceID: nil,
-				           uniqueID: link.ao3WorkID,
-				           feedURL: feed.url,
-				           url: link.permalink,
-				           externalURL: nil,
-				           title: String(format: NSLocalizedString("AO3 Work %@", comment: "Imported-link placeholder title, before the work is opened and its real title fetched"), link.ao3WorkID),
-				           language: nil,
-				           contentHTML: nil,
-				           contentText: nil,
-				           markdown: nil,
-				           summary: nil,
-				           imageURL: nil,
-				           bannerImageURL: nil,
-				           datePublished: nil,
-				           dateModified: nil,
-				           authors: nil,
-				           tags: nil,
-				           attachments: nil,
-				           ao3WorkID: link.ao3WorkID)
+				let bookKey = "ao3-work:\(link.ao3WorkID)"
+				let placeholderTitle = String(format: NSLocalizedString("AO3 Work %@", comment: "Imported-link placeholder title, before the work is opened and its real title fetched"), link.ao3WorkID)
+				let resolvedTitle = existingByBookKey[bookKey]?.title ?? placeholderTitle
+				return ParsedItem(syncServiceID: nil,
+				                  uniqueID: link.ao3WorkID,
+				                  feedURL: feed.url,
+				                  url: link.permalink,
+				                  externalURL: nil,
+				                  title: resolvedTitle,
+				                  language: nil,
+				                  contentHTML: nil,
+				                  contentText: nil,
+				                  markdown: nil,
+				                  summary: nil,
+				                  imageURL: nil,
+				                  bannerImageURL: nil,
+				                  datePublished: nil,
+				                  dateModified: nil,
+				                  authors: nil,
+				                  tags: nil,
+				                  attachments: nil,
+				                  ao3WorkID: link.ao3WorkID)
 			})
 
 			let articleChanges = await updateAsync(feedID: feed.feedID, parsedItems: parsedItems, deleteOlder: false)
@@ -828,7 +840,15 @@ public enum FetchType {
 			}
 			if fetchMetadataInBackground, !Platform.isRunningUnitTests {
 				let metadataWorkIDs = workLinks.map(\.ao3WorkID).filter { workID in
-					!acceptedByPrefetch.contains("ao3-work:\(workID)")
+					let bookKey = "ao3-work:\(workID)"
+					if acceptedByPrefetch.contains(bookKey) {
+						return false
+					}
+					guard let existing = existingByBookKey[bookKey] else {
+						return true
+					}
+					let placeholderTitle = String(format: NSLocalizedString("AO3 Work %@", comment: "Imported-link placeholder title, before the work is opened and its real title fetched"), workID)
+					return existing.title == nil || existing.title == placeholderTitle
 				}
 				if !metadataWorkIDs.isEmpty {
 					await AO3ImportMetadataQueue.shared.enqueue(workIDs: metadataWorkIDs, accountID: accountID, feedID: feed.feedID)
@@ -837,7 +857,7 @@ public enum FetchType {
 		}
 
 		if !seriesIDs.isEmpty {
-			if AO3PrefetchNewWorksPreference.isEnabled {
+			if fetchMetadataInBackground {
 				for seriesID in seriesIDs {
 					let seriesResult = await AO3SeriesNavigator.importSeriesOneTime(ao3SeriesID: seriesID, feedID: feed.feedID, account: self, maxPages: 3)
 					newWorkCount += seriesResult.newWorkCount
@@ -1117,7 +1137,6 @@ public enum FetchType {
 	/// module, so BackupManager can't call it directly).
 	public func importBackupSnapshot(backupDatabasePath: String) throws {
 		try database.importBackupSnapshot(backupDatabasePath: backupDatabasePath)
-		_fetchAllUnreadCounts()
 	}
 
 	/// Backup/restore: pass-through to
@@ -1244,8 +1263,8 @@ public enum FetchType {
 		)
 	}
 
-	public func fetchAvailableLanguagesAsync() async -> [String] {
-		await database.fetchAvailableLanguagesAsync(feedIDs: flattenedFeedsIDs)
+	public func fetchAvailableLanguagesAsync(includeOrphanedWorks: Bool = false) async -> [String] {
+		await database.fetchAvailableLanguagesAsync(feedIDs: flattenedFeedsIDs, includeOrphanedWorks: includeOrphanedWorks)
 	}
 
 	// MARK: - Tag Ignore Rules

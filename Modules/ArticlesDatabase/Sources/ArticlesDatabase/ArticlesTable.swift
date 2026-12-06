@@ -1884,6 +1884,12 @@ final class ArticlesTable: DatabaseTable, Sendable {
 	/// Works and their `workState` rows (including stubs with or without metadata)
 	/// are never deleted — unreferenced works remain preserved as orphaned works.
 	func deleteArticlesNotInSubscribedToFeedIDs(_ feedIDs: Set<String>) {
+		if feedIDs.isEmpty {
+			queue.runInTransaction { database in
+				database.executeUpdate("DELETE FROM shelfMemberships;", withArgumentsIn: [])
+			}
+			return
+		}
 		guard let filter = SQLiteIDList.clause(column: DatabaseKey.feedID, strings: feedIDs) else {
 			return
 		}

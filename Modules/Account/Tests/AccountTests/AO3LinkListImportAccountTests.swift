@@ -9,6 +9,9 @@
 //
 
 import XCTest
+import RSParser
+import RSWeb
+import AO3Kit
 @testable import Account
 
 @MainActor final class AO3LinkListImportAccountTests: XCTestCase {
@@ -191,5 +194,114 @@ import XCTest
 		let result = await account.importAO3Links("https://archiveofourown.org/works/111", destination: .existingContainer(account))
 		XCTAssertEqual(result.newCount, 1)
 		XCTAssertTrue(result.feed === account.existingFeed(withURL: Account.importedLinksFeedURL))
+	}
+
+	func testCreateManualShelfOfflineWithValidateFeedFalse() async throws {
+		let url = Account.makeManualImportShelfURL()
+		let feed = try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Feed, Error>) in
+			account.createFeed(url: url, name: "My Manual Shelf", container: account, validateFeed: false) { result in
+				continuation.resume(with: result)
+			}
+		}
+		XCTAssertEqual(feed.url, url)
+		XCTAssertEqual(feed.editedName, "My Manual Shelf")
+		XCTAssertTrue(account.flattenedFeeds().contains(where: { $0.feedID == feed.feedID }))
+	}
+
+	func testImportAO3ItemsPrefetchEnabledWithBackgroundFetchDisabledCreatesPlaceholderWithoutNetwork() async throws {
+		TestingURLProtocol.reset()
+		defer { TestingURLProtocol.reset() }
+
+		let previousPrefetch = AO3PrefetchNewWorksPreference.isEnabled
+		AO3PrefetchNewWorksPreference.isEnabled = true
+		defer { AO3PrefetchNewWorksPreference.isEnabled = previousPrefetch }
+
+		let result = await account.importAO3Items(
+			workLinks: [],
+			seriesIDs: ["22222"],
+			destination: .newShelf(name: "Flag Divergence 1", container: account),
+			fetchMetadataInBackground: false
+		)
+		let shelf = try XCTUnwrap(result.feed)
+		let articles = await account.fetchArticlesAsync(.feed(shelf))
+
+		XCTAssertTrue(TestingURLProtocol.requestedURLs.isEmpty)
+		XCTAssertTrue(articles.contains(where: { $0.uniqueID == "series-placeholder-22222" }))
+	}
+
+	func testImportAO3ItemsPrefetchDisabledWithBackgroundFetchEnabledExpandsSeries() async throws {
+		TestingURLProtocol.reset()
+		DownloadCache.shared.removeAll()
+		for host in AO3Link.recognizedHosts {
+			Downloader.shared.clearCooldown(forHost: host)
+		}
+		defer {
+			TestingURLProtocol.reset()
+			DownloadCache.shared.removeAll()
+			for host in AO3Link.recognizedHosts {
+				Downloader.shared.clearCooldown(forHost: host)
+			}
+		}
+		TestingURLProtocol.setResponse("archiveofourown.org/series/43794", file: "ao3-series-nav-43794-page1.html")
+
+		let previousPrefetch = AO3PrefetchNewWorksPreference.isEnabled
+		AO3PrefetchNewWorksPreference.isEnabled = false
+		defer { AO3PrefetchNewWorksPreference.isEnabled = previousPrefetch }
+
+		let result = await account.importAO3Items(
+			workLinks: [],
+			seriesIDs: ["43794"],
+			destination: .newShelf(name: "Flag Divergence 2", container: account),
+			fetchMetadataInBackground: true
+		)
+		let shelf = try XCTUnwrap(result.feed)
+		let articles = await account.fetchArticlesAsync(.feed(shelf))
+
+		XCTAssertTrue(TestingURLProtocol.requestedURLs.contains { $0.absoluteString.contains("archiveofourown.org/series/43794") })
+		XCTAssertFalse(articles.contains(where: { $0.uniqueID == "series-placeholder-43794" }))
+		XCTAssertFalse(articles.isEmpty)
+	}
+
+	func testImportAO3ItemsPreservesRealTitleOfAlreadyImportedWorkOnNewManualShelf() async throws {
+		// Seed an existing work with a real (non-placeholder) title on an initial shelf.
+		let initialFeed = try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Feed, Error>) in
+			account.createFeed(url: Account.makeManualImportShelfURL(), name: "Initial Shelf", container: account, validateFeed: false) { result in
+				continuation.resume(with: result)
+			}
+		}
+		let existingItem = ParsedItem(
+			syncServiceID: nil,
+			uniqueID: "777999",
+			feedURL: initialFeed.url,
+			url: "https://archiveofourown.org/works/777999",
+			externalURL: nil,
+			title: "The Real Work Title",
+			language: nil,
+			contentHTML: nil,
+			contentText: nil,
+			markdown: nil,
+			summary: nil,
+			imageURL: nil,
+			bannerImageURL: nil,
+			datePublished: nil,
+			dateModified: nil,
+			authors: nil,
+			tags: nil,
+			attachments: nil,
+			ao3WorkID: "777999"
+		)
+		_ = await account.updateAsync(feedID: initialFeed.feedID, parsedItems: [existingItem], deleteOlder: false)
+
+		// Re-import the same work link onto a new manual shelf via importAO3Items.
+		let result = await account.importAO3Items(
+			workLinks: [AO3ImportedLink(permalink: "https://archiveofourown.org/works/777999", ao3WorkID: "777999")],
+			seriesIDs: [],
+			destination: .newShelf(name: "Second Shelf", container: account),
+			fetchMetadataInBackground: false
+		)
+		let secondShelf = try XCTUnwrap(result.feed)
+		let articles = await account.fetchArticlesAsync(.feed(secondShelf))
+		let imported = try XCTUnwrap(articles.first(where: { $0.bookKey == "ao3-work:777999" }))
+		XCTAssertEqual(imported.title, "The Real Work Title")
 	}
 }

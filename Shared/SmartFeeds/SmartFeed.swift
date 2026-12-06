@@ -30,7 +30,7 @@ import Images
 	}
 
 	public var forcesSearchRelevanceSort: Bool {
-		delegate is SearchFeedDelegate || delegate is LibrarySearchFeedDelegate
+		delegate is SearchFeedDelegate || delegate is LibrarySearchFeedDelegate || delegate is AO3SeriesFeedDelegate
 	}
 
 	var savedSearchID: UUID? {

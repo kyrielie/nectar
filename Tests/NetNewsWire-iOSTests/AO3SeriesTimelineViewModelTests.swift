@@ -9,6 +9,7 @@
 import Foundation
 import Testing
 import Articles
+@testable import Account
 @testable import Nectar
 
 @MainActor @Suite struct AO3SeriesFeedDelegateTests {
@@ -57,5 +58,18 @@ import Articles
 		)
 
 		#expect(ordered.map(\.articleID) == ["a1", "a2-full"])
+	}
+
+	@Test func smartFeedWrappingAO3SeriesDelegateForcesSearchRelevanceSort() throws {
+		let dir = FileManager.default.temporaryDirectory.appendingPathComponent("SeriesSmartFeed-\(UUID().uuidString)", isDirectory: true)
+		try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+		defer { try? FileManager.default.removeItem(at: dir) }
+
+		let account = Account(dataFolder: dir.path, type: .onMyMac, accountID: "test-\(UUID().uuidString)")
+		let entry = ArticleSeriesEntry(name: "Test Series", index: 1, ao3ID: "55")
+		let delegate = AO3SeriesFeedDelegate(seriesEntry: entry, account: account)
+		let smartFeed = SmartFeed(delegate: delegate)
+
+		#expect(smartFeed.forcesSearchRelevanceSort == true)
 	}
 }

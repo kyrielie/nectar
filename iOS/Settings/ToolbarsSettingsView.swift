@@ -43,10 +43,16 @@ import UIKit
 	@Published private(set) var overflowMenuEnabled: Bool = false
 
 	nonisolated(unsafe) private var observer: NSObjectProtocol?
+	nonisolated(unsafe) private var toolbarConfigObserver: NSObjectProtocol?
 
 	init(notificationCenter: NotificationCenter = .default) {
 		reload()
 		observer = notificationCenter.addObserver(forName: UserDefaults.didChangeNotification, object: nil, queue: .main) { [weak self] _ in
+			MainActor.assumeIsolated {
+				self?.reload()
+			}
+		}
+		toolbarConfigObserver = notificationCenter.addObserver(forName: .toolbarConfigurationDidChange, object: nil, queue: .main) { [weak self] _ in
 			MainActor.assumeIsolated {
 				self?.reload()
 			}
@@ -56,6 +62,9 @@ import UIKit
 	deinit {
 		if let observer {
 			NotificationCenter.default.removeObserver(observer)
+		}
+		if let toolbarConfigObserver {
+			NotificationCenter.default.removeObserver(toolbarConfigObserver)
 		}
 	}
 
@@ -304,6 +313,7 @@ struct ToolbarsSettingsView: View {
 }
 
 private struct ToolbarFunctionRow: View {
+	@Environment(\.surfacePaletteObserver) private var surfaceObserver
 	let function: ToolbarFunction
 	@ObservedObject var model: ToolbarsSettingsModel
 
@@ -316,7 +326,7 @@ private struct ToolbarFunctionRow: View {
 			if let uiImage = function.icon {
 				Image(uiImage: uiImage)
 					.renderingMode(.template)
-					.foregroundStyle(Color.accentColor)
+					.foregroundStyle(surfaceObserver?.accentColor ?? .accentColor)
 					.frame(width: 24, alignment: .center)
 			}
 
@@ -386,6 +396,7 @@ enum ToolbarPreviewItem: Equatable {
 }
 
 struct ToolbarPreviewView: View {
+	@Environment(\.surfacePaletteObserver) private var surfaceObserver
 	let activeBar: ToolbarBar
 	let barFunctions: [ToolbarFunction]
 	let hasOverflowItems: Bool
@@ -484,6 +495,6 @@ struct ToolbarPreviewView: View {
 			.resizable()
 			.scaledToFit()
 			.frame(width: 20, height: 20)
-			.foregroundStyle(Color.accentColor)
+			.foregroundStyle(surfaceObserver?.accentColor ?? .accentColor)
 	}
 }

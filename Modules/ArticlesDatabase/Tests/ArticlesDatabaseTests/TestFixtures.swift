@@ -101,4 +101,27 @@ enum TestFixtures {
 			isAmbrosiaItem: isAmbrosiaItem
 		)
 	}
+
+	static func waitForIndexing(_ db: ArticlesDatabase, workID: String) async throws {
+		for _ in 0..<50 {
+			nonisolated(unsafe) var isIndexed = false
+			nonisolated(unsafe) var queryFailed = false
+			db.queue.runInDatabaseSync { database in
+				guard let resultSet = database.executeQuery("SELECT searchRowID FROM works WHERE workID = ?;", withArgumentsIn: [workID]) else {
+					queryFailed = true
+					return
+				}
+				defer { resultSet.close() }
+				if resultSet.next() {
+					isIndexed = !resultSet.columnIsNull("searchRowID")
+				}
+			}
+			try #require(!queryFailed, "searchRowID query against works failed")
+			if isIndexed {
+				return
+			}
+			await Task.yield()
+		}
+		Issue.record("works.searchRowID was never populated for \(workID)")
+	}
 }

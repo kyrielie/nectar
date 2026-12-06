@@ -74,6 +74,7 @@ struct AccountStatsView: View {
 				} header: {
 					Text(headerTitle(for: row))
 				}
+				.surfacePaletteRowBackground()
 			}
 
 			if let totals, rows.count > 1 {
@@ -84,6 +85,7 @@ struct AccountStatsView: View {
 				} header: {
 					Text(NSLocalizedString("Totals", comment: "Totals section"))
 				}
+				.surfacePaletteRowBackground()
 			}
 
 			storageSummaryAndBulkSection
@@ -218,6 +220,7 @@ private extension AccountStatsView {
 		} footer: {
 			Text("Clearing stored text frees space while keeping all work entries, metadata, reading progress, stars, loves, and annotations intact. Run Vacuum Databases below to shrink the database file on disk.")
 		}
+		.surfacePaletteRowBackground()
 	}
 
 	var vacuumSection: some View {
@@ -237,6 +240,7 @@ private extension AccountStatsView {
 					.opacity(isVacuuming ? 1 : 0)
 			}
 		}
+		.surfacePaletteRowBackground()
 	}
 
 	@ViewBuilder
@@ -270,6 +274,7 @@ private extension AccountStatsView {
 			} footer: {
 				Text("Swipe left on a work to clear its stored text. Stubs and metadata are never deleted.")
 			}
+			.surfacePaletteRowBackground()
 		}
 	}
 

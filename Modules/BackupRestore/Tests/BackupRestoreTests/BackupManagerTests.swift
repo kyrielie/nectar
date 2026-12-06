@@ -23,6 +23,7 @@
 import Testing
 import Foundation
 import ZIPFoundation
+@testable import Account
 @testable import BackupRestore
 
 @Suite("BackupManager manifest handling")
@@ -198,5 +199,57 @@ struct BackupManagerTests {
 		} catch BackupManagerError.unsupportedSchemaVersion(found: 1, expected: BackupManifest.currentSchemaVersion) {
 			// expected
 		}
+	}
+
+	@Test("importBackup with corrupt DB.sqlite3 throws before OPML restore")
+	func importBackupWithCorruptDatabaseThrowsBeforeOPMLRestore() async throws {
+		let sharedFolderName = "onmymac_corrupt_\(UUID().uuidString)"
+		let destRoot = try tempWorkingDirectory()
+		let workDir = try tempWorkingDirectory()
+		let destFolder = destRoot.appendingPathComponent(sharedFolderName, isDirectory: true)
+		let accountBackupDir = workDir.appendingPathComponent("Accounts/\(sharedFolderName)", isDirectory: true)
+		try FileManager.default.createDirectory(at: destFolder, withIntermediateDirectories: true)
+		try FileManager.default.createDirectory(at: accountBackupDir, withIntermediateDirectories: true)
+		defer {
+			try? FileManager.default.removeItem(at: destRoot)
+			try? FileManager.default.removeItem(at: workDir)
+		}
+
+		let destAccount = Account(dataFolder: destFolder.path, type: .onMyMac, accountID: "dst-\(UUID().uuidString)")
+		AccountManager.shared.testOnly_registerAccount(destAccount)
+		defer { AccountManager.shared.deleteAccount(destAccount) }
+
+		let manifest = BackupManifest(
+			schemaVersion: BackupManifest.currentSchemaVersion,
+			appVersion: "1.0",
+			appBuild: "1",
+			exportDate: Date(),
+			accountFolderNames: [sharedFolderName],
+			settingsIncluded: false
+		)
+		let encoder = JSONEncoder()
+		encoder.dateEncodingStrategy = .iso8601
+		try encoder.encode(manifest).write(to: workDir.appendingPathComponent("manifest.json"))
+		try Data("not a valid sqlite database".utf8).write(to: accountBackupDir.appendingPathComponent("DB.sqlite3"))
+		let opml = """
+		<?xml version="1.0" encoding="UTF-8"?>
+		<opml version="1.1"><body><outline text="Test Feed" title="Test Feed" type="rss" xmlUrl="https://example.com/corrupt-test.xml"/></body></opml>
+		"""
+		try Data(opml.utf8).write(to: accountBackupDir.appendingPathComponent("Subscriptions.opml"))
+
+		let zipURL = workDir.appendingPathComponent("corrupt.zip")
+		let archive = try Archive(url: zipURL, accessMode: .create)
+		try archive.addEntry(with: "manifest.json", relativeTo: workDir)
+		try archive.addEntry(with: "Accounts/\(sharedFolderName)/DB.sqlite3", relativeTo: workDir)
+		try archive.addEntry(with: "Accounts/\(sharedFolderName)/Subscriptions.opml", relativeTo: workDir)
+
+		var didThrow = false
+		do {
+			_ = try await BackupManager.importBackup(from: zipURL, includeSettings: false)
+		} catch {
+			didThrow = true
+		}
+		#expect(didThrow)
+		#expect(destAccount.flattenedFeeds().isEmpty)
 	}
 }

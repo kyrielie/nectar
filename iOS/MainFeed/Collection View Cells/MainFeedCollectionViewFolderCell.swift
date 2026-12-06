@@ -176,7 +176,7 @@ class MainFeedCollectionViewFolderCell: UICollectionViewCell {
 			// the sidebar's intentionally-.clear glass background isn't
 			// painted over with an opaque listBackground square.
 			folderTitle.textColor = .label
-			faviconView.tintColor = Assets.Colors.primaryAccent
+			faviconView.tintColor = iconImage?.preferredColor ?? Assets.Colors.secondaryAccent
 			folderTitle.font = UIFont.preferredFont(forTextStyle: .body)
 			unreadCountLabel.textColor = .secondaryLabel
 			unreadCountLabel.font = UIFont.preferredFont(forTextStyle: .body)
@@ -188,7 +188,7 @@ class MainFeedCollectionViewFolderCell: UICollectionViewCell {
 			// Phone/insetGrouped only -- see (false, .pad) above.
 			backgroundConfig.backgroundColor = Assets.Colors.settingsCellBackground(for: traitCollection)
 			folderTitle.textColor = .label
-			faviconView.tintColor = Assets.Colors.primaryAccent
+			faviconView.tintColor = iconImage?.preferredColor ?? Assets.Colors.secondaryAccent
 			folderTitle.font = UIFont.preferredFont(forTextStyle: .body)
 			unreadCountLabel.textColor = .secondaryLabel
 			unreadCountLabel.font = UIFont.preferredFont(forTextStyle: .body)

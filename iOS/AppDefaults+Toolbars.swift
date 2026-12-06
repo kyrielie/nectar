@@ -241,17 +241,6 @@ extension AppDefaults {
 	}
 
 	func setToolbarFunctionInOverflow(_ function: ToolbarFunction, on bar: ToolbarBar, _ inOverflow: Bool) {
-		if inOverflow {
-			setToolbarFunctionEnabled(function, on: bar, false)
-			var config = toolbarConfiguration(for: bar)
-			if !config.overflow.contains(function) {
-				config.overflow.append(function)
-				setToolbarConfiguration(config, for: bar)
-			}
-		} else {
-			var config = toolbarConfiguration(for: bar)
-			config.overflow.removeAll { $0 == function }
-			setToolbarConfiguration(config, for: bar)
-		}
+		setToolbarFunctionOverflow(function, on: bar, inOverflow)
 	}
 }

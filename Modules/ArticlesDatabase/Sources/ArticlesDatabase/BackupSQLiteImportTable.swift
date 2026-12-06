@@ -161,12 +161,27 @@ enum BackupSQLiteImportTable {
 
 		// Backfill stored work text onto existing local stubs that lack contentHTML.
 		if snapshotWorkColumns.isEmpty || snapshotWorkColumns.contains("contentHTML") {
+			let deleteStaleSearchSQL = """
+			DELETE FROM search
+			WHERE rowid IN (
+				SELECT works.searchRowID
+				FROM works
+				WHERE works.contentHTML IS NULL
+				  AND works.searchRowID IS NOT NULL
+				  AND EXISTS (SELECT 1 FROM \(attachedSchemaName).works AS b WHERE b.workID = works.workID AND b.contentHTML IS NOT NULL)
+			);
+			"""
+			guard database.executeUpdate(deleteStaleSearchSQL, withArgumentsIn: []) else {
+				throw BackupSQLiteImportError.importFailed("works search delete before backfill: \(database.lastErrorMessage() ?? "unknown error")")
+			}
+
 			let backfillSQL = """
 			UPDATE works
 			SET
 				contentHTML = (SELECT b.contentHTML FROM \(attachedSchemaName).works AS b WHERE b.workID = works.workID),
 				contentText = COALESCE(works.contentText, (SELECT b.contentText FROM \(attachedSchemaName).works AS b WHERE b.workID = works.workID)),
-				markdown = COALESCE(works.markdown, (SELECT b.markdown FROM \(attachedSchemaName).works AS b WHERE b.workID = works.workID))
+				markdown = COALESCE(works.markdown, (SELECT b.markdown FROM \(attachedSchemaName).works AS b WHERE b.workID = works.workID)),
+				searchRowID = NULL
 			WHERE works.contentHTML IS NULL
 			  AND EXISTS (SELECT 1 FROM \(attachedSchemaName).works AS b WHERE b.workID = works.workID AND b.contentHTML IS NOT NULL);
 			"""
