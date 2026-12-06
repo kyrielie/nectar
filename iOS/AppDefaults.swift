@@ -557,6 +557,15 @@ final class AppDefaults: Sendable {
 	///   timestamp). Replaying them onto another device could start or
 	///   end a lockout there for no reason the person chose. The Take a
 	///   Break settings themselves are included below.
+	/// - `lastImportManualShelfFeedID`: last-used shelf for the Smart Add
+	///   import sheet. Ephemeral, like `addFeedAccountID`, and a feedID
+	///   from another device points at nothing on this one.
+	/// - `toolbarConfigurationMigratedV1`, `toolbarTopUseOverflowMenu`,
+	///   `toolbarBottomUseOverflowMenu`, `toolbarTopFunctionOrder`,
+	///   `toolbarBottomFunctionOrder`: legacy inputs read only by
+	///   `migrateLegacyToolbarConfigurationIfNeeded()`. Their content now
+	///   lives in `toolbarTopConfiguration`/`toolbarBottomConfiguration`,
+	///   which are included below, and the migrated flag is per-install.
 	static let backupEligibleKeys: [String] = [
 		Key.userInterfaceColorPalette,
 		Key.folderCustomIcons,

@@ -114,7 +114,11 @@ be replayed onto another device: `firstRunDate`,
 `didMigrateLegacyStateRestorationInfo`, `lastImageCacheFlushDate`,
 `useTintedNavigationBar` (dead migration-source-of-truth only — no
 property backs this key), and state-restoration keys
-(`selectedArticle`/`selectedSidebarItem`). `AppDefaultsBackupTests`
+(`selectedArticle`/`selectedSidebarItem`), the Smart Add last-used shelf
+(`lastImportManualShelfFeedID`), and the legacy toolbar migration inputs
+(`toolbarConfigurationMigratedV1`, `toolbarTop/BottomUseOverflowMenu`,
+`toolbarTop/BottomFunctionOrder`; their content now lives in the included
+`toolbarTop/BottomConfiguration`). `AppDefaultsBackupTests`
 (`Tests/NetNewsWire-iOSTests/`) has a named test per excluded key, plus a
 completeness check that every current `AppDefaults.Key` is accounted for
 by exactly one of `backupEligibleKeys` or the test file's own excluded

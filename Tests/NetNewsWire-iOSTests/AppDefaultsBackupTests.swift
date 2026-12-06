@@ -99,6 +99,34 @@ import Testing
 		#expect(!AppDefaults.backupEligibleKeys.contains(AppDefaults.Key.addFolderAccountID))
 	}
 
+	// MARK: - Smart Add state and legacy toolbar migration inputs
+	// The toolbar keys are read only by migrateLegacyToolbarConfigurationIfNeeded();
+	// their content lives in toolbarTop/BottomConfiguration, which are included.
+
+	@Test func lastImportManualShelfFeedIDIsExcluded() {
+		#expect(!AppDefaults.backupEligibleKeys.contains(AppDefaults.Key.lastImportManualShelfFeedID))
+	}
+
+	@Test func toolbarConfigurationMigratedV1IsExcluded() {
+		#expect(!AppDefaults.backupEligibleKeys.contains(AppDefaults.Key.toolbarConfigurationMigratedV1))
+	}
+
+	@Test func toolbarTopUseOverflowMenuIsExcluded() {
+		#expect(!AppDefaults.backupEligibleKeys.contains(AppDefaults.Key.toolbarTopUseOverflowMenu))
+	}
+
+	@Test func toolbarBottomUseOverflowMenuIsExcluded() {
+		#expect(!AppDefaults.backupEligibleKeys.contains(AppDefaults.Key.toolbarBottomUseOverflowMenu))
+	}
+
+	@Test func toolbarTopFunctionOrderIsExcluded() {
+		#expect(!AppDefaults.backupEligibleKeys.contains(AppDefaults.Key.toolbarTopFunctionOrder))
+	}
+
+	@Test func toolbarBottomFunctionOrderIsExcluded() {
+		#expect(!AppDefaults.backupEligibleKeys.contains(AppDefaults.Key.toolbarBottomFunctionOrder))
+	}
+
 	// MARK: - Live Take a Break runtime state, not a preference
 	// Replaying these onto another device could start or end a lockout
 	// there. The Take a Break settings themselves are included.
@@ -142,7 +170,13 @@ import Testing
 			AppDefaults.Key.addFolderAccountID,
 			AppDefaults.Key.readingTimeRecurringBreakEndDate,
 			AppDefaults.Key.readingTimeSecondsSinceLastBreak,
-			AppDefaults.Key.readingTimeLastResignDate
+			AppDefaults.Key.readingTimeLastResignDate,
+			AppDefaults.Key.lastImportManualShelfFeedID,
+			AppDefaults.Key.toolbarConfigurationMigratedV1,
+			AppDefaults.Key.toolbarTopUseOverflowMenu,
+			AppDefaults.Key.toolbarBottomUseOverflowMenu,
+			AppDefaults.Key.toolbarTopFunctionOrder,
+			AppDefaults.Key.toolbarBottomFunctionOrder
 		]
 
 		// No overlap: nothing named as excluded above should also appear
@@ -183,7 +217,11 @@ import Testing
 			AppDefaults.Key.addFeedAccountID, AppDefaults.Key.addFeedFolderPath,
 			AppDefaults.Key.addFolderAccountID,
 			AppDefaults.Key.readingTimeRecurringBreakEndDate, AppDefaults.Key.readingTimeSecondsSinceLastBreak,
-			AppDefaults.Key.readingTimeLastResignDate
+			AppDefaults.Key.readingTimeLastResignDate,
+			AppDefaults.Key.lastImportManualShelfFeedID,
+			AppDefaults.Key.toolbarConfigurationMigratedV1,
+			AppDefaults.Key.toolbarTopUseOverflowMenu, AppDefaults.Key.toolbarBottomUseOverflowMenu,
+			AppDefaults.Key.toolbarTopFunctionOrder, AppDefaults.Key.toolbarBottomFunctionOrder
 		]
 		let accountedFor = excluded.union(AppDefaults.backupEligibleKeys)
 		let activeDeclaredKeys = declaredKeys.filter { !$0.hasPrefix("toolbarFn") }

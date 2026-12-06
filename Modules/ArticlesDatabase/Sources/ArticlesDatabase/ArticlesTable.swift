@@ -902,7 +902,7 @@ final class ArticlesTable: DatabaseTable, Sendable {
 				DatabaseKey.ao3ConfirmedMissingAt: NSNull()
 			]
 			for articleID in articleIDs {
-				self.updateRowsWithDictionary(clearedColumns, whereKey: DatabaseKey.articleID, matches: articleID, database: database)
+				self.updateRowsWithDictionary(clearedColumns, whereKey: DatabaseKey.workID, matches: articleID, database: database)
 			}
 			self.removeArticleIDsFromCache(articleIDs)
 			DispatchQueue.main.async {
@@ -1325,7 +1325,7 @@ final class ArticlesTable: DatabaseTable, Sendable {
 			if let compressed = ContentHTMLCompression.compress(contentHTML) {
 				d[DatabaseKey.pendingUpdateContentHTML] = compressed
 			}
-			self.updateRowsWithDictionary(d, whereKey: DatabaseKey.articleID, matches: articleID, database: database)
+			self.updateRowsWithDictionary(d, whereKey: DatabaseKey.workID, matches: articleID, database: database)
 			self.removeArticleIDsFromCache(Set([articleID]))
 			DispatchQueue.main.async {
 				completion()
@@ -1343,7 +1343,7 @@ final class ArticlesTable: DatabaseTable, Sendable {
 		queue.runInTransaction { database in
 			if accept, let pendingHTML = self.fetchPendingUpdateContentHTML(articleID: articleID, database) {
 				let d: DatabaseDictionary = [DatabaseKey.contentHTML: pendingHTML]
-				self.updateRowsWithDictionary(d, whereKey: DatabaseKey.articleID, matches: articleID, database: database)
+				self.updateRowsWithDictionary(d, whereKey: DatabaseKey.workID, matches: articleID, database: database)
 			}
 			if !database.executeUpdate("update works set pendingUpdateContentHTML = NULL, pendingUpdateDetectedAt = NULL, wordCountRegressionFlaggedAt = NULL where workID = ?", withArgumentsIn: [articleID]) {
 				Self.logger.error("ArticlesTable: resolvePendingContentUpdate failed for articleID \(articleID, privacy: .public) -- \(database.lastErrorMessage(), privacy: .public)")
@@ -1366,7 +1366,7 @@ final class ArticlesTable: DatabaseTable, Sendable {
 	func setAO3ConfirmedMissing(detectedAt: Date, articleID: String, _ completion: @escaping DatabaseCompletionBlock) {
 		queue.runInTransaction { database in
 			let d: DatabaseDictionary = [DatabaseKey.ao3ConfirmedMissingAt: detectedAt]
-			self.updateRowsWithDictionary(d, whereKey: DatabaseKey.articleID, matches: articleID, database: database)
+			self.updateRowsWithDictionary(d, whereKey: DatabaseKey.workID, matches: articleID, database: database)
 			self.removeArticleIDsFromCache(Set([articleID]))
 			DispatchQueue.main.async {
 				completion()

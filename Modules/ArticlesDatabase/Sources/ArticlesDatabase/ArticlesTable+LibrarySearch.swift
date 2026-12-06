@@ -102,7 +102,7 @@ extension ArticlesTable {
 			: "works.workID"
 		let fromClause = useFTS
 			? "search join works on works.searchRowID = search.rowid join workState on workState.workID = works.workID"
-			: "articles join workState on workState.workID = works.workID"
+			: "works join workState on workState.workID = works.workID"
 		let orderByClause = Self.orderBySQL(for: state.sort, useFTS: useFTS)
 		let sql = "select \(selectColumns) from \(fromClause) where \(whereClauses.joined(separator: " and ")) order by \(orderByClause) limit 500;"
 
@@ -129,7 +129,7 @@ extension ArticlesTable {
 		}
 		resultSet.close()
 
-		guard let articleIDFilter = SQLiteIDList.clause(column: "articleID", strings: Set(orderedRows.map(\.articleID))) else {
+		guard let articleIDFilter = SQLiteIDList.clause(column: "works.workID", strings: Set(orderedRows.map(\.articleID))) else {
 			return []
 		}
 		let fetchedArticles = fetchArticlesWithWhereClause(database, whereClause: articleIDFilter.sql, parameters: [articleIDFilter.parameter as AnyObject])

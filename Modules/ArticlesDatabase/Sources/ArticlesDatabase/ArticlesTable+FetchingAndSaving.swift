@@ -66,8 +66,12 @@ nonisolated extension ArticlesTable {
 		while resultSet.next() {
 			rowsScanned += 1
 
-			guard let articleID = resultSet.swiftString(forColumn: DatabaseKey.articleID) else {
-				assertionFailure("Expected articleID.")
+			// Schema v6 rows from `select works.*, workState.*, ...` carry the
+			// identity in `workID`; only explicitly aliased selects expose
+			// `articleID`. Read `workID` first, matching `Article(row:)` and
+			// `StatusesTable.statusWithRow`, so all three agree on the column.
+			guard let articleID = resultSet.swiftString(forColumn: DatabaseKey.workID) ?? resultSet.swiftString(forColumn: DatabaseKey.articleID) else {
+				assertionFailure("Expected workID (or articleID).")
 				droppedNoArticleID += 1
 				continue
 			}
@@ -149,12 +153,22 @@ nonisolated extension ArticlesTable {
 		}
 	}
 
+	/// Feed scoping for the search queries, which join `works` and `workState` but not
+	/// `shelfMemberships`: feed membership lives only in `shelfMemberships` under Schema v6,
+	/// so match it with an `exists` subquery (same form `ArticlesTable+LibrarySearch` uses).
+	static func shelfMembershipFeedFilter(feedIDs: Set<String>) -> (sql: String, parameter: String)? {
+		guard let feedFilter = SQLiteIDList.clause(column: "sm.feedID", strings: feedIDs) else {
+			return nil
+		}
+		return ("exists (select 1 from shelfMemberships sm where sm.workID = works.workID and \(feedFilter.sql))", feedFilter.parameter)
+	}
+
 	func fetchArticlesMatchingOrdered(_ searchString: String, filterClause: (sql: String, parameter: String)? = nil, _ database: FMDatabase) -> [Article] {
 		fetchArticleSearchMatchesOrdered(searchString, filterClause: filterClause, includeSnippets: false, database).map(\.article)
 	}
 
 	func fetchArticleSearchMatchesOrdered(_ searchString: String, feedIDs: Set<String>, _ database: FMDatabase) -> [ArticleSearchMatch] {
-		guard let feedFilter = SQLiteIDList.clause(column: "articles.feedID", strings: feedIDs) else {
+		guard let feedFilter = Self.shelfMembershipFeedFilter(feedIDs: feedIDs) else {
 			return []
 		}
 		return fetchArticleSearchMatchesOrdered(searchString, filterClause: feedFilter, includeSnippets: true, database)
@@ -208,7 +222,7 @@ nonisolated extension ArticlesTable {
 			orderedRows.append((articleID: articleID, snippet: snippet))
 		}
 		resultSet.close()
-		guard let articleIDFilter = SQLiteIDList.clause(column: "articleID", strings: Set(orderedRows.map(\.articleID))) else {
+		guard let articleIDFilter = SQLiteIDList.clause(column: "works.workID", strings: Set(orderedRows.map(\.articleID))) else {
 			return []
 		}
 		let fetchedArticles = fetchArticlesWithWhereClause(database, whereClause: articleIDFilter.sql, parameters: [articleIDFilter.parameter as AnyObject])
@@ -494,7 +508,7 @@ nonisolated extension ArticlesTable {
 	}
 
 	func fetchArticlesMatchingOrdered(_ searchString: String, feedIDs: Set<String>, _ database: FMDatabase) -> [Article] {
-		guard let feedFilter = SQLiteIDList.clause(column: "articles.feedID", strings: feedIDs) else {
+		guard let feedFilter = Self.shelfMembershipFeedFilter(feedIDs: feedIDs) else {
 			return []
 		}
 		return fetchArticlesMatchingOrdered(searchString, filterClause: feedFilter, database)

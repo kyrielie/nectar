@@ -80,7 +80,7 @@ enum TagIgnoreEvaluator {
 			INSERT OR IGNORE INTO hiddenArticles (articleID, ruleID)
 			SELECT works.workID, MIN(r.ruleID)
 			FROM works
-			INNER JOIN ignoreRules r ON r.kind = 'work' AND articles.bookKey = ('ao3-work:' || r.normalizedValue)
+			INNER JOIN ignoreRules r ON r.kind = 'work' AND works.bookKey = ('ao3-work:' || r.normalizedValue)
 			WHERE \(workFilter.sql)
 			GROUP BY works.workID;
 			"""
@@ -109,7 +109,7 @@ enum TagIgnoreEvaluator {
 		INSERT OR IGNORE INTO hiddenArticles (articleID, ruleID)
 		SELECT works.workID, MIN(r.ruleID)
 		FROM works
-		INNER JOIN ignoreRules r ON r.kind = 'work' AND articles.bookKey = ('ao3-work:' || r.normalizedValue)
+		INNER JOIN ignoreRules r ON r.kind = 'work' AND works.bookKey = ('ao3-work:' || r.normalizedValue)
 		GROUP BY works.workID;
 		"""
 		database.executeUpdate(insertWorkSQL, withArgumentsIn: [])
@@ -459,7 +459,7 @@ enum TagIgnoreEvaluator {
 			FROM works a
 			INNER JOIN ignoreRules explicitWork ON explicitWork.kind = 'work'
 				AND a.bookKey = ('ao3-work:' || explicitWork.normalizedValue)
-			WHERE a.articleID = hiddenArticles.articleID
+			WHERE a.workID = hiddenArticles.articleID
 		)
 		"""
 		if let articleIDs, !articleIDs.isEmpty, let filter = SQLiteIDList.clause(column: "articleID", strings: articleIDs) {
