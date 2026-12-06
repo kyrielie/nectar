@@ -361,6 +361,10 @@ public enum FetchType {
 		try await delegate.refreshAll()
 	}
 
+	public func refreshFeed(_ feed: Feed) async {
+		await delegate.refreshFeed(feed)
+	}
+
 	// MARK: - Activity Log
 
 	@discardableResult
@@ -627,6 +631,12 @@ public enum FetchType {
 		/// own top level) picked via `FolderPickerView`.
 		case existingContainer(Container)
 
+		/// An existing manual shelf (`isManualImportShelf == true`).
+		case existingShelf(Feed)
+
+		/// Create (or reuse same-name manual shelf in `container`) a new manual shelf.
+		case newShelf(name: String, container: Container, customIcon: CustomIcon? = nil)
+
 		public static func == (lhs: AO3LinkImportDestination, rhs: AO3LinkImportDestination) -> Bool {
 			switch (lhs, rhs) {
 			case (.sharedTopLevel, .sharedTopLevel):
@@ -635,6 +645,10 @@ public enum FetchType {
 				return lhsName == rhsName
 			case (.existingContainer(let lhsContainer), .existingContainer(let rhsContainer)):
 				return lhsContainer === rhsContainer
+			case (.existingShelf(let lhsFeed), .existingShelf(let rhsFeed)):
+				return lhsFeed === rhsFeed
+			case (.newShelf(let lhsName, let lhsContainer, let lhsIcon), .newShelf(let rhsName, let rhsContainer, let rhsIcon)):
+				return lhsName == rhsName && lhsContainer === rhsContainer && lhsIcon == rhsIcon
 			default:
 				return false
 			}
@@ -656,6 +670,15 @@ public enum FetchType {
 		public let feed: Feed?
 	}
 
+	public struct AO3BatchImportResult {
+		public let feed: Feed?
+		public let recognizedWorkCount: Int
+		public let newWorkCount: Int
+		public let importedSeriesCount: Int
+		public let truncatedSeriesCount: Int
+		public let failure: AO3FetchFailure?
+	}
+
 	/// The `nectar-import:` scheme used for the one-time pasted-AO3-link-list
 	/// import feed's synthetic URL -- see `importPastedAO3Links(_:destination:)`
 	/// below and `LocalAccountRefresher.feedShouldBeSkippedForDisallowedHostReasons`,
@@ -670,10 +693,7 @@ public enum FetchType {
 	/// stay attached to the same feed identity they always had. A folder
 	/// destination gets its own URL keyed by the folder's `pathNames`, so
 	/// re-importing into the *same* folder reuses that folder's own feed
-	/// rather than creating a duplicate each time -- this is the "same
-	/// name reused... appends to the same feed" behavior the destination
-	/// picker's design review flagged as an open question when the folder
-	/// option was still just a mockup; resolved here in favor of reuse.
+	/// rather than creating a duplicate each time.
 	private static func importedLinksFeedURL(inContainer container: Container) -> String {
 		guard let folder = container as? Folder else {
 			return importedLinksFeedURL
@@ -681,74 +701,193 @@ public enum FetchType {
 		return "\(importedLinksFeedURL)/\(folder.pathNames.joined(separator: "/"))"
 	}
 
+	private func resolveManualImportFeed(for destination: AO3LinkImportDestination) -> Feed {
+		switch destination {
+		case .sharedTopLevel:
+			let feedURL = Self.importedLinksFeedURL(inContainer: self)
+			if let existing = existingFeed(withURL: feedURL) {
+				return existing
+			}
+			let feed = createFeed(with: NSLocalizedString("Imported Links", comment: "Pasted AO3 link-list import feed name"), url: feedURL, feedID: feedURL, homePageURL: nil)
+			feed.timelineSortFieldRawValue = 9
+			feed.timelineSortDirectionRawValue = ComparisonResult.orderedDescending.rawValue
+			addFeedToTreeAtTopLevel(feed)
+			return feed
+
+		case .newFolder(let name):
+			let container: Container = ensureFolder(with: name) ?? self
+			let feedURL = Self.importedLinksFeedURL(inContainer: container)
+			if let existing = container.existingFeed(withURL: feedURL) {
+				return existing
+			}
+			let feed = createFeed(with: NSLocalizedString("Imported Links", comment: "Pasted AO3 link-list import feed name"), url: feedURL, feedID: feedURL, homePageURL: nil)
+			feed.timelineSortFieldRawValue = 9
+			feed.timelineSortDirectionRawValue = ComparisonResult.orderedDescending.rawValue
+			container.addFeedToTreeAtTopLevel(feed)
+			return feed
+
+		case .existingContainer(let existingContainer):
+			let feedURL = Self.importedLinksFeedURL(inContainer: existingContainer)
+			if let existing = existingContainer.existingFeed(withURL: feedURL) {
+				return existing
+			}
+			let feed = createFeed(with: NSLocalizedString("Imported Links", comment: "Pasted AO3 link-list import feed name"), url: feedURL, feedID: feedURL, homePageURL: nil)
+			feed.timelineSortFieldRawValue = 9
+			feed.timelineSortDirectionRawValue = ComparisonResult.orderedDescending.rawValue
+			existingContainer.addFeedToTreeAtTopLevel(feed)
+			return feed
+
+		case .existingShelf(let existing):
+			return existing
+
+		case .newShelf(let name, let container, let customIcon):
+			let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+			let resolvedName = trimmed.isEmpty ? NSLocalizedString("Imported Links", comment: "Pasted AO3 link-list import feed name") : trimmed
+			if let existing = container.topLevelFeeds.first(where: {
+				$0.isManualImportShelf && $0.nameForDisplay.caseInsensitiveCompare(resolvedName) == .orderedSame
+			}) {
+				return existing
+			}
+			let feedURL = Self.makeManualImportShelfURL()
+			let feed = createFeed(with: resolvedName, url: feedURL, feedID: feedURL, homePageURL: nil)
+			feed.customIcon = customIcon
+			feed.timelineSortFieldRawValue = 9
+			feed.timelineSortDirectionRawValue = ComparisonResult.orderedDescending.rawValue
+			container.addFeedToTreeAtTopLevel(feed)
+			return feed
+		}
+	}
+
 	/// Scans `pastedText` for AO3 work links (known-host allowlist, work id
-	/// via `AO3Link.workID(fromPermalink:)`,
-	/// deduped within the paste) and adds each as a bare-link article under a
-	/// feed at `destination` (`.sharedTopLevel` by default, preserving this
-	/// method's original behavior for any existing caller) -- created on
-	/// first use at that destination, reused on every later import into the
-	/// same one. No live AO3 fetch: articles are titled from their work id
-	/// only, until the person opens one and the existing AO3ChapterFetcher
-	/// path takes over. Returns how many links were recognized, how many were
-	/// new (a repeat paste of the same link is a no-op at the database level,
-	/// not just within a single paste -- `updateAsync`'s `deleteOlder: false`
-	/// plus this feed's stable feedID), and the feed they landed in.
+	/// via `AO3Link.workID(fromPermalink:)`, deduped within the paste) and
+	/// adds each as a bare-link article under a feed at `destination`.
 	public func importAO3Links(_ pastedText: String, destination: AO3LinkImportDestination = .sharedTopLevel) async -> AO3LinkImportResult {
 		let links = AO3LinkListImporter.importedLinks(fromPastedText: pastedText)
 		guard !links.isEmpty else {
 			return AO3LinkImportResult(recognizedCount: 0, newCount: 0, feed: nil)
 		}
+		let result = await importAO3Items(workLinks: links, seriesIDs: [], destination: destination, fetchMetadataInBackground: true)
+		return AO3LinkImportResult(recognizedCount: result.recognizedWorkCount, newCount: result.newWorkCount, feed: result.feed)
+	}
 
-		let container: Container
-		switch destination {
-		case .sharedTopLevel:
-			container = self
-		case .newFolder(let name):
-			container = ensureFolder(with: name) ?? self
-		case .existingContainer(let existingContainer):
-			container = existingContainer
+	/// Imports AO3 work links and series links into `destination`, deduplicating
+	/// background metadata fetches against works already accepted by `AO3PrefetchQueue`.
+	public func importAO3Items(
+		workLinks: [AO3ImportedLink],
+		seriesIDs: [String],
+		destination: AO3LinkImportDestination = .sharedTopLevel,
+		fetchMetadataInBackground: Bool = true
+	) async -> AO3BatchImportResult {
+		guard !workLinks.isEmpty || !seriesIDs.isEmpty else {
+			return AO3BatchImportResult(feed: nil, recognizedWorkCount: 0, newWorkCount: 0, importedSeriesCount: 0, truncatedSeriesCount: 0, failure: nil)
 		}
 
-		let feedURL = Self.importedLinksFeedURL(inContainer: container)
+		let feed = resolveManualImportFeed(for: destination)
+		var newWorkCount = 0
+		var importedSeriesCount = 0
+		var truncatedSeriesCount = 0
+		var firstFailure: AO3FetchFailure?
 
-		let feed: Feed
-		if let existing = container.existingFeed(withURL: feedURL) {
-			feed = existing
-		} else {
-			feed = createFeed(with: NSLocalizedString("Imported Links", comment: "Pasted AO3 link-list import feed name"), url: feedURL, feedID: feedURL, homePageURL: nil)
-			container.addFeedToTreeAtTopLevel(feed)
+		if !workLinks.isEmpty {
+			let parsedItems = Set(workLinks.map { link in
+				ParsedItem(syncServiceID: nil,
+				           uniqueID: link.ao3WorkID,
+				           feedURL: feed.url,
+				           url: link.permalink,
+				           externalURL: nil,
+				           title: String(format: NSLocalizedString("AO3 Work %@", comment: "Imported-link placeholder title, before the work is opened and its real title fetched"), link.ao3WorkID),
+				           language: nil,
+				           contentHTML: nil,
+				           contentText: nil,
+				           markdown: nil,
+				           summary: nil,
+				           imageURL: nil,
+				           bannerImageURL: nil,
+				           datePublished: nil,
+				           dateModified: nil,
+				           authors: nil,
+				           tags: nil,
+				           attachments: nil,
+				           ao3WorkID: link.ao3WorkID)
+			})
+
+			let articleChanges = await updateAsync(feedID: feed.feedID, parsedItems: parsedItems, deleteOlder: false)
+			newWorkCount += articleChanges.new?.count ?? 0
+
+			var acceptedByPrefetch = Set<String>()
+			if let newArticles = articleChanges.new, !newArticles.isEmpty {
+				acceptedByPrefetch = await enqueueAO3PrefetchIfEnabledAsync(for: newArticles)
+			}
+			if fetchMetadataInBackground, !Platform.isRunningUnitTests {
+				let metadataWorkIDs = workLinks.map(\.ao3WorkID).filter { workID in
+					!acceptedByPrefetch.contains("ao3-work:\(workID)")
+				}
+				if !metadataWorkIDs.isEmpty {
+					await AO3ImportMetadataQueue.shared.enqueue(workIDs: metadataWorkIDs, accountID: accountID, feedID: feed.feedID)
+				}
+			}
 		}
 
-		let parsedItems = Set(links.map { link in
-			ParsedItem(syncServiceID: nil,
-			           uniqueID: link.ao3WorkID,
-			           feedURL: feedURL,
-			           url: link.permalink,
-			           externalURL: nil,
-			           title: String(format: NSLocalizedString("AO3 Work %@", comment: "Imported-link placeholder title, before the work is opened and its real title fetched"), link.ao3WorkID),
-			           language: nil,
-			           contentHTML: nil,
-			           contentText: nil,
-			           markdown: nil,
-			           summary: nil,
-			           imageURL: nil,
-			           bannerImageURL: nil,
-			           datePublished: nil,
-			           dateModified: nil,
-			           authors: nil,
-			           tags: nil,
-			           attachments: nil,
-			           ao3WorkID: link.ao3WorkID)
-		})
+		if !seriesIDs.isEmpty {
+			if AO3PrefetchNewWorksPreference.isEnabled {
+				for seriesID in seriesIDs {
+					let seriesResult = await AO3SeriesNavigator.importSeriesOneTime(ao3SeriesID: seriesID, feedID: feed.feedID, account: self, maxPages: 3)
+					newWorkCount += seriesResult.newWorkCount
+					if seriesResult.newWorkCount > 0 || seriesResult.existingWorkCount > 0 {
+						importedSeriesCount += 1
+					}
+					if seriesResult.truncatedAtPageLimit {
+						truncatedSeriesCount += 1
+					}
+					if let failure = seriesResult.failure {
+						firstFailure = firstFailure ?? failure
+						if case .rateLimited = failure {
+							break
+						}
+					}
+				}
+			} else {
+				let placeholders = Set(seriesIDs.compactMap { seriesID -> ParsedItem? in
+					guard let seriesURL = AO3Link.seriesURL(id: seriesID)?.absoluteString else { return nil }
+					return ParsedItem(
+						syncServiceID: nil,
+						uniqueID: "series-placeholder-\(seriesID)",
+						feedURL: feed.url,
+						url: seriesURL,
+						externalURL: nil,
+						title: String(format: NSLocalizedString("AO3 Series %@", comment: "Unfetched series placeholder title"), seriesID),
+						language: nil,
+						contentHTML: nil,
+						contentText: nil,
+						markdown: nil,
+						summary: NSLocalizedString("Tap to load works in this series from AO3.", comment: "Unfetched series placeholder summary"),
+						imageURL: nil,
+						bannerImageURL: nil,
+						datePublished: nil,
+						dateModified: nil,
+						authors: nil,
+						tags: nil,
+						attachments: nil,
+						series: [ParsedSeriesEntry(name: "AO3 Series \(seriesID)", index: 0, ao3ID: seriesID)],
+						ao3WorkID: nil,
+						ao3SeriesID: nil
+					)
+				})
+				if !placeholders.isEmpty {
+					let changes = await updateAsync(feedID: feed.feedID, parsedItems: placeholders, deleteOlder: false)
+					importedSeriesCount += changes.new?.count ?? placeholders.count
+				}
+			}
+		}
 
-		let articleChanges = await updateAsync(feedID: feed.feedID, parsedItems: parsedItems, deleteOlder: false)
-		if let newArticles = articleChanges.new, !newArticles.isEmpty {
-			enqueueAO3PrefetchIfEnabled(for: newArticles)
-		}
-		if !Platform.isRunningUnitTests {
-			await AO3ImportMetadataQueue.shared.enqueue(workIDs: links.map(\.ao3WorkID), accountID: accountID, feedID: feed.feedID)
-		}
-		return AO3LinkImportResult(recognizedCount: links.count, newCount: articleChanges.new?.count ?? 0, feed: feed)
+		return AO3BatchImportResult(
+			feed: feed,
+			recognizedWorkCount: workLinks.count,
+			newWorkCount: newWorkCount,
+			importedSeriesCount: importedSeriesCount,
+			truncatedSeriesCount: truncatedSeriesCount,
+			failure: firstFailure
+		)
 	}
 
 	/// Enqueues newly arrived or newly stub-imported AO3 works for background
@@ -758,21 +897,30 @@ public enum FetchType {
 		guard AO3PrefetchNewWorksPreference.isEnabled, !articles.isEmpty else {
 			return
 		}
+		Task {
+			_ = await enqueueAO3PrefetchIfEnabledAsync(for: articles)
+		}
+	}
+
+	@discardableResult
+	public func enqueueAO3PrefetchIfEnabledAsync(for articles: Set<Article>) async -> Set<String> {
+		guard AO3PrefetchNewWorksPreference.isEnabled, !articles.isEmpty else {
+			return []
+		}
 		let candidates = articles.filter { article in
 			AO3FetchPolicy.workID(fromBookKey: article.bookKey) != nil
 				&& AO3FetchPolicy.isNetworkRequestAllowed(for: article)
 		}
 		guard !candidates.isEmpty else {
-			return
+			return []
 		}
-		Task {
-			let candidateIDs = Set(candidates.map(\.articleID))
-			let hiddenIDs = await hiddenArticleIDsAsync(among: candidateIDs)
-			let visibleCandidates = candidates.filter { !hiddenIDs.contains($0.articleID) }
-			if !visibleCandidates.isEmpty {
-				await AO3PrefetchQueue.shared.enqueue(Array(visibleCandidates))
-			}
+		let candidateIDs = Set(candidates.map(\.articleID))
+		let hiddenIDs = await hiddenArticleIDsAsync(among: candidateIDs)
+		let visibleCandidates = candidates.filter { !hiddenIDs.contains($0.articleID) }
+		guard !visibleCandidates.isEmpty else {
+			return []
 		}
+		return await AO3PrefetchQueue.shared.enqueue(Array(visibleCandidates))
 	}
 
 	/// Convenience wrapper over `importAO3Links(_:destination:)` for callers that
@@ -794,7 +942,7 @@ public enum FetchType {
 	/// (and therefore its articles, statuses, and bookReadState rows) unchanged.
 	/// Used to fix the LAN-IP-changed Ambrosia re-pair case in place instead of
 	/// creating a duplicate feed and merging into it.
-	func repointFeed(_ feed: Feed, to newURLString: String) {
+	public func repointFeed(_ feed: Feed, to newURLString: String) {
 		let oldURLString = feed.url
 		guard oldURLString != newURLString else {
 			return
@@ -857,7 +1005,25 @@ public enum FetchType {
 
 	@discardableResult
 	public func addFolder(_ name: String) async throws -> Folder {
-		try await delegate.createFolder(name: name)
+		try await addFolder(name, in: self)
+	}
+
+	@discardableResult
+	public func addFolder(_ name: String, in parent: Container) async throws -> Folder {
+		let parentDepth: Int
+		if let parentFolder = parent as? Folder {
+			parentDepth = parentFolder.pathNames.count
+		} else {
+			parentDepth = 0
+		}
+		guard parentDepth < 3 else {
+			throw AccountError.unknown
+		}
+		let folder = try await delegate.createFolder(name: name)
+		if let parentFolder = parent as? Folder {
+			try await delegate.moveFolder(folder: folder, sourceContainer: self, destinationContainer: parentFolder, targetIndex: nil)
+		}
+		return folder
 	}
 
 	public func removeFolder(_ folder: Folder, completion: @escaping (Result<Void, Error>) -> Void) {
@@ -1627,6 +1793,16 @@ public enum FetchType {
 			updateFlattenedFeeds()
 		}
 		return _flattenedFeeds
+	}
+
+	public static func makeManualImportShelfURL() -> String {
+		"nectar-import://shelf/\(UUID().uuidString.lowercased())"
+	}
+
+	public var manualImportShelves: [Feed] {
+		flattenedFeeds().filter(\.isManualImportShelf).sorted {
+			$0.nameForDisplay.localizedStandardCompare($1.nameForDisplay) == .orderedAscending
+		}
 	}
 
 	public func removeFeedFromTreeAtTopLevel(_ feed: Feed) {

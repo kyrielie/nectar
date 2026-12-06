@@ -34,7 +34,6 @@ public enum EPUBExportError: LocalizedError {
 	}
 }
 
-@MainActor
 public final class EPUB3Generator {
 
 	public struct Chapter {
@@ -71,7 +70,12 @@ public final class EPUB3Generator {
 		}
 
 		// 2. Fetch User Annotations (opt-in only; off by default for privacy)
-		let shouldIncludeAnnotations = includeAnnotations ?? AppDefaults.shared.includeAnnotationsInEPUBExport
+		let shouldIncludeAnnotations: Bool
+		if let includeAnnotations {
+			shouldIncludeAnnotations = includeAnnotations
+		} else {
+			shouldIncludeAnnotations = await MainActor.run { AppDefaults.shared.includeAnnotationsInEPUBExport }
+		}
 		var annotations: [Annotation] = []
 		if shouldIncludeAnnotations, let account {
 			annotations = await account.fetchAnnotations(forBookKey: article.bookKey)
@@ -331,7 +335,7 @@ public final class EPUB3Generator {
 		}
 
 		// 2. Extract Afterword
-		let afterwordHTML: String? = try? doc.select("#afterword").first()?.outerHtml()
+		let afterwordHTML: String? = try? doc.select("#afterword").first()?.html()
 
 		// 3. Extract Chapters
 		var chapters: [Chapter] = []
@@ -386,7 +390,7 @@ public final class EPUB3Generator {
 
 	private static func hasStoryContent(_ html: String) -> Bool {
 		let textOnly = html.strippingHTML().trimmingCharacters(in: .whitespacesAndNewlines)
-		return textOnly.count >= 80
+		return !textOnly.isEmpty
 	}
 
 	private static func sanitizeFilename(_ name: String, maxLen: Int = 80) -> String {
@@ -565,7 +569,7 @@ public final class EPUB3Generator {
 			statsSpans.append("🔒 Restricted")
 		}
 
-		let statsText = statsSpans.joined(separator: " &nbsp;•&nbsp; ")
+		let statsText = statsSpans.joined(separator: " &#160;•&#160; ")
 		if !statsSpans.isEmpty {
 			tagsDL.append("<dt>Stats:</dt><dd>\(statsText)</dd>")
 		}
@@ -602,8 +606,14 @@ public final class EPUB3Generator {
 				let authorLinks = authors.compactMap { author -> String? in
 					guard let name = author.name, !name.isEmpty else { return nil }
 					let escaped = escapeXML(name)
-					let encoded = name.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? name
-					return "<a rel=\"author\" href=\"https://\(AO3Link.canonicalHost)/users/\(encoded)/pseuds/\(encoded)\">\(escaped)</a>"
+					let href: String
+					if let authorURL = author.url, !authorURL.isEmpty {
+						href = escapeXML(authorURL)
+					} else {
+						let encoded = name.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? name
+						href = "https://\(AO3Link.canonicalHost)/users/\(encoded)/pseuds/\(encoded)"
+					}
+					return "<a rel=\"author\" href=\"\(href)\">\(escaped)</a>"
 				}
 				if !authorLinks.isEmpty {
 					return authorLinks.joined(separator: ", ")
@@ -861,7 +871,7 @@ public final class EPUB3Generator {
 
 		return """
 		<?xml version="1.0" encoding="UTF-8"?>
-		<package xmlns="http://www.idpf.org/2007/opf" version="3.0" xml:lang="\(language)" unique-identifier="pub-id">
+		<package xmlns="http://www.idpf.org/2007/opf" version="3.0" xml:lang="\(language)" unique-identifier="pub-id" prefix="nectar: https://nectar.reader/ns/1.0">
 		  <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
 		    <dc:identifier id="pub-id">\(canonicalID)</dc:identifier>
 		    <dc:title id="title">\(escapeXML(workTitle))</dc:title>

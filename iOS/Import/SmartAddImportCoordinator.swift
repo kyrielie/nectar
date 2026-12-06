@@ -1,0 +1,108 @@
+//
+//  SmartAddImportCoordinator.swift
+//  Nectar
+//
+
+import Foundation
+import Account
+import AO3Kit
+
+@MainActor
+final class SmartAddImportCoordinator {
+
+	enum LiveShelfOutcome: Equatable {
+		case pending
+		case subscribed(Feed)
+		case pausedForRateLimit(Date)
+		case cloudflareChallenge(URL)
+		case failed(String)
+
+		nonisolated static func == (lhs: LiveShelfOutcome, rhs: LiveShelfOutcome) -> Bool {
+			switch (lhs, rhs) {
+			case (.pending, .pending):
+				return true
+			case (.subscribed(let a), .subscribed(let b)):
+				return a === b
+			case (.pausedForRateLimit(let a), .pausedForRateLimit(let b)):
+				return a == b
+			case (.cloudflareChallenge(let a), .cloudflareChallenge(let b)):
+				return a == b
+			case (.failed(let a), .failed(let b)):
+				return a == b
+			default:
+				return false
+			}
+		}
+	}
+
+	struct LiveShelfResult: Identifiable {
+		let id: String
+		let url: URL
+		let title: String
+		var outcome: LiveShelfOutcome
+	}
+
+	static func createLiveShelvesSerially(
+		candidates: [LinkTriageParser.LiveShelfCandidate],
+		titles: [String: String],
+		containers: [String: Container],
+		icons: [String: CustomIcon?],
+		account: Account,
+		onProgress: @escaping ([LiveShelfResult]) -> Void
+	) async -> [LiveShelfResult] {
+		var results = candidates.map {
+			LiveShelfResult(
+				id: $0.id,
+				url: $0.url,
+				title: titles[$0.id] ?? $0.suggestedTitle,
+				outcome: .pending
+			)
+		}
+		onProgress(results)
+
+		for (index, candidate) in candidates.enumerated() {
+			if let resumeDate = AO3RateLimit.activeResumeDate(), resumeDate > Date(), AO3Link.isAO3Host(candidate.url) {
+				for remainingIndex in index..<candidates.count where AO3Link.isAO3Host(candidates[remainingIndex].url) {
+					results[remainingIndex].outcome = .pausedForRateLimit(resumeDate)
+				}
+				onProgress(results)
+				break
+			}
+
+			let container = containers[candidate.id] ?? account
+			let title = titles[candidate.id]?.trimmingCharacters(in: .whitespacesAndNewlines)
+			let effectiveTitle = (title?.isEmpty == false) ? title : candidate.suggestedTitle
+
+			do {
+				let feed: Feed = try await withCheckedThrowingContinuation { continuation in
+					account.createFeed(
+						url: candidate.url.absoluteString,
+						name: effectiveTitle,
+						container: container,
+						validateFeed: true
+					) { result in
+						continuation.resume(with: result)
+					}
+				}
+				if let icon = icons[candidate.id].flatMap({ $0 }) {
+					feed.customIcon = icon
+				}
+				results[index].outcome = .subscribed(feed)
+			} catch {
+				if let resumeDate = AO3RateLimit.activeResumeDate(), resumeDate > Date() {
+					results[index].outcome = .pausedForRateLimit(resumeDate)
+				} else {
+					results[index].outcome = .failed(error.localizedDescription)
+				}
+			}
+			onProgress(results)
+
+			if index + 1 < candidates.count, AO3Link.isAO3Host(candidate.url) {
+				let delay = 3.5 + Double.random(in: 0.0...0.5)
+				try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
+			}
+		}
+
+		return results
+	}
+}

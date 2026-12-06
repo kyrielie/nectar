@@ -22,6 +22,7 @@ import AO3Kit
 
 import Foundation
 import os
+import RSCore
 import Articles
 import RSParser
 import RSWeb
@@ -246,6 +247,9 @@ public enum AO3SeriesNavigator {
 		   let firstEntry = existingByWorkID.values.first(where: { article in
 			   article.series?.contains(where: { $0.ao3ID == ao3SeriesID && $0.index == 1 }) ?? false
 		   }) {
+			if firstEntry.contentHTML != nil {
+				return .success(firstEntry.articleID)
+			}
 			ao3SeriesNavigatorLogger.debug("AO3SeriesNavigator: openSeriesWork .first satisfied from recent walk, workID=\(firstEntry.bookKey, privacy: .public)")
 			let workID = AO3FetchPolicy.workID(fromBookKey: firstEntry.bookKey) ?? firstEntry.uniqueID
 			return await downloadAndAwait(workID: workID, existingArticleID: firstEntry.articleID, feedID: existingArticle.feedID, account: account)
@@ -689,7 +693,10 @@ private extension AO3SeriesNavigator {
 				key: AO3RequestKey(url: url, method: .get, sessionScope: .guest),
 				policy: .defaultPaced
 			) {
-				try await Downloader.shared.download(url)
+				try await Downloader.shared.download(url, shouldCache: { data, _ in
+					guard let data, let html = String(data: data, encoding: .utf8) else { return true }
+					return !AO3WorkPageClassifier.isInterstitial(html)
+				})
 			}
 		} catch {
 			return .failure(.network(error.localizedDescription))
@@ -1028,5 +1035,133 @@ extension AO3SeriesNavigator {
 				records.removeValue(forKey: key)
 			}
 		}
+	}
+}
+
+// MARK: - One-Time Series Import
+
+public extension AO3SeriesNavigator {
+
+	struct SeriesOneTimeImportResult: Sendable {
+		public let seriesTitle: String?
+		public let newWorkCount: Int
+		public let existingWorkCount: Int
+		public let truncatedAtPageLimit: Bool
+		public let totalPages: Int?
+		public let failure: AO3FetchFailure?
+	}
+
+	/// Imports works from `/series/<ao3SeriesID>` into a manual shelf up to
+	/// `maxPages` pages, spacing page requests by `secondsBetweenAO3PagedRequests`.
+	static func importSeriesOneTime(
+		ao3SeriesID: String,
+		feedID: String,
+		account: Account,
+		maxPages: Int = 3
+	) async -> SeriesOneTimeImportResult {
+		var resolvedTitle: String?
+		var newWorkCount = 0
+		var existingWorkCount = 0
+		var truncatedAtPageLimit = false
+		var observedTotalPages: Int?
+		var page = 1
+
+		while page <= maxPages {
+			if Task.isCancelled {
+				return SeriesOneTimeImportResult(
+					seriesTitle: resolvedTitle,
+					newWorkCount: newWorkCount,
+					existingWorkCount: existingWorkCount,
+					truncatedAtPageLimit: truncatedAtPageLimit,
+					totalPages: observedTotalPages,
+					failure: nil
+				)
+			}
+			if page > 1, !Platform.isRunningUnitTests {
+				try? await Task.sleep(for: .seconds(AO3ChapterFetcher.secondsBetweenAO3PagedRequests))
+				if Task.isCancelled {
+					return SeriesOneTimeImportResult(
+						seriesTitle: resolvedTitle,
+						newWorkCount: newWorkCount,
+						existingWorkCount: existingWorkCount,
+						truncatedAtPageLimit: truncatedAtPageLimit,
+						totalPages: observedTotalPages,
+						failure: nil
+					)
+				}
+			}
+
+			switch await fetchListingPage(ao3SeriesID: ao3SeriesID, page: page) {
+			case .failure(let failure):
+				return SeriesOneTimeImportResult(
+					seriesTitle: resolvedTitle,
+					newWorkCount: newWorkCount,
+					existingWorkCount: existingWorkCount,
+					truncatedAtPageLimit: truncatedAtPageLimit,
+					totalPages: observedTotalPages,
+					failure: failure
+				)
+			case .html(let html):
+				if resolvedTitle == nil {
+					resolvedTitle = AO3SeriesListingExtractor.extractSeriesTitle(fromSeriesListingHTML: html)
+				}
+				let parsed = AO3SeriesListingExtractor.workPermalinks(fromSeriesListingHTML: html)
+				observedTotalPages = observedTotalPages ?? parsed.totalPages
+				let seriesDisplayTitle = resolvedTitle ?? String(
+					format: NSLocalizedString("AO3 Series %@", comment: "Fallback series title during one-time import"),
+					ao3SeriesID
+				)
+
+				let existingByWorkID = await existingArticlesByWorkID(feedID: feedID, account: account)
+				var stubs = Set<ParsedItem>()
+				for (offset, entry) in parsed.permalinks.enumerated() {
+					if existingByWorkID[entry.workID] != nil {
+						existingWorkCount += 1
+						continue
+					}
+					let partIndex = entry.partIndex ?? (offset + 1)
+					stubs.insert(placeholderStub(
+						from: entry,
+						feedID: feedID,
+						series: [ParsedSeriesEntry(name: seriesDisplayTitle, index: partIndex, ao3ID: ao3SeriesID)]
+					))
+				}
+
+				if !stubs.isEmpty {
+					let changes = await account.updateAsync(feedID: feedID, parsedItems: stubs, deleteOlder: false)
+					if let newArticles = changes.new, !newArticles.isEmpty {
+						newWorkCount += newArticles.count
+						account.enqueueAO3PrefetchIfEnabled(for: newArticles)
+					} else {
+						newWorkCount += stubs.count
+					}
+				}
+
+				if !parsed.hasNextPage {
+					return SeriesOneTimeImportResult(
+						seriesTitle: resolvedTitle,
+						newWorkCount: newWorkCount,
+						existingWorkCount: existingWorkCount,
+						truncatedAtPageLimit: false,
+						totalPages: observedTotalPages,
+						failure: nil
+					)
+				}
+				if page == maxPages {
+					truncatedAtPageLimit = true
+					break
+				}
+				page += 1
+			}
+		}
+
+		return SeriesOneTimeImportResult(
+			seriesTitle: resolvedTitle,
+			newWorkCount: newWorkCount,
+			existingWorkCount: existingWorkCount,
+			truncatedAtPageLimit: truncatedAtPageLimit,
+			totalPages: observedTotalPages,
+			failure: nil
+		)
 	}
 }

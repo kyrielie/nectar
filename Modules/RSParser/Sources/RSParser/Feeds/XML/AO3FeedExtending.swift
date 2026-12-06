@@ -38,7 +38,6 @@ public struct AO3SummaryExtractionResult: Sendable {
 
 public protocol AO3FeedItemExtending: Sendable {
 	func extractedItem(fromSummaryHTML summaryHTML: String, permalink: String?, language: String?) -> AO3SummaryExtractionResult?
-	func shouldExclude(_ item: ParsedItem) -> Bool
 }
 
 public enum AO3FeedExtensionPoint {

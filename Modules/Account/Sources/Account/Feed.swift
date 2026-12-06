@@ -209,6 +209,37 @@ import AO3Kit
 		}
 	}
 
+	public var customIcon: CustomIcon? {
+		get {
+			settings.customIcon
+		}
+		set {
+			settings.customIcon = newValue
+		}
+	}
+
+	public var timelineSortFieldRawValue: Int? {
+		get {
+			settings.timelineSortFieldRawValue
+		}
+		set {
+			settings.timelineSortFieldRawValue = newValue
+		}
+	}
+
+	public var timelineSortDirectionRawValue: Int? {
+		get {
+			settings.timelineSortDirectionRawValue
+		}
+		set {
+			settings.timelineSortDirectionRawValue = newValue
+		}
+	}
+
+	public var isManualImportShelf: Bool {
+		url.hasPrefix("nectar-import://")
+	}
+
 	/// Whether this feed's URL is any AO3 listing page (search/tag
 	/// results, author works, bookmarks, marked-for-later, subscriptions,
 	/// a collection, or a series -- see

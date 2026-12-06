@@ -1,0 +1,206 @@
+//
+//  LinkTriageParser.swift
+//  AO3Kit
+//
+
+import Foundation
+
+public struct LinkTriageParser: Sendable {
+
+	public enum OneTimeItemKind: Hashable, Sendable {
+		case work(String)
+		case series(String)
+	}
+
+	public struct OneTimeItem: Identifiable, Hashable, Sendable {
+		public let id: String
+		public let url: URL
+		public let kind: OneTimeItemKind
+
+		public init(url: URL, kind: OneTimeItemKind) {
+			self.url = url
+			self.kind = kind
+			switch kind {
+			case .work(let workID):
+				self.id = "work:\(workID)"
+			case .series(let seriesID):
+				self.id = "series:\(seriesID)"
+			}
+		}
+	}
+
+	public struct LiveShelfCandidate: Identifiable, Hashable, Sendable {
+		public let id: String
+		public let url: URL
+		public let originalURL: URL
+		public let suggestedTitle: String
+		public let requiresAO3SignIn: Bool
+		public let exceedsLongURLLimit: Bool
+		public let wasNormalizedFromBareProfileOrCollection: Bool
+		public let isAutodiscoveryCandidate: Bool
+
+		public init(
+			url: URL,
+			originalURL: URL,
+			suggestedTitle: String,
+			requiresAO3SignIn: Bool,
+			exceedsLongURLLimit: Bool,
+			wasNormalizedFromBareProfileOrCollection: Bool,
+			isAutodiscoveryCandidate: Bool
+		) {
+			self.id = url.absoluteString
+			self.url = url
+			self.originalURL = originalURL
+			self.suggestedTitle = suggestedTitle
+			self.requiresAO3SignIn = requiresAO3SignIn
+			self.exceedsLongURLLimit = exceedsLongURLLimit
+			self.wasNormalizedFromBareProfileOrCollection = wasNormalizedFromBareProfileOrCollection
+			self.isAutodiscoveryCandidate = isAutodiscoveryCandidate
+		}
+	}
+
+	public struct IgnoredLink: Identifiable, Hashable, Sendable {
+		public let id: String
+		public let url: URL
+
+		public init(url: URL) {
+			self.id = url.absoluteString
+			self.url = url
+		}
+	}
+
+	public struct Result: Hashable, Sendable {
+		public let oneTimeItems: [OneTimeItem]
+		public let liveShelves: [LiveShelfCandidate]
+		public let ignoredLinks: [IgnoredLink]
+
+		public var isEmpty: Bool {
+			oneTimeItems.isEmpty && liveShelves.isEmpty && ignoredLinks.isEmpty
+		}
+	}
+
+	public static let longURLCharacterLimit = 4096
+
+	public static func parse(_ text: String) -> Result {
+		let urls = extractHTTPURLs(from: text)
+		var oneTimeItems: [OneTimeItem] = []
+		var seenOneTimeIDs: Set<String> = []
+		var liveShelves: [LiveShelfCandidate] = []
+		var seenShelfURLs: Set<String> = []
+		var ignoredLinks: [IgnoredLink] = []
+		var seenIgnoredURLs: Set<String> = []
+
+		for url in urls {
+			if let workID = AO3Link.workID(from: url) {
+				let item = OneTimeItem(url: url, kind: .work(workID))
+				if seenOneTimeIDs.insert(item.id).inserted {
+					oneTimeItems.append(item)
+				}
+				continue
+			}
+
+			if let seriesID = AO3Link.seriesID(from: url) {
+				let item = OneTimeItem(url: url, kind: .series(seriesID))
+				if seenOneTimeIDs.insert(item.id).inserted {
+					oneTimeItems.append(item)
+				}
+				continue
+			}
+
+			if let normalized = AO3Link.normalizedListingSuggestion(for: url) {
+				if seenShelfURLs.insert(normalized.absoluteString).inserted {
+					liveShelves.append(makeShelfCandidate(
+						url: normalized,
+						originalURL: url,
+						wasNormalized: true,
+						isAutodiscoveryCandidate: false
+					))
+				}
+				continue
+			}
+
+			if AO3Link.isListingFeed(url) || AO3Link.isNativeRSSOrAtomFeed(url) || isAmbrosiaFeedURL(url) || isExplicitFeedURL(url) {
+				if seenShelfURLs.insert(url.absoluteString).inserted {
+					liveShelves.append(makeShelfCandidate(
+						url: url,
+						originalURL: url,
+						wasNormalized: false,
+						isAutodiscoveryCandidate: false
+					))
+				}
+				continue
+			}
+
+			if seenIgnoredURLs.insert(url.absoluteString).inserted {
+				ignoredLinks.append(IgnoredLink(url: url))
+			}
+		}
+
+		// Single-URL shortcut
+		if oneTimeItems.isEmpty && liveShelves.isEmpty && ignoredLinks.count == 1, let single = ignoredLinks.first {
+			liveShelves.append(LiveShelfCandidate(
+				url: single.url,
+				originalURL: single.url,
+				suggestedTitle: single.url.host() ?? single.url.absoluteString,
+				requiresAO3SignIn: false,
+				exceedsLongURLLimit: single.url.absoluteString.count > longURLCharacterLimit,
+				wasNormalizedFromBareProfileOrCollection: false,
+				isAutodiscoveryCandidate: true
+			))
+			ignoredLinks.removeAll()
+		}
+
+		return Result(oneTimeItems: oneTimeItems, liveShelves: liveShelves, ignoredLinks: ignoredLinks)
+	}
+
+	private static func extractHTTPURLs(from text: String) -> [URL] {
+		guard !text.isEmpty, let detector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue) else {
+			return []
+		}
+		let range = NSRange(text.startIndex..<text.endIndex, in: text)
+		let matches = detector.matches(in: text, options: [], range: range)
+		return matches.compactMap { match in
+			guard let url = match.url, let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https" else {
+				return nil
+			}
+			return url
+		}
+	}
+
+	private static func makeShelfCandidate(
+		url: URL,
+		originalURL: URL,
+		wasNormalized: Bool,
+		isAutodiscoveryCandidate: Bool
+	) -> LiveShelfCandidate {
+		let title = AO3Link.suggestedDisplayTitle(for: url)
+			?? url.host()
+			?? url.absoluteString
+		return LiveShelfCandidate(
+			url: url,
+			originalURL: originalURL,
+			suggestedTitle: title,
+			requiresAO3SignIn: AO3Link.isAlwaysAuthenticatedListing(url),
+			exceedsLongURLLimit: url.absoluteString.count > longURLCharacterLimit,
+			wasNormalizedFromBareProfileOrCollection: wasNormalized,
+			isAutodiscoveryCandidate: isAutodiscoveryCandidate
+		)
+	}
+
+	private static func isAmbrosiaFeedURL(_ url: URL) -> Bool {
+		let path = url.path.lowercased()
+		return path.hasPrefix("/feed/collection/")
+			|| path.hasPrefix("/feed/search")
+			|| path.hasPrefix("/feed/random-daily")
+	}
+
+	private static func isExplicitFeedURL(_ url: URL) -> Bool {
+		let path = url.path.lowercased()
+		let extensions = [".xml", ".rss", ".atom", ".json"]
+		if extensions.contains(where: { path.hasSuffix($0) }) {
+			return true
+		}
+		let suffixes = ["/feed", "/rss", "/atom"]
+		return suffixes.contains(where: { path.hasSuffix($0) || path.hasSuffix($0 + "/") })
+	}
+}

@@ -87,7 +87,7 @@ enum ArticlesDatabaseFullSnapshotExportTable {
 		DROP TABLE IF EXISTS search;
 		DROP TABLE IF EXISTS article_tags;
 		DROP TABLE IF EXISTS tags;
-		UPDATE articles SET searchRowID = NULL;
+		UPDATE works SET searchRowID = NULL;
 		VACUUM;
 		"""
 		guard snapshot.executeStatements(statements) else {

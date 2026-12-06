@@ -1130,3 +1130,9 @@ in scope here — that's a change to a server not in this repository.
 The JavaScript bridge suite is also run headlessly in CI (`Tests/JS`). It
 exercises the shipped `annotations.js` directly, including anchor resolution,
 highlight rendering, and text-edit payloads.
+
+
+## Render-Time Automatic Text Replacement & Remediation (Plan 1)
+- Automatic rule-based text replacement (typos, reader-insert, quote conversion) runs as a pure render-time pass rather than persisting SQLite `Annotation` rows; `TextReplacementOffsetShift` has been removed.
+- `TextReplacementRuleEngine` uses `(?<!\w)` / `(?!\w)` word-boundary lookarounds so parenthesized tokens like `(Y/N)` match in prose.
+- `annotations.js` decodes Base64 `initAnnotations` options, splices actual `replacementText` in `computeTextEditPlan` (eliminating `\u0000` NUL prefixes), and sorts descending inside `renderAnnotations`.

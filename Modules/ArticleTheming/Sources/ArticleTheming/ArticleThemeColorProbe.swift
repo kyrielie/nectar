@@ -229,6 +229,7 @@ import RSCore
 		guard let message, let data = message.data(using: .utf8) else {
 			// A WebContent process can exit during a simulator run. Do not keep a dead WebView
 			// for the retry or the next theme; the next pass gets a fresh runner.
+			runner.teardown()
 			passRunners?[dark] = nil
 			log.error("\(dark ? "dark" : "light", privacy: .public) pass: no read-back (timeout, navigation failure or process exit)")
 			return nil
@@ -240,6 +241,7 @@ import RSCore
 			}
 			return raw
 		} catch {
+			runner.teardown()
 			passRunners?[dark] = nil
 			log.error("\(dark ? "dark" : "light", privacy: .public) pass: undecodable read-back \(String(message.prefix(300)), privacy: .public)")
 			return nil

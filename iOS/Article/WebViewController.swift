@@ -69,7 +69,7 @@ final class WebViewController: UIViewController {
 
 	/// Backing storage for awaitNextPageLoad(), resumed from webView(_:didFinish:).
 	/// An array so concurrent awaiters are all resumed rather than one dropped.
-	nonisolated(unsafe) var nextPageLoadContinuations: [CheckedContinuation<Void, Never>] = []
+	let nextPageLoadContinuations = OSAllocatedUnfairLock<[CheckedContinuation<Void, Never>]>(initialState: [])
 
 	// Per-(series, direction) in-flight/failure state for the inline series nav
 	// links. Keyed on SeriesNavKey so different series' links (or one series'
@@ -154,7 +154,8 @@ final class WebViewController: UIViewController {
 	// loadWebView so the first render uses the restored windowScrollY, instead of
 	// rendering at 0 and then re-rendering (where reset suppression could race and
 	// save 0 over the real position).
-	private var isAwaitingInitialScrollFetch = false
+	private var activeInitialScrollFetchGeneration: UInt64?
+	private var nextInitialScrollFetchGeneration: UInt64 = 0
 
 	/// Session-only stack of pre-jump windowScrollY values, pushed before each
 	/// programmatic jump (scrollToHeading, scrollToAnnotation); see scrollBack().
@@ -216,7 +217,7 @@ final class WebViewController: UIViewController {
 		let initialColors = Self.resolvedArticleColors(isDark: traitCollection.userInterfaceStyle == .dark)
 		updateNotchAndPageCounterVisibility(resolvedBackground: initialColors.background, resolvedText: initialColors.text)
 
-		if !isAwaitingInitialScrollFetch {
+		if activeInitialScrollFetchGeneration == nil {
 			loadWebView(reason: "viewDidLoad")
 		}
 		if isFullScreenAvailable && AppDefaults.shared.logicalArticleFullscreenEnabled {
@@ -424,20 +425,24 @@ final class WebViewController: UIViewController {
 				}
 				let articleID = article.articleID
 				// Tell viewDidLoad not to render at windowScrollY == 0 while this
-				// fetch is in flight -- see isAwaitingInitialScrollFetch.
-				isAwaitingInitialScrollFetch = true
+				// fetch is in flight -- see activeInitialScrollFetchGeneration.
+				nextInitialScrollFetchGeneration &+= 1
+				let fetchGeneration = nextInitialScrollFetchGeneration
+				activeInitialScrollFetchGeneration = fetchGeneration
 				Task {
 					let scrollPosition = await account.fetchScrollPosition(forArticleID: articleID)
 					Self.logger.debug("setArticle: fetched scrollPosition=\(scrollPosition, privacy: .public) for articleID=\(articleID, privacy: .public)")
 					// The user may have already navigated elsewhere by the time this
-					// resolves; only apply it if we're still showing the same article.
-					guard self.article?.articleID == articleID else {
+					// resolves; only apply it if we're still the active fetch for the same article.
+					guard self.activeInitialScrollFetchGeneration == fetchGeneration, self.article?.articleID == articleID else {
 						Self.logger.debug("setArticle: article changed before scrollPosition fetch resolved, discarding for articleID=\(articleID, privacy: .public)")
-						self.isAwaitingInitialScrollFetch = false
+						if self.activeInitialScrollFetchGeneration == fetchGeneration {
+							self.activeInitialScrollFetchGeneration = nil
+						}
 						return
 					}
 					self.windowScrollY = Int(scrollPosition)
-					self.isAwaitingInitialScrollFetch = false
+					self.activeInitialScrollFetchGeneration = nil
 					self.loadWebView(reason: "setArticle(\(articleID)) after scroll fetch")
 					// Fire-and-forget; no-op unless this is an AO3 article with stale content.
 					AO3ChapterFetcher.shared.fetchIfNeeded(for: article)
@@ -753,7 +758,7 @@ extension WebViewController: WKScriptMessageHandler {
 			// Content settled: clear the provisional guard and refresh Reading Stats' snapshot
 			// so an AO3 stub-to-chapter swap uses the real word count/tags and restarts the
 			// session from the restored position.
-			isContentProvisional = false
+			isContentProvisional = Self.isProvisionalAO3Stub(article)
 			if let article {
 				ReadingStatsTracker.shared.setArticle(article)
 			}
@@ -938,7 +943,7 @@ private extension WebViewController {
 			guard let self else { return }
 			Self.logger.debug("scrollRestoreComplete: failsafe fired, message never arrived, clearing isRestoringScrollPosition")
 			self.isRestoringScrollPosition = false
-			self.isContentProvisional = false
+			self.isContentProvisional = Self.isProvisionalAO3Stub(self.article)
 		}
 		scrollRestoreFailsafeWorkItem = failsafe
 		DispatchQueue.main.asyncAfter(deadline: .now() + 5.0, execute: failsafe)

@@ -195,12 +195,13 @@ extension MainFeedCollectionViewController: UICollectionViewDropDelegate {
 		// same-container drop with a targetIndex is the folder-reordering
 		// gesture; depth-cap and cycle checks happen in the delegate
 		// (moveFolder) and just above this call (isAncestor(of:)).
+		let oldPathNames = folder.pathNames
 		BatchUpdate.shared.start()
 		sourceContainer.account?.moveFolder(folder, from: sourceContainer, to: destinationContainer, targetIndex: targetIndex) { result in
 			BatchUpdate.shared.end()
 			switch result {
 			case .success:
-				break
+				AppDefaults.shared.migrateFolderIconPaths(from: oldPathNames, to: folder.pathNames)
 			case .failure(let error):
 				self.presentError(error)
 			}

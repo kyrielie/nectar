@@ -65,7 +65,9 @@ enum ArticleIgnoreActions {
 	}
 
 	private static func confirmIgnoreWork(id: String, title: String?, account: Account, presenter: UIViewController) {
-		let message = NSLocalizedString("This work will be hidden in your library (unless starred, loved, started, or annotated). You can undo this in Settings under Tag & Metadata Blacklist.", comment: "Ignore work confirmation message")
+		let message = Account.keepProtectedWorksVisible
+			? NSLocalizedString("This work will be hidden in your library (unless starred, loved, started, or annotated). You can undo this in Settings under Tag & Metadata Blacklist.", comment: "Ignore work confirmation message (protected works visible)")
+			: NSLocalizedString("This work will be hidden in your library. You can undo this in Settings under Tag & Metadata Blacklist.", comment: "Ignore work confirmation message")
 		let alert = UIAlertController(title: NSLocalizedString("Ignore This Work?", comment: "Ignore work confirmation title"), message: message, preferredStyle: .alert)
 		alert.addAction(UIAlertAction(title: NSLocalizedString("Ignore Work", comment: "Command"), style: .destructive) { _ in
 			Task {
@@ -77,7 +79,9 @@ enum ArticleIgnoreActions {
 	}
 
 	private static func confirmIgnoreAuthor(name: String, account: Account, presenter: UIViewController) {
-		let message = NSLocalizedString("Works by this author will be hidden in your library (unless starred, loved, started, or annotated). You can undo this in Settings under Tag & Metadata Blacklist.", comment: "Ignore author confirmation message")
+		let message = Account.keepProtectedWorksVisible
+			? NSLocalizedString("Works by this author will be hidden in your library (unless starred, loved, started, or annotated). You can undo this in Settings under Tag & Metadata Blacklist.", comment: "Ignore author confirmation message (protected works visible)")
+			: NSLocalizedString("Works by this author will be hidden in your library. You can undo this in Settings under Tag & Metadata Blacklist.", comment: "Ignore author confirmation message")
 		let alert = UIAlertController(title: NSLocalizedString("Ignore This Author?", comment: "Ignore author confirmation title"), message: message, preferredStyle: .alert)
 		alert.addAction(UIAlertAction(title: NSLocalizedString("Ignore Author", comment: "Command"), style: .destructive) { _ in
 			Task {

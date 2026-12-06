@@ -15,18 +15,16 @@ import RSParser
 extension Article {
 
 	convenience init?(accountID: String, row: FMResultSet, status: ArticleStatus) {
-		guard let articleID = row.swiftString(forColumn: DatabaseKey.articleID) else {
-			assertionFailure("Expected articleID.")
+		guard let articleID = row.swiftString(forColumn: DatabaseKey.workID) ?? row.swiftString(forColumn: DatabaseKey.articleID) else {
+			assertionFailure("Expected workID/articleID.")
 			return nil
 		}
-		guard let feedID = row.swiftString(forColumn: DatabaseKey.feedID) else {
-			assertionFailure("Expected feedID.")
-			return nil
-		}
+		let feedID = row.swiftString(forColumn: DatabaseKey.feedID) ?? ""
 		guard let uniqueID = row.swiftString(forColumn: DatabaseKey.uniqueID) else {
 			assertionFailure("Expected uniqueID.")
 			return nil
 		}
+		let membershipDateAdded = row.date(forColumn: "dateAdded")
 
 		let title = row.swiftString(forColumn: DatabaseKey.title)
 		// contentHTML is stored as raw LZFSE-compressed binary Data (BLOB)
@@ -78,7 +76,7 @@ extension Article {
 		let wordCountRegressionFlaggedAt = row.date(forColumn: DatabaseKey.wordCountRegressionFlaggedAt)
 		let ao3ConfirmedMissingAt = row.date(forColumn: DatabaseKey.ao3ConfirmedMissingAt)
 
-		self.init(accountID: accountID, articleID: articleID, feedID: feedID, uniqueID: uniqueID, title: title, contentHTML: contentHTML, contentText: contentText, markdown: markdown, url: url, externalURL: externalURL, summary: summary, imageURL: imageURL, datePublished: datePublished, dateModified: dateModified, authors: authors, wordCount: wordCount, chapterCurrent: chapterCurrent, chapterTotal: chapterTotal, isComplete: isComplete, fandoms: fandoms, relationships: relationships, characters: characters, ratings: ratings, warnings: warnings, categories: categories, additionalTags: additionalTags, series: series, commentCount: commentCount, kudosCount: kudosCount, bookmarkCount: bookmarkCount, hitCount: hitCount, isRestricted: isRestricted, language: language, collections: collections, dateBookmarked: dateBookmarked, lastPrefaceFetchDate: lastPrefaceFetchDate, pendingUpdateContentHTML: pendingUpdateContentHTML, pendingUpdateDetectedAt: pendingUpdateDetectedAt, wordCountRegressionFlaggedAt: wordCountRegressionFlaggedAt, ao3ConfirmedMissingAt: ao3ConfirmedMissingAt, isAmbrosiaItem: isAmbrosiaItem, bookKey: bookKey, status: status)
+		self.init(accountID: accountID, articleID: articleID, feedID: feedID, uniqueID: uniqueID, title: title, contentHTML: contentHTML, contentText: contentText, markdown: markdown, url: url, externalURL: externalURL, summary: summary, imageURL: imageURL, datePublished: datePublished, dateModified: dateModified, authors: authors, wordCount: wordCount, chapterCurrent: chapterCurrent, chapterTotal: chapterTotal, isComplete: isComplete, fandoms: fandoms, relationships: relationships, characters: characters, ratings: ratings, warnings: warnings, categories: categories, additionalTags: additionalTags, series: series, commentCount: commentCount, kudosCount: kudosCount, bookmarkCount: bookmarkCount, hitCount: hitCount, isRestricted: isRestricted, language: language, collections: collections, dateBookmarked: dateBookmarked, lastPrefaceFetchDate: lastPrefaceFetchDate, pendingUpdateContentHTML: pendingUpdateContentHTML, pendingUpdateDetectedAt: pendingUpdateDetectedAt, wordCountRegressionFlaggedAt: wordCountRegressionFlaggedAt, ao3ConfirmedMissingAt: ao3ConfirmedMissingAt, isAmbrosiaItem: isAmbrosiaItem, bookKey: bookKey, membershipDateAdded: membershipDateAdded, status: status)
 	}
 
 	private static func authorsFromRow(_ row: FMResultSet) -> Set<Author>? {
@@ -365,8 +363,7 @@ extension Article {
 	func databaseDictionary() -> DatabaseDictionary {
 		var d = DatabaseDictionary()
 
-		d[DatabaseKey.articleID] = articleID
-		d[DatabaseKey.feedID] = feedID
+		d[DatabaseKey.workID] = articleID
 		d[DatabaseKey.uniqueID] = uniqueID
 
 		if let title = title {

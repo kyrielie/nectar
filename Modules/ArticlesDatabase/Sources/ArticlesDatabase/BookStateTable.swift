@@ -73,12 +73,20 @@ final class BookStateTable: DatabaseTable, Sendable {
 	/// Full state for a set of bookKeys, only returning entries that have a row --
 	/// a book with no prior history is simply absent from the result.
 	func state(for bookKeys: Set<String>, _ database: FMDatabase) -> [String: BookState] {
-		guard !bookKeys.isEmpty else {
+		guard !bookKeys.isEmpty,
+			  let filter = SQLiteIDList.clause(column: "works.bookKey", strings: bookKeys) else {
 			return [:]
 		}
-		guard let resultSet = self.selectRowsWhere(key: DatabaseKey.bookKey, inValues: Array(bookKeys), in: database) else {
+		let sql = """
+		SELECT workState.*, works.bookKey
+		FROM workState
+		INNER JOIN works ON works.workID = workState.workID
+		WHERE \(filter.sql);
+		"""
+		guard let resultSet = database.executeQuery(sql, withArgumentsIn: [filter.parameter]) else {
 			return [:]
 		}
+		defer { resultSet.close() }
 
 		var d = [String: BookState]()
 		while resultSet.next() {
@@ -166,35 +174,49 @@ final class BookStateTable: DatabaseTable, Sendable {
 
 	func setKudosAttempted(at date: Date, authenticated: Bool, bookKey: String, _ database: FMDatabase) {
 		let now = Date()
-		database.executeUpdate(
-			"""
-			INSERT INTO \(name) (\(DatabaseKey.bookKey), \(DatabaseKey.kudosAttemptedAt), \(DatabaseKey.kudosAttemptedAuthenticated), \(DatabaseKey.updatedAt))
-			VALUES (?, ?, ?, ?)
-			ON CONFLICT(\(DatabaseKey.bookKey)) DO UPDATE SET
-				\(DatabaseKey.kudosAttemptedAt) = excluded.\(DatabaseKey.kudosAttemptedAt),
-				\(DatabaseKey.kudosAttemptedAuthenticated) = excluded.\(DatabaseKey.kudosAttemptedAuthenticated),
-				\(DatabaseKey.updatedAt) = excluded.\(DatabaseKey.updatedAt)
-			""",
-			withArgumentsIn: [bookKey, date, authenticated, now]
-		)
+		let workIDs = workIDs(forBookKeys: [bookKey], database)
+		let targetIDs = workIDs.isEmpty ? [bookKey] : workIDs
+		for workID in targetIDs {
+			database.executeUpdate(
+				"""
+				INSERT INTO \(name) (\(DatabaseKey.workID), \(DatabaseKey.kudosAttemptedAt), \(DatabaseKey.kudosAttemptedAuthenticated), \(DatabaseKey.updatedAt))
+				VALUES (?, ?, ?, ?)
+				ON CONFLICT(\(DatabaseKey.workID)) DO UPDATE SET
+					\(DatabaseKey.kudosAttemptedAt) = excluded.\(DatabaseKey.kudosAttemptedAt),
+					\(DatabaseKey.kudosAttemptedAuthenticated) = excluded.\(DatabaseKey.kudosAttemptedAuthenticated),
+					\(DatabaseKey.updatedAt) = excluded.\(DatabaseKey.updatedAt)
+				""",
+				withArgumentsIn: [workID, date, authenticated, now]
+			)
+		}
 	}
 
-	// MARK: - Private
+	private func workIDs(forBookKeys bookKeys: Set<String>, _ database: FMDatabase) -> [String] {
+		guard let filter = SQLiteIDList.clause(column: DatabaseKey.bookKey, strings: bookKeys),
+			  let rs = database.executeQuery("SELECT workID FROM works WHERE \(filter.sql);", withArgumentsIn: [filter.parameter]) else {
+			return []
+		}
+		defer { rs.close() }
+		var ids: [String] = []
+		while rs.next() {
+			if let id = rs.swiftString(forColumnIndex: 0) {
+				ids.append(id)
+			}
+		}
+		return ids
+	}
 
-	/// Partial upsert of a single column, leaving every other column on an
-	/// existing row untouched (see the class-level doc comment on why a raw
-	/// INSERT ... ON CONFLICT is used instead of insertRows(insertType: .orReplace)).
-	/// `value` must be a type FMDB's argument binding already accepts directly --
-	/// Bool, Double, or Date, matching this table's only non-String columns.
 	private func upsert(bookKeys: Set<String>, column: String, value: Sendable, _ database: FMDatabase) {
 		guard !bookKeys.isEmpty else {
 			return
 		}
 		let now = Date()
-		for bookKey in bookKeys {
+		let resolvedIDs = workIDs(forBookKeys: bookKeys, database)
+		let targetIDs = resolvedIDs.isEmpty ? Array(bookKeys) : resolvedIDs
+		for workID in targetIDs {
 			database.executeUpdate(
-				"INSERT INTO \(name) (\(DatabaseKey.bookKey), \(column), \(DatabaseKey.updatedAt)) VALUES (?, ?, ?) ON CONFLICT(\(DatabaseKey.bookKey)) DO UPDATE SET \(column) = excluded.\(column), \(DatabaseKey.updatedAt) = excluded.\(DatabaseKey.updatedAt)",
-				withArgumentsIn: [bookKey, value, now]
+				"INSERT INTO \(name) (\(DatabaseKey.workID), \(column), \(DatabaseKey.updatedAt)) VALUES (?, ?, ?) ON CONFLICT(\(DatabaseKey.workID)) DO UPDATE SET \(column) = excluded.\(column), \(DatabaseKey.updatedAt) = excluded.\(DatabaseKey.updatedAt)",
+				withArgumentsIn: [workID, value, now]
 			)
 		}
 	}

@@ -217,7 +217,8 @@ public struct StalledWorkInfo: Sendable, Equatable, Hashable {
 	/// Version 3 adds normalized `tags` and `article_tags` tables and backfills them.
 	/// Version 4 adds `tags.normalizedName`, `ignoreRules`, and `hiddenArticles`.
 	/// Version 5 removes unsupported anthology rows (`ao3-series:` / `calibre-series:`).
-	nonisolated private static let currentSchemaVersion: UInt32 = 5
+	/// Version 6 normalizes per-feed articles into `works`, `workState`, and `shelfMemberships`.
+	nonisolated private static let currentSchemaVersion: UInt32 = 6
 
 	public init(databaseFilePath: String, accountID: String, retentionStyle: RetentionStyle) {
 		Self.logger.debug("Articles Database init \(accountID, privacy: .public)")
@@ -233,45 +234,25 @@ public struct StalledWorkInfo: Sendable, Equatable, Hashable {
 		queue.runInDatabaseSync { database in
 			Self.logger.debug("ArticlesDatabase: checking schema version \(accountID, privacy: .public)")
 
-			Self.ensureAllColumns(in: database)
-
 			let existingVersion = database.userVersion()
 			guard existingVersion < Self.currentSchemaVersion else {
+				Self.ensureAllColumns(in: database)
 				ArticleTagIndexer.backfillNormalizedNames(in: database)
 				return
 			}
 
 			// Newly created database: stamp baseline version and return.
 			if existingVersion == 0 {
+				Self.ensureAllColumns(in: database)
 				database.setUserVersion(Self.currentSchemaVersion)
 				return
 			}
 
-			if existingVersion < 2 {
-				Self.logger.debug("ArticlesDatabase: migrating search table to FTS5")
-				database.executeStatements("DROP TABLE IF EXISTS search;")
-				database.executeStatements(Self.searchTableCreationStatement)
-				database.executeStatements("UPDATE articles SET searchRowID = NULL;")
+			if existingVersion < 6 {
+				SchemaV6Migration.migrateIfNeeded(in: database, searchTableCreationStatement: Self.searchTableCreationStatement)
 			}
 
-			if existingVersion < 3 && Self.isTableEmpty("tags", in: database) && !Self.isTableEmpty("articles", in: database) {
-				Self.logger.debug("ArticlesDatabase: backfilling normalized tags")
-				ArticleTagIndexer.backfillAllArticles(in: database)
-			}
-
-			if existingVersion < 4 {
-				Self.logger.debug("ArticlesDatabase: backfilling tags.normalizedName")
-				ArticleTagIndexer.backfillNormalizedNames(in: database)
-			}
-
-			if existingVersion < 5 {
-				Self.logger.debug("ArticlesDatabase: removing unsupported anthology articles")
-				database.executeUpdate(
-					"DELETE FROM articles WHERE bookKey LIKE 'ao3-series:%' OR bookKey LIKE 'calibre-series:%' OR externalID LIKE 'ao3-series:%' OR externalID LIKE 'calibre-series:%';",
-					withArgumentsIn: []
-				)
-			}
-
+			Self.ensureAllColumns(in: database)
 			database.setUserVersion(Self.currentSchemaVersion)
 		}
 
@@ -1031,7 +1012,7 @@ public struct StalledWorkInfo: Sendable, Equatable, Hashable {
 	public func fetchHiddenArticlesAsync() async -> Set<Article> {
 		await withCheckedContinuation { continuation in
 			queue.runInDatabase { database in
-				let whereClause = "articles.articleID IN (SELECT articleID FROM hiddenArticles) AND \(TagIgnoreEvaluator.effectiveUnprotectedPredicateSQL)"
+				let whereClause = "works.workID IN (SELECT articleID FROM hiddenArticles) AND \(TagIgnoreEvaluator.effectiveUnprotectedPredicateSQL)"
 				let articles = self.articlesTable.fetchArticlesWithWhereClause(database, whereClause: whereClause, parameters: [], includeHidden: true)
 				DispatchQueue.main.async {
 					continuation.resume(returning: articles)
@@ -1435,16 +1416,10 @@ private extension ArticlesDatabase {
 			("kudosCount", "INTEGER"), ("bookmarkCount", "INTEGER"), ("hitCount", "INTEGER"),
 			("isRestricted", "BOOL"), ("language", "TEXT"), ("collections", "TEXT"),
 			("dateBookmarked", "DATE"), ("lastPrefaceFetchDate", "DATE"), ("isAmbrosiaItem", "BOOL"),
-			("bookKey", "TEXT"), ("pendingUpdateContentHTML", "BLOB"), ("pendingUpdateDetectedAt", "DATE"),
+			("bookKey", "TEXT"), ("firstAddedAt", "DATE NOT NULL DEFAULT 0"),
+			("pendingUpdateContentHTML", "BLOB"), ("pendingUpdateDetectedAt", "DATE"),
 			("wordCountRegressionFlaggedAt", "DATE"), ("ao3ConfirmedMissingAt", "DATE")
-		], in: "articles", database: database)
-
-		ensureColumns([
-			("read", "BOOL NOT NULL DEFAULT 0"), ("starred", "BOOL NOT NULL DEFAULT 0"),
-			("loved", "BOOLEAN NOT NULL DEFAULT 0"), ("dateArrived", "DATE NOT NULL DEFAULT 0"),
-			("scrollPosition", "REAL NOT NULL DEFAULT 0"), ("readingProgress", "REAL"),
-			("lastOpenedAt", "DATE")
-		], in: "statuses", database: database)
+		], in: "works", database: database)
 
 		ensureColumns([
 			("read", "BOOL NOT NULL DEFAULT 0"), ("starred", "BOOL NOT NULL DEFAULT 0"),
@@ -1452,7 +1427,12 @@ private extension ArticlesDatabase {
 			("readingProgress", "REAL"), ("lastOpenedAt", "DATE"),
 			("updatedAt", "DATE NOT NULL DEFAULT 0"), ("kudosAttemptedAt", "DATE"),
 			("kudosAttemptedAuthenticated", "BOOL NOT NULL DEFAULT 0")
-		], in: "bookState", database: database)
+		], in: "workState", database: database)
+
+		ensureColumns([
+			("dateAdded", "DATE NOT NULL DEFAULT 0"), ("sourceUniqueID", "TEXT"),
+			("isAmbrosiaSource", "BOOL NOT NULL DEFAULT 0")
+		], in: "shelfMemberships", database: database)
 
 		ensureColumns([
 			("bookKey", "TEXT"), ("quoteExact", "TEXT NOT NULL DEFAULT ''"),
@@ -1468,14 +1448,14 @@ private extension ArticlesDatabase {
 
 		// Ensure indexes and normalized tag tables exist.
 		database.executeStatements("""
-			CREATE INDEX if not EXISTS articles_bookKey_index on articles(bookKey);
-			CREATE INDEX if not EXISTS articles_searchRowID on articles(searchRowID);
+			CREATE INDEX if not EXISTS works_bookKey_index on works(bookKey);
+			CREATE INDEX if not EXISTS works_searchRowID on works(searchRowID);
 			CREATE INDEX if not EXISTS annotations_bookKey_index on annotations(bookKey);
 			""")
 		database.executeStatements(ArticleTagIndexer.tableCreationStatements)
 		ensureColumns([("normalizedName", "TEXT NOT NULL DEFAULT ''")], in: "tags", database: database)
 		database.executeStatements("CREATE INDEX if not EXISTS tags_category_normalizedName_index on tags(category, normalizedName);")
-		if isTableEmpty("tags", in: database) && !isTableEmpty("articles", in: database) {
+		if isTableEmpty("tags", in: database) && !isTableEmpty("works", in: database) {
 			ArticleTagIndexer.backfillAllArticles(in: database)
 		}
 	}
@@ -1506,27 +1486,29 @@ private extension ArticlesDatabase {
 	}
 
 	static let tableCreationStatements = """
-	CREATE TABLE if not EXISTS articles (articleID TEXT NOT NULL PRIMARY KEY, feedID TEXT NOT NULL, uniqueID TEXT NOT NULL, title TEXT, contentHTML BLOB, contentText TEXT, markdown TEXT, url TEXT, externalURL TEXT, summary TEXT, imageURL TEXT, bannerImageURL TEXT, datePublished DATE, dateModified DATE, searchRowID INTEGER, authors TEXT, wordCount INTEGER, chapterCurrent INTEGER, chapterTotal INTEGER, isComplete BOOL, fandoms TEXT, relationships TEXT, characters TEXT, ratings TEXT, warnings TEXT, categories TEXT, additionalTags TEXT, series TEXT, commentCount INTEGER, kudosCount INTEGER, bookmarkCount INTEGER, hitCount INTEGER, isRestricted BOOL, language TEXT, collections TEXT, dateBookmarked DATE, lastPrefaceFetchDate DATE, isAmbrosiaItem BOOL, bookKey TEXT, pendingUpdateContentHTML BLOB, pendingUpdateDetectedAt DATE, wordCountRegressionFlaggedAt DATE, ao3ConfirmedMissingAt DATE);
+	CREATE TABLE IF NOT EXISTS works (workID TEXT NOT NULL PRIMARY KEY, uniqueID TEXT NOT NULL, title TEXT, contentHTML BLOB, contentText TEXT, markdown TEXT, url TEXT, externalURL TEXT, summary TEXT, imageURL TEXT, bannerImageURL TEXT, datePublished DATE, dateModified DATE, searchRowID INTEGER, authors TEXT, wordCount INTEGER, chapterCurrent INTEGER, chapterTotal INTEGER, isComplete BOOL, fandoms TEXT, relationships TEXT, characters TEXT, ratings TEXT, warnings TEXT, categories TEXT, additionalTags TEXT, series TEXT, commentCount INTEGER, kudosCount INTEGER, bookmarkCount INTEGER, hitCount INTEGER, isRestricted BOOL, language TEXT, collections TEXT, dateBookmarked DATE, lastPrefaceFetchDate DATE, isAmbrosiaItem BOOL NOT NULL DEFAULT 0, bookKey TEXT NOT NULL, firstAddedAt DATE NOT NULL DEFAULT 0, pendingUpdateContentHTML BLOB, pendingUpdateDetectedAt DATE, wordCountRegressionFlaggedAt DATE, ao3ConfirmedMissingAt DATE);
 
-	CREATE TABLE if not EXISTS statuses (articleID TEXT NOT NULL PRIMARY KEY, read BOOL NOT NULL DEFAULT 0, starred BOOL NOT NULL DEFAULT 0, loved BOOLEAN NOT NULL DEFAULT 0, dateArrived DATE NOT NULL DEFAULT 0, scrollPosition REAL NOT NULL DEFAULT 0, readingProgress REAL, lastOpenedAt DATE);
+	CREATE TABLE IF NOT EXISTS workState (workID TEXT NOT NULL PRIMARY KEY, read BOOL NOT NULL DEFAULT 0, starred BOOL NOT NULL DEFAULT 0, loved BOOL NOT NULL DEFAULT 0, scrollPosition REAL NOT NULL DEFAULT 0, readingProgress REAL, lastOpenedAt DATE, updatedAt DATE NOT NULL DEFAULT 0, kudosAttemptedAt DATE, kudosAttemptedAuthenticated BOOL NOT NULL DEFAULT 0);
 
-	CREATE TABLE if not EXISTS bookState (bookKey TEXT NOT NULL PRIMARY KEY, read BOOL NOT NULL DEFAULT 0, starred BOOL NOT NULL DEFAULT 0, loved BOOL NOT NULL DEFAULT 0, scrollPosition REAL NOT NULL DEFAULT 0, readingProgress REAL, lastOpenedAt DATE, updatedAt DATE NOT NULL, kudosAttemptedAt DATE, kudosAttemptedAuthenticated BOOL NOT NULL DEFAULT 0);
+	CREATE TABLE IF NOT EXISTS shelfMemberships (feedID TEXT NOT NULL, workID TEXT NOT NULL, dateAdded DATE NOT NULL DEFAULT 0, sourceUniqueID TEXT, isAmbrosiaSource BOOL NOT NULL DEFAULT 0, PRIMARY KEY (feedID, workID));
 
-	CREATE TABLE if not EXISTS annotations (annotationID TEXT NOT NULL PRIMARY KEY, articleID TEXT NOT NULL, bookKey TEXT, quoteExact TEXT NOT NULL, quotePrefix TEXT NOT NULL DEFAULT '', quoteSuffix TEXT NOT NULL DEFAULT '', rootSelector TEXT NOT NULL DEFAULT '.articleBody', startOffset INTEGER NOT NULL, endOffset INTEGER NOT NULL, color TEXT NOT NULL DEFAULT 'yellow', note TEXT, createdAt DATE NOT NULL, updatedAt DATE NOT NULL, orphanedAt DATE, lastReanchoredAt DATE, chapterTitle TEXT, hasHighlight BOOL NOT NULL DEFAULT 1, originalText TEXT, replacementText TEXT);
+	CREATE TABLE IF NOT EXISTS annotations (annotationID TEXT NOT NULL PRIMARY KEY, articleID TEXT NOT NULL, bookKey TEXT, quoteExact TEXT NOT NULL, quotePrefix TEXT NOT NULL DEFAULT '', quoteSuffix TEXT NOT NULL DEFAULT '', rootSelector TEXT NOT NULL DEFAULT '.articleBody', startOffset INTEGER NOT NULL, endOffset INTEGER NOT NULL, color TEXT NOT NULL DEFAULT 'yellow', note TEXT, createdAt DATE NOT NULL, updatedAt DATE NOT NULL, orphanedAt DATE, lastReanchoredAt DATE, chapterTitle TEXT, hasHighlight BOOL NOT NULL DEFAULT 1, originalText TEXT, replacementText TEXT);
 
-	CREATE INDEX if not EXISTS articles_feedID_datePublished_articleID on articles (feedID, datePublished, articleID);
-	CREATE INDEX if not EXISTS articles_bookKey_index on articles(bookKey);
-	CREATE INDEX if not EXISTS articles_uniqueID_index on articles(uniqueID);
-	CREATE INDEX if not EXISTS articles_searchRowID on articles(searchRowID);
+	CREATE INDEX IF NOT EXISTS works_bookKey_index ON works(bookKey);
+	CREATE INDEX IF NOT EXISTS works_searchRowID ON works(searchRowID);
+	CREATE INDEX IF NOT EXISTS workState_read_index ON workState(read);
+	CREATE INDEX IF NOT EXISTS workState_starred_index ON workState(starred);
+	CREATE INDEX IF NOT EXISTS workState_loved_index ON workState(loved);
+	CREATE INDEX IF NOT EXISTS workState_lastOpenedAt_index ON workState(lastOpenedAt);
+	CREATE INDEX IF NOT EXISTS shelfMemberships_workID_index ON shelfMemberships(workID);
+	CREATE INDEX IF NOT EXISTS shelfMemberships_feedID_dateAdded_index ON shelfMemberships(feedID, dateAdded);
 
-	CREATE INDEX if not EXISTS statuses_starred_index on statuses (starred);
-
-	CREATE INDEX if not EXISTS annotations_articleID_index on annotations(articleID);
-	CREATE INDEX if not EXISTS annotations_bookKey_index on annotations(bookKey);
+	CREATE INDEX IF NOT EXISTS annotations_articleID_index ON annotations(articleID);
+	CREATE INDEX IF NOT EXISTS annotations_bookKey_index ON annotations(bookKey);
 
 	\(searchTableCreationStatement)
 
-	CREATE TRIGGER if not EXISTS articles_after_delete_trigger_delete_search_text after delete on articles begin delete from search where rowid = OLD.searchRowID; end;
+	CREATE TRIGGER IF NOT EXISTS works_after_delete_trigger_delete_search_text AFTER DELETE ON works BEGIN DELETE FROM search WHERE rowid = OLD.searchRowID; END;
 	"""
 
 	func todayCutoffDate() -> Date {

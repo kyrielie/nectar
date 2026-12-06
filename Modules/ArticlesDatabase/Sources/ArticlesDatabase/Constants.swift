@@ -11,15 +11,19 @@ import Foundation
 // MARK: - Database structure
 
 struct DatabaseTableName {
-	static let articles = "articles"
-	static let statuses = "statuses"
-	static let bookState = "bookState"
+	static let articles = "works"
+	static let works = "works"
+	static let statuses = "workState"
+	static let workState = "workState"
+	static let bookState = "workState"
+	static let shelfMemberships = "shelfMemberships"
 	static let annotations = "annotations"
 }
 
 struct DatabaseKey {
 	// Shared
 	static let articleID = "articleID"
+	static let workID = "workID"
 	static let url = "url"
 	static let title = "title"
 

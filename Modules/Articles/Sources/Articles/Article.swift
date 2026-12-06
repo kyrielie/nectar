@@ -132,9 +132,10 @@ public final class Article: Hashable, Sendable {
 	// Book-level read-state identity key (see ParsedItem.bookKey). Always
 	// resolves to at least uniqueID, so this is non-optional.
 	public let bookKey: String
+	public let membershipDateAdded: Date?
 	public let status: ArticleStatus
 
-	public init(accountID: String, articleID: String?, feedID: String, uniqueID: String, title: String?, contentHTML: String?, contentText: String?, markdown: String?, url: String?, externalURL: String?, summary: String?, imageURL: String?, datePublished: Date?, dateModified: Date?, authors: Set<Author>?, wordCount: Int? = nil, chapterCurrent: Int? = nil, chapterTotal: Int? = nil, isComplete: Bool? = nil, fandoms: [String]? = nil, relationships: [String]? = nil, characters: [String]? = nil, ratings: [String]? = nil, warnings: [String]? = nil, categories: [String]? = nil, additionalTags: [String]? = nil, series: [ArticleSeriesEntry]? = nil, commentCount: Int? = nil, kudosCount: Int? = nil, bookmarkCount: Int? = nil, hitCount: Int? = nil, isRestricted: Bool? = nil, language: String? = nil, collections: [ArticleCollectionEntry]? = nil, dateBookmarked: Date? = nil, lastPrefaceFetchDate: Date? = nil, pendingUpdateContentHTML: String? = nil, pendingUpdateDetectedAt: Date? = nil, wordCountRegressionFlaggedAt: Date? = nil, ao3ConfirmedMissingAt: Date? = nil, isAmbrosiaItem: Bool = false, bookKey: String? = nil, status: ArticleStatus) {
+	public init(accountID: String, articleID: String?, feedID: String, uniqueID: String, title: String?, contentHTML: String?, contentText: String?, markdown: String?, url: String?, externalURL: String?, summary: String?, imageURL: String?, datePublished: Date?, dateModified: Date?, authors: Set<Author>?, wordCount: Int? = nil, chapterCurrent: Int? = nil, chapterTotal: Int? = nil, isComplete: Bool? = nil, fandoms: [String]? = nil, relationships: [String]? = nil, characters: [String]? = nil, ratings: [String]? = nil, warnings: [String]? = nil, categories: [String]? = nil, additionalTags: [String]? = nil, series: [ArticleSeriesEntry]? = nil, commentCount: Int? = nil, kudosCount: Int? = nil, bookmarkCount: Int? = nil, hitCount: Int? = nil, isRestricted: Bool? = nil, language: String? = nil, collections: [ArticleCollectionEntry]? = nil, dateBookmarked: Date? = nil, lastPrefaceFetchDate: Date? = nil, pendingUpdateContentHTML: String? = nil, pendingUpdateDetectedAt: Date? = nil, wordCountRegressionFlaggedAt: Date? = nil, ao3ConfirmedMissingAt: Date? = nil, isAmbrosiaItem: Bool = false, bookKey: String? = nil, membershipDateAdded: Date? = nil, status: ArticleStatus) {
 		self.accountID = accountID
 		self.feedID = feedID
 		self.uniqueID = uniqueID
@@ -175,7 +176,8 @@ public final class Article: Hashable, Sendable {
 		self.wordCountRegressionFlaggedAt = wordCountRegressionFlaggedAt
 		self.ao3ConfirmedMissingAt = ao3ConfirmedMissingAt
 		self.isAmbrosiaItem = isAmbrosiaItem
-		self.bookKey = bookKey ?? uniqueID
+		self.bookKey = (bookKey?.isEmpty == false) ? bookKey! : uniqueID
+		self.membershipDateAdded = membershipDateAdded
 		self.status = status
 
 		if let articleID = articleID {

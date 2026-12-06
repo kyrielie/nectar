@@ -24,6 +24,7 @@ import Articles
 		case commentCount = 6
 		case bookmarkCount = 7
 		case dateBookmarked = 8
+		case dateAdded = 9
 
 		var displayName: String {
 			switch self {
@@ -45,6 +46,8 @@ import Articles
 				NSLocalizedString("Bookmarks", comment: "Sort field")
 			case .dateBookmarked:
 				NSLocalizedString("Date Bookmarked", comment: "Sort field")
+			case .dateAdded:
+				NSLocalizedString("Date Added", comment: "Sort field")
 			}
 		}
 
@@ -61,7 +64,7 @@ import Articles
 				NSLocalizedString("A to Z", comment: "Ascending sort direction — alphabetic")
 			case .hitCount, .kudosCount, .commentCount, .bookmarkCount:
 				NSLocalizedString("Fewest First", comment: "Ascending sort direction — count")
-			case .dateBookmarked:
+			case .dateBookmarked, .dateAdded:
 				NSLocalizedString("Oldest First", comment: "Ascending sort direction — date")
 			}
 		}
@@ -77,7 +80,7 @@ import Articles
 				NSLocalizedString("Z to A", comment: "Descending sort direction — alphabetic")
 			case .hitCount, .kudosCount, .commentCount, .bookmarkCount:
 				NSLocalizedString("Most First", comment: "Descending sort direction — count")
-			case .dateBookmarked:
+			case .dateBookmarked, .dateAdded:
 				NSLocalizedString("Newest First", comment: "Descending sort direction — date")
 			}
 		}
@@ -115,6 +118,8 @@ import Articles
 			sortedByCount(articles: articles, sortDirection: sortDirection, countFor: \.bookmarkCount)
 		case .dateBookmarked:
 			sortedByDateBookmarked(articles: articles, sortDirection: sortDirection)
+		case .dateAdded:
+			sortedByDateAdded(articles: articles, sortDirection: sortDirection)
 		}
 	}
 }
@@ -122,6 +127,17 @@ import Articles
 // MARK: - Private
 
 private extension ArticleSorter {
+
+	static func sortedByDateAdded(articles: [Article], sortDirection: ComparisonResult) -> [Article] {
+		articles.sorted { article1, article2 in
+			let date1 = article1.membershipDateAdded ?? article1.status.dateArrived
+			let date2 = article2.membershipDateAdded ?? article2.status.dateArrived
+			if date1 != date2 {
+				return sortDirection == .orderedDescending ? date1 > date2 : date1 < date2
+			}
+			return article1.articleID < article2.articleID
+		}
+	}
 
 	static func sortedByFeedName(articles: [Article], sortDirection: ComparisonResult, feedNameFor: (Article) -> String) -> [Article] {
 		// Group articles by feed ID so that two feeds with the same name remain in distinct groups.

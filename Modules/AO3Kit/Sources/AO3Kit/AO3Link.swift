@@ -323,13 +323,13 @@ public enum AO3Link {
 			return false
 		}
 
-		let path = url.path
+		let path = trimmingTrailingSlash(url.path)
 
 		if path.hasPrefix("/tags/") && path.hasSuffix("/works") {
 			return true
 		}
 
-		if path == "/works" {
+		if path == "/works" || path == "/works/search" {
 			guard let components = URLComponents(url: url, resolvingAgainstBaseURL: false), let queryItems = components.queryItems else {
 				return false
 			}
@@ -351,7 +351,7 @@ public enum AO3Link {
 			return hasToReadQuery(url)
 		}
 
-		if path.hasPrefix("/users/") && trimmingTrailingSlash(path).hasSuffix("/subscriptions") {
+		if path.hasPrefix("/users/") && path.hasSuffix("/subscriptions") {
 			return true
 		}
 
@@ -400,14 +400,141 @@ public enum AO3Link {
 		guard isAO3Host(url) else {
 			return false
 		}
-		let path = url.path
+		let path = trimmingTrailingSlash(url.path)
 		guard path.hasPrefix("/users/") else {
 			return false
 		}
 		if path.hasSuffix("/readings") {
 			return hasToReadQuery(url)
 		}
-		return trimmingTrailingSlash(path).hasSuffix("/subscriptions")
+		return path.hasSuffix("/subscriptions")
+	}
+
+	// MARK: - Classification & Normalization Helpers
+
+	public enum AO3ListingKind: Hashable, Sendable {
+		case tag(String)
+		case search
+		case author(String)
+		case bookmarks(String)
+		case markedForLater
+		case subscriptions
+		case collection(String)
+		case series(String)
+		case nativeFeed
+	}
+
+	/// Extracts the numeric series ID from `/series/<digits>` on an AO3 host.
+	public static func seriesID(from url: URL) -> String? {
+		guard isAO3Host(url) else {
+			return nil
+		}
+		let path = trimmingTrailingSlash(url.path)
+		guard path.hasPrefix("/series/") else {
+			return nil
+		}
+		let digits = String(path.dropFirst("/series/".count))
+		guard !digits.isEmpty, digits.allSatisfy(\.isNumber) else {
+			return nil
+		}
+		return digits
+	}
+
+	/// Classifies an AO3 URL into its listing kind, or `nil` if it is not a recognized listing or native feed.
+	public static func listingKind(for url: URL) -> AO3ListingKind? {
+		guard isAO3Host(url) else {
+			return nil
+		}
+		if isNativeRSSOrAtomFeed(url) {
+			return .nativeFeed
+		}
+		let path = trimmingTrailingSlash(url.path)
+		if path.hasPrefix("/tags/") && path.hasSuffix("/works") {
+			let middle = path.dropFirst("/tags/".count).dropLast("/works".count)
+			let decoded = String(middle).removingPercentEncoding ?? String(middle)
+			return .tag(decoded)
+		}
+		if path == "/works" || path == "/works/search" {
+			if let queryItems = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems,
+			   queryItems.contains(where: { $0.name.hasPrefix("work_search[") }) {
+				return .search
+			}
+			return nil
+		}
+		if path.hasPrefix("/users/") {
+			let components = path.split(separator: "/").map(String.init)
+			// components[0] == "users", components[1] == username
+			guard components.count >= 3 else {
+				return nil
+			}
+			let username = components[1].removingPercentEncoding ?? components[1]
+			if path.hasSuffix("/works") {
+				return .author(username)
+			}
+			if path.hasSuffix("/bookmarks") {
+				return .bookmarks(username)
+			}
+			if path.hasSuffix("/readings") && hasToReadQuery(url) {
+				return .markedForLater
+			}
+			if path.hasSuffix("/subscriptions") {
+				return .subscriptions
+			}
+		}
+		if path.hasPrefix("/collections/") && path.hasSuffix("/works") {
+			let slug = String(path.dropFirst("/collections/".count).dropLast("/works".count))
+			return .collection(slug.removingPercentEncoding ?? slug)
+		}
+		if let seriesID = seriesID(from: url) {
+			return .series(seriesID)
+		}
+		return nil
+	}
+
+	/// Normalizes bare `/users/<name>` or `/collections/<slug>` URLs to their `/works` listing URL.
+	public static func normalizedListingSuggestion(for url: URL) -> URL? {
+		guard isAO3Host(url) else {
+			return nil
+		}
+		let path = trimmingTrailingSlash(url.path)
+		let parts = path.split(separator: "/").map(String.init)
+		guard parts.count == 2, parts[0] == "users" || parts[0] == "collections", !parts[1].isEmpty else {
+			return nil
+		}
+		var components = URLComponents(url: url, resolvingAgainstBaseURL: false)
+		components?.path = "/\(parts[0])/\(parts[1])/works"
+		return components?.url
+	}
+
+	/// Offline suggested display title before any network fetch.
+	public static func suggestedDisplayTitle(for url: URL) -> String? {
+		guard let kind = listingKind(for: url) else {
+			return nil
+		}
+		switch kind {
+		case .tag(let raw):
+			return raw.replacingOccurrences(of: "*s*", with: "/")
+				.replacingOccurrences(of: "*a*", with: "&")
+				.replacingOccurrences(of: "*d*", with: ".")
+				.replacingOccurrences(of: "*q*", with: "?")
+				.replacingOccurrences(of: "*h*", with: "#")
+		case .search:
+			return "AO3 Search"
+		case .author(let name):
+			return "\(name) — Works"
+		case .bookmarks(let name):
+			return "\(name) — Bookmarks"
+		case .markedForLater:
+			return "Marked for Later"
+		case .subscriptions:
+			return "AO3 Subscriptions"
+		case .collection(let slug):
+			return slug
+		case .series(let id):
+			return "AO3 Series \(id)"
+		case .nativeFeed:
+			return "AO3 Feed"
+		}
 	}
 
 	// MARK: - Private

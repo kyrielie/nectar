@@ -51,11 +51,17 @@ jobs, so there are two lists.
 
 ## Listing classifiers
 
-`isListingFeed(_:)` (which URL shapes are subscribable/pageable AO3 listings),
+`isListingFeed(_:)` (which URL shapes are subscribable/pageable AO3 listings, including trailing-slash normalization and `/works/search?work_search[...]`),
 `isNativeRSSOrAtomFeed(_:)` (native `.atom`/`.rss` paths and `format=rss|atom`
 query endpoints, excluding listing pages), and `isAlwaysAuthenticatedListing(_:)`
-(subscriptions and marked-for-later). Shape rules are documented on the
-functions.
+(subscriptions and marked-for-later).
+
+## Smart Add classification helpers
+
+- `AO3Link.seriesID(from:)`: host-checked `/series/<digits>` extractor.
+- `AO3Link.AO3ListingKind` & `listingKind(for:)`: semantic classification (`.tag`, `.search`, `.author`, `.bookmarks`, `.markedForLater`, `.subscriptions`, `.collection`, `.series`, `.nativeFeed`).
+- `AO3Link.normalizedListingSuggestion(for:)`: suggests `/works` for bare `/users/<name>` or `/collections/<slug>` URLs.
+- `AO3Link.suggestedDisplayTitle(for:)`: human-readable offline shelf title before any network fetch.
 
 ## Adoption status
 

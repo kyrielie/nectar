@@ -15,40 +15,31 @@ enum TagIgnoreEvaluator {
 
 	private static let logger = Logger(subsystem: Bundle.main.bundleIdentifier!, category: "TagIgnoreEvaluator")
 	private static let keepProtectedDefaultsKey = "tagBlacklistKeepProtectedWorksVisible"
-	private static let keepProtectedLock = OSAllocatedUnfairLock<Bool?>(initialState: nil)
 
 	/// When `false` (default), blacklisting hides all matching works regardless
 	/// of star, love, reading progress, or annotations. When `true`, those
 	/// protected works remain visible despite matching a blacklist rule.
 	nonisolated static var keepProtectedWorksVisible: Bool {
 		get {
-			keepProtectedLock.withLock { cached in
-				if let cached {
-					return cached
-				}
-				let stored = UserDefaults.standard.bool(forKey: keepProtectedDefaultsKey)
-				cached = stored
-				return stored
-			}
+			UserDefaults.standard.bool(forKey: keepProtectedDefaultsKey)
 		}
 		set {
-			keepProtectedLock.withLock { $0 = newValue }
 			UserDefaults.standard.set(newValue, forKey: keepProtectedDefaultsKey)
 		}
 	}
 
-	/// Visibility predicate for user-facing queries joining `articles` and `statuses`.
+	/// Visibility predicate for user-facing queries joining `works` and `workState`.
 	nonisolated static var visibleArticlePredicateSQL: String {
 		if keepProtectedWorksVisible {
-			return "(articles.articleID NOT IN (SELECT articleID FROM hiddenArticles) OR statuses.starred = 1 OR statuses.loved = 1 OR coalesce(statuses.readingProgress, 0) > 0 OR EXISTS (SELECT 1 FROM annotations WHERE annotations.articleID = articles.articleID))"
+			return "(works.workID NOT IN (SELECT articleID FROM hiddenArticles) OR workState.starred = 1 OR workState.loved = 1 OR coalesce(workState.readingProgress, 0) > 0 OR EXISTS (SELECT 1 FROM annotations WHERE annotations.articleID = works.workID))"
 		} else {
-			return "articles.articleID NOT IN (SELECT articleID FROM hiddenArticles)"
+			return "works.workID NOT IN (SELECT articleID FROM hiddenArticles)"
 		}
 	}
 
-	/// Protected-work check for queries that already have `articles` and `statuses` in scope.
+	/// Protected-work check for queries that already have `works` and `workState` in scope.
 	nonisolated static let unprotectedPredicateSQL = """
-	(statuses.starred = 0 AND statuses.loved = 0 AND coalesce(statuses.readingProgress, 0) <= 0 AND NOT EXISTS (SELECT 1 FROM annotations WHERE annotations.articleID = articles.articleID))
+	(workState.starred = 0 AND workState.loved = 0 AND coalesce(workState.readingProgress, 0) <= 0 AND NOT EXISTS (SELECT 1 FROM annotations WHERE annotations.articleID = works.workID))
 	"""
 
 	nonisolated static var effectiveUnprotectedPredicateSQL: String {
@@ -84,14 +75,14 @@ enum TagIgnoreEvaluator {
 			database.executeUpdate(insertSQL, withArgumentsIn: [atFilter.parameter])
 		}
 
-		if let workFilter = SQLiteIDList.clause(column: "articles.articleID", strings: articleIDs) {
+		if let workFilter = SQLiteIDList.clause(column: "works.workID", strings: articleIDs) {
 			let insertWorkSQL = """
 			INSERT OR IGNORE INTO hiddenArticles (articleID, ruleID)
-			SELECT articles.articleID, MIN(r.ruleID)
-			FROM articles
+			SELECT works.workID, MIN(r.ruleID)
+			FROM works
 			INNER JOIN ignoreRules r ON r.kind = 'work' AND articles.bookKey = ('ao3-work:' || r.normalizedValue)
 			WHERE \(workFilter.sql)
-			GROUP BY articles.articleID;
+			GROUP BY works.workID;
 			"""
 			database.executeUpdate(insertWorkSQL, withArgumentsIn: [workFilter.parameter])
 		}
@@ -116,10 +107,10 @@ enum TagIgnoreEvaluator {
 
 		let insertWorkSQL = """
 		INSERT OR IGNORE INTO hiddenArticles (articleID, ruleID)
-		SELECT articles.articleID, MIN(r.ruleID)
-		FROM articles
+		SELECT works.workID, MIN(r.ruleID)
+		FROM works
 		INNER JOIN ignoreRules r ON r.kind = 'work' AND articles.bookKey = ('ao3-work:' || r.normalizedValue)
-		GROUP BY articles.articleID;
+		GROUP BY works.workID;
 		"""
 		database.executeUpdate(insertWorkSQL, withArgumentsIn: [])
 
@@ -170,9 +161,9 @@ enum TagIgnoreEvaluator {
 		if kind == .work {
 			let insertWorkSQL = """
 			INSERT OR IGNORE INTO hiddenArticles (articleID, ruleID)
-			SELECT DISTINCT articles.articleID, ?
-			FROM articles
-			WHERE articles.bookKey = ('ao3-work:' || ?);
+			SELECT DISTINCT works.workID, ?
+			FROM works
+			WHERE works.bookKey = ('ao3-work:' || ?);
 			"""
 			database.executeUpdate(insertWorkSQL, withArgumentsIn: [ruleID, normalized])
 		} else {
@@ -251,10 +242,10 @@ enum TagIgnoreEvaluator {
 
 	nonisolated static func hiddenArticleCount(in database: FMDatabase) -> Int {
 		let sql = """
-		SELECT COUNT(DISTINCT articles.articleID)
-		FROM articles
-		INNER JOIN statuses ON statuses.articleID = articles.articleID
-		INNER JOIN hiddenArticles ON hiddenArticles.articleID = articles.articleID
+		SELECT COUNT(DISTINCT works.workID)
+		FROM works
+		INNER JOIN workState ON workState.workID = works.workID
+		INNER JOIN hiddenArticles ON hiddenArticles.articleID = works.workID
 		WHERE \(effectiveUnprotectedPredicateSQL);
 		"""
 		guard let resultSet = database.executeQuery(sql, withArgumentsIn: []) else {
@@ -274,23 +265,23 @@ enum TagIgnoreEvaluator {
 		if kind == .work {
 			sql = """
 			SELECT
-				COUNT(DISTINCT articles.articleID),
-				COUNT(DISTINCT CASE WHEN statuses.read = 0 THEN articles.articleID ELSE NULL END)
-			FROM articles
-			INNER JOIN statuses ON statuses.articleID = articles.articleID
-			WHERE articles.bookKey = ('ao3-work:' || ?)
+				COUNT(DISTINCT works.workID),
+				COUNT(DISTINCT CASE WHEN workState.read = 0 THEN works.workID ELSE NULL END)
+			FROM works
+			INNER JOIN workState ON workState.workID = works.workID
+			WHERE works.bookKey = ('ao3-work:' || ?)
 			  AND \(effectiveUnprotectedPredicateSQL);
 			"""
 			arguments = [normalized]
 		} else {
 			sql = """
 			SELECT
-				COUNT(DISTINCT articles.articleID),
-				COUNT(DISTINCT CASE WHEN statuses.read = 0 THEN articles.articleID ELSE NULL END)
+				COUNT(DISTINCT works.workID),
+				COUNT(DISTINCT CASE WHEN workState.read = 0 THEN works.workID ELSE NULL END)
 			FROM article_tags at
 			INNER JOIN tags t ON t.tagID = at.tagID
-			INNER JOIN articles ON articles.articleID = at.articleID
-			INNER JOIN statuses ON statuses.articleID = articles.articleID
+			INNER JOIN works ON works.workID = at.articleID
+			INNER JOIN workState ON workState.workID = works.workID
 			WHERE t.category = ? AND (t.normalizedName = ? OR t.name = ?)
 			  AND \(effectiveUnprotectedPredicateSQL);
 			"""
@@ -311,14 +302,14 @@ enum TagIgnoreEvaluator {
 
 	nonisolated static func hiddenArticleIDs(among articleIDs: Set<String>, in database: FMDatabase) -> Set<String> {
 		guard !articleIDs.isEmpty,
-			  let filter = SQLiteIDList.clause(column: "articles.articleID", strings: articleIDs) else {
+			  let filter = SQLiteIDList.clause(column: "works.workID", strings: articleIDs) else {
 			return Set()
 		}
 		let sql = """
-		SELECT articles.articleID
-		FROM articles
-		INNER JOIN statuses ON statuses.articleID = articles.articleID
-		INNER JOIN hiddenArticles ON hiddenArticles.articleID = articles.articleID
+		SELECT works.workID
+		FROM works
+		INNER JOIN workState ON workState.workID = works.workID
+		INNER JOIN hiddenArticles ON hiddenArticles.articleID = works.workID
 		WHERE \(filter.sql)
 		  AND \(effectiveUnprotectedPredicateSQL);
 		"""
@@ -465,7 +456,7 @@ enum TagIgnoreEvaluator {
 		AND ruleID IN (SELECT ruleID FROM ignoreRules WHERE kind != 'work')
 		AND NOT EXISTS (
 			SELECT 1
-			FROM articles a
+			FROM works a
 			INNER JOIN ignoreRules explicitWork ON explicitWork.kind = 'work'
 				AND a.bookKey = ('ao3-work:' || explicitWork.normalizedValue)
 			WHERE a.articleID = hiddenArticles.articleID
@@ -485,31 +476,15 @@ enum TagIgnoreEvaluator {
 	}
 
 	nonisolated private static func fetchAllowlistRule(kind: ArticleTagCategory, normalizedValue: String, in database: FMDatabase) -> TagIgnoreRule? {
-		let sql = "SELECT ruleID, kind, value, normalizedValue, label, createdAt FROM allowlistRules WHERE kind = ? AND normalizedValue = ? LIMIT 1;"
-		guard let resultSet = database.executeQuery(sql, withArgumentsIn: [kind.rawValue, normalizedValue]) else {
-			return nil
-		}
-		defer { resultSet.close() }
-		guard resultSet.next(),
-			  let ruleID = resultSet.string(forColumnIndex: 0),
-			  let kindRaw = resultSet.string(forColumnIndex: 1),
-			  let parsedKind = ArticleTagCategory(rawValue: kindRaw),
-			  let value = resultSet.string(forColumnIndex: 2),
-			  let parsedNormalized = resultSet.string(forColumnIndex: 3) else {
-			return nil
-		}
-		return TagIgnoreRule(
-			ruleID: ruleID,
-			kind: parsedKind,
-			value: value,
-			normalizedValue: parsedNormalized,
-			label: resultSet.string(forColumnIndex: 4),
-			createdAt: Date(timeIntervalSince1970: resultSet.double(forColumnIndex: 5))
-		)
+		fetchRule(fromTable: "allowlistRules", kind: kind, normalizedValue: normalizedValue, in: database)
 	}
 
 	nonisolated private static func fetchIgnoreRule(kind: ArticleTagCategory, normalizedValue: String, in database: FMDatabase) -> TagIgnoreRule? {
-		let sql = "SELECT ruleID, kind, value, normalizedValue, label, createdAt FROM ignoreRules WHERE kind = ? AND normalizedValue = ? LIMIT 1;"
+		fetchRule(fromTable: "ignoreRules", kind: kind, normalizedValue: normalizedValue, in: database)
+	}
+
+	nonisolated private static func fetchRule(fromTable table: String, kind: ArticleTagCategory, normalizedValue: String, in database: FMDatabase) -> TagIgnoreRule? {
+		let sql = "SELECT ruleID, kind, value, normalizedValue, label, createdAt FROM \(table) WHERE kind = ? AND normalizedValue = ? LIMIT 1;"
 		guard let resultSet = database.executeQuery(sql, withArgumentsIn: [kind.rawValue, normalizedValue]) else {
 			return nil
 		}

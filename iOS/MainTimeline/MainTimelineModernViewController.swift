@@ -718,6 +718,11 @@ extension MainTimelineModernViewController: UICollectionViewDelegate {
 				menuElements.append(UIMenu(title: "", options: .displayInline, children: [seriesMenu]))
 			}
 
+			let shelfActions = self.manualShelfActions(for: article)
+			if !shelfActions.isEmpty {
+				menuElements.append(UIMenu(title: "", options: .displayInline, children: shelfActions))
+			}
+
 			var shareActions = [UIAction]()
 			if let action = self.shareEPUBAction(article, indexPath: firstIndex) {
 				shareActions.append(action)

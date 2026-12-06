@@ -50,15 +50,8 @@ import Testing
 	}
 
 	@Test func workInfoFunctionKeysAreBackedUp() {
-		let keys = [
-			AppDefaults.Key.toolbarFnWorkInfoTop,
-			AppDefaults.Key.toolbarFnWorkInfoTopOverflow,
-			AppDefaults.Key.toolbarFnWorkInfoBottom,
-			AppDefaults.Key.toolbarFnWorkInfoBottomOverflow
-		]
-		for key in keys {
-			#expect(AppDefaults.backupEligibleKeys.contains(key))
-		}
+		#expect(AppDefaults.backupEligibleKeys.contains(AppDefaults.Key.toolbarTopConfiguration))
+		#expect(AppDefaults.backupEligibleKeys.contains(AppDefaults.Key.toolbarBottomConfiguration))
 	}
 
 	@Test func workInfoFunctionPersistedStringsAreFrozen() {
@@ -70,15 +63,8 @@ import Testing
 	}
 
 	@Test func ignoreFunctionKeysAreBackedUp() {
-		let keys = [
-			AppDefaults.Key.toolbarFnIgnoreTop,
-			AppDefaults.Key.toolbarFnIgnoreTopOverflow,
-			AppDefaults.Key.toolbarFnIgnoreBottom,
-			AppDefaults.Key.toolbarFnIgnoreBottomOverflow
-		]
-		for key in keys {
-			#expect(AppDefaults.backupEligibleKeys.contains(key))
-		}
+		#expect(AppDefaults.backupEligibleKeys.contains(AppDefaults.Key.toolbarTopConfiguration))
+		#expect(AppDefaults.backupEligibleKeys.contains(AppDefaults.Key.toolbarBottomConfiguration))
 	}
 
 	@Test func ignoreFunctionPersistedStringsAreFrozen() {

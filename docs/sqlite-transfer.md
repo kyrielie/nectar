@@ -76,3 +76,7 @@ assuming a straight `SELECT` is safe — `content_html` and the dates are the
 two columns that needed the one-row-at-a-time treatment so far, not because
 they're special-cased on principle but because they're the only two whose
 wire type doesn't already match the local column's storage type.
+
+
+## Schema v6 Upsert (Plan 2)
+- `AmbrosiaSQLiteImportTable` uses `DatabaseQueue.withAttachedDatabase` and upserts into `works` (`ON CONFLICT(workID) DO UPDATE` preserving live AO3 stats, pending-update/regression columns, existing `contentHTML`, and `searchRowID`), `workState`, and `shelfMemberships` (`INSERT OR IGNORE`), then evicts updated `workID`s from in-memory caches.

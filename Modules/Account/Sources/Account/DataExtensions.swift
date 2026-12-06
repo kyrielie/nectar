@@ -35,6 +35,9 @@ public extension Feed {
 		case lastResponseCode
 		case ao3SearchFetchedPages
 		case ao3SearchTotalPages
+		case customIcon
+		case timelineSortField
+		case timelineSortDirection
 	}
 }
 

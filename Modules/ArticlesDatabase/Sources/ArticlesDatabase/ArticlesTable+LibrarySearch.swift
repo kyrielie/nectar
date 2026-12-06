@@ -68,7 +68,7 @@ extension ArticlesTable {
 
 	func fetchArticleSearchMatches(for state: LibrarySearchState, feedIDs: Set<String>, _ database: FMDatabase) -> [ArticleSearchMatch] {
 		guard state.hasExecutableCriteria,
-			  let feedFilter = SQLiteIDList.clause(column: "articles.feedID", strings: feedIDs) else {
+			  let feedFilter = SQLiteIDList.clause(column: "sm.feedID", strings: feedIDs) else {
 			return []
 		}
 
@@ -90,7 +90,7 @@ extension ArticlesTable {
 			parameters.append(sqlSearchString as AnyObject)
 		}
 
-		whereClauses.append(feedFilter.sql)
+		whereClauses.append("exists (select 1 from shelfMemberships sm where sm.workID = works.workID and \(feedFilter.sql))")
 		parameters.append(feedFilter.parameter as AnyObject)
 		whereClauses.append(TagIgnoreEvaluator.visibleArticlePredicateSQL)
 
@@ -98,11 +98,11 @@ extension ArticlesTable {
 		appendScalarFilterClauses(for: state, whereClauses: &whereClauses, parameters: &parameters)
 
 		let selectColumns = useFTS
-			? "articles.articleID, snippet(search, 1, char(30), char(31), '…', 24), snippet(search, 0, char(30), char(31), '…', 24)"
-			: "articles.articleID"
+			? "works.workID, snippet(search, 1, char(30), char(31), '…', 24), snippet(search, 0, char(30), char(31), '…', 24)"
+			: "works.workID"
 		let fromClause = useFTS
-			? "search join articles on articles.searchRowID = search.rowid join statuses on statuses.articleID = articles.articleID"
-			: "articles join statuses on statuses.articleID = articles.articleID"
+			? "search join works on works.searchRowID = search.rowid join workState on workState.workID = works.workID"
+			: "articles join workState on workState.workID = works.workID"
 		let orderByClause = Self.orderBySQL(for: state.sort, useFTS: useFTS)
 		let sql = "select \(selectColumns) from \(fromClause) where \(whereClauses.joined(separator: " and ")) order by \(orderByClause) limit 500;"
 
@@ -152,11 +152,11 @@ extension ArticlesTable {
 		_ database: FMDatabase
 	) -> [TagSuggestion] {
 		guard limit > 0,
-			  let feedFilter = SQLiteIDList.clause(column: "articles.feedID", strings: feedIDs) else {
+			  let feedFilter = SQLiteIDList.clause(column: "sm.feedID", strings: feedIDs) else {
 			return []
 		}
 
-		var whereClauses = [feedFilter.sql]
+		var whereClauses = ["exists (select 1 from shelfMemberships sm where sm.workID = works.workID and \(feedFilter.sql))"]
 		var parameters: [AnyObject] = [feedFilter.parameter as AnyObject]
 
 		if !includeHidden {
@@ -170,7 +170,7 @@ extension ArticlesTable {
 
 		if category != .fandom && !scopedFandoms.isEmpty {
 			for fandom in scopedFandoms.sorted() {
-				whereClauses.append("exists (select 1 from article_tags af join tags tf on tf.tagID = af.tagID where af.articleID = articles.articleID and tf.category = 'fandom' and tf.name = ?)")
+				whereClauses.append("exists (select 1 from article_tags af join tags tf on tf.tagID = af.tagID where af.articleID = works.workID and tf.category = 'fandom' and tf.name = ?)")
 				parameters.append(fandom as AnyObject)
 			}
 		}
@@ -187,12 +187,12 @@ extension ArticlesTable {
 
 		parameters.append(NSNumber(value: limit))
 
-		let statusesJoin = includeHidden ? "" : "join statuses on statuses.articleID = articles.articleID"
+		let statusesJoin = includeHidden ? "" : "join workState on workState.workID = works.workID"
 		let sql = """
 		select t.name, t.category, count(distinct at.articleID) as articleCount
 		from tags t
 		join article_tags at on at.tagID = t.tagID
-		join articles on articles.articleID = at.articleID
+		join works on works.workID = at.articleID
 		\(statusesJoin)
 		where \(whereClauses.joined(separator: " and "))
 		group by t.tagID
@@ -219,10 +219,10 @@ extension ArticlesTable {
 	}
 
 	func fetchAvailableLanguages(feedIDs: Set<String>, _ database: FMDatabase) -> [String] {
-		guard let feedFilter = SQLiteIDList.clause(column: "articles.feedID", strings: feedIDs) else {
+		guard let feedFilter = SQLiteIDList.clause(column: "sm.feedID", strings: feedIDs) else {
 			return []
 		}
-		let sql = "select distinct articles.language from articles join statuses on statuses.articleID = articles.articleID where \(TagIgnoreEvaluator.visibleArticlePredicateSQL) and \(feedFilter.sql) and articles.language is not null and trim(articles.language) != '' order by articles.language collate nocase asc;"
+		let sql = "select distinct works.language from works join workState on workState.workID = works.workID where \(TagIgnoreEvaluator.visibleArticlePredicateSQL) and exists (select 1 from shelfMemberships sm where sm.workID = works.workID and \(feedFilter.sql)) and works.language is not null and trim(works.language) != '' order by works.language collate nocase asc;"
 		guard let resultSet = database.executeQuery(sql, withArgumentsIn: [feedFilter.parameter as AnyObject]) else {
 			return []
 		}
@@ -246,7 +246,7 @@ extension ArticlesTable {
 			if let included = state.includedTags[category], !included.isEmpty {
 				let sorted = included.sorted()
 				let subclauses = sorted.map { _ in
-					"exists (select 1 from article_tags at join tags t on t.tagID = at.tagID where at.articleID = articles.articleID and t.category = ? and t.name = ?)"
+					"exists (select 1 from article_tags at join tags t on t.tagID = at.tagID where at.articleID = works.workID and t.category = ? and t.name = ?)"
 				}
 				whereClauses.append("(\(subclauses.joined(separator: " or ")))")
 				for name in sorted {
@@ -256,7 +256,7 @@ extension ArticlesTable {
 			}
 			if let excluded = state.excludedTags[category] {
 				for name in excluded.sorted() {
-					whereClauses.append("not exists (select 1 from article_tags at join tags t on t.tagID = at.tagID where at.articleID = articles.articleID and t.category = ? and t.name = ?)")
+					whereClauses.append("not exists (select 1 from article_tags at join tags t on t.tagID = at.tagID where at.articleID = works.workID and t.category = ? and t.name = ?)")
 					parameters.append(category.rawValue as AnyObject)
 					parameters.append(name as AnyObject)
 				}
@@ -273,32 +273,32 @@ extension ArticlesTable {
 		case .any:
 			break
 		case .completeOnly:
-			whereClauses.append("articles.isComplete = 1")
+			whereClauses.append("works.isComplete = 1")
 		case .wipOnly:
-			whereClauses.append("articles.isComplete = 0")
+			whereClauses.append("works.isComplete = 0")
 		}
 
 		switch state.crossover {
 		case .any:
 			break
 		case .crossoverOnly:
-			whereClauses.append("(select count(*) from article_tags at join tags t on t.tagID = at.tagID where at.articleID = articles.articleID and t.category = 'fandom') > 1")
+			whereClauses.append("(select count(*) from article_tags at join tags t on t.tagID = at.tagID where at.articleID = works.workID and t.category = 'fandom') > 1")
 		case .singleFandomOnly:
-			whereClauses.append("(select count(*) from article_tags at join tags t on t.tagID = at.tagID where at.articleID = articles.articleID and t.category = 'fandom') = 1")
+			whereClauses.append("(select count(*) from article_tags at join tags t on t.tagID = at.tagID where at.articleID = works.workID and t.category = 'fandom') = 1")
 		}
 
 		if let language = state.language?.trimmingCharacters(in: .whitespacesAndNewlines), !language.isEmpty {
-			whereClauses.append("lower(articles.language) = lower(?)")
+			whereClauses.append("lower(works.language) = lower(?)")
 			parameters.append(language as AnyObject)
 		}
 
 		if let wordsFrom = state.wordsFrom {
-			whereClauses.append("coalesce(articles.wordCount, 0) >= ?")
+			whereClauses.append("coalesce(works.wordCount, 0) >= ?")
 			parameters.append(NSNumber(value: wordsFrom))
 		}
 
 		if let wordsTo = state.wordsTo {
-			whereClauses.append("articles.wordCount is not null and articles.wordCount <= ?")
+			whereClauses.append("works.wordCount is not null and works.wordCount <= ?")
 			parameters.append(NSNumber(value: wordsTo))
 		}
 	}
@@ -306,21 +306,21 @@ extension ArticlesTable {
 	private static func orderBySQL(for sort: LibrarySearchSort, useFTS: Bool) -> String {
 		switch sort {
 		case .relevance:
-			return useFTS ? "bm25(search)" : "coalesce(articles.dateModified, articles.datePublished) desc"
+			return useFTS ? "bm25(search)" : "coalesce(works.dateModified, works.datePublished) desc"
 		case .datePublished:
-			return "articles.datePublished desc"
+			return "works.datePublished desc"
 		case .dateModified:
-			return "coalesce(articles.dateModified, articles.datePublished) desc"
+			return "coalesce(works.dateModified, works.datePublished) desc"
 		case .wordCount:
-			return "coalesce(articles.wordCount, 0) desc"
+			return "coalesce(works.wordCount, 0) desc"
 		case .kudosCount:
-			return "coalesce(articles.kudosCount, 0) desc"
+			return "coalesce(works.kudosCount, 0) desc"
 		case .bookmarkCount:
-			return "coalesce(articles.bookmarkCount, 0) desc"
+			return "coalesce(works.bookmarkCount, 0) desc"
 		case .hitCount:
-			return "coalesce(articles.hitCount, 0) desc"
+			return "coalesce(works.hitCount, 0) desc"
 		case .dateBookmarked:
-			return "coalesce(articles.dateBookmarked, articles.datePublished) desc"
+			return "coalesce(works.dateBookmarked, works.datePublished) desc"
 		}
 	}
 }

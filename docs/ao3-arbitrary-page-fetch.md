@@ -305,3 +305,7 @@ AO3FetchFailure?`. `AO3SearchResultsFetchCoordinator.Outcome` is
 `imported`, `noResults`, `needsVerification`, `cancelled` or
 `failed(AO3FetchFailure)`, so the Feed Inspector, timeline load-more row and
 Add Feed all show `failure.localizedMessage` instead of hand-written text.
+
+
+## UI Host (Plan 3)
+- The AO3 Pages section is now hosted in SwiftUI `ShelfInspectorView` (`iOS/Inspector/ShelfInspectorView.swift` & `ShelfInspectorViewModel.swift`), replacing `FeedInspectorViewController` / `AO3PagesInspectorCell`.

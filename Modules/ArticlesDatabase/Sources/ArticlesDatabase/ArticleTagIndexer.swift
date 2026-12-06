@@ -96,17 +96,17 @@ enum ArticleTagIndexer {
 
 	nonisolated static let tableCreationStatements = """
 	CREATE TABLE if not EXISTS tags (tagID INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, normalizedName TEXT NOT NULL DEFAULT '', category TEXT NOT NULL, UNIQUE(name, category));
-	CREATE TABLE if not EXISTS article_tags (articleID TEXT NOT NULL, tagID INTEGER NOT NULL, PRIMARY KEY (articleID, tagID), FOREIGN KEY (articleID) REFERENCES articles(articleID) ON DELETE CASCADE, FOREIGN KEY (tagID) REFERENCES tags(tagID) ON DELETE CASCADE);
+	CREATE TABLE if not EXISTS article_tags (articleID TEXT NOT NULL, tagID INTEGER NOT NULL, PRIMARY KEY (articleID, tagID), FOREIGN KEY (articleID) REFERENCES works(workID) ON DELETE CASCADE, FOREIGN KEY (tagID) REFERENCES tags(tagID) ON DELETE CASCADE);
 	CREATE INDEX if not EXISTS article_tags_tagID_index on article_tags(tagID);
 	CREATE INDEX if not EXISTS tags_category_name_index on tags(category, name);
-	CREATE TRIGGER if not EXISTS articles_after_delete_trigger_delete_article_tags AFTER DELETE ON articles BEGIN DELETE FROM article_tags WHERE articleID = OLD.articleID; END;
+	CREATE TRIGGER if not EXISTS works_after_delete_trigger_delete_article_tags AFTER DELETE ON works BEGIN DELETE FROM article_tags WHERE articleID = OLD.workID; END;
 	CREATE TABLE if not EXISTS ignoreRules (ruleID TEXT PRIMARY KEY, kind TEXT NOT NULL, value TEXT NOT NULL, normalizedValue TEXT NOT NULL, label TEXT, createdAt REAL NOT NULL, UNIQUE(kind, normalizedValue));
 	CREATE INDEX if not EXISTS ignoreRules_kind_normalizedValue_index on ignoreRules(kind, normalizedValue);
 	CREATE TABLE if not EXISTS allowlistRules (ruleID TEXT PRIMARY KEY, kind TEXT NOT NULL, value TEXT NOT NULL, normalizedValue TEXT NOT NULL, label TEXT, createdAt REAL NOT NULL, UNIQUE(kind, normalizedValue));
 	CREATE INDEX if not EXISTS allowlistRules_kind_normalizedValue_index on allowlistRules(kind, normalizedValue);
-	CREATE TABLE if not EXISTS hiddenArticles (articleID TEXT PRIMARY KEY, ruleID TEXT NOT NULL, FOREIGN KEY (articleID) REFERENCES articles(articleID) ON DELETE CASCADE, FOREIGN KEY (ruleID) REFERENCES ignoreRules(ruleID) ON DELETE CASCADE);
+	CREATE TABLE if not EXISTS hiddenArticles (articleID TEXT PRIMARY KEY, ruleID TEXT NOT NULL, FOREIGN KEY (articleID) REFERENCES works(workID) ON DELETE CASCADE, FOREIGN KEY (ruleID) REFERENCES ignoreRules(ruleID) ON DELETE CASCADE);
 	CREATE INDEX if not EXISTS hiddenArticles_ruleID_index on hiddenArticles(ruleID);
-	CREATE TRIGGER if not EXISTS articles_after_delete_trigger_delete_hidden_articles AFTER DELETE ON articles BEGIN DELETE FROM hiddenArticles WHERE articleID = OLD.articleID; END;
+	CREATE TRIGGER if not EXISTS works_after_delete_trigger_delete_hidden_articles AFTER DELETE ON works BEGIN DELETE FROM hiddenArticles WHERE articleID = OLD.workID; END;
 	"""
 
 	nonisolated static func syncTags(for article: Article, in database: FMDatabase) {
@@ -195,15 +195,15 @@ enum ArticleTagIndexer {
 	}
 
 	nonisolated static func backfillAllArticles(in database: FMDatabase) {
-		let sql = "SELECT articleID, fandoms, relationships, characters, additionalTags, ratings, warnings, categories, authors FROM articles;"
+		let sql = "SELECT workID, fandoms, relationships, characters, additionalTags, ratings, warnings, categories, authors FROM works;"
 		backfillArticles(query: sql, arguments: [], in: database)
 	}
 
 	nonisolated static func backfillArticles(articleIDs: Set<String>, in database: FMDatabase) {
-		guard let filter = SQLiteIDList.clause(column: "articleID", strings: articleIDs) else {
+		guard let filter = SQLiteIDList.clause(column: "workID", strings: articleIDs) else {
 			return
 		}
-		let sql = "SELECT articleID, fandoms, relationships, characters, additionalTags, ratings, warnings, categories, authors FROM articles WHERE \(filter.sql);"
+		let sql = "SELECT workID, fandoms, relationships, characters, additionalTags, ratings, warnings, categories, authors FROM works WHERE \(filter.sql);"
 		backfillArticles(query: sql, arguments: [filter.parameter], in: database)
 	}
 

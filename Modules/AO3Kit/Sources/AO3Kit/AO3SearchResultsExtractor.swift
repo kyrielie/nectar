@@ -129,7 +129,6 @@ public enum AO3SearchResultsExtractor {
 		}
 
 		let items = workLis.compactMap { parsedItem(fromWorkLI: $0, feedURL: feedURL) }
-			.filter { !AO3IgnoreList.shouldExclude($0) }
 		guard !items.isEmpty else {
 			// An ignore-list-filtered-to-empty page has no "next" concept
 			// worth reporting -- stays .noResults, same as a genuine

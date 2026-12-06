@@ -34,8 +34,4 @@ public struct AO3FeedExtension: AO3FeedItemExtending {
 	private static func ao3WorkID(fromPermalink permalink: String?) -> String? {
 		AO3Link.workID(fromPermalink: permalink)
 	}
-
-	public func shouldExclude(_ item: ParsedItem) -> Bool {
-		AO3IgnoreList.shouldExclude(item)
-	}
 }

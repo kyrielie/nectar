@@ -50,6 +50,16 @@ import RSParser
 
 public enum AO3SeriesListingExtractor {
 
+	/// Extracts the series title from `<h2 class="heading">...</h2>` on an AO3 series listing page.
+	public static func extractSeriesTitle(fromSeriesListingHTML html: String) -> String? {
+		let root = parseHTMLLiteTree(html)
+		guard let heading = firstDescendant(of: root, where: { $0.tag == "h2" && classTokens(of: $0).contains("heading") }) else {
+			return nil
+		}
+		let title = flattenedText(heading).trimmingCharacters(in: .whitespacesAndNewlines)
+		return title.isEmpty ? nil : title
+	}
+
 	/// The AO3-absolute permalink of the first (lowest "Part N") work
 	/// listed on this series page, or nil if no work row was found (an
 	/// empty/deleted series, a registration wall, or a page shape this

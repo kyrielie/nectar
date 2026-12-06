@@ -62,6 +62,9 @@ final class FeedSettingsDatabase: Sendable {
 		case ao3SearchLastFetchedPage
 		case ao3SearchFetchedPages
 		case ao3SearchTotalPages
+		case customIcon
+		case timelineSortField
+		case timelineSortDirection
 	}
 
 	struct Row: Sendable {
@@ -83,6 +86,9 @@ final class FeedSettingsDatabase: Sendable {
 		let ao3SearchLastFetchedPage: Int?
 		let ao3SearchFetchedPages: Set<Int>?
 		let ao3SearchTotalPages: Int?
+		let customIcon: String?
+		let timelineSortField: Int?
+		let timelineSortDirection: Int?
 	}
 
 	let databasePath: String
@@ -108,6 +114,15 @@ final class FeedSettingsDatabase: Sendable {
 			}
 			if !database.columnExists("ao3SearchTotalPages", inTableWithName: "feedSettings") {
 				database.executeStatements("ALTER TABLE feedSettings ADD COLUMN ao3SearchTotalPages INTEGER;")
+			}
+			if !database.columnExists("customIcon", inTableWithName: "feedSettings") {
+				database.executeStatements("ALTER TABLE feedSettings ADD COLUMN customIcon TEXT;")
+			}
+			if !database.columnExists("timelineSortField", inTableWithName: "feedSettings") {
+				database.executeStatements("ALTER TABLE feedSettings ADD COLUMN timelineSortField INTEGER;")
+			}
+			if !database.columnExists("timelineSortDirection", inTableWithName: "feedSettings") {
+				database.executeStatements("ALTER TABLE feedSettings ADD COLUMN timelineSortDirection INTEGER;")
 			}
 		}
 		vacuumIfNeeded()
@@ -386,28 +401,26 @@ final class FeedSettingsDatabase: Sendable {
 				}
 
 				var mergeError: Error?
-				database.beginTransaction()
-				let sql = """
-				INSERT OR IGNORE INTO feedSettings (
-				  feedURL, feedID, homePageURL, iconURL, faviconURL, editedName, contentHash,
-				  newArticleNotificationsEnabled, authors, conditionalGetInfoLastModified,
-				  conditionalGetInfoEtag, conditionalGetInfoDate, cacheControlInfoDateCreated,
-				  cacheControlInfoMaxAge, externalID, folderRelationship, lastCheckDate,
-				  lastResponseCode, ao3SearchLastFetchedPage, ao3SearchFetchedPages, ao3SearchTotalPages
-				)
-				SELECT
-				  b.feedURL, b.feedID, b.homePageURL, b.iconURL, b.faviconURL, b.editedName, b.contentHash,
-				  b.newArticleNotificationsEnabled, b.authors, b.conditionalGetInfoLastModified,
-				  b.conditionalGetInfoEtag, b.conditionalGetInfoDate, b.cacheControlInfoDateCreated,
-				  b.cacheControlInfoMaxAge, b.externalID, b.folderRelationship, b.lastCheckDate,
-				  b.lastResponseCode, b.ao3SearchLastFetchedPage, b.ao3SearchFetchedPages, b.ao3SearchTotalPages
-				FROM \(attachedSchemaName).feedSettings AS b;
-				"""
-				if database.executeUpdate(sql, withArgumentsIn: []) {
-					database.commit()
+				let mainCols = Self.columnNames(in: database, schema: "main", table: "feedSettings")
+				let restoreCols = Self.columnNames(in: database, schema: attachedSchemaName, table: "feedSettings")
+				let commonCols = mainCols.filter { restoreCols.contains($0) }
+				if commonCols.isEmpty {
+					mergeError = FeedSettingsRestoreError.mergeFailed("no common columns between main and restore feedSettings")
 				} else {
-					mergeError = FeedSettingsRestoreError.mergeFailed(database.lastErrorMessage() ?? "unknown error")
-					database.rollback()
+					let columnList = commonCols.joined(separator: ", ")
+					let selectList = commonCols.map { "b.\($0)" }.joined(separator: ", ")
+					database.beginTransaction()
+					let sql = """
+					INSERT OR IGNORE INTO feedSettings (\(columnList))
+					SELECT \(selectList)
+					FROM \(attachedSchemaName).feedSettings AS b;
+					"""
+					if database.executeUpdate(sql, withArgumentsIn: []) {
+						database.commit()
+					} else {
+						mergeError = FeedSettingsRestoreError.mergeFailed(database.lastErrorMessage() ?? "unknown error")
+						database.rollback()
+					}
 				}
 
 				database.clearCachedStatements()
@@ -450,7 +463,7 @@ final class FeedSettingsDatabase: Sendable {
 private extension FeedSettingsDatabase {
 
 	static let tableCreationStatements = """
-	CREATE TABLE IF NOT EXISTS feedSettings (feedURL TEXT PRIMARY KEY, feedID TEXT NOT NULL DEFAULT '', homePageURL TEXT, iconURL TEXT, faviconURL TEXT, editedName TEXT, contentHash TEXT, newArticleNotificationsEnabled INTEGER NOT NULL DEFAULT 0, authors TEXT, conditionalGetInfoLastModified TEXT, conditionalGetInfoEtag TEXT, conditionalGetInfoDate REAL, cacheControlInfoDateCreated REAL, cacheControlInfoMaxAge REAL, externalID TEXT, folderRelationship TEXT, lastCheckDate REAL, lastResponseCode INTEGER, ao3SearchLastFetchedPage INTEGER, ao3SearchFetchedPages TEXT, ao3SearchTotalPages INTEGER);
+	CREATE TABLE IF NOT EXISTS feedSettings (feedURL TEXT PRIMARY KEY, feedID TEXT NOT NULL DEFAULT '', homePageURL TEXT, iconURL TEXT, faviconURL TEXT, editedName TEXT, contentHash TEXT, newArticleNotificationsEnabled INTEGER NOT NULL DEFAULT 0, authors TEXT, conditionalGetInfoLastModified TEXT, conditionalGetInfoEtag TEXT, conditionalGetInfoDate REAL, cacheControlInfoDateCreated REAL, cacheControlInfoMaxAge REAL, externalID TEXT, folderRelationship TEXT, lastCheckDate REAL, lastResponseCode INTEGER, ao3SearchLastFetchedPage INTEGER, ao3SearchFetchedPages TEXT, ao3SearchTotalPages INTEGER, customIcon TEXT, timelineSortField INTEGER, timelineSortDirection INTEGER);
 	"""
 
 	/// Every page fetched before `ao3SearchFetchedPages` existed was
@@ -538,6 +551,16 @@ private extension FeedSettingsDatabase {
 			ao3SearchTotalPages = Int(resultSet.int(forColumn: Column.ao3SearchTotalPages.rawValue))
 		}
 
+		var timelineSortField: Int?
+		if !resultSet.columnIsNull(Column.timelineSortField.rawValue) {
+			timelineSortField = Int(resultSet.int(forColumn: Column.timelineSortField.rawValue))
+		}
+
+		var timelineSortDirection: Int?
+		if !resultSet.columnIsNull(Column.timelineSortDirection.rawValue) {
+			timelineSortDirection = Int(resultSet.int(forColumn: Column.timelineSortDirection.rawValue))
+		}
+
 		return Row(
 			feedID: resultSet.swiftString(forColumn: Column.feedID.rawValue) ?? "",
 			homePageURL: resultSet.swiftString(forColumn: Column.homePageURL.rawValue),
@@ -556,7 +579,23 @@ private extension FeedSettingsDatabase {
 			lastResponseCode: lastResponseCode,
 			ao3SearchLastFetchedPage: ao3SearchLastFetchedPage,
 			ao3SearchFetchedPages: ao3SearchFetchedPages,
-			ao3SearchTotalPages: ao3SearchTotalPages
+			ao3SearchTotalPages: ao3SearchTotalPages,
+			customIcon: resultSet.swiftString(forColumn: Column.customIcon.rawValue),
+			timelineSortField: timelineSortField,
+			timelineSortDirection: timelineSortDirection
 		)
+	}
+
+	private static func columnNames(in database: FMDatabase, schema: String, table: String) -> [String] {
+		var names: [String] = []
+		if let rs = database.executeQuery("PRAGMA \(schema).table_info(\(table));", withArgumentsIn: []) {
+			while rs.next() {
+				if let name = rs.string(forColumn: "name") {
+					names.append(name)
+				}
+			}
+			rs.close()
+		}
+		return names
 	}
 }

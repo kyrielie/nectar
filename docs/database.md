@@ -406,3 +406,12 @@ they describe account/feed configuration rather than article content.
   without needing to be wired into each database's specific call sites.
 - **Serialization via either a dedicated `DatabaseQueue` or Swift actor
   isolation** — never ad hoc locking around a shared `FMDatabase` instance.
+
+
+## Schema v6 (Normalized `works`, `workState`, `shelfMemberships`)
+
+- `ArticlesDatabase` uses `currentSchemaVersion = 6`, replacing per-feed `articles` + `statuses` + `bookState` duplication with:
+  - `works` (keyed by canonical `workID` from `WorkIdentity`)
+  - `workState` (keyed by `workID`, single source of truth for `read`, `starred`, `loved`, `scrollPosition`, `readingProgress`, `lastOpenedAt`, `updatedAt`, `kudosAttemptedAt`, `kudosAttemptedAuthenticated`)
+  - `shelfMemberships` (keyed by `(feedID, workID)`)
+- One-time v5 → v6 migration lives in `SchemaV6Migration.swift` and runs in a single set-based SQL transaction.

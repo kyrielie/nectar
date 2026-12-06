@@ -141,7 +141,7 @@ private extension SearchTable {
 
 	func performInitialIndex(_ article: ArticleSearchInfo, _ database: FMDatabase) {
 		let rowid = insert(article, database)
-		articlesTable?.updateRowsWithValue(rowid, valueKey: DatabaseKey.searchRowID, whereKey: DatabaseKey.articleID, matches: [article.articleID], database: database)
+		articlesTable?.updateRowsWithValue(rowid, valueKey: DatabaseKey.searchRowID, whereKey: DatabaseKey.workID, matches: [article.articleID], database: database)
 	}
 
 	func insert(_ article: ArticleSearchInfo, _ database: FMDatabase) -> Int {

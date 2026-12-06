@@ -25,3 +25,8 @@ See `plans/nectar-plan-library-health-and-update-feedback.md`.
 5. **Pass 5 — Missing-Work Presentation** (`ArticleAttentionInfo.isAmbrosiaItem`, `AO3WorksNeedingAttentionViewModel`, `AO3WorksNeedingAttentionView`):
    - Shows `"Removed from AO3; your local Ambrosia copy is intact."` when `isAmbrosiaItem && state == .notFound`.
    - Adds **Export EPUB** (`EPUB3Generator.generateEPUB`) and a Clear Stored Content confirmation alert.
+
+
+## Schema v6 Health Queries (Plan 2)
+- `fetchStalledWorks` applies `TagIgnoreEvaluator.visibleArticlePredicateSQL` so hidden/ignored works are excluded.
+- `fetchLibraryCleanupReport` excludes `workID LIKE 'series-placeholder-%'` from `unfetchableRows`.

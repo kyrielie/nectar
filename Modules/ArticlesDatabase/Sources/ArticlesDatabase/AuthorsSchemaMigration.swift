@@ -67,9 +67,7 @@ private extension AuthorsSchemaMigration {
 					continuation.resume(returning: Set<String>())
 					return
 				}
-				// Inner-join on authors so articles whose lookup entries are all orphaned
-				// (no matching authors row) don't keep matching forever.
-				let sql = "select distinct lookup.articleID from authorsLookup lookup inner join articles on articles.articleID = lookup.articleID inner join authors on authors.authorID = lookup.authorID where articles.authors is null limit ?;"
+				let sql = "select distinct lookup.articleID from authorsLookup lookup inner join works on works.workID = lookup.articleID inner join authors on authors.authorID = lookup.authorID where works.authors is null limit ?;"
 				guard let resultSet = database.executeQuery(sql, withArgumentsIn: [limit]) else {
 					continuation.resume(returning: Set<String>())
 					return
@@ -108,7 +106,7 @@ private extension AuthorsSchemaMigration {
 					guard !authors.isEmpty, let json = authors.json() else {
 						continue
 					}
-					database.executeUpdate("update articles set authors = ? where articleID = ?;", withArgumentsIn: [json, articleID])
+					database.executeUpdate("update works set authors = ? where workID = ?;", withArgumentsIn: [json, articleID])
 				}
 				database.commit()
 				continuation.resume()

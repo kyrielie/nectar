@@ -543,3 +543,9 @@ shows the work's title and can be swiped to delete the ignore rule.
 - Rebuilding hidden articles: `TagIgnoreEvaluator.rebuildAllHiddenArticles(in:)`
   runs in-process; a `.TagIgnoreRulesDidChange` notification triggers timeline
   reload.
+
+
+## Recent Updates (Plans 1 & 3)
+- `AO3AccountSettingsView` uses an inline `HStack` for the "Signed In" status value so SwiftUI `Form` does not inflate row height.
+- Toolbar customization uses `ToolbarBarConfiguration` (`toolbarTopConfiguration`, `toolbarBottomConfiguration`) and `.toolbarConfigurationDidChange`, replacing the 84 legacy keys and unfiltered `UserDefaults.didChangeNotification` observers.
+- `AppDefaults` adds `folderCustomIcons` (backup-eligible) and `lastImportManualShelfFeedID`.

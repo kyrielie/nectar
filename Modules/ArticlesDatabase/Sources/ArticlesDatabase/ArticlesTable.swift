@@ -250,7 +250,7 @@ final class ArticlesTable: DatabaseTable, Sendable {
 	}
 
 	func fetchArticleStorageInfo(limit: Int, _ database: FMDatabase) -> [ArticleStorageInfo] {
-		let query = "select articleID, title, bookKey, length(contentHTML) as storedSize from articles where contentHTML is not null order by storedSize desc limit ?;"
+		let query = "select workID as articleID, title, bookKey, length(contentHTML) as storedSize from works where contentHTML is not null order by storedSize desc limit ?;"
 		guard let resultSet = database.executeQuery(query, withArgumentsIn: [limit]) else {
 			return []
 		}
@@ -286,13 +286,13 @@ final class ArticlesTable: DatabaseTable, Sendable {
 		// pendingUpdateContentHTML is only tested for null, never selected,
 		// so a large pending body is not read into memory for the list.
 		let query = """
-		select articles.articleID, articles.title, articles.bookKey, articles.pendingUpdateDetectedAt, articles.wordCountRegressionFlaggedAt, articles.ao3ConfirmedMissingAt, articles.isAmbrosiaItem, \
-		(articles.pendingUpdateContentHTML is not null) as hasPending \
-		from articles \
-		inner join statuses on statuses.articleID = articles.articleID \
+		select works.workID as articleID, works.title, works.bookKey, works.pendingUpdateDetectedAt, works.wordCountRegressionFlaggedAt, works.ao3ConfirmedMissingAt, works.isAmbrosiaItem, \
+		(works.pendingUpdateContentHTML is not null) as hasPending \
+		from works \
+		inner join workState on workState.workID = works.workID \
 		where \(TagIgnoreEvaluator.visibleArticlePredicateSQL) \
-		and (articles.pendingUpdateContentHTML is not null or articles.wordCountRegressionFlaggedAt is not null or articles.ao3ConfirmedMissingAt is not null) \
-		order by coalesce(articles.pendingUpdateDetectedAt, articles.wordCountRegressionFlaggedAt, articles.ao3ConfirmedMissingAt) desc \
+		and (works.pendingUpdateContentHTML is not null or works.wordCountRegressionFlaggedAt is not null or works.ao3ConfirmedMissingAt is not null) \
+		order by coalesce(works.pendingUpdateDetectedAt, works.wordCountRegressionFlaggedAt, works.ao3ConfirmedMissingAt) desc \
 		limit ?;
 		"""
 		guard let resultSet = database.executeQuery(query, withArgumentsIn: [limit]) else {
@@ -331,72 +331,16 @@ final class ArticlesTable: DatabaseTable, Sendable {
 	}
 
 	func fetchLibraryCleanupReport(limit: Int, _ database: FMDatabase) -> LibraryCleanupReport {
-		// 1. Same-(feedID, bookKey) duplicates with >1 row, joined with statuses & annotations count.
-		var groupsByKey = [String: (feedID: String, bookKey: String, title: String?, rows: [LibraryCleanupDuplicateRow])]()
-		var orderedKeys = [String]()
-		let dupPairsSQL = """
-		select feedID, bookKey from articles
-		where bookKey is not null and bookKey != ''
-		group by feedID, bookKey
-		having count(*) > 1
-		limit ?;
-		"""
-		if let pairRS = database.executeQuery(dupPairsSQL, withArgumentsIn: [limit]) {
-			var pairs = [(feedID: String, bookKey: String)]()
-			while pairRS.next() {
-				if let feedID = pairRS.string(forColumn: DatabaseKey.feedID),
-				   let bookKey = pairRS.string(forColumn: DatabaseKey.bookKey) {
-					pairs.append((feedID, bookKey))
-				}
-			}
-			pairRS.close()
+		// Schema v6 enforces PRIMARY KEY (feedID, workID) on shelfMemberships,
+		// so same-feed duplicates cannot exist.
+		let sameFeedDuplicates = [LibraryCleanupDuplicateGroup]()
 
-			let rowSQL = """
-			select a.articleID, a.title, s.dateArrived, s.read, s.starred, s.loved, s.readingProgress,
-			       (select count(*) from annotations an where an.articleID = a.articleID) as annotationCount
-			from articles a
-			left join statuses s on s.articleID = a.articleID
-			where a.feedID = ? and a.bookKey = ?
-			order by s.dateArrived desc;
-			"""
-			for pair in pairs {
-				let composite = "\(pair.feedID)|\(pair.bookKey)"
-				var rows = [LibraryCleanupDuplicateRow]()
-				var groupTitle: String?
-				if let rowRS = database.executeQuery(rowSQL, withArgumentsIn: [pair.feedID, pair.bookKey]) {
-					while rowRS.next() {
-						guard let articleID = rowRS.string(forColumn: DatabaseKey.articleID) else { continue }
-						if groupTitle == nil { groupTitle = rowRS.string(forColumn: DatabaseKey.title) }
-						rows.append(LibraryCleanupDuplicateRow(
-							articleID: articleID,
-							dateArrived: rowRS.date(forColumn: DatabaseKey.dateArrived),
-							read: rowRS.bool(forColumn: DatabaseKey.read),
-							starred: rowRS.bool(forColumn: DatabaseKey.starred),
-							loved: rowRS.bool(forColumn: DatabaseKey.loved),
-							readingProgress: rowRS.double(forColumn: DatabaseKey.readingProgress),
-							annotationCount: Int(rowRS.int(forColumn: "annotationCount"))
-						))
-					}
-					rowRS.close()
-				}
-				if rows.count > 1 {
-					groupsByKey[composite] = (pair.feedID, pair.bookKey, groupTitle, rows)
-					orderedKeys.append(composite)
-				}
-			}
-		}
-		let sameFeedDuplicates = orderedKeys.compactMap { key -> LibraryCleanupDuplicateGroup? in
-			guard let entry = groupsByKey[key] else { return nil }
-			return LibraryCleanupDuplicateGroup(feedID: entry.feedID, bookKey: entry.bookKey, title: entry.title, rows: entry.rows)
-		}
-
-		// 2. Cross-feed duplicates count (informational only).
+		// 2. Cross-shelf memberships count (informational only).
 		var crossFeedCount = 0
 		let crossSQL = """
 		select count(*) from (
-			select bookKey from articles
-			where bookKey is not null and bookKey != ''
-			group by bookKey
+			select workID from shelfMemberships
+			group by workID
 			having count(distinct feedID) > 1
 		);
 		"""
@@ -409,16 +353,16 @@ final class ArticlesTable: DatabaseTable, Sendable {
 
 		// 3. Anthology rows (ao3-series: / calibre-series:).
 		let anthologySQL = """
-		select articleID, feedID, bookKey, title from articles
-		where bookKey like 'ao3-series:%' or bookKey like 'calibre-series:%'
+		select works.workID as articleID, coalesce((select min(m.feedID) from shelfMemberships m where m.workID = works.workID), '') as feedID, works.bookKey, works.title from works
+		where works.bookKey like 'ao3-series:%' or works.bookKey like 'calibre-series:%'
 		limit ?;
 		"""
 		let anthologyRows = Self.fetchWorkItems(sql: anthologySQL, limit: limit, database: database)
 
-		// 4. Works with no fetchable AO3 id (neither ao3-work: nor series prefix).
+		// 4. Works with no fetchable AO3 id (excluding unfetched series placeholders).
 		let unfetchableSQL = """
-		select articleID, feedID, bookKey, title from articles
-		where bookKey is null or bookKey = '' or (bookKey not like 'ao3-work:%' and bookKey not like 'ao3-series:%' and bookKey not like 'calibre-series:%')
+		select works.workID as articleID, coalesce((select min(m.feedID) from shelfMemberships m where m.workID = works.workID), '') as feedID, works.bookKey, works.title from works
+		where (works.workID not like 'series-placeholder-%') and (works.bookKey is null or works.bookKey = '' or (works.bookKey not like 'ao3-work:%' and works.bookKey not like 'ao3-series:%' and works.bookKey not like 'calibre-series:%'))
 		limit ?;
 		"""
 		let unfetchableRows = Self.fetchWorkItems(sql: unfetchableSQL, limit: limit, database: database)
@@ -465,17 +409,20 @@ final class ArticlesTable: DatabaseTable, Sendable {
 
 	func fetchStalledWorks(olderThan cutoffDate: Date, limit: Int, _ database: FMDatabase) -> [StalledWorkInfo] {
 		let sql = """
-		select articleID, feedID, bookKey, title,
-		       max(coalesce(dateModified, datePublished)) as lastUpdatedAt,
-		       chapterCurrent, chapterTotal, url, externalURL
-		from articles
-		where isComplete = 0
-		  and bookKey is not null and bookKey != ''
-		  and bookKey not like 'ao3-series:%'
-		  and bookKey not like 'calibre-series:%'
-		  and coalesce(dateModified, datePublished) is not null
-		group by bookKey
-		having max(coalesce(dateModified, datePublished)) < ?
+		select works.workID as articleID,
+		       coalesce((select min(sm.feedID) from shelfMemberships sm where sm.workID = works.workID), '') as feedID,
+		       works.bookKey, works.title,
+		       coalesce(works.dateModified, works.datePublished) as lastUpdatedAt,
+		       works.chapterCurrent, works.chapterTotal, works.url, works.externalURL
+		from works
+		inner join workState on workState.workID = works.workID
+		where works.isComplete = 0
+		  and works.bookKey is not null and works.bookKey != ''
+		  and works.bookKey not like 'ao3-series:%'
+		  and works.bookKey not like 'calibre-series:%'
+		  and coalesce(works.dateModified, works.datePublished) is not null
+		  and \(TagIgnoreEvaluator.visibleArticlePredicateSQL)
+		  and coalesce(works.dateModified, works.datePublished) < ?
 		order by lastUpdatedAt asc
 		limit ?;
 		"""
@@ -521,7 +468,7 @@ final class ArticlesTable: DatabaseTable, Sendable {
 	func fetchTotalContentHTMLSize(_ database: FMDatabase) -> Int {
 		// Same LENGTH() the per-row query above reads -- the compressed,
 		// base64-encoded size actually stored, not a decompressed estimate.
-		guard let resultSet = database.executeQuery("select sum(length(contentHTML)) as totalSize from articles;", withArgumentsIn: []) else {
+		guard let resultSet = database.executeQuery("select sum(length(contentHTML)) as totalSize from works;", withArgumentsIn: []) else {
 			return 0
 		}
 		defer {
@@ -616,10 +563,10 @@ final class ArticlesTable: DatabaseTable, Sendable {
 	// MARK: - Fetching Articles for Indexer
 
 	func fetchArticleSearchInfos(_ articleIDs: Set<String>, in database: FMDatabase) -> Set<ArticleSearchInfo>? {
-		guard let filter = SQLiteIDList.clause(column: DatabaseKey.articleID, strings: articleIDs) else {
+		guard let filter = SQLiteIDList.clause(column: "workID", strings: articleIDs) else {
 			return Set<ArticleSearchInfo>()
 		}
-		let query = "select articleID, title, contentHTML, contentText, summary, searchRowID, authors from articles where \(filter.sql);"
+		let query = "select workID as articleID, title, contentHTML, contentText, summary, searchRowID, authors from works where \(filter.sql);"
 
 		if let resultSet = database.executeQuery(query, withArgumentsIn: [filter.parameter]) {
 			return resultSet.mapToSet { (row) -> ArticleSearchInfo? in
@@ -813,9 +760,18 @@ final class ArticlesTable: DatabaseTable, Sendable {
 
 			let fetchedArticles = self.fetchArticlesForFeedID(feedID, database) // 4
 			let fetchedArticlesDictionary = fetchedArticles.dictionary()
+			let globalExistingDictionary = self.fetchArticles(articleIDs: articleIDs, database).dictionary()
 
-			let newArticles = self.findAndSaveNewArticles(incomingArticles, fetchedArticlesDictionary, database) // 5
-			let updatedArticles = self.findAndSaveUpdatedArticles(incomingArticles, fetchedArticlesDictionary, database) // 6
+			let newArticles = self.findAndSaveNewArticles(incomingArticles, globalExistingDictionary, database) // 5
+			let updatedArticles = self.findAndSaveUpdatedArticles(incomingArticles, globalExistingDictionary, database) // 6
+
+			let membershipNow = Date()
+			for article in incomingArticles {
+				database.executeUpdate(
+					"INSERT OR IGNORE INTO shelfMemberships (feedID, workID, dateAdded, sourceUniqueID, isAmbrosiaSource) VALUES (?, ?, ?, ?, ?);",
+					withArgumentsIn: [feedID, article.articleID, membershipNow, article.uniqueID, article.isAmbrosiaItem]
+				)
+			}
 
 			// Articles to delete are 1) not starred, not loved, and 2) older than 30 days and 3) no longer in feed.
 			let articlesToDelete: Set<Article>
@@ -859,15 +815,13 @@ final class ArticlesTable: DatabaseTable, Sendable {
 			// the database and repopulate the cache correctly.
 			self.addArticlesToCache(newArticles)
 
-			// 8. Delete articles no longer in feed.
+			// 8. Remove shelf memberships no longer in feed.
 			let articleIDsToDelete = articlesToDelete.articleIDs()
 			if !articleIDsToDelete.isEmpty {
-				// Diagnostic: previously silent -- a `deleteOlder` pass wide enough
-				// to explain "missing" articles (e.g. every pre-pagination article
-				// that predates the cutoff and isn't in this incoming batch) should
-				// be visible, not just its count.
-				Self.logger.info("ArticlesTable: update(feedID:\(feedID, privacy: .public)) deleting \(articleIDsToDelete.count, privacy: .public) articles: \(articleIDsToDelete.sorted().joined(separator: ","), privacy: .public)")
-				self.removeArticles(articleIDsToDelete, database)
+				Self.logger.info("ArticlesTable: update(feedID:\(feedID, privacy: .public)) deleting \(articleIDsToDelete.count, privacy: .public) memberships: \(articleIDsToDelete.sorted().joined(separator: ","), privacy: .public)")
+				if let deleteFilter = SQLiteIDList.clause(column: "workID", strings: articleIDsToDelete) {
+					database.executeUpdate("DELETE FROM shelfMemberships WHERE feedID = ? AND \(deleteFilter.sql);", withArgumentsIn: [feedID, deleteFilter.parameter])
+				}
 				self.removeArticleIDsFromCache(articleIDsToDelete)
 			}
 
@@ -885,7 +839,7 @@ final class ArticlesTable: DatabaseTable, Sendable {
 			// on disk, to compare directly against the feed's own `mergedItems`
 			// total logged by LocalAccountRefresher.
 			#if DEBUG
-			if let countResultSet = database.executeQuery("SELECT COUNT(*) FROM articles WHERE feedID = ?", withArgumentsIn: [feedID]) {
+			if let countResultSet = database.executeQuery("SELECT COUNT(*) FROM shelfMemberships WHERE feedID = ?", withArgumentsIn: [feedID]) {
 				if countResultSet.next() {
 					let persistedCount = countResultSet.long(forColumnIndex: 0)
 					Self.logger.info("ArticlesTable: update(feedID:\(feedID, privacy: .public)) persistedCountAfterUpdate=\(persistedCount, privacy: .public)")
@@ -893,7 +847,7 @@ final class ArticlesTable: DatabaseTable, Sendable {
 				countResultSet.close()
 			}
 
-			if let rowIDResultSet = database.executeQuery("SELECT rowid FROM articles WHERE feedID = ?", withArgumentsIn: [feedID]) {
+			if let rowIDResultSet = database.executeQuery("SELECT rowid FROM shelfMemberships WHERE feedID = ?", withArgumentsIn: [feedID]) {
 				var rowIDScanCount = 0
 				while rowIDResultSet.next() {
 					rowIDScanCount += 1
@@ -966,11 +920,11 @@ final class ArticlesTable: DatabaseTable, Sendable {
 		}
 
 		queue.runInDatabase { database in
-			guard let filter = SQLiteIDList.clause(column: DatabaseKey.feedID, strings: feedIDs) else {
+			guard let filter = SQLiteIDList.clause(column: "shelfMemberships.feedID", strings: feedIDs) else {
 				DispatchQueue.main.async { completion(UnreadCountDictionary()) }
 				return
 			}
-			let sql = "select distinct feedID, count(*) from articles natural join statuses where \(TagIgnoreEvaluator.visibleArticlePredicateSQL) and \(filter.sql) and read=0 group by feedID;"
+			let sql = "select shelfMemberships.feedID, count(*) from shelfMemberships inner join works on works.workID = shelfMemberships.workID inner join workState on workState.workID = works.workID where \(TagIgnoreEvaluator.visibleArticlePredicateSQL) and \(filter.sql) and workState.read=0 group by shelfMemberships.feedID;"
 
 			guard let resultSet = database.executeQuery(sql, withArgumentsIn: [filter.parameter]) else {
 				DispatchQueue.main.async {
@@ -1001,13 +955,13 @@ final class ArticlesTable: DatabaseTable, Sendable {
 		// specifically (not datePublished) -- this answers "added to the
 		// library since," not "published since," which is what the old
 		// Today smart feed asked and doesn't apply to a book collection.
-		guard let filter = SQLiteIDList.clause(column: DatabaseKey.feedID, strings: feedIDs) else {
+		guard let filter = SQLiteIDList.clause(column: "shelfMemberships.feedID", strings: feedIDs) else {
 			completion(0)
 			return
 		}
 
 		queue.runInDatabase { database in
-			let sql = "select count(*) from articles natural join statuses where \(TagIgnoreEvaluator.visibleArticlePredicateSQL) and \(filter.sql) and dateArrived > ? and read=0;"
+			let sql = "select count(distinct works.workID) from shelfMemberships inner join works on works.workID = shelfMemberships.workID inner join workState on workState.workID = works.workID where \(TagIgnoreEvaluator.visibleArticlePredicateSQL) and \(filter.sql) and shelfMemberships.dateAdded > ? and workState.read=0;"
 			let unreadCount = self.numberWithSQLAndParameters(sql, [filter.parameter, since], in: database)
 
 			DispatchQueue.main.async {
@@ -1017,13 +971,13 @@ final class ArticlesTable: DatabaseTable, Sendable {
 	}
 
 	func fetchStarredAndUnreadCount(_ feedIDs: Set<String>, _ completion: @escaping SingleUnreadCountCompletionBlock) {
-		guard let filter = SQLiteIDList.clause(column: DatabaseKey.feedID, strings: feedIDs) else {
+		guard let filter = SQLiteIDList.clause(column: "shelfMemberships.feedID", strings: feedIDs) else {
 			completion(0)
 			return
 		}
 
 		queue.runInDatabase { database in
-			let sql = "select count(*) from articles natural join statuses where \(TagIgnoreEvaluator.visibleArticlePredicateSQL) and \(filter.sql) and read=0 and starred=1;"
+			let sql = "select count(distinct works.workID) from shelfMemberships inner join works on works.workID = shelfMemberships.workID inner join workState on workState.workID = works.workID where \(TagIgnoreEvaluator.visibleArticlePredicateSQL) and \(filter.sql) and workState.read=0 and workState.starred=1;"
 			let unreadCount = self.numberWithSQLAndParameters(sql, [filter.parameter], in: database)
 
 			DispatchQueue.main.async {
@@ -1033,13 +987,13 @@ final class ArticlesTable: DatabaseTable, Sendable {
 	}
 
 	func fetchLovedAndUnreadCount(_ feedIDs: Set<String>, _ completion: @escaping SingleUnreadCountCompletionBlock) {
-		guard let filter = SQLiteIDList.clause(column: DatabaseKey.feedID, strings: feedIDs) else {
+		guard let filter = SQLiteIDList.clause(column: "shelfMemberships.feedID", strings: feedIDs) else {
 			completion(0)
 			return
 		}
 
 		queue.runInDatabase { database in
-			let sql = "select count(*) from articles natural join statuses where \(TagIgnoreEvaluator.visibleArticlePredicateSQL) and \(filter.sql) and read=0 and loved=1;"
+			let sql = "select count(distinct works.workID) from shelfMemberships inner join works on works.workID = shelfMemberships.workID inner join workState on workState.workID = works.workID where \(TagIgnoreEvaluator.visibleArticlePredicateSQL) and \(filter.sql) and workState.read=0 and workState.loved=1;"
 			let unreadCount = self.numberWithSQLAndParameters(sql, [filter.parameter], in: database)
 
 			DispatchQueue.main.async {
@@ -1051,13 +1005,13 @@ final class ArticlesTable: DatabaseTable, Sendable {
 	func fetchArticlesCountSince(_ feedIDs: Set<String>, _ cutoffDate: Date, _ completion: @escaping SingleUnreadCountCompletionBlock) {
 		// Total count (read and unread) added to the library since a cutoff
 		// date -- Recently Added's count, for instance.
-		guard let filter = SQLiteIDList.clause(column: DatabaseKey.feedID, strings: feedIDs) else {
+		guard let filter = SQLiteIDList.clause(column: "shelfMemberships.feedID", strings: feedIDs) else {
 			completion(0)
 			return
 		}
 
 		queue.runInDatabase { database in
-			let sql = "select count(*) from articles natural join statuses where \(TagIgnoreEvaluator.visibleArticlePredicateSQL) and \(filter.sql) and dateArrived > ?;"
+			let sql = "select count(distinct works.workID) from shelfMemberships inner join works on works.workID = shelfMemberships.workID inner join workState on workState.workID = works.workID where \(TagIgnoreEvaluator.visibleArticlePredicateSQL) and \(filter.sql) and shelfMemberships.dateAdded > ?;"
 			let count = self.numberWithSQLAndParameters(sql, [filter.parameter, cutoffDate], in: database)
 
 			DispatchQueue.main.async {
@@ -1067,13 +1021,13 @@ final class ArticlesTable: DatabaseTable, Sendable {
 	}
 
 	func fetchStarredArticlesCountAsync(_ feedIDs: Set<String>, _ completion: @escaping SingleUnreadCountCompletionBlock) {
-		guard let filter = SQLiteIDList.clause(column: DatabaseKey.feedID, strings: feedIDs) else {
+		guard let filter = SQLiteIDList.clause(column: "shelfMemberships.feedID", strings: feedIDs) else {
 			completion(0)
 			return
 		}
 
 		queue.runInDatabase { database in
-			let sql = "select count(*) from articles natural join statuses where \(TagIgnoreEvaluator.visibleArticlePredicateSQL) and \(filter.sql) and starred=1;"
+			let sql = "select count(distinct works.workID) from shelfMemberships inner join works on works.workID = shelfMemberships.workID inner join workState on workState.workID = works.workID where \(TagIgnoreEvaluator.visibleArticlePredicateSQL) and \(filter.sql) and workState.starred=1;"
 			let count = self.numberWithSQLAndParameters(sql, [filter.parameter], in: database)
 
 			DispatchQueue.main.async {
@@ -1083,13 +1037,13 @@ final class ArticlesTable: DatabaseTable, Sendable {
 	}
 
 	func fetchLovedArticlesCountAsync(_ feedIDs: Set<String>, _ completion: @escaping SingleUnreadCountCompletionBlock) {
-		guard let filter = SQLiteIDList.clause(column: DatabaseKey.feedID, strings: feedIDs) else {
+		guard let filter = SQLiteIDList.clause(column: "shelfMemberships.feedID", strings: feedIDs) else {
 			completion(0)
 			return
 		}
 
 		queue.runInDatabase { database in
-			let sql = "select count(*) from articles natural join statuses where \(TagIgnoreEvaluator.visibleArticlePredicateSQL) and \(filter.sql) and loved=1;"
+			let sql = "select count(distinct works.workID) from shelfMemberships inner join works on works.workID = shelfMemberships.workID inner join workState on workState.workID = works.workID where \(TagIgnoreEvaluator.visibleArticlePredicateSQL) and \(filter.sql) and workState.loved=1;"
 			let count = self.numberWithSQLAndParameters(sql, [filter.parameter], in: database)
 
 			DispatchQueue.main.async {
@@ -1099,13 +1053,13 @@ final class ArticlesTable: DatabaseTable, Sendable {
 	}
 
 	func fetchReadArticlesCountAsync(_ feedIDs: Set<String>, _ completion: @escaping SingleUnreadCountCompletionBlock) {
-		guard let filter = SQLiteIDList.clause(column: DatabaseKey.feedID, strings: feedIDs) else {
+		guard let filter = SQLiteIDList.clause(column: "shelfMemberships.feedID", strings: feedIDs) else {
 			completion(0)
 			return
 		}
 
 		queue.runInDatabase { database in
-			let sql = "select count(*) from articles natural join statuses where \(TagIgnoreEvaluator.visibleArticlePredicateSQL) and \(filter.sql) and read=1;"
+			let sql = "select count(distinct works.workID) from shelfMemberships inner join works on works.workID = shelfMemberships.workID inner join workState on workState.workID = works.workID where \(TagIgnoreEvaluator.visibleArticlePredicateSQL) and \(filter.sql) and workState.read=1;"
 			let count = self.numberWithSQLAndParameters(sql, [filter.parameter], in: database)
 
 			DispatchQueue.main.async {
@@ -1192,8 +1146,8 @@ final class ArticlesTable: DatabaseTable, Sendable {
 	// Scroll position, Last opened, and Reading progress, which move to
 	// their own files below.
 	func bookKeysForArticleIDs(_ articleIDs: Set<String>, _ database: FMDatabase) -> Set<String> {
-		guard let filter = SQLiteIDList.clause(column: DatabaseKey.articleID, strings: articleIDs),
-		      let resultSet = database.executeQuery("select bookKey, uniqueID from articles where \(filter.sql);", withArgumentsIn: [filter.parameter]) else {
+		guard let filter = SQLiteIDList.clause(column: "workID", strings: articleIDs),
+		      let resultSet = database.executeQuery("select bookKey, uniqueID from works where \(filter.sql);", withArgumentsIn: [filter.parameter]) else {
 			return []
 		}
 		var bookKeys = Set<String>()
@@ -1227,7 +1181,7 @@ final class ArticlesTable: DatabaseTable, Sendable {
 
 		var articleIDs = Set<String>()
 
-		if let resultSet = database.executeQuery("select articleID from articles where \(bookKeyFilter.sql);", withArgumentsIn: [bookKeyFilter.parameter]) {
+		if let resultSet = database.executeQuery("select workID as articleID from works where \(bookKeyFilter.sql);", withArgumentsIn: [bookKeyFilter.parameter]) {
 			while resultSet.next() {
 				if let articleID = resultSet.swiftString(forColumn: DatabaseKey.articleID) {
 					articleIDs.insert(articleID)
@@ -1239,7 +1193,7 @@ final class ArticlesTable: DatabaseTable, Sendable {
 		// Pre-migration fallback: rows with no bookKey use uniqueID in its
 		// place (see bookKeysForArticleIDs). These rows won't match the
 		// bookKey lookup above, so also match on uniqueID.
-		if let resultSet = database.executeQuery("select articleID, bookKey from articles where \(uniqueIDFilter.sql);", withArgumentsIn: [uniqueIDFilter.parameter]) {
+		if let resultSet = database.executeQuery("select workID as articleID, bookKey from works where \(uniqueIDFilter.sql);", withArgumentsIn: [uniqueIDFilter.parameter]) {
 			while resultSet.next() {
 				if let articleID = resultSet.swiftString(forColumn: DatabaseKey.articleID),
 				   let bookKey = resultSet.swiftString(forColumn: DatabaseKey.bookKey), bookKey.isEmpty {
@@ -1391,7 +1345,7 @@ final class ArticlesTable: DatabaseTable, Sendable {
 				let d: DatabaseDictionary = [DatabaseKey.contentHTML: pendingHTML]
 				self.updateRowsWithDictionary(d, whereKey: DatabaseKey.articleID, matches: articleID, database: database)
 			}
-			if !database.executeUpdate("update articles set pendingUpdateContentHTML = NULL, pendingUpdateDetectedAt = NULL, wordCountRegressionFlaggedAt = NULL where articleID = ?", withArgumentsIn: [articleID]) {
+			if !database.executeUpdate("update works set pendingUpdateContentHTML = NULL, pendingUpdateDetectedAt = NULL, wordCountRegressionFlaggedAt = NULL where workID = ?", withArgumentsIn: [articleID]) {
 				Self.logger.error("ArticlesTable: resolvePendingContentUpdate failed for articleID \(articleID, privacy: .public) -- \(database.lastErrorMessage(), privacy: .public)")
 			}
 			self.removeArticleIDsFromCache(Set([articleID]))
@@ -1422,7 +1376,7 @@ final class ArticlesTable: DatabaseTable, Sendable {
 
 	func clearAO3ConfirmedMissing(articleID: String, _ completion: @escaping DatabaseCompletionBlock) {
 		queue.runInTransaction { database in
-			if !database.executeUpdate("update articles set ao3ConfirmedMissingAt = NULL where articleID = ?", withArgumentsIn: [articleID]) {
+			if !database.executeUpdate("update works set ao3ConfirmedMissingAt = NULL where workID = ?", withArgumentsIn: [articleID]) {
 				Self.logger.error("ArticlesTable: clearAO3ConfirmedMissing failed for articleID \(articleID, privacy: .public) -- \(database.lastErrorMessage(), privacy: .public)")
 			}
 			self.removeArticleIDsFromCache(Set([articleID]))
@@ -1434,7 +1388,7 @@ final class ArticlesTable: DatabaseTable, Sendable {
 
 	func clearWordCountRegressionFlag(articleID: String, _ completion: @escaping DatabaseCompletionBlock) {
 		queue.runInTransaction { database in
-			if !database.executeUpdate("update articles set wordCountRegressionFlaggedAt = NULL where articleID = ?", withArgumentsIn: [articleID]) {
+			if !database.executeUpdate("update works set wordCountRegressionFlaggedAt = NULL where workID = ?", withArgumentsIn: [articleID]) {
 				Self.logger.error("ArticlesTable: clearWordCountRegressionFlag failed for articleID \(articleID, privacy: .public) -- \(database.lastErrorMessage(), privacy: .public)")
 			}
 			self.removeArticleIDsFromCache(Set([articleID]))
@@ -1445,7 +1399,7 @@ final class ArticlesTable: DatabaseTable, Sendable {
 	}
 
 	private func fetchPendingUpdateContentHTML(articleID: String, _ database: FMDatabase) -> Any? {
-		guard let resultSet = database.executeQuery("select pendingUpdateContentHTML from articles where articleID = ?", withArgumentsIn: [articleID]) else {
+		guard let resultSet = database.executeQuery("select pendingUpdateContentHTML from works where workID = ?", withArgumentsIn: [articleID]) else {
 			return nil
 		}
 		defer { resultSet.close() }
@@ -1697,7 +1651,7 @@ final class ArticlesTable: DatabaseTable, Sendable {
 
 	func indexUnindexedArticles() {
 		queue.runInDatabase { database in
-			let sql = "select articleID from articles where searchRowID is null limit 500;"
+			let sql = "select workID as articleID from works where searchRowID is null limit 500;"
 			guard let resultSet = database.executeQuery(sql, withArgumentsIn: nil) else {
 				return
 			}
@@ -1778,7 +1732,7 @@ final class ArticlesTable: DatabaseTable, Sendable {
 	/// Delete old statuses.
 	func deleteOldStatuses() {
 		queue.runInTransaction { database in
-			let sql = "delete from statuses where dateArrived<? and starred=0 and loved=0 and articleID not in (select articleID from articles);"
+			let sql = "delete from workState where updatedAt<? and read=1 and starred=0 and loved=0 and workID not in (select workID from works);"
 			let cutoffDate = Date().bySubtracting(days: 30)
 
 			let parameters = [cutoffDate] as [Any]
@@ -1805,119 +1759,32 @@ final class ArticlesTable: DatabaseTable, Sendable {
 		guard let filter = SQLiteIDList.clause(column: DatabaseKey.feedID, strings: feedIDs) else {
 			return
 		}
-		queue.runInDatabase { database in
-			let sql = "select articleID from articles natural join statuses where not (\(filter.sql)) and read=0 and starred=0 and loved=0 and (readingProgress is null or readingProgress<=0);"
-			guard let resultSet = database.executeQuery(sql, withArgumentsIn: [filter.parameter]) else {
+		queue.runInTransaction { database in
+			database.executeUpdate("DELETE FROM shelfMemberships WHERE NOT (\(filter.sql));", withArgumentsIn: [filter.parameter])
+			let sql = """
+			SELECT works.workID FROM works
+			INNER JOIN workState ON workState.workID = works.workID
+			WHERE NOT EXISTS (SELECT 1 FROM shelfMemberships m WHERE m.workID = works.workID)
+			AND workState.read = 0
+			AND workState.starred = 0
+			AND workState.loved = 0
+			AND (workState.readingProgress IS NULL OR workState.readingProgress <= 0)
+			AND NOT EXISTS (SELECT 1 FROM annotations an WHERE an.articleID = works.workID);
+			"""
+			guard let resultSet = database.executeQuery(sql, withArgumentsIn: []) else {
 				return
 			}
-			let articleIDs = resultSet.mapToSet { $0.swiftString(forColumn: DatabaseKey.articleID) }
-			if articleIDs.isEmpty {
-				return
+			let workIDs = resultSet.mapToSet { $0.swiftString(forColumnIndex: 0) }
+			if !workIDs.isEmpty {
+				self.removeArticles(workIDs, database)
+				self.statusesTable.removeStatuses(workIDs, database)
 			}
-			self.removeArticles(articleIDs, database)
-			self.statusesTable.removeStatuses(articleIDs, database)
 		}
 	}
 
-	/// Collapses duplicate article rows within one feed that share the same
-	/// `bookKey` -- left behind by a past bug in `uniqueID` derivation (e.g.
-	/// a permalink-formatting change) that produced two different
-	/// `articleID`s (`md5("\(feedID) \(uniqueID)")`, see `Article.swift`)
-	/// for what is really the same work under the same feed. `bookKey` is
-	/// used as the identity here rather than `articleID`/`uniqueID`
-	/// precisely because it's derived from the work's own AO3 id
-	/// (`ParsedItem.bookKey`) and so survives exactly the kind of
-	/// permalink-formatting churn that causes this duplication -- see
-	/// `docs/book-identity.md`.
-	///
-	/// Only called at feed-creation time (`LocalAccountDelegate.createFeed`),
-	/// not on a background sweep: a brand-new `feedID` has no matching rows
-	/// and this is a no-op, so it only ever does real work for a URL that
-	/// was previously subscribed and left stale rows behind -- i.e. the
-	/// delete-and-readd case -- without needing to explicitly detect that
-	/// case. Deliberately does not touch `removeFeed` or
-	/// `cleanupDatabaseAtStartup` -- see `docs/database.md`.
-	///
-	/// Within each `bookKey` group with more than one row:
-	/// - if any row carries its own state (read/starred/loved/reading
-	///   progress) or has an annotation, every *other*, stateless row in
-	///   that group is deleted, and every stateful row is kept untouched;
-	/// - otherwise (no row in the group has any state), all but the most
-	///   recently arrived row are deleted.
-	/// A row is never deleted while carrying state of its own. This is
-	/// deliberately more conservative than `deleteArticlesNotInSubscribedToFeedIDs`
-	/// above, which only ever considers fully untouched rows in the first
-	/// place -- here a duplicate can legitimately carry state (the read/
-	/// starred/loved/scrollPosition propagation in `BookStateTable` doesn't
-	/// stop the old bug from having also left behind a *second*, stateful
-	/// row prior to that propagation existing), so the state check has to
-	/// happen per-candidate rather than as an upfront query filter.
 	func deduplicateArticles(feedID: String, completion: @escaping @Sendable () -> Void) {
-		queue.runInDatabase { database in
-			// left join, not natural join: every article is expected to
-			// have a matching statuses row (see createStatusesIfNeeded),
-			// but this query is specifically a duplicate-*suppression*
-			// scan -- an inner join would silently drop any article
-			// lacking one from consideration entirely, which is exactly
-			// where a silent exclusion could let a real duplicate
-			// survive without anyone noticing. read/starred/loved/
-			// readingProgress read as nil/0 defaults below for a row
-			// with no statuses match, same as a freshly-inserted
-			// article with no explicit state would.
-			let sql = """
-			select articleID, bookKey, dateArrived, read, starred, loved, readingProgress
-			from articles left join statuses using (articleID)
-			where feedID = ? and bookKey is not null
-			order by dateArrived desc;
-			"""
-			guard let resultSet = database.executeQuery(sql, withArgumentsIn: [feedID]) else {
-				DispatchQueue.main.async { completion() }
-				return
-			}
-
-			var rowsByBookKey = [String: [(articleID: String, hasState: Bool)]]()
-			var allArticleIDs = [String]()
-			while resultSet.next() {
-				guard let articleID = resultSet.swiftString(forColumn: DatabaseKey.articleID),
-				      let bookKey = resultSet.swiftString(forColumn: DatabaseKey.bookKey) else {
-					continue
-				}
-				let hasStatusState = resultSet.bool(forColumn: DatabaseKey.read)
-					|| resultSet.bool(forColumn: DatabaseKey.starred)
-					|| resultSet.bool(forColumn: DatabaseKey.loved)
-					|| (!resultSet.columnIsNull(DatabaseKey.readingProgress) && resultSet.double(forColumn: DatabaseKey.readingProgress) > 0)
-				rowsByBookKey[bookKey, default: []].append((articleID, hasStatusState))
-				allArticleIDs.append(articleID)
-			}
-			if allArticleIDs.isEmpty {
-				DispatchQueue.main.async { completion() }
-				return
-			}
-
-			// A duplicate with an annotation is never eligible for deletion
-			// even if statuses show no state -- a highlight/note is its own
-			// kind of user-generated state, just not one statuses tracks.
-			let articleIDsWithAnnotations = self.articleIDsWithAnnotations(allArticleIDs, database)
-
-			var articleIDsToDelete = Set<String>()
-			for rows in rowsByBookKey.values where rows.count > 1 {
-				let rowsWithState = rows.filter { $0.hasState || articleIDsWithAnnotations.contains($0.articleID) }
-				if !rowsWithState.isEmpty {
-					let statefulArticleIDs = Set(rowsWithState.map { $0.articleID })
-					articleIDsToDelete.formUnion(rows.map { $0.articleID }.filter { !statefulArticleIDs.contains($0) })
-				} else {
-					// No row in the group carries any state -- rows arrived
-					// via the `order by dateArrived desc` query above, so
-					// the first row per group here is the most recent.
-					articleIDsToDelete.formUnion(rows.dropFirst().map { $0.articleID })
-				}
-			}
-
-			if !articleIDsToDelete.isEmpty {
-				self.removeArticles(articleIDsToDelete, database)
-				self.statusesTable.removeStatuses(articleIDsToDelete, database)
-			}
-			DispatchQueue.main.async { completion() }
+		DispatchQueue.main.async {
+			completion()
 		}
 	}
 

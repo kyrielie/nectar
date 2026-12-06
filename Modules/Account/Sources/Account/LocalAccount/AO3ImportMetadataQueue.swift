@@ -52,6 +52,9 @@ public actor AO3ImportMetadataQueue {
 	public private(set) var completedCount: Int = 0
 	public private(set) var totalCount: Int = 0
 	public private(set) var isDraining: Bool = false
+	public private(set) var isPaused: Bool = false
+	private var isManuallyPaused: Bool = false
+	public private(set) var cooldownUntil: Date?
 
 	public var delayBetweenRequests: TimeInterval
 
@@ -68,6 +71,12 @@ public actor AO3ImportMetadataQueue {
 	/// Enqueues imported work IDs into the metadata queue.
 	public func enqueue(workIDs: [String], accountID: String, feedID: String) {
 		guard !workIDs.isEmpty else { return }
+
+		if !isDraining && pending.isEmpty {
+			completedCount = 0
+			totalCount = 0
+			queuedWorkIDs.removeAll()
+		}
 
 		var addedCount = 0
 		for workID in workIDs {
@@ -89,6 +98,43 @@ public actor AO3ImportMetadataQueue {
 		}
 	}
 
+	public func pause() {
+		isManuallyPaused = true
+		isPaused = true
+		notifyProgress()
+	}
+
+	public func resume() {
+		isManuallyPaused = false
+		isPaused = false
+		notifyProgress()
+		if !isDraining && !pending.isEmpty {
+			isDraining = true
+			Task {
+				await drain()
+			}
+		}
+	}
+
+	public func pauseForBackground() {
+		isPaused = true
+		notifyProgress()
+	}
+
+	public func resumeFromBackground() {
+		guard !isManuallyPaused else { return }
+		resume()
+	}
+
+	public func cancelPending() {
+		pending.removeAll()
+		queuedWorkIDs.removeAll()
+		isDraining = false
+		isPaused = false
+		isManuallyPaused = false
+		notifyProgress()
+	}
+
 	// MARK: - Drain Loop
 
 	private func drain() async {
@@ -98,14 +144,14 @@ public actor AO3ImportMetadataQueue {
 		}
 
 		while !pending.isEmpty {
-			if Task.isCancelled {
+			if Task.isCancelled || isPaused {
 				break
 			}
 
 			// 1. Wait for any active 429 cooldown to clear before sending the request
 			await waitForCooldownIfNeeded()
 
-			if Task.isCancelled {
+			if Task.isCancelled || isPaused {
 				break
 			}
 
@@ -115,10 +161,12 @@ public actor AO3ImportMetadataQueue {
 			completedCount += 1
 			notifyProgress()
 
-			// 2. Pace between requests: 3.0-second delay
-			if !pending.isEmpty {
+			// 2. Pace between requests: delayBetweenRequests + 0.0...0.8s jitter
+			if !pending.isEmpty && !isPaused {
+				let jitter = delayBetweenRequests > 0 ? Double.random(in: 0.0...0.8) : 0
+				let totalDelay = delayBetweenRequests + jitter
 				do {
-					try await Task.sleep(nanoseconds: UInt64(delayBetweenRequests * 1_000_000_000))
+					try await Task.sleep(nanoseconds: UInt64(totalDelay * 1_000_000_000))
 				} catch {
 					break // Cancelled
 				}
@@ -132,8 +180,10 @@ public actor AO3ImportMetadataQueue {
 				AO3RateLimit.activeResumeDate()
 			}
 			guard let resumeDate, resumeDate > Date() else {
+				cooldownUntil = nil
 				return
 			}
+			cooldownUntil = resumeDate
 			let waitTime = resumeDate.timeIntervalSince(Date())
 			Self.logger.info("AO3ImportMetadataQueue paused for rate limit cooldown: waiting \(waitTime, format: .fixed(precision: 1))s until \(resumeDate)")
 			do {
@@ -154,6 +204,7 @@ public actor AO3ImportMetadataQueue {
 			let (data, response) = try await performFetch(url: url)
 
 			if let response, response.statusCode == 429 {
+				queuedWorkIDs.remove(item.workID)
 				Self.logger.warning("AO3ImportMetadataQueue received 429 for work \(item.workID, privacy: .public)")
 				let resumeDate = await MainActor.run {
 					AO3RateLimit.record(url: url, response: response)
@@ -166,21 +217,25 @@ public actor AO3ImportMetadataQueue {
 			}
 
 			guard let data, let html = String(data: data, encoding: .utf8) else {
+				queuedWorkIDs.remove(item.workID)
 				return
 			}
 
 			if AO3WorkPageClassifier.isInterstitial(html) {
+				queuedWorkIDs.remove(item.workID)
 				Self.logger.info("Skipping metadata update for work \(item.workID, privacy: .public): received interstitial page")
 				return
 			}
 
 			guard let metadata = AO3ChapterHTMLExtractor.extractLightweightMetadata(fromWorkPageHTML: html) else {
+				queuedWorkIDs.remove(item.workID)
 				Self.logger.info("Could not extract metadata for work \(item.workID, privacy: .public)")
 				return
 			}
 
 			await applyMetadata(metadata, for: item)
 		} catch {
+			queuedWorkIDs.remove(item.workID)
 			Self.logger.error("Error fetching metadata for work \(item.workID, privacy: .public): \(error.localizedDescription, privacy: .public)")
 		}
 	}
@@ -289,7 +344,8 @@ public actor AO3ImportMetadataQueue {
 			ao3WorkID: item.workID
 		)
 
-		_ = await account.updateAsync(feedID: item.feedID, parsedItems: [updatedItem], deleteOlder: false)
+		let articleChanges = await account.updateAsync(feedID: item.feedID, parsedItems: [updatedItem], deleteOlder: false)
+		account.sendNotificationAbout(articleChanges)
 	}
 
 	private func notifyProgress() {

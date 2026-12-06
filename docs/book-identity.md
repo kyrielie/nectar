@@ -88,3 +88,12 @@ is authoritative for what:
 as the fallback path for the rare row with no resolvable `bookKey`; these
 fallback rows are ordinary `statuses` rows and are cleaned up automatically
 whenever a feed's articles/statuses are deleted.
+
+
+## Canonical `workID` (`WorkIdentity`)
+
+`WorkIdentity.workID(feedID:uniqueID:ao3WorkID:bookKey:isAmbrosiaItem:)` derives `works.workID` deterministically:
+1. AO3 work (`ao3WorkID` non-empty, or `bookKey` starts with `ao3-work:`): `"ao3-work:<id>"`
+2. Unfetched series placeholder (`uniqueID.hasPrefix("series-placeholder-")`): `uniqueID`
+3. Ambrosia non-AO3 book (`isAmbrosiaItem == true` and no `ao3WorkID`): `"ambrosia:<uniqueID>"`
+4. Generic RSS/Atom/JSON feed item: `"feed-item:\(Article.calculatedArticleID(feedID: feedID, uniqueID: uniqueID))"`

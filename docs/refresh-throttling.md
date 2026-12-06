@@ -150,3 +150,9 @@ Read/Loved/Read Later, there's no natural running total to show as a
 badge count (the feed is always capped at 10, which says nothing about
 library size), so `fetchUnreadCount` is hardcoded to `0` rather than
 repurposing the badge for something misleading.
+
+
+## Unified AO3 Transport & Dual-Layer Pacing (Plans 1 & 3)
+- `AO3RequestCoordinator.execute` calls `pacer.pace()` before acquiring a concurrency slot; `AO3Transport.fetchHTML(url:policy:)` centralizes cooldown checks, auth-first -> anonymous fallback, `shouldCache` interstitial veto, Cloudflare challenge detection, and `AO3RetryPolicy` retries.
+- `SmartAddImportCoordinator` creates live AO3 shelves serially with 3.5s spacing (+ jitter), halting remaining AO3 shelves on 429 cooldown.
+- `AO3ImportMetadataQueue` resets batch counters across idle sessions, supports `pause()`/`resume()`/`cancelPending()`, adds `0.0...0.8s` request jitter, uses authenticated-first fetch, and deduplicates against `AO3PrefetchQueue.enqueue` (which returns accepted `workID`s).

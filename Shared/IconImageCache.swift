@@ -119,6 +119,12 @@ import Images
 		smallIconImageCache.removeAll()
 		authorIconImageCache.removeAll()
 	}
+
+	func invalidate(sidebarItemID: SidebarItemIdentifier) {
+		feedIconImageCache.removeValue(forKey: sidebarItemID)
+		faviconImageCache.removeValue(forKey: sidebarItemID)
+		smallIconImageCache.removeValue(forKey: sidebarItemID)
+	}
 }
 
 private extension IconImageCache {
@@ -144,16 +150,15 @@ private extension IconImageCache {
 	}
 
 	func imageForFeed(_ feed: Feed, _ feedID: SidebarItemIdentifier) -> IconImage? {
+		if let customIcon = feed.customIcon, let customImage = CustomIconRenderer.iconImage(for: customIcon) {
+			return customImage
+		}
 		if Self.isNetNewsWireBrandedFeed(feed) {
 			return IconImage.nnwFeedIcon
 		}
-		// AO3 feeds get the bundled high-resolution mark instead of whatever
-		// low-res favicon FeedIconDownloader/FaviconDownloader resolved.
-		// Must be checked before those caches below: this method (not
-		// Feed.smallIcon) is the actual path feed-list/timeline rows use to
-		// resolve a Feed's icon, so without this check here the bundled AO3
-		// icon was never reachable for real feed rows, regardless of what
-		// Feed.smallIcon did.
+		if let autoIcon = CustomIconRenderer.defaultAutoIcon(for: feed) {
+			return autoIcon
+		}
 		if let iconImage = feed.archiveOfOurOwnBundledIcon {
 			return iconImage
 		}

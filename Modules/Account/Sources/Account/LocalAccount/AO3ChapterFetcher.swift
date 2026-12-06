@@ -373,11 +373,17 @@ nonisolated extension AO3ChapterFetcher {
 				}
 			}
 
-			guard case .success = fetchResult.result,
-			      let data = fetchResult.data,
+			guard case .success = fetchResult.result else {
+				if case .failure(.registrationRequired) = fetchResult.result, AO3SessionStore.isSignedIn {
+					AO3SessionStore.endSession(reason: .rejectedByAO3)
+				}
+				return
+			}
+
+			guard let data = fetchResult.data,
 			      let html = String(data: data, encoding: .utf8),
 			      let metadata = AO3ChapterHTMLExtractor.extractLightweightMetadata(fromWorkPageHTML: html) else {
-				// Fall through to full work download on gate failure, challenge, or unparseable page
+				// Fall through to full work download only when lightweight metadata extraction is inconclusive on a 200 page
 				await self.performDownload(workID: workID, articleID: articleID, accountID: accountID, feedID: feedID, priority: priority, activityLog: activityLog, activityID: activityID)
 				return
 			}
@@ -388,9 +394,9 @@ nonisolated extension AO3ChapterFetcher {
 			let existingCurrent = article.chapterCurrent
 			let newCurrent = metadata.chapterCurrent
 
-			let hasNewChapter: Bool = {
-				if let newTotal, let existingTotal, newTotal > existingTotal { return true }
-				if let newCurrent, let existingCurrent, newCurrent > existingCurrent { return true }
+			let chapterCountChanged: Bool = {
+				if let newTotal, let existingTotal, newTotal != existingTotal { return true }
+				if let newCurrent, let existingCurrent, newCurrent != existingCurrent { return true }
 				return false
 			}()
 
@@ -400,9 +406,9 @@ nonisolated extension AO3ChapterFetcher {
 			}()
 
 			let completionChanged = (metadata.isComplete != nil && metadata.isComplete != article.isComplete)
-			let wordCountGrew = (metadata.wordCount != nil && article.wordCount != nil && metadata.wordCount! > article.wordCount!)
+			let wordCountChanged = (metadata.wordCount != nil && article.wordCount != nil && metadata.wordCount! != article.wordCount!)
 
-			if hasNewChapter || hasNewerDate || completionChanged || wordCountGrew {
+			if chapterCountChanged || hasNewerDate || completionChanged || wordCountChanged {
 				// New content detected -- proceed to Step 2: full work download
 				activityLog.updateProgress(id: activityID, message: "New chapter/updates detected -- downloading full work...")
 				await self.performDownload(workID: workID, articleID: articleID, accountID: accountID, feedID: feedID, priority: priority, activityLog: activityLog, activityID: activityID)

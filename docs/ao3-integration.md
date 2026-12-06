@@ -508,3 +508,9 @@ import entry point:
 - **Schema v5 migration**: a one-time `DELETE FROM articles WHERE bookKey LIKE
   'ao3-series:%' OR bookKey LIKE 'calibre-series:%' OR …` purges any
   pre-existing rows on the first upgrade.
+
+
+## Unified Transport & Direct Async Series Fetch (Plan 1)
+- `AO3ChapterFetcher`, `AO3SearchResultsFetcher`, `AO3SeriesNavigator`, and `AO3ImportMetadataQueue` route through `AO3Transport` / `AO3RequestCoordinator`.
+- `AO3ChapterFetcher.downloadAndAwait(workID:...)` provides a direct `async` entry point, and `AO3ChapterFetcher.downloadWithUpdateGate` handles terminal failures immediately while triggering Step 2 on word/chapter count changes in either direction.
+- `AO3IgnoreList` has been retired into `TagIgnoreEvaluator` (SQLite `ignoreRules`).

@@ -18,23 +18,31 @@ import UniformTypeIdentifiers
 
 extension MainFeedCollectionViewController: UICollectionViewDragDelegate {
 	func collectionView(_ collectionView: UICollectionView, itemsForBeginning session: any UIDragSession, at indexPath: IndexPath) -> [UIDragItem] {
-		guard let node = sidebarItemNode(for: indexPath)?.node,
-			  let feed = node.representedObject as? Feed else {
+		guard let node = sidebarItemNode(for: indexPath)?.node else {
 			return [UIDragItem]()
 		}
 
-		let data = feed.url.data(using: .utf8)
-		let itemProvider = NSItemProvider()
+		if let feed = node.representedObject as? Feed {
+			let data = feed.url.data(using: .utf8)
+			let itemProvider = NSItemProvider()
 
-		itemProvider.registerDataRepresentation(forTypeIdentifier: UTType.url.identifier, visibility: .ownProcess) { completion in
-			Task { @MainActor in
-				completion(data, nil)
+			itemProvider.registerDataRepresentation(forTypeIdentifier: UTType.url.identifier, visibility: .ownProcess) { completion in
+				Task { @MainActor in
+					completion(data, nil)
+				}
+				return nil
 			}
-			return nil
+
+			let dragItem = UIDragItem(itemProvider: itemProvider)
+			dragItem.localObject = node
+			return [dragItem]
+		} else if node.representedObject is Folder {
+			let itemProvider = NSItemProvider()
+			let dragItem = UIDragItem(itemProvider: itemProvider)
+			dragItem.localObject = node
+			return [dragItem]
 		}
 
-		let dragItem = UIDragItem(itemProvider: itemProvider)
-		dragItem.localObject = node
-		return [dragItem]
+		return [UIDragItem]()
 	}
 }

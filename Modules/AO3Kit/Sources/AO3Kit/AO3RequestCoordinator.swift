@@ -128,6 +128,7 @@ public actor RequestCoalescer<Key: Hashable & Sendable, Value: Sendable> {
 		_ key: Key,
 		_ operation: @Sendable @escaping () async throws -> Value
 	) async throws -> Value {
+		try Task.checkCancellation()
 		let entryID: UUID
 		let task: Task<Value, Error>
 
@@ -154,6 +155,9 @@ public actor RequestCoalescer<Key: Hashable & Sendable, Value: Sendable> {
 				if Task.isCancelled {
 					if let cont = waiterGate.withLock({ let c = $0; $0 = nil; return c }) {
 						cont.resume(throwing: CancellationError())
+					}
+					Task {
+						await self.releaseWaiter(key: key, entryID: entryID, cancelled: true)
 					}
 					return
 				}
@@ -273,10 +277,10 @@ public actor AO3RequestCoordinator {
 		operation: @Sendable @escaping () async throws -> T
 	) async throws -> T {
 		let runInSlot: @Sendable () async throws -> T = {
-			try await self.withSlot {
-				if policy.pace {
-					try await self.pacer.pace()
-				}
+			if policy.pace {
+				try await self.pacer.pace()
+			}
+			return try await self.withSlot {
 				let result = try await operation()
 				if let (_, response) = result as? (Data, HTTPURLResponse), response.statusCode == 429 {
 					Self.logger.warning("AO3RequestCoordinator received 429 for \(key.url.absoluteString, privacy: .public)")

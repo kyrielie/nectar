@@ -162,7 +162,9 @@ public enum TextReplacementRuleEngine {
 
 			for token in tokens {
 				let escaped = NSRegularExpression.escapedPattern(for: token)
-				guard let regex = try? NSRegularExpression(pattern: "\\b\(escaped)\\b", options: [.caseInsensitive]) else {
+				let leadingBoundary = token.first.map { $0.isLetter || $0.isNumber || $0 == "_" } == true ? "\\b" : "(?<!\\w)"
+				let trailingBoundary = token.last.map { $0.isLetter || $0.isNumber || $0 == "_" } == true ? "\\b" : "(?!\\w)"
+				guard let regex = try? NSRegularExpression(pattern: "\(leadingBoundary)\(escaped)\(trailingBoundary)", options: [.caseInsensitive]) else {
 					continue
 				}
 				let fullRange = NSRange(location: 0, length: nsText.length)

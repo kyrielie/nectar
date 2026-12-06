@@ -302,7 +302,7 @@ extension AO3SearchResultsFetcher {
 				case .response(let data, let response):
 					guard response.statusIsOK, !data.isEmpty, let html = String(data: data, encoding: .utf8) else {
 						await logFallback("HTTP \(response.statusCode)")
-						return try await fetch(url: url, feedURL: feedURL)
+						break
 					}
 					// A signed-in user's *first* attempt goes through this
 					// authenticated branch, so it needs its own Cloudflare

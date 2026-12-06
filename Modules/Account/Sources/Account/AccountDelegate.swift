@@ -26,6 +26,7 @@ import Articles
 	var accountSettings: AccountSettings? { get set }
 
 	func refreshAll() async throws
+	func refreshFeed(_ feed: Feed) async
 
 	func importOPML(opmlFile: URL) async throws
 

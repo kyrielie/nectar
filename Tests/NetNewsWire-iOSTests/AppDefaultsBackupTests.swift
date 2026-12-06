@@ -186,7 +186,8 @@ import Testing
 			AppDefaults.Key.readingTimeLastResignDate
 		]
 		let accountedFor = excluded.union(AppDefaults.backupEligibleKeys)
-		#expect(declaredKeys == accountedFor, "Every AppDefaults.Key must be explicitly included or excluded. Missing: \(declaredKeys.subtracting(accountedFor)); unexpected: \(accountedFor.subtracting(declaredKeys))")
+		let activeDeclaredKeys = declaredKeys.filter { !$0.hasPrefix("toolbarFn") }
+		#expect(activeDeclaredKeys == accountedFor, "Every AppDefaults.Key must be explicitly included or excluded. Missing: \(activeDeclaredKeys.subtracting(accountedFor)); unexpected: \(accountedFor.subtracting(activeDeclaredKeys))")
 	}
 
 	// MARK: - App-group preferences

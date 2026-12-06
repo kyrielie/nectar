@@ -73,6 +73,14 @@ public extension Notification.Name {
 		let feeds = account.flattenedFeeds()
 		refresher.accountID = account.accountID
 		await refresher.refreshFeeds(feeds)
+	}
+
+	@MainActor func refreshFeed(_ feed: Feed) async {
+		guard let account, !feed.isManualImportShelf else {
+			return
+		}
+		refresher.accountID = account.accountID
+		await refresher.refreshFeeds([feed])
 		account.lastRefreshCompletedDate = Date()
 
 		if !refresher.interruptedFeedURLs.isEmpty {

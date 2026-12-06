@@ -389,3 +389,9 @@ python3 scripts/nectar_backup_to_epub.py /path/to/NectarBackup.zip -o ~/Document
 python3 scripts/nectar_backup_to_epub.py /path/to/NectarBackup.zip -o ~/Documents/MyFicLibrary --fetch-missing --ao3-cookie "<cookie_value>"
 ```
 
+
+
+## Backup v2 (`currentSchemaVersion = 2`)
+
+- `BackupManifest.currentSchemaVersion` is `2`.
+- Both `peekSettingsIncluded(zipURL:)` and `importBackup(from:includeSettings:)` reject v1 backups with `BackupManagerError.unsupportedSchemaVersion(found:expected:)`.

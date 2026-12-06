@@ -185,6 +185,33 @@ import Articles
 		}
 	}
 
+	var customIcon: CustomIcon? {
+		didSet {
+			if customIcon != oldValue {
+				database.setString(customIcon?.encodedJSONString(), for: feedURL, column: .customIcon)
+				postSettingDidChange(.customIcon)
+			}
+		}
+	}
+
+	var timelineSortFieldRawValue: Int? {
+		didSet {
+			if timelineSortFieldRawValue != oldValue {
+				database.setInt(timelineSortFieldRawValue, for: feedURL, column: .timelineSortField)
+				postSettingDidChange(.timelineSortField)
+			}
+		}
+	}
+
+	var timelineSortDirectionRawValue: Int? {
+		didSet {
+			if timelineSortDirectionRawValue != oldValue {
+				database.setInt(timelineSortDirectionRawValue, for: feedURL, column: .timelineSortDirection)
+				postSettingDidChange(.timelineSortDirection)
+			}
+		}
+	}
+
 	/// Create from database row (bulk load at startup).
 	init(feedURL: String, row: FeedSettingsDatabase.Row, database: FeedSettingsDatabase) {
 		self.feedURL = feedURL
@@ -206,6 +233,9 @@ import Articles
 		self.lastResponseCode = row.lastResponseCode
 		self.ao3SearchFetchedPages = row.ao3SearchFetchedPages
 		self.ao3SearchTotalPages = row.ao3SearchTotalPages
+		self.customIcon = CustomIcon.decode(fromJSONString: row.customIcon)
+		self.timelineSortFieldRawValue = row.timelineSortField
+		self.timelineSortDirectionRawValue = row.timelineSortDirection
 	}
 
 	/// Create for a new feed not yet in the database.

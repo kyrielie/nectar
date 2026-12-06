@@ -7,6 +7,6 @@
     "test": "node --test annotations/*.test.js toc/*.test.js ornaments/*.test.js anchors/*.test.js avatar/*.test.js ao3-afterword/*.test.js nectar-state/*.test.js"
   },
   "devDependencies": {
-    "jsdom": "^25.0.0"
+    "jsdom": "^25.0.1"
   }
 }

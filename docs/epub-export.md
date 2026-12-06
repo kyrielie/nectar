@@ -21,3 +21,7 @@ For full-backup-to-EPUB conversion (`scripts/nectar_backup_to_epub.py`), see `ba
 4. **Normalized AO3 preface & XHTML serialization (`SwiftSoup`):** Both `EPUB3Generator` and `scripts/nectar_backup_to_epub.py` emit `<dl class="tags tags-dl">`, canonical AO3 `Posted originally on...` work links, `*s*`/`*a*`/`*d*`-escaped tag links (`AO3Link.tagURL(for:)`), all series memberships (`Part N of <a ...>`), `<dt>Language:</dt>`, and `<dt>Stats:</dt>` (including WIP `N/?` chapters). `ensureXHTML(_:)` serializes HTML fragments using `.syntax(.xml)` and `.escapeMode(.xhtml)` so void tags and entities conform to XHTML/EPUB 3.3. XML text escaping delegates to `RSCore`'s `String.escapingSpecialXMLCharacters`.
 5. **Canonical AO3 URLs:** Tag, series, collection, and author links use `AO3Link.canonicalHost` rather than hardcoded host strings.
 6. **Container packaging (`ZIPFoundation`):** `packageEPUB(from:to:)` creates the archive with `Archive(url:accessMode: .create)` and writes `mimetype` **first** with `compressionMethod: .none` (required by EPUB 3.3 §3.3), followed by sorted `META-INF/` and `EPUB/` entries with `.deflate`.
+
+
+## Off-Main-Actor Generation & XHTML Fixes (Plan 1)
+- `EPUB3Generator` runs parsing, XHTML generation, and ZIP packaging off `@MainActor`, emits `&#160;` instead of `&nbsp;`, XML-escapes interpolated IDs/attributes, declares the `nectar:` OPF prefix, avoids duplicate `#afterword` IDs, prefers `author.url`, and preserves drabbles/short endnotes (`!textOnly.isEmpty`).

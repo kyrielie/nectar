@@ -440,3 +440,10 @@ derived from the folder's identity, not generated fresh per import.
 not the exact `importedLinksFeedURL` string, so every folder-scoped
 import feed is still correctly permanently refresh-skipped the same way
 the shared one always was.
+
+
+## Unified Smart Add, Manual Shelves & Series Import (Plan 3)
+- `LinkTriageParser` (`AO3Kit`) classifies pasted tab dumps into 3 buckets: (1) AO3 Works & Series, (2) Recognized Live Shelves (including normalized `/users/<name>` and `/collections/<slug>` suggestions, plus 1-URL autodiscovery promotion), and (3) Other Links.
+- Newly created manual shelves use UUID URLs (`nectar-import://shelf/<UUID>`) and default to `Date Added` descending sort.
+- Series one-time import respects `AO3PrefetchNewWorksPreference.isEnabled`: when ON, `AO3SeriesNavigator.importSeriesOneTime` expands up to 3 pages; when OFF, a zero-network `series-placeholder-<id>` row is inserted and expands on tap in `SceneCoordinator.selectArticle(_:)`.
+- Move/Copy between manual shelves uses 1-query `shelfMemberships` mutations (`Account.addMembership` / `Account.moveMembership`) via `ManualShelfPickerSheet`.

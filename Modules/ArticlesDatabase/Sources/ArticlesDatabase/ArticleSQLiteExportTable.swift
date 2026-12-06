@@ -94,8 +94,8 @@ enum ArticleSQLiteExportTable {
 
 		let createArticlesSQL = """
 		CREATE TABLE \(attachedSchemaName).articles AS
-		SELECT articles.* FROM articles
-		INNER JOIN statuses ON statuses.articleID = articles.articleID
+		SELECT articles.* FROM works
+		INNER JOIN workState ON workState.workID = works.workID
 		\(articlesWhereClause);
 		"""
 		guard database.executeUpdate(createArticlesSQL, withArgumentsIn: articlesArgs) else {

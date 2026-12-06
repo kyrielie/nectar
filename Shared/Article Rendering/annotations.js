@@ -647,10 +647,20 @@
 			unwrapAnnotation(root, annotation.annotationID);
 		});
 
+		var sortedAnnotations = annotations.slice().sort(function (a, b) {
+			return (b.startOffset || 0) - (a.startOffset || 0);
+		});
+
 		var renderedHighlights = [];
-		annotations.forEach(function (annotation) {
+		var cachedRoot = null;
+		var cachedIndex = null;
+		sortedAnnotations.forEach(function (annotation) {
 			var effectiveRoot = document.querySelector(annotation.rootSelector || rootSelector) || root;
-			var index = buildTextIndex(effectiveRoot);
+			if (!cachedIndex || effectiveRoot !== cachedRoot) {
+				cachedRoot = effectiveRoot;
+				cachedIndex = buildTextIndex(effectiveRoot);
+			}
+			var index = cachedIndex;
 			var resolution = resolveAnnotation(annotation, index.text);
 
 			if (resolution.status === "orphaned") {
@@ -1042,6 +1052,13 @@
 	// rather than folded into top-level script execution, so a future
 	// caller has an explicit, single place to hook re-initialization into.
 	function initAnnotations(options) {
+		if (typeof options === "string") {
+			try {
+				options = JSON.parse(fromBase64(options));
+			} catch (e) {
+				options = {};
+			}
+		}
 		options = options || {};
 		// mode "off" means selecting text shouldn't offer to create a
 		// highlight at all -- skip wiring selectionchange entirely rather
@@ -1064,6 +1081,30 @@
 	// JSON {moved, orphanedIDs} report. Called by WebViewController once,
 	// after DOMContentLoaded, with the full annotation set fetched for the
 	// current article.
+	function applyEphemeralReplacementsEncoded(encodedArgs) {
+		try {
+			var items = JSON.parse(fromBase64(encodedArgs));
+			if (!Array.isArray(items) || !items.length) return 0;
+			var root = document.querySelector(DEFAULT_ROOT_SELECTOR);
+			if (!root) return 0;
+			var sorted = items.slice().sort(function (a, b) {
+				return (b.startOffset || 0) - (a.startOffset || 0);
+			});
+			var index = buildTextIndex(root);
+			var applied = 0;
+			sorted.forEach(function (item) {
+				if (typeof item.startOffset !== "number" || typeof item.endOffset !== "number" || typeof item.replacementText !== "string") return;
+				var range = rangeForOffsets(index, item.startOffset, item.endOffset);
+				if (!range) return;
+				applyTextEdit(range, item.replacementText);
+				applied += 1;
+			});
+			return applied;
+		} catch (e) {
+			return 0;
+		}
+	}
+
 	function renderAnnotationsEncoded(encodedArgs) {
 		var annotations;
 		try {
@@ -1154,8 +1195,10 @@
 		// replacement text -- avoids needing args.replacementText here at
 		// all, keeping this entry point's argument shape (and therefore
 		// what a person could probe about their own text) minimal.
-		var placeholder = new Array(args.replacementLength + 1).join("\u0000");
-		var newText = index.text.slice(0, args.startOffset) + placeholder + index.text.slice(args.endOffset);
+		var replacementSlice = typeof args.replacementText === "string"
+			? args.replacementText
+			: new Array(args.replacementLength + 1).join("\u0000");
+		var newText = index.text.slice(0, args.startOffset) + replacementSlice + index.text.slice(args.endOffset);
 
 		var shifted = [];
 		if (delta !== 0) {
@@ -1304,6 +1347,7 @@
 		// Exposed for the Swift-callable entry points.
 		renderAnnotations: renderAnnotations,
 		renderAnnotationsEncoded: renderAnnotationsEncoded,
+		applyEphemeralReplacementsEncoded: applyEphemeralReplacementsEncoded,
 		addAnnotationHighlight: addAnnotationHighlight,
 		removeAnnotationHighlight: removeAnnotationHighlight,
 		revertTextEdit: revertTextEdit,

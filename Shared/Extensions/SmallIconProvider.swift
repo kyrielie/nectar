@@ -91,7 +91,10 @@ protocol SmallIconProvider {
 
 @MainActor extension Folder: SmallIconProvider {
 	var smallIcon: IconImage? {
-		Assets.Images.mainFolder
+		if let customIcon = AppDefaults.shared.customIcon(for: self), let image = CustomIconRenderer.iconImage(for: customIcon) {
+			return image
+		}
+		return Assets.Images.mainFolder
 	}
 }
 

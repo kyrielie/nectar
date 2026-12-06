@@ -1,0 +1,251 @@
+//
+//  SchemaV6Migration.swift
+//  ArticlesDatabase
+//
+//  One-time removable v5 -> v6 migration.
+//  Runs in a single pure set-based SQL transaction (no Swift row-by-row loops,
+//  no synchronous FTS5 rebuild).
+//
+
+import Foundation
+import os
+import RSDatabase
+import RSDatabaseObjC
+
+enum SchemaV6Migration {
+	private static let logger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "ArticlesDatabase", category: "SchemaV6Migration")
+
+	static func migrateIfNeeded(in database: FMDatabase, searchTableCreationStatement: String) {
+		logger.info("SchemaV6Migration: starting v5 -> v6 migration")
+
+		database.beginTransaction()
+		let success = runMigrationSQL(in: database, searchTableCreationStatement: searchTableCreationStatement)
+		if success {
+			ArticleTagIndexer.backfillAllArticles(in: database)
+			TagIgnoreEvaluator.rebuildAllHiddenArticles(in: database)
+			database.commit()
+			logger.info("SchemaV6Migration: completed v5 -> v6 migration")
+		} else {
+			logger.error("SchemaV6Migration: failed v5 -> v6 migration, rolling back: \(database.lastErrorMessage(), privacy: .public)")
+			database.rollback()
+		}
+	}
+
+	private static func runMigrationSQL(in database: FMDatabase, searchTableCreationStatement: String) -> Bool {
+		let statements = """
+		CREATE TEMP TABLE IF NOT EXISTS v5_map (
+			oldArticleID TEXT PRIMARY KEY,
+			workID TEXT NOT NULL,
+			feedID TEXT NOT NULL,
+			uniqueID TEXT NOT NULL,
+			isAmbrosiaItem BOOL NOT NULL
+		);
+
+		DELETE FROM v5_map;
+
+		INSERT INTO v5_map (oldArticleID, workID, feedID, uniqueID, isAmbrosiaItem)
+		SELECT
+			a.articleID,
+			CASE
+				WHEN a.bookKey LIKE 'ao3-work:%' AND length(a.bookKey) > 9 THEN a.bookKey
+				WHEN a.uniqueID LIKE 'series-placeholder-%' THEN a.uniqueID
+				WHEN COALESCE(a.isAmbrosiaItem, 0) != 0 THEN 'ambrosia:' || a.uniqueID
+				ELSE 'feed-item:' || a.articleID
+			END AS workID,
+			a.feedID,
+			a.uniqueID,
+			COALESCE(a.isAmbrosiaItem, 0)
+		FROM articles a;
+
+		INSERT OR IGNORE INTO shelfMemberships (feedID, workID, dateAdded, sourceUniqueID, isAmbrosiaSource)
+		SELECT
+			m.feedID,
+			m.workID,
+			MIN(COALESCE(s.dateArrived, 0)),
+			MIN(m.uniqueID),
+			MAX(m.isAmbrosiaItem)
+		FROM v5_map m
+		LEFT JOIN statuses s ON s.articleID = m.oldArticleID
+		GROUP BY m.feedID, m.workID;
+
+		WITH ranked AS (
+			SELECT
+				m.workID,
+				a.uniqueID,
+				a.title,
+				a.contentText,
+				a.markdown,
+				a.url,
+				a.externalURL,
+				a.summary,
+				a.imageURL,
+				a.bannerImageURL,
+				a.datePublished,
+				a.dateModified,
+				a.authors,
+				a.wordCount,
+				a.chapterCurrent,
+				a.chapterTotal,
+				a.isComplete,
+				a.fandoms,
+				a.relationships,
+				a.characters,
+				a.ratings,
+				a.warnings,
+				a.categories,
+				a.additionalTags,
+				a.series,
+				a.isRestricted,
+				a.language,
+				a.collections,
+				a.lastPrefaceFetchDate,
+				a.isAmbrosiaItem,
+				a.bookKey,
+				ROW_NUMBER() OVER (
+					PARTITION BY m.workID
+					ORDER BY
+						(a.contentHTML IS NOT NULL) DESC,
+						COALESCE(a.lastPrefaceFetchDate, 0) DESC,
+						COALESCE(a.dateModified, 0) DESC,
+						a.rowid DESC
+				) AS rn
+			FROM v5_map m
+			INNER JOIN articles a ON a.articleID = m.oldArticleID
+		),
+		coalesced AS (
+			SELECT
+				m.workID,
+				MAX(a.contentHTML) AS contentHTML,
+				MAX(a.pendingUpdateContentHTML) AS pendingUpdateContentHTML,
+				MAX(a.pendingUpdateDetectedAt) AS pendingUpdateDetectedAt,
+				MAX(a.wordCountRegressionFlaggedAt) AS wordCountRegressionFlaggedAt,
+				MAX(a.ao3ConfirmedMissingAt) AS ao3ConfirmedMissingAt,
+				MAX(a.kudosCount) AS kudosCount,
+				MAX(a.hitCount) AS hitCount,
+				MAX(a.commentCount) AS commentCount,
+				MAX(a.bookmarkCount) AS bookmarkCount,
+				MAX(a.dateBookmarked) AS dateBookmarked,
+				MIN(COALESCE(s.dateArrived, 0)) AS firstAddedAt
+			FROM v5_map m
+			INNER JOIN articles a ON a.articleID = m.oldArticleID
+			LEFT JOIN statuses s ON s.articleID = m.oldArticleID
+			GROUP BY m.workID
+		)
+		INSERT OR IGNORE INTO works (
+			workID, uniqueID, title, contentHTML, contentText, markdown,
+			url, externalURL, summary, imageURL, bannerImageURL,
+			datePublished, dateModified, searchRowID, authors,
+			wordCount, chapterCurrent, chapterTotal, isComplete,
+			fandoms, relationships, characters, ratings, warnings,
+			categories, additionalTags, series, commentCount, kudosCount,
+			bookmarkCount, hitCount, isRestricted, language, collections,
+			dateBookmarked, lastPrefaceFetchDate, isAmbrosiaItem, bookKey,
+			firstAddedAt, pendingUpdateContentHTML, pendingUpdateDetectedAt,
+			wordCountRegressionFlaggedAt, ao3ConfirmedMissingAt
+		)
+		SELECT
+			r.workID, r.uniqueID, r.title, c.contentHTML, r.contentText, r.markdown,
+			r.url, r.externalURL, r.summary, r.imageURL, r.bannerImageURL,
+			r.datePublished, r.dateModified, NULL, r.authors,
+			r.wordCount, r.chapterCurrent, r.chapterTotal, r.isComplete,
+			r.fandoms, r.relationships, r.characters, r.ratings, r.warnings,
+			r.categories, r.additionalTags, r.series, c.commentCount, c.kudosCount,
+			c.bookmarkCount, c.hitCount, r.isRestricted, r.language, r.collections,
+			c.dateBookmarked, r.lastPrefaceFetchDate, COALESCE(r.isAmbrosiaItem, 0),
+			COALESCE(NULLIF(r.bookKey, ''), r.workID),
+			c.firstAddedAt, c.pendingUpdateContentHTML, c.pendingUpdateDetectedAt,
+			c.wordCountRegressionFlaggedAt, c.ao3ConfirmedMissingAt
+		FROM ranked r
+		INNER JOIN coalesced c ON c.workID = r.workID
+		WHERE r.rn = 1;
+
+		WITH state_sources AS (
+			SELECT
+				m.workID,
+				COALESCE(s.read, 0) AS read,
+				COALESCE(s.starred, 0) AS starred,
+				COALESCE(s.loved, 0) AS loved,
+				COALESCE(s.scrollPosition, 0) AS scrollPosition,
+				s.readingProgress AS readingProgress,
+				s.lastOpenedAt AS lastOpenedAt,
+				COALESCE(s.lastOpenedAt, 0) AS updatedAt,
+				NULL AS kudosAttemptedAt,
+				0 AS kudosAttemptedAuthenticated
+			FROM v5_map m
+			INNER JOIN statuses s ON s.articleID = m.oldArticleID
+			UNION ALL
+			SELECT
+				w.workID,
+				COALESCE(b.read, 0),
+				COALESCE(b.starred, 0),
+				COALESCE(b.loved, 0),
+				COALESCE(b.scrollPosition, 0),
+				b.readingProgress,
+				b.lastOpenedAt,
+				COALESCE(b.updatedAt, 0),
+				b.kudosAttemptedAt,
+				COALESCE(b.kudosAttemptedAuthenticated, 0)
+			FROM works w
+			INNER JOIN bookState b ON b.bookKey = w.bookKey OR b.bookKey = w.workID
+		),
+		latest_progress AS (
+			SELECT
+				workID,
+				scrollPosition,
+				readingProgress,
+				ROW_NUMBER() OVER (
+					PARTITION BY workID
+					ORDER BY
+						COALESCE(updatedAt, 0) DESC,
+						COALESCE(lastOpenedAt, 0) DESC,
+						COALESCE(readingProgress, -1) DESC
+				) AS rn
+			FROM state_sources
+		),
+		agg_state AS (
+			SELECT
+				workID,
+				MAX(read) AS read,
+				MAX(starred) AS starred,
+				MAX(loved) AS loved,
+				MAX(lastOpenedAt) AS lastOpenedAt,
+				MAX(updatedAt) AS updatedAt,
+				MAX(kudosAttemptedAt) AS kudosAttemptedAt,
+				MAX(kudosAttemptedAuthenticated) AS kudosAttemptedAuthenticated
+			FROM state_sources
+			GROUP BY workID
+		)
+		INSERT OR IGNORE INTO workState (
+			workID, read, starred, loved, scrollPosition, readingProgress,
+			lastOpenedAt, updatedAt, kudosAttemptedAt, kudosAttemptedAuthenticated
+		)
+		SELECT
+			a.workID, a.read, a.starred, a.loved,
+			COALESCE(lp.scrollPosition, 0), lp.readingProgress,
+			a.lastOpenedAt, a.updatedAt, a.kudosAttemptedAt, a.kudosAttemptedAuthenticated
+		FROM agg_state a
+		LEFT JOIN latest_progress lp ON lp.workID = a.workID AND lp.rn = 1;
+
+		UPDATE annotations
+		SET
+			articleID = COALESCE((SELECT m.workID FROM v5_map m WHERE m.oldArticleID = annotations.articleID), annotations.articleID),
+			bookKey = COALESCE(
+				NULLIF(annotations.bookKey, ''),
+				(SELECT m.workID FROM v5_map m WHERE m.oldArticleID = annotations.articleID),
+				annotations.articleID
+			);
+
+		DELETE FROM article_tags;
+		DELETE FROM hiddenArticles;
+
+		DROP TABLE IF EXISTS v5_map;
+		DROP TABLE IF EXISTS articles;
+		DROP TABLE IF EXISTS statuses;
+		DROP TABLE IF EXISTS bookState;
+		DROP TABLE IF EXISTS search;
+		\(searchTableCreationStatement)
+		"""
+
+		return database.executeStatements(statements)
+	}
+}

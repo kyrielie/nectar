@@ -401,6 +401,9 @@ extension SceneCoordinator {
 		// Increment or wrap around the IndexPath
 		let snapshot = mainFeedCollectionViewController.currentSidebarSnapshot
 		let numberOfSections = snapshot.numberOfSections
+		guard numberOfSections > 0, indexPath.section >= 0, indexPath.section < numberOfSections else {
+			return
+		}
 		let nextIndexPath: IndexPath = {
 			if indexPath.row - 1 < 0 {
 				if indexPath.section - 1 < 0 {
@@ -512,6 +515,9 @@ extension SceneCoordinator {
 		// Increment or wrap around the IndexPath
 		let snapshot = mainFeedCollectionViewController.currentSidebarSnapshot
 		let numberOfSections = snapshot.numberOfSections
+		guard numberOfSections > 0, indexPath.section >= 0, indexPath.section < numberOfSections else {
+			return
+		}
 		let nextIndexPath: IndexPath = {
 			let count = snapshot.numberOfItems(inSection: snapshot.sectionIdentifiers[indexPath.section])
 			if indexPath.row + 1 >= count {
@@ -585,6 +591,63 @@ extension SceneCoordinator {
 		replaceArticles(with: Set(articles), animated: true)
 	}
 
+	@objc func feedSettingDidChange(_ note: Notification) {
+		guard let feed = note.object as? Feed,
+		      let activeFeed = timelineFeed as? Feed,
+		      feed === activeFeed,
+		      let key = note.userInfo?[Feed.SettingUserInfoKey] as? Feed.SettingKey,
+		      key == .timelineSortField || key == .timelineSortDirection else {
+			return
+		}
+		sortParametersDidChange()
+	}
+
+	@objc func shelfMembershipsDidChange(_ note: Notification) {
+		if let activeFeed = timelineFeed as? Feed {
+			let affectedFeeds = note.userInfo?[Account.UserInfoKey.feeds] as? Set<Feed>
+			if affectedFeeds == nil || affectedFeeds?.contains(activeFeed) == true {
+				refreshTimeline(resetScroll: false)
+			}
+		} else if timelineFeed is SmartFeed {
+			refreshTimeline(resetScroll: false)
+		}
+	}
+
+	static func unexpandedSeriesID(for article: Article) -> String? {
+		guard article.contentHTML == nil,
+		      article.uniqueID.hasPrefix("series-placeholder-"),
+		      let rawLink = article.rawLink,
+		      let url = URL(string: rawLink),
+		      AO3Link.workID(fromPermalink: rawLink) == nil else {
+			return nil
+		}
+		return AO3Link.seriesID(from: url)
+	}
+
+	func expandSeriesPlaceholderIfNeeded(for article: Article) -> Bool {
+		guard let seriesID = Self.unexpandedSeriesID(for: article), let account = article.account else {
+			return false
+		}
+		let feedID = article.feedID
+		let placeholderWorkID = article.articleID
+		Task { @MainActor [weak self] in
+			let result = await AO3SeriesNavigator.importSeriesOneTime(ao3SeriesID: seriesID, feedID: feedID, account: account)
+			if result.newWorkCount + result.existingWorkCount > 0 {
+				await account.removeMembership(workID: placeholderWorkID, fromFeedID: feedID)
+				self?.refreshTimeline(resetScroll: false)
+			} else if let failure = result.failure {
+				let alert = UIAlertController(
+					title: NSLocalizedString("Couldn't Expand Series", comment: "Series placeholder expansion failure title"),
+					message: failure.localizedMessage,
+					preferredStyle: .alert
+				)
+				alert.addAction(UIAlertAction(title: NSLocalizedString("OK", comment: "OK"), style: .default))
+				self?.rootSplitViewController.present(alert, animated: true)
+			}
+		}
+		return true
+	}
+
 	func replaceArticles(with unsortedArticles: Set<Article>, animated: Bool) {
 		let sortedArticles: ArticleArray
 		if timelineFeed?.forcesLastOpenedSort == true {
@@ -609,7 +672,10 @@ extension SceneCoordinator {
 				return $0.articleID < $1.articleID
 			}
 		} else {
-			sortedArticles = Array(unsortedArticles).sorted(by: sortField, sortDirection: sortDirection, groupByFeed: groupByFeed)
+			let activeFeed = timelineFeed as? Feed
+			let effectiveSortField = activeFeed?.timelineSortField ?? sortField
+			let effectiveSortDirection = activeFeed?.timelineSortDirection ?? sortDirection
+			sortedArticles = Array(unsortedArticles).sorted(by: effectiveSortField, sortDirection: effectiveSortDirection, groupByFeed: groupByFeed)
 		}
 		replaceArticles(with: sortedArticles, animated: animated)
 	}
@@ -866,9 +932,7 @@ extension SceneCoordinator {
 		}
 
 		discloseFeed(feed) {
-			DispatchQueue.main.asyncAfter(deadline: .now() + 0.5, execute: {
-				self.selectArticleInCurrentFeed(articleID)
-			})
+			self.selectArticleInCurrentFeed(articleID)
 		}
 	}
 

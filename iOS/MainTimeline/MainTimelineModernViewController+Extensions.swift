@@ -852,3 +852,42 @@ extension MainTimelineModernViewController {
 		return action
 	}
 }
+
+// MARK: - Manual Shelf Move / Copy
+
+extension MainTimelineModernViewController {
+
+	func manualShelfActions(for article: Article) -> [UIAction] {
+		guard let account = article.account else { return [] }
+		if let activeFeed = coordinator?.timelineFeed as? Feed, activeFeed.isManualImportShelf {
+			return [
+				UIAction(
+					title: NSLocalizedString("Move to Shelf…", comment: "Work context menu: move to another manual shelf"),
+					image: UIImage(systemName: "folder")
+				) { [weak self] _ in
+					self?.presentManualShelfPicker(article: article, account: account, mode: .move(from: activeFeed))
+				},
+				UIAction(
+					title: NSLocalizedString("Add to Shelf…", comment: "Work context menu: copy to another manual shelf"),
+					image: UIImage(systemName: "plus.rectangle.on.folder")
+				) { [weak self] _ in
+					self?.presentManualShelfPicker(article: article, account: account, mode: .copy)
+				}
+			]
+		}
+		return [
+			UIAction(
+				title: NSLocalizedString("Add to Manual Shelf…", comment: "Work context menu: add to a manual shelf"),
+				image: UIImage(systemName: "plus.rectangle.on.folder")
+			) { [weak self] _ in
+				self?.presentManualShelfPicker(article: article, account: account, mode: .copy)
+			}
+		]
+	}
+
+	private func presentManualShelfPicker(article: Article, account: Account, mode: ManualShelfPickerSheet.Mode) {
+		let hostingController = UIHostingController(rootView: ManualShelfPickerSheet(article: article, account: account, mode: mode))
+		hostingController.modalPresentationStyle = .formSheet
+		present(hostingController, animated: true)
+	}
+}

@@ -40,7 +40,7 @@ struct AO3ConfirmedMissingMigrationTests {
 		defer { try? FileManager.default.removeItem(atPath: path) }
 
 		let db = open(path)
-		#expect(try readUserVersion(path: path) == 5)
+		#expect(try readUserVersion(path: path) == 6)
 
 		let articleID = Article.calculatedArticleID(feedID: Self.feedID, uniqueID: "u1")
 		let item = TestFixtures.makeParsedItem(
@@ -76,7 +76,7 @@ struct AO3ConfirmedMissingMigrationTests {
 		let reopened = open(path)
 		let article = try #require(await reopened.fetchArticlesAsync(articleIDs: [articleID]).first)
 		#expect(article.ao3ConfirmedMissingAt != nil)
-		#expect(try readUserVersion(path: path) == 5)
+		#expect(try readUserVersion(path: path) == 6)
 	}
 
 	@Test("migrating a v1 database to v5 upgrades search table to FTS5")
@@ -98,7 +98,7 @@ struct AO3ConfirmedMissingMigrationTests {
 
 		// Open with ArticlesDatabase (runs v1 -> v5 migration):
 		_ = open(path)
-		#expect(try readUserVersion(path: path) == 5)
+		#expect(try readUserVersion(path: path) == 6)
 
 		// Verify search table is now FTS5:
 		let database = try #require(FMDatabase(path: path))
@@ -175,7 +175,7 @@ struct AO3ConfirmedMissingMigrationTests {
 		let database = try #require(FMDatabase(path: path))
 		try #require(database.open())
 		defer { database.close() }
-		let indexNames = Set(["articles_bookKey_index", "annotations_bookKey_index"])
+		let indexNames = Set(["works_bookKey_index", "annotations_bookKey_index"])
 		guard let rs = database.executeQuery("SELECT name FROM sqlite_master WHERE type='index';", withArgumentsIn: []) else {
 			Issue.record("Failed to query sqlite_master for indexes")
 			return

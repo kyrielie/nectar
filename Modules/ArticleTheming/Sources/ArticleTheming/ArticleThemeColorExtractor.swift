@@ -263,9 +263,13 @@ public enum ArticleThemeColorExtractor {
 	/// came from -- callers are expected to pass in an already light/dark-scoped
 	/// `block` (see `colors(for:)`, which excises the dark media block before calling
 	/// this for the light scan, and passes only the dark block's own content for dark).
+	private static let cssCustomPropertiesRegex = try? NSRegularExpression(pattern: #"--([A-Za-z0-9_-]+)\s*:\s*([^;}]+);"#)
+	private static let varReferenceRegex = try? NSRegularExpression(pattern: #"^var\(\s*--([A-Za-z0-9_-]+)\s*(?:,\s*(.+))?\)$"#)
+	private static let exactSelectorRegex = try? NSRegularExpression(pattern: #"([^{}]+)\{([^{}]*)\}"#)
+
 	private static func cssCustomProperties(in block: String) -> [String: String] {
 		var result = [String: String]()
-		guard let regex = try? NSRegularExpression(pattern: #"--([A-Za-z0-9_-]+)\s*:\s*([^;}]+);"#) else { return result }
+		guard let regex = cssCustomPropertiesRegex else { return result }
 
 		let nsBlock = block as NSString
 		for match in regex.matches(in: block, range: NSRange(location: 0, length: nsBlock.length)) {
@@ -284,7 +288,7 @@ public enum ArticleThemeColorExtractor {
 	/// the dark block didn't redefine), then the CSS fallback argument if present.
 	/// Non-`var()` values pass through unchanged.
 	private static func resolveVarReferences(_ value: String, localVars: [String: String], fallbackVars: [String: String]) -> String? {
-		guard let regex = try? NSRegularExpression(pattern: #"^var\(\s*--([A-Za-z0-9_-]+)\s*(?:,\s*(.+))?\)$"#) else { return value }
+		guard let regex = varReferenceRegex else { return value }
 		let nsValue = value as NSString
 		guard let match = regex.firstMatch(in: value, range: NSRange(location: 0, length: nsValue.length)), match.numberOfRanges > 1 else {
 			return value
@@ -316,7 +320,7 @@ public enum ArticleThemeColorExtractor {
 	/// silently picking up an unrelated link color from inside a code block.
 	private static func exactSelectorValue(property: String, selectors: [String], in block: String) -> String? {
 		let targets = Set(selectors)
-		guard let regex = try? NSRegularExpression(pattern: #"([^{}]+)\{([^{}]*)\}"#) else { return nil }
+		guard let regex = exactSelectorRegex else { return nil }
 
 		let nsBlock = block as NSString
 		var lastMatch: String?

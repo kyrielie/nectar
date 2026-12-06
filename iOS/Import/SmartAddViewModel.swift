@@ -1,0 +1,229 @@
+//
+//  SmartAddViewModel.swift
+//  Nectar
+//
+
+import UIKit
+import SwiftUI
+import Account
+import AO3Kit
+
+@MainActor
+final class SmartAddViewModel: ObservableObject {
+
+	@Published var rawText: String = "" {
+		didSet {
+			reparse()
+		}
+	}
+	@Published var isEditingText: Bool = false
+	@Published var triageResult: LinkTriageParser.Result = LinkTriageParser.parse("")
+
+	@Published var selectedOneTimeIDs: Set<String> = []
+	@Published var selectedLiveShelfIDs: Set<String> = []
+	@Published var selectedIgnoredIDs: Set<String> = []
+	@Published var longURLConfirmedIDs: Set<String> = []
+
+	@Published var shelfTitles: [String: String] = [:]
+	@Published var shelfContainers: [String: Container] = [:]
+	@Published var shelfIcons: [String: CustomIcon?] = [:]
+
+	@Published var useExistingShelf: Bool = false
+	@Published var selectedExistingShelf: Feed?
+	@Published var newShelfName: String = "Imported Links"
+	@Published var newShelfIcon: CustomIcon?
+	@Published var newShelfContainer: Container?
+	@Published var fetchMetadataInBackground: Bool = true
+
+	@Published var isSubmitting: Bool = false
+	@Published var hasSubmitted: Bool = false
+	@Published var importedFeed: Feed?
+	@Published var importedWorkCount: Int = 0
+	@Published var importedSeriesCount: Int = 0
+	@Published var truncatedSeriesCount: Int = 0
+	@Published var liveShelfResults: [SmartAddImportCoordinator.LiveShelfResult] = []
+
+	@Published var queueCompleted: Int = 0
+	@Published var queueTotal: Int = 0
+	@Published var queueIsDraining: Bool = false
+	@Published var queueIsPaused: Bool = false
+	@Published var rateLimitResumeDate: Date?
+
+	let account: Account
+	private var hasCheckedClipboardOnAppear = false
+
+	init(account: Account, initialText: String? = nil) {
+		self.account = account
+		self.newShelfContainer = account
+		self.rateLimitResumeDate = AO3RateLimit.activeResumeDate()
+
+		let manualShelves = account.manualImportShelves
+		if let lastID = AppDefaults.shared.lastImportManualShelfFeedID,
+		   let match = manualShelves.first(where: { $0.feedID == lastID }) {
+			self.selectedExistingShelf = match
+			self.useExistingShelf = true
+		} else if let first = manualShelves.first {
+			self.selectedExistingShelf = first
+		}
+
+		if let initialText, !initialText.isEmpty {
+			self.rawText = initialText
+			self.hasCheckedClipboardOnAppear = true
+		}
+	}
+
+	func checkClipboardOnAppearIfNeeded() {
+		guard !hasCheckedClipboardOnAppear else { return }
+		hasCheckedClipboardOnAppear = true
+
+		guard UIPasteboard.general.hasURLs,
+			  rawText.isEmpty,
+			  let text = UIPasteboard.general.string,
+			  !text.isEmpty else {
+			return
+		}
+		rawText = text
+	}
+
+	func appendPastedText(_ text: String) {
+		if rawText.isEmpty {
+			rawText = text
+		} else {
+			rawText += "\n" + text
+		}
+	}
+
+	func clearText() {
+		rawText = ""
+		isEditingText = false
+	}
+
+	func appendTodayDateToShelfName() {
+		let formatter = DateFormatter()
+		formatter.dateFormat = "yyyy-MM-dd"
+		let dateString = formatter.string(from: Date())
+		if !newShelfName.contains(dateString) {
+			newShelfName = "\(newShelfName.trimmingCharacters(in: .whitespaces)) \(dateString)"
+		}
+	}
+
+	var showLargeBatchNudge: Bool {
+		selectedOneTimeIDs.count > 10 || selectedLiveShelfIDs.count > 3
+	}
+
+	var estimatedBatchSeconds: Int {
+		(selectedOneTimeIDs.count * 3) + (selectedLiveShelfIDs.count * 4)
+	}
+
+	func submit() async {
+		isSubmitting = true
+		defer { isSubmitting = false }
+
+		let oneTimeSelected = triageResult.oneTimeItems.filter { selectedOneTimeIDs.contains($0.id) }
+		if !oneTimeSelected.isEmpty {
+			var workLinks: [AO3ImportedLink] = []
+			var seriesIDs: [String] = []
+			for item in oneTimeSelected {
+				switch item.kind {
+				case .work(let workID):
+					workLinks.append(AO3ImportedLink(permalink: item.url.absoluteString, ao3WorkID: workID))
+				case .series(let seriesID):
+					seriesIDs.append(seriesID)
+				}
+			}
+			let destination: Account.AO3LinkImportDestination
+			if useExistingShelf, let existing = selectedExistingShelf {
+				destination = .existingShelf(existing)
+			} else {
+				let name = newShelfName.trimmingCharacters(in: .whitespacesAndNewlines)
+				destination = .newShelf(
+					name: name.isEmpty ? "Imported Links" : name,
+					container: newShelfContainer ?? account,
+					customIcon: newShelfIcon
+				)
+			}
+			let result = await account.importAO3Items(
+				workLinks: workLinks,
+				seriesIDs: seriesIDs,
+				destination: destination,
+				fetchMetadataInBackground: fetchMetadataInBackground
+			)
+			importedWorkCount = result.newWorkCount
+			importedSeriesCount = result.importedSeriesCount
+			truncatedSeriesCount = result.truncatedSeriesCount
+			importedFeed = result.feed
+			if let feed = result.feed {
+				AppDefaults.shared.lastImportManualShelfFeedID = feed.feedID
+			}
+		}
+
+		var liveCandidates = triageResult.liveShelves.filter { candidate in
+			guard selectedLiveShelfIDs.contains(candidate.id) else { return false }
+			if candidate.exceedsLongURLLimit && !longURLConfirmedIDs.contains(candidate.id) {
+				return false
+			}
+			return true
+		}
+
+		for ignored in triageResult.ignoredLinks where selectedIgnoredIDs.contains(ignored.id) {
+			liveCandidates.append(LinkTriageParser.LiveShelfCandidate(
+				url: ignored.url,
+				originalURL: ignored.url,
+				suggestedTitle: ignored.url.host() ?? ignored.url.absoluteString,
+				requiresAO3SignIn: false,
+				exceedsLongURLLimit: ignored.url.absoluteString.count > LinkTriageParser.longURLCharacterLimit,
+				wasNormalizedFromBareProfileOrCollection: false,
+				isAutodiscoveryCandidate: true
+			))
+		}
+
+		if !liveCandidates.isEmpty {
+			liveShelfResults = await SmartAddImportCoordinator.createLiveShelvesSerially(
+				candidates: liveCandidates,
+				titles: shelfTitles,
+				containers: shelfContainers,
+				icons: shelfIcons,
+				account: account
+			) { [weak self] updated in
+				self?.liveShelfResults = updated
+			}
+		}
+
+		await refreshQueueState()
+		hasSubmitted = true
+	}
+
+	func refreshQueueState() async {
+		let queue = AO3ImportMetadataQueue.shared
+		queueCompleted = await queue.completedCount
+		queueTotal = await queue.totalCount
+		queueIsDraining = await queue.isDraining
+		queueIsPaused = await queue.isPaused
+		rateLimitResumeDate = await queue.cooldownUntil ?? AO3RateLimit.activeResumeDate()
+	}
+
+	func togglePauseMetadataQueue() async {
+		let queue = AO3ImportMetadataQueue.shared
+		if await queue.isPaused {
+			await queue.resume()
+		} else {
+			await queue.pause()
+		}
+		await refreshQueueState()
+	}
+
+	func cancelMetadataQueue() async {
+		await AO3ImportMetadataQueue.shared.cancelPending()
+		await refreshQueueState()
+	}
+
+	private func reparse() {
+		let parsed = LinkTriageParser.parse(rawText)
+		triageResult = parsed
+		selectedOneTimeIDs = Set(parsed.oneTimeItems.map(\.id))
+		selectedLiveShelfIDs = Set(parsed.liveShelves.map(\.id))
+		for candidate in parsed.liveShelves where shelfTitles[candidate.id] == nil {
+			shelfTitles[candidate.id] = candidate.suggestedTitle
+		}
+	}
+}

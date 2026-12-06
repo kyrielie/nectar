@@ -33,10 +33,10 @@ final class StatusesTable: DatabaseTable, Sendable {
 	func ensureStatusesForArticleIDs(_ articleIDs: Set<String>, _ read: Bool, _ database: FMDatabase) -> ([String: ArticleStatus], Set<String>) {
 
 		#if DEBUG
-		// Check for missing statuses  — this asserts that all the passed-in articleIDs exist in the statuses table.
+		// Check for missing statuses  — this asserts that all the passed-in workIDs exist in the workState table.
 		defer {
-			if let filter = SQLiteIDList.clause(column: DatabaseKey.articleID, strings: articleIDs),
-			   let resultSet = database.executeQuery("select * from statuses where \(filter.sql);", withArgumentsIn: [filter.parameter]) {
+			if let filter = SQLiteIDList.clause(column: DatabaseKey.workID, strings: articleIDs),
+			   let resultSet = database.executeQuery("select * from workState where \(filter.sql);", withArgumentsIn: [filter.parameter]) {
 				let fetchedStatuses = resultSet.mapToSet(statusWithRow)
 				let fetchedArticleIDs = Set(fetchedStatuses.map { $0.articleID })
 				assert(fetchedArticleIDs == articleIDs)
@@ -132,20 +132,20 @@ final class StatusesTable: DatabaseTable, Sendable {
 	// MARK: - Fetching
 
 	func fetchUnreadArticleIDs() -> Set<String> {
-		fetchArticleIDs("select articleID from statuses where read=0;")
+		fetchArticleIDs("select workID from workState where read=0;")
 	}
 
 	func fetchStarredArticleIDs() -> Set<String> {
-		fetchArticleIDs("select articleID from statuses where starred=1;")
+		fetchArticleIDs("select workID from workState where starred=1;")
 	}
 
 	func fetchLovedArticleIDs() -> Set<String> {
-		fetchArticleIDs("select articleID from statuses where loved=1;")
+		fetchArticleIDs("select workID from workState where loved=1;")
 	}
 
 	func fetchArticleIDsAsync(_ statusKey: ArticleStatus.Key, _ value: Bool, _ completion: @escaping ArticleIDsCompletionBlock) {
 		queue.runInDatabase { database in
-			var sql = "select articleID from statuses where \(statusKey.rawValue)="
+			var sql = "select workID from workState where \(statusKey.rawValue)="
 			sql += value ? "1" : "0"
 			sql += ";"
 
@@ -165,7 +165,7 @@ final class StatusesTable: DatabaseTable, Sendable {
 
 	func fetchArticleIDsForStatusesWithoutArticlesNewerThan(_ cutoffDate: Date, _ completion: @escaping ArticleIDsCompletionBlock) {
 		queue.runInDatabase { database in
-			let sql = "select articleID from statuses s where (starred=1 or dateArrived>?) and not exists (select 1 from articles a where a.articleID = s.articleID);"
+			let sql = "select workID from workState w where (starred=1 or updatedAt>?) and not exists (select 1 from works a where a.workID = w.workID);"
 			let articleIDs: Set<String>
 			if let resultSet = database.executeQuery(sql, withArgumentsIn: [cutoffDate]) {
 				articleIDs = resultSet.mapToSet(self.articleIDWithRow)
@@ -191,11 +191,11 @@ final class StatusesTable: DatabaseTable, Sendable {
 	}
 
 	func articleIDWithRow(_ row: FMResultSet) -> String? {
-		return row.swiftString(forColumn: DatabaseKey.articleID)
+		return row.swiftString(forColumn: DatabaseKey.workID)
 	}
 
 	func statusWithRow(_ row: FMResultSet) -> ArticleStatus? {
-		guard let articleID = row.swiftString(forColumn: DatabaseKey.articleID) else {
+		guard let articleID = row.swiftString(forColumn: DatabaseKey.workID) else {
 			return nil
 		}
 		return statusWithRow(row, articleID: articleID)
@@ -206,9 +206,7 @@ final class StatusesTable: DatabaseTable, Sendable {
 			return cachedStatus
 		}
 
-		guard let dateArrived = row.date(forColumn: DatabaseKey.dateArrived) else {
-			return nil
-		}
+		let dateArrived = row.date(forColumn: "updatedAt") ?? row.date(forColumn: DatabaseKey.dateArrived) ?? Date(timeIntervalSince1970: 0)
 
 		let articleStatus = ArticleStatus(articleID: articleID, dateArrived: dateArrived, row: row)
 		cache.addStatusIfNotCached(articleStatus)
@@ -231,10 +229,10 @@ final class StatusesTable: DatabaseTable, Sendable {
 	// MARK: - Cleanup
 
 	func removeStatuses(_ articleIDs: Set<String>, _ database: FMDatabase) {
-		guard let filter = SQLiteIDList.clause(column: DatabaseKey.articleID, strings: articleIDs) else {
+		guard let filter = SQLiteIDList.clause(column: DatabaseKey.workID, strings: articleIDs) else {
 			return
 		}
-		database.executeUpdate("delete from statuses where \(filter.sql);", withArgumentsIn: [filter.parameter])
+		database.executeUpdate("delete from workState where \(filter.sql);", withArgumentsIn: [filter.parameter])
 		cache.remove(articleIDs)
 	}
 
@@ -245,11 +243,11 @@ final class StatusesTable: DatabaseTable, Sendable {
 	/// above -- it's a Double, and it's local UI state rather than something that needs
 	/// the read/starred cache-and-sync path.
 	func saveScrollPosition(_ scrollPosition: Double, articleID: String, _ database: FMDatabase) {
-		updateRowsWithValue(NSNumber(value: scrollPosition), valueKey: DatabaseKey.scrollPosition, whereKey: DatabaseKey.articleID, matches: [articleID], database: database)
+		updateRowsWithValue(NSNumber(value: scrollPosition), valueKey: DatabaseKey.scrollPosition, whereKey: DatabaseKey.workID, matches: [articleID], database: database)
 	}
 
 	func fetchScrollPosition(articleID: String, _ database: FMDatabase) -> Double {
-		guard let resultSet = self.selectRowsWhere(key: DatabaseKey.articleID, equals: articleID, in: database),
+		guard let resultSet = self.selectRowsWhere(key: DatabaseKey.workID, equals: articleID, in: database),
 			  resultSet.next() else {
 			return 0
 		}
@@ -279,7 +277,7 @@ final class StatusesTable: DatabaseTable, Sendable {
 				status.readingProgress = readingProgress
 			}
 		}
-		updateRowsWithValue(NSNumber(value: readingProgress), valueKey: DatabaseKey.readingProgress, whereKey: DatabaseKey.articleID, matches: Array(articleIDs), database: database)
+		updateRowsWithValue(NSNumber(value: readingProgress), valueKey: DatabaseKey.readingProgress, whereKey: DatabaseKey.workID, matches: Array(articleIDs), database: database)
 	}
 
 	// MARK: - Last opened (Last Opened smart feed)
@@ -302,7 +300,7 @@ final class StatusesTable: DatabaseTable, Sendable {
 				status.lastOpenedAt = date
 			}
 		}
-		updateRowsWithValue(date, valueKey: DatabaseKey.lastOpenedAt, whereKey: DatabaseKey.articleID, matches: Array(articleIDs), database: database)
+		updateRowsWithValue(date, valueKey: DatabaseKey.lastOpenedAt, whereKey: DatabaseKey.workID, matches: Array(articleIDs), database: database)
 	}
 
 	/// Drops every cached `ArticleStatus`. Needed alongside
@@ -316,6 +314,10 @@ final class StatusesTable: DatabaseTable, Sendable {
 	/// different file) is the caller.
 	func emptyCaches() {
 		cache.emptyCache()
+	}
+
+	func removeFromCache(_ workIDs: Set<String>) {
+		cache.remove(workIDs)
 	}
 }
 
@@ -350,7 +352,7 @@ private extension StatusesTable {
 		// no-op "success") but the row that exists doesn't match what was
 		// requested, or was never there to begin with.
 		#if DEBUG
-		if let resultSet = self.selectRowsWhere(key: DatabaseKey.articleID, inValues: Array(articleIDs), in: database) {
+		if let resultSet = self.selectRowsWhere(key: DatabaseKey.workID, inValues: Array(articleIDs), in: database) {
 			let persistedCount = resultSet.mapToSet(self.statusWithRow).count
 			if persistedCount != articleIDs.count {
 				Self.logger.warning("StatusesTable: createAndSaveStatusesForArticleIDs requested=\(articleIDs.count, privacy: .public) persisted=\(persistedCount, privacy: .public) read=\(read, privacy: .public)")
@@ -360,8 +362,8 @@ private extension StatusesTable {
 	}
 
 	func fetchAndCacheStatusesForArticleIDs(_ articleIDs: Set<String>, _ database: FMDatabase) {
-		guard let filter = SQLiteIDList.clause(column: DatabaseKey.articleID, strings: articleIDs),
-		      let resultSet = database.executeQuery("select * from statuses where \(filter.sql);", withArgumentsIn: [filter.parameter]) else {
+		guard let filter = SQLiteIDList.clause(column: DatabaseKey.workID, strings: articleIDs),
+		      let resultSet = database.executeQuery("select * from workState where \(filter.sql);", withArgumentsIn: [filter.parameter]) else {
 			return
 		}
 
@@ -372,10 +374,10 @@ private extension StatusesTable {
 	// MARK: - Marking
 
 	func markArticleIDs(_ articleIDs: Set<String>, _ statusKey: ArticleStatus.Key, _ flag: Bool, _ database: FMDatabase) {
-		guard let filter = SQLiteIDList.clause(column: DatabaseKey.articleID, strings: articleIDs) else {
+		guard let filter = SQLiteIDList.clause(column: DatabaseKey.workID, strings: articleIDs) else {
 			return
 		}
-		let sql = "update statuses set \(statusKey.rawValue)=? where \(filter.sql) and \(statusKey.rawValue)!=?;"
+		let sql = "update workState set \(statusKey.rawValue)=? where \(filter.sql) and \(statusKey.rawValue)!=?;"
 		let parameters: [Any] = [flag, filter.parameter, flag]
 		database.executeUpdate(sql, withArgumentsIn: parameters)
 	}
@@ -385,10 +387,10 @@ private extension StatusesTable {
 	/// The statuses whose database rows disagree with them.
 	func staleStatuses(in statuses: [ArticleStatus], _ database: FMDatabase) -> Set<ArticleStatus> {
 		let statusesByArticleID = Dictionary(statuses.map { ($0.articleID, $0) }, uniquingKeysWith: { first, _ in first })
-		guard let filter = SQLiteIDList.clause(column: DatabaseKey.articleID, strings: statusesByArticleID.keys) else {
+		guard let filter = SQLiteIDList.clause(column: DatabaseKey.workID, strings: statusesByArticleID.keys) else {
 			return Set<ArticleStatus>()
 		}
-		let sql = "select articleID, read, starred, loved from statuses where \(filter.sql);"
+		let sql = "select workID, read, starred, loved from workState where \(filter.sql);"
 		guard let resultSet = database.executeQuery(sql, withArgumentsIn: [filter.parameter]) else {
 			return Set<ArticleStatus>()
 		}
@@ -417,7 +419,7 @@ private extension StatusesTable {
 	/// Rewrite status rows from their in-memory statuses.
 	func saveStatusFlags(_ statuses: Set<ArticleStatus>, _ database: FMDatabase) {
 		for status in statuses {
-			database.executeUpdate("update statuses set read=?, starred=?, loved=? where articleID=?;", withArgumentsIn: [status.read, status.starred, status.loved, status.articleID])
+			database.executeUpdate("update workState set read=?, starred=?, loved=? where workID=?;", withArgumentsIn: [status.read, status.starred, status.loved, status.articleID])
 		}
 	}
 }

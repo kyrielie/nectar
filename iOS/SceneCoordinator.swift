@@ -413,8 +413,10 @@ struct SidebarItemNode: Hashable, Sendable {
 		NotificationCenter.default.addObserver(self, selector: #selector(updateNavigationBarSubtitles(_:)), name: .AccountLibraryReachabilityDidChange, object: nil)
 		NotificationCenter.default.addObserver(self, selector: #selector(savedSearchesDidChange(_:)), name: .SavedSearchesDidChange, object: nil)
 		NotificationCenter.default.addObserver(self, selector: #selector(tagIgnoreRulesDidChange(_:)), name: .TagIgnoreRulesDidChange, object: nil)
+		NotificationCenter.default.addObserver(self, selector: #selector(feedSettingDidChange(_:)), name: .feedSettingDidChange, object: nil)
+		NotificationCenter.default.addObserver(self, selector: #selector(shelfMembershipsDidChange(_:)), name: .ShelfMembershipsDidChange, object: nil)
 
-		userDefaultsObserver = NotificationCenter.default.addObserver(forName: UserDefaults.didChangeNotification, object: nil, queue: .main) { [weak self] _ in
+		userDefaultsObserver = NotificationCenter.default.addObserver(forName: .toolbarConfigurationDidChange, object: nil, queue: .main) { [weak self] _ in
 			Task { @MainActor in
 				self?.userDefaultsDidChange()
 			}
@@ -1277,6 +1279,10 @@ struct SidebarItemNode: Hashable, Sendable {
 	}
 
 	func selectArticle(_ article: Article?, animations: Animations = []) {
+		if let article, expandSeriesPlaceholderIfNeeded(for: article) {
+			return
+		}
+
 		guard article != currentArticle else {
 			return
 		}
@@ -1339,7 +1345,9 @@ struct SidebarItemNode: Hashable, Sendable {
 			emptyTheTimeline()
 			timelineFeed = oldTimelineFeed
 			mainTimelineViewController?.reinitializeArticles(resetScroll: true)
-			replaceArticles(with: savedSearchArticles!, animated: true)
+			if let savedSearchArticles {
+				replaceArticles(with: savedSearchArticles, animated: true)
+			}
 		} else {
 			setTimelineFeed(nil, animated: true)
 		}
@@ -1413,7 +1421,8 @@ struct SidebarItemNode: Hashable, Sendable {
 			case .global:
 				setTimelineFeed(SmartFeed(delegate: SearchFeedDelegate(searchString: searchString)), animated: true)
 			case .timeline:
-				setTimelineFeed(SmartFeed(delegate: SearchFeedDelegate(searchString: searchString, articleIDs: savedSearchArticleIDs!)), animated: true)
+				guard let savedSearchArticleIDs else { return }
+				setTimelineFeed(SmartFeed(delegate: SearchFeedDelegate(searchString: searchString, articleIDs: savedSearchArticleIDs)), animated: true)
 			}
 
 			lastSearchString = searchString
@@ -1772,43 +1781,38 @@ struct SidebarItemNode: Hashable, Sendable {
 	}
 
 	func showFeedInspector(for feed: Feed) {
-		let feedInspectorNavController =
-			UIStoryboard.inspector.instantiateViewController(identifier: "FeedInspectorNavigationViewController") as! UINavigationController
-		let feedInspectorController = feedInspectorNavController.topViewController as! FeedInspectorViewController
-		feedInspectorNavController.modalPresentationStyle = .formSheet
-		feedInspectorNavController.preferredContentSize = FeedInspectorViewController.preferredContentSizeForFormSheetDisplay
-		feedInspectorController.feed = feed
-		rootSplitViewController.present(feedInspectorNavController, animated: true)
+		let hostingController = UIHostingController(rootView: NavigationStack {
+			ShelfInspectorView(feed: feed, coordinator: self)
+		})
+		hostingController.modalPresentationStyle = .formSheet
+		rootSplitViewController.present(hostingController, animated: true)
 	}
 
 	func showAddFeed(initialFeed: String? = nil, initialFeedName: String? = nil) {
-
-		// Since Add Feed can be opened from anywhere with a keyboard shortcut, we have to deselect any currently selected feeds
 		selectFeed(nil)
 
-		let addNavViewController = UIStoryboard.add.instantiateViewController(withIdentifier: "AddFeedViewControllerNav") as! UINavigationController
-
-		let addViewController = addNavViewController.topViewController as! AddFeedViewController
-		addViewController.initialFeed = initialFeed
-		addViewController.initialFeedName = initialFeedName
-
-		addNavViewController.modalPresentationStyle = .formSheet
-		addNavViewController.preferredContentSize = AddFeedViewController.preferredContentSizeForFormSheetDisplay
+		guard let account = AccountManager.shared.sortedActiveAccounts.first else {
+			return
+		}
+		let sheet = SmartAddSheetView(account: account, initialText: initialFeed) { [weak self] feed in
+			self?.selectFeed(feed)
+		}
+		let hosting = UIHostingController(rootView: sheet)
+		hosting.modalPresentationStyle = .formSheet
 
 		guard let mainTimelineViewController else {
-			mainFeedCollectionViewController.present(addNavViewController, animated: true)
+			mainFeedCollectionViewController.present(hosting, animated: true)
 			return
 		}
 		mainTimelineViewController.hideSearch {
-			self.mainFeedCollectionViewController.present(addNavViewController, animated: true)
+			self.mainFeedCollectionViewController.present(hosting, animated: true)
 		}
 	}
 
 	func showAddFolder() {
-		let addNavViewController = UIStoryboard.add.instantiateViewController(withIdentifier: "AddFolderViewControllerNav") as! UINavigationController
-		addNavViewController.modalPresentationStyle = .formSheet
-		addNavViewController.preferredContentSize = AddFolderViewController.preferredContentSizeForFormSheetDisplay
-		mainFeedCollectionViewController.present(addNavViewController, animated: true)
+		let hosting = UIHostingController(rootView: NewFolderSheetView())
+		hosting.modalPresentationStyle = .formSheet
+		mainFeedCollectionViewController.present(hosting, animated: true)
 	}
 
 	func showFullScreenImage(image: UIImage, imageTitle: String?, transitioningDelegate: UIViewControllerTransitioningDelegate) {
@@ -1824,8 +1828,9 @@ struct SidebarItemNode: Hashable, Sendable {
 	func homePageURLForFeed(_ indexPath: IndexPath) -> URL? {
 		guard let node = nodeFor(indexPath),
 			let feed = node.representedObject as? Feed,
-			let homePageURL = feed.homePageURL,
-			let url = URL(string: homePageURL) else {
+			!feed.isManualImportShelf,
+			let urlString = feed.homePageURL ?? Optional(feed.url),
+			let url = URL(string: urlString) else {
 				return nil
 		}
 		return url

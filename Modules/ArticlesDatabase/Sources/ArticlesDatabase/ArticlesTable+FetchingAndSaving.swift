@@ -106,24 +106,25 @@ nonisolated extension ArticlesTable {
 		// cacheHits is broken out separately so a stale in-memory cache
 		// (holding a pre-merge snapshot) can be distinguished from rows
 		// genuinely built fresh off this result set.
-		Self.logger.info("ArticlesTable: articlesWithResultSet rowsScanned=\(rowsScanned, privacy: .public) producedCount=\(articles.count, privacy: .public) cacheHits=\(cacheHits, privacy: .public)")
+		Self.logger.debug("ArticlesTable: articlesWithResultSet rowsScanned=\(rowsScanned, privacy: .public) producedCount=\(articles.count, privacy: .public) cacheHits=\(cacheHits, privacy: .public)")
 
 		resultSet.close()
 		return articles
 	}
 
 	func fetchArticlesWithWhereClause(_ database: FMDatabase, whereClause: String, parameters: [AnyObject], includeHidden: Bool = false) -> Set<Article> {
+		let baseSelect = "select works.*, workState.*, coalesce((select min(sm.feedID) from shelfMemberships sm where sm.workID = works.workID), '') as feedID from works inner join workState on workState.workID = works.workID"
 		let sql: String
 		if includeHidden {
-			sql = "select * from articles natural join statuses where \(whereClause);"
+			sql = "\(baseSelect) where \(whereClause);"
 		} else {
-			sql = "select * from articles natural join statuses where \(TagIgnoreEvaluator.visibleArticlePredicateSQL) and \(whereClause);"
+			sql = "\(baseSelect) where \(TagIgnoreEvaluator.visibleArticlePredicateSQL) and \(whereClause);"
 		}
 		return articlesWithSQL(sql, parameters, database)
 	}
 
 	func fetchArticleCountsWithWhereClause(_ database: FMDatabase, whereClause: String, parameters: [AnyObject]) -> Int {
-		let sql = "select count(*) from articles natural join statuses where \(TagIgnoreEvaluator.visibleArticlePredicateSQL) and \(whereClause);"
+		let sql = "select count(*) from works inner join workState on workState.workID = works.workID where \(TagIgnoreEvaluator.visibleArticlePredicateSQL) and \(whereClause);"
 		guard let resultSet = database.executeQuery(sql, withArgumentsIn: parameters) else {
 			return 0
 		}
@@ -142,7 +143,7 @@ nonisolated extension ArticlesTable {
 	func resetCorruptSearchIndex(in database: FMDatabase) {
 		database.executeStatements("DROP TABLE IF EXISTS search;")
 		database.executeStatements(ArticlesDatabase.searchTableCreationStatement)
-		database.executeStatements("UPDATE articles SET searchRowID = NULL;")
+		database.executeStatements("UPDATE works SET searchRowID = NULL;")
 		DispatchQueue.main.async {
 			self.indexUnindexedArticles()
 		}
@@ -160,7 +161,7 @@ nonisolated extension ArticlesTable {
 	}
 
 	func fetchArticleSearchMatchesWithArticleIDsOrdered(_ searchString: String, articleIDs: Set<String>, _ database: FMDatabase) -> [ArticleSearchMatch] {
-		guard let articleFilter = SQLiteIDList.clause(column: "articles.articleID", strings: articleIDs) else {
+		guard let articleFilter = SQLiteIDList.clause(column: "works.workID", strings: articleIDs) else {
 			return []
 		}
 		return fetchArticleSearchMatchesOrdered(searchString, filterClause: articleFilter, includeSnippets: true, database)
@@ -171,15 +172,15 @@ nonisolated extension ArticlesTable {
 			return []
 		}
 		let selectColumns = includeSnippets
-			? "articles.articleID, snippet(search, 1, char(30), char(31), '…', 24), snippet(search, 0, char(30), char(31), '…', 24)"
-			: "articles.articleID"
+			? "works.workID, snippet(search, 1, char(30), char(31), '…', 24), snippet(search, 0, char(30), char(31), '…', 24)"
+			: "works.workID"
 		let sql: String
 		let searchParameters: [AnyObject]
 		if let filterClause {
-			sql = "select \(selectColumns) from search join articles on articles.searchRowID = search.rowid join statuses on statuses.articleID = articles.articleID where search match ? and \(TagIgnoreEvaluator.visibleArticlePredicateSQL) and \(filterClause.sql) order by bm25(search) limit 500;"
+			sql = "select \(selectColumns) from search join works on works.searchRowID = search.rowid join workState on workState.workID = works.workID where search match ? and \(TagIgnoreEvaluator.visibleArticlePredicateSQL) and \(filterClause.sql) order by bm25(search) limit 500;"
 			searchParameters = [sqlSearchString as AnyObject, filterClause.parameter as AnyObject]
 		} else {
-			sql = "select \(selectColumns) from search join articles on articles.searchRowID = search.rowid join statuses on statuses.articleID = articles.articleID where search match ? and \(TagIgnoreEvaluator.visibleArticlePredicateSQL) order by bm25(search) limit 500;"
+			sql = "select \(selectColumns) from search join works on works.searchRowID = search.rowid join workState on workState.workID = works.workID where search match ? and \(TagIgnoreEvaluator.visibleArticlePredicateSQL) order by bm25(search) limit 500;"
 			searchParameters = [sqlSearchString as AnyObject]
 		}
 		guard let resultSet = database.executeQuery(sql, withArgumentsIn: searchParameters) else {
@@ -275,7 +276,7 @@ nonisolated extension ArticlesTable {
 
 		let elapsed = Date().timeIntervalSince(startTime)
 		Self.signposter.endInterval("Fetch articles", signpostState, "\(articles.count) articles")
-		Self.logger.info("ArticlesTable: fetched \(articles.count, privacy: .public) articles in \(elapsed, privacy: .public) seconds in account \(self.accountID, privacy: .public)")
+		Self.logger.debug("ArticlesTable: fetched \(articles.count, privacy: .public) articles in \(elapsed, privacy: .public) seconds in account \(self.accountID, privacy: .public)")
 
 		// Diagnostic (DEBUG only): this query joins articles to statuses,
 		// which silently drops any articles row that lacks a matching
@@ -286,31 +287,7 @@ nonisolated extension ArticlesTable {
 		// actually returned.
 		//
 		// The where-clause frequently filters on columns that live on
-		// statuses (read, starred, loved), which don't exist on articles
-		// alone -- running the full where-clause against a join-free
-		// "articles" query throws "no such column" and defeats the point
-		// of the check. Only run this when the where-clause is free of
-		// statuses-only columns.
-		#if DEBUG
-		let statusesOnlyColumns = ["read", "starred", "loved", "readingProgress"]
-		if sql.hasPrefix("select * from articles natural join statuses where "),
-			!statusesOnlyColumns.contains(where: { sql.contains($0) }) {
-			let rawWhereClause = sql
-				.replacingOccurrences(of: "select * from articles natural join statuses where ", with: "")
-				.replacingOccurrences(of: ";", with: "")
-			let rawSQL = "select count(*) from articles where \(rawWhereClause);"
-			if let rawResultSet = database.executeQuery(rawSQL, withArgumentsIn: parameters) {
-				var rawCount = 0
-				if rawResultSet.next() {
-					rawCount = rawResultSet.long(forColumnIndex: 0)
-				}
-				rawResultSet.close()
-				if rawCount != articles.count {
-					Self.logger.warning("ArticlesTable: articlesWithSQL join mismatch rawArticlesCount=\(rawCount, privacy: .public) joinedFetchedCount=\(articles.count, privacy: .public) sql=\(sql, privacy: .public)")
-				}
-			}
-		}
-		#endif
+		// Debug-only join check removed for Schema v6 normalized works/workState/shelfMemberships.
 
 		return articles
 	}
@@ -336,13 +313,14 @@ nonisolated extension ArticlesTable {
 		// "query is correct but excludes rows" (e.g. read=0 filtering out
 		// newly-merged articles that didn't get a status row) versus
 		// "query itself is scoped wrong" (stale feedIDs, wrong limit).
-		Self.logger.info("ArticlesTable: fetchUnreadArticles feedIDs=\(feedIDs.count, privacy: .public) whereClause=\(whereClause, privacy: .public)")
+		Self.logger.debug("ArticlesTable: fetchUnreadArticles feedIDs=\(feedIDs.count, privacy: .public) whereClause=\(whereClause, privacy: .public)")
 
 		return fetchArticlesWithWhereClause(database, whereClause: whereClause, parameters: [filter.parameter as AnyObject])
 	}
 
 	func fetchArticlesForFeedID(_ feedID: String, _ database: FMDatabase) -> Set<Article> {
-		return fetchArticlesWithWhereClause(database, whereClause: "articles.feedID = ?", parameters: [feedID as AnyObject])
+		let sql = "select works.*, workState.*, shelfMemberships.feedID as feedID, shelfMemberships.dateAdded as dateAdded from shelfMemberships inner join works on works.workID = shelfMemberships.workID inner join workState on workState.workID = works.workID where \(TagIgnoreEvaluator.visibleArticlePredicateSQL) and shelfMemberships.feedID = ?;"
+		return articlesWithSQL(sql, [feedID as AnyObject], database)
 	}
 
 	func fetchReadArticles(_ feedIDs: Set<String>, _ limit: Int?, _ database: FMDatabase) -> Set<Article> {
@@ -365,7 +343,7 @@ nonisolated extension ArticlesTable {
 	}
 
 	func fetchArticles(articleIDs: Set<String>, _ database: FMDatabase) -> Set<Article> {
-		guard let filter = SQLiteIDList.clause(column: DatabaseKey.articleID, strings: articleIDs) else {
+		guard let filter = SQLiteIDList.clause(column: DatabaseKey.workID, strings: articleIDs) else {
 			return Set<Article>()
 		}
 		return fetchArticlesWithWhereClause(database, whereClause: filter.sql, parameters: [filter.parameter as AnyObject], includeHidden: true)
@@ -472,7 +450,7 @@ nonisolated extension ArticlesTable {
 	}
 
 	static func statusesCount(_ database: FMDatabase) -> Int {
-		guard let resultSet = database.executeQuery("select count(*) from statuses;", withArgumentsIn: nil) else {
+		guard let resultSet = database.executeQuery("select count(*) from workState;", withArgumentsIn: nil) else {
 			return 0
 		}
 		var count = 0
@@ -523,14 +501,14 @@ nonisolated extension ArticlesTable {
 	}
 
 	func fetchArticlesMatchingWithArticleIDsOrdered(_ searchString: String, articleIDs: Set<String>, _ database: FMDatabase) -> [Article] {
-		guard let articleFilter = SQLiteIDList.clause(column: "articles.articleID", strings: articleIDs) else {
+		guard let articleFilter = SQLiteIDList.clause(column: "works.workID", strings: articleIDs) else {
 			return []
 		}
 		return fetchArticlesMatchingOrdered(searchString, filterClause: articleFilter, database)
 	}
 
 	func fetchLastUpdateDates(_ database: FMDatabase) -> [String: Date] {
-		guard let resultSet = database.executeQuery("SELECT feedID, MAX(\(Self.logicalDatePublishedSQL)) as latestDate FROM articles natural join statuses GROUP BY feedID;", withArgumentsIn: []) else {
+		guard let resultSet = database.executeQuery("SELECT shelfMemberships.feedID, MAX(\(Self.logicalDatePublishedSQL)) as latestDate FROM shelfMemberships INNER JOIN works ON works.workID = shelfMemberships.workID INNER JOIN workState ON workState.workID = works.workID GROUP BY shelfMemberships.feedID;", withArgumentsIn: []) else {
 			return [:]
 		}
 		defer {
@@ -598,7 +576,7 @@ nonisolated extension ArticlesTable {
 			}
 		}
 		TagIgnoreEvaluator.evaluateHiddenArticles(forArticleIDs: savedArticleIDs, in: database)
-		Self.logger.info("ArticlesTable: saveNewArticles attempted=\(articles.count, privacy: .public) totalChanges=\(totalChanges, privacy: .public) failed=\(failedArticleIDs.count, privacy: .public)")
+		Self.logger.debug("ArticlesTable: saveNewArticles attempted=\(articles.count, privacy: .public) totalChanges=\(totalChanges, privacy: .public) failed=\(failedArticleIDs.count, privacy: .public)")
 	}
 
 	// MARK: - Updating Existing Articles
@@ -644,7 +622,7 @@ nonisolated extension ArticlesTable {
 			return
 		}
 
-		updateRowsWithDictionary(changesDictionary, whereKey: DatabaseKey.articleID, matches: updatedArticle.articleID, database: database)
+		updateRowsWithDictionary(changesDictionary, whereKey: DatabaseKey.workID, matches: updatedArticle.articleID, database: database)
 		if database.hadError() {
 			Self.logger.error("ArticlesTable: saveUpdatedArticle failed for articleID \(updatedArticle.articleID, privacy: .public) -- \(database.lastErrorMessage(), privacy: .public)")
 		} else {
@@ -679,10 +657,10 @@ nonisolated extension ArticlesTable {
 	}
 
 	func removeArticles(_ articleIDs: Set<String>, _ database: FMDatabase) {
-		guard let filter = SQLiteIDList.clause(column: DatabaseKey.articleID, strings: articleIDs) else {
+		guard let filter = SQLiteIDList.clause(column: DatabaseKey.workID, strings: articleIDs) else {
 			return
 		}
-		database.executeUpdate("delete from articles where \(filter.sql);", withArgumentsIn: [filter.parameter])
+		database.executeUpdate("delete from works where \(filter.sql);", withArgumentsIn: [filter.parameter])
 		removeArticleIDsFromCache(articleIDs)
 	}
 }

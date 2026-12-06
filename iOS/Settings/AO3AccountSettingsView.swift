@@ -36,8 +36,11 @@ struct AO3AccountSettingsView: View {
 			Section {
 				LabeledContent {
 					if model.isSignedIn {
-						Label(NSLocalizedString("Signed In", comment: "AO3 signed-in status"), systemImage: "checkmark.circle.fill")
-							.foregroundStyle(.green)
+						HStack(spacing: 5) {
+							Image(systemName: "checkmark.circle.fill")
+							Text(NSLocalizedString("Signed In", comment: "AO3 signed-in status"))
+						}
+						.foregroundStyle(.green)
 					} else {
 						Text(NSLocalizedString("Not Signed In", comment: "AO3 signed-out status"))
 							.foregroundStyle(.secondary)

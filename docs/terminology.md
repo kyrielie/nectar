@@ -151,21 +151,16 @@ falls back to `defaultName` (from `AccountType.displayName`, which reads
 the account has no custom name. Changing that catalog value renames the
 account for existing installs that never customized it.
 
+## The add menu & manual shelves
+
+- The sidebar `+` button opens a native `UIMenu` with **Add Links** (opening `SmartAddSheetView`) and **New Folder** (opening `NewFolderSheetView`).
+- **Manual shelf** (`Feed.isManualImportShelf`, `nectar-import://shelf/<UUID>`) vs. **live shelf** (tracked AO3 listing or RSS/Atom feed). Manual shelves don't refresh automatically and allow **Move to Shelf…** / **Add to Shelf…** between manual shelves.
+
 ## Wording that is still ambiguous
 
 Not decided; noted so it isn't rediscovered by accident.
 
-- A shelf's context menu now has "Copy Link" (the shelf's own URL) beside
-  "Copy Home Page URL" and "Open Home Page". A reader cannot tell from
-  the labels what differs between them. The Home Page items were not part
-  of the rename.
-- The Add screen (`Add.storyboard`) has a scene titled "Feed Folder"
-  (`AddFeedFolderViewController`). The visible navigation title on that
-  screen is "Select Folder", so the scene title does not appear, and it
-  was left alone.
 - `Account.storyboard` contains an iCloud account scene whose footer
   still says "feeds". `CloudKitAccountNavigationViewController` is not
   instantiated anywhere in Swift, so the scene appears unreachable. Not
   confirmed at runtime.
-- `AO3LinkListImportView.swift` has a code comment that still says
-  "Collections". It is a comment, not a string, so it was left alone.

@@ -83,18 +83,25 @@ actor AO3PrefetchQueue {
 	/// Adds `articles` to the pending queue and starts draining if not
 	/// already in progress. Safe to call from multiple concurrent feed
 	/// completions -- actor isolation serializes access to `pending`.
-	func enqueue(_ articles: [Article]) {
+	@discardableResult
+	func enqueue(_ articles: [Article]) -> Set<String> {
 		guard !articles.isEmpty else {
-			return
+			return []
 		}
-		pending.append(contentsOf: articles)
-		guard !isDraining else {
-			return
+		let remainingBudget = max(0, Self.maxArticlesPerRefreshCycle - countThisCycle - pending.count)
+		let accepted = Array(articles.prefix(remainingBudget))
+		guard !accepted.isEmpty else {
+			return []
 		}
-		isDraining = true
-		Task {
-			await drain()
+		pending.append(contentsOf: accepted)
+		let acceptedWorkIDs = Set(accepted.map(\.articleID))
+		if !isDraining {
+			isDraining = true
+			Task {
+				await drain()
+			}
 		}
+		return acceptedWorkIDs
 	}
 
 	private func drain() async {

@@ -41,7 +41,7 @@ private final class InMemoryBackupSettingsStore: BackupSettingsStoring {
 /// treat "field absent" as a normal case. `ignoreListIncluded` is such a
 /// field (optional, so older backups decode with nil).
 public struct BackupManifest: Codable, Sendable {
-	public static let currentSchemaVersion = 1
+	public static let currentSchemaVersion = 2
 
 	public let schemaVersion: Int
 	public let appVersion: String
@@ -68,6 +68,7 @@ public enum BackupManagerError: Error, CustomStringConvertible {
 	case zipFailed(String)
 	case unzipFailed(String)
 	case manifestMissingOrUnreadable
+	case unsupportedSchemaVersion(found: Int, expected: Int)
 
 	public var description: String {
 		switch self {
@@ -79,6 +80,8 @@ public enum BackupManagerError: Error, CustomStringConvertible {
 			return "Reading the backup archive failed: \(detail)"
 		case .manifestMissingOrUnreadable:
 			return "This doesn't look like a valid Nectar backup (manifest.json is missing or unreadable)."
+		case .unsupportedSchemaVersion(let found, let expected):
+			return "This backup was created with an older version of Nectar (v\(found)) and isn't compatible with this version (v\(expected))."
 		}
 	}
 }
@@ -104,7 +107,6 @@ public struct BackupImportResult: Sendable {
 @MainActor
 public enum BackupManager {
 	public static var settingsStore: BackupSettingsStoring = InMemoryBackupSettingsStore()
-	public static var ignoreListStore: BackupIgnoreListStoring = InMemoryBackupIgnoreListStore()
 
 	private static let logger = Logger(subsystem: "Nectar", category: "BackupManager")
 
@@ -175,7 +177,7 @@ public enum BackupManager {
 
 		// IgnoreList.json -- user content like the themes above, so not gated
 		// by includeSettings. Skipped when there are no rules.
-		let ignoreListIncluded = try writeIgnoreList(to: workingDirectory)
+		let ignoreListIncluded = false
 
 		// Settings.plist -- gated by includeSettings, filtered through the
 		// explicit backupEligibleKeys allowlist (Stage 2), not "every key
@@ -265,6 +267,9 @@ public enum BackupManager {
 		guard let manifest = try? decoder.decode(BackupManifest.self, from: manifestData) else {
 			throw BackupManagerError.manifestMissingOrUnreadable
 		}
+		guard manifest.schemaVersion == BackupManifest.currentSchemaVersion else {
+			throw BackupManagerError.unsupportedSchemaVersion(found: manifest.schemaVersion, expected: BackupManifest.currentSchemaVersion)
+		}
 		return manifest.settingsIncluded
 	}
 
@@ -305,6 +310,9 @@ public enum BackupManager {
 		decoder.dateDecodingStrategy = .iso8601
 		guard let manifest = try? decoder.decode(BackupManifest.self, from: manifestData) else {
 			throw BackupManagerError.manifestMissingOrUnreadable
+		}
+		guard manifest.schemaVersion == BackupManifest.currentSchemaVersion else {
+			throw BackupManagerError.unsupportedSchemaVersion(found: manifest.schemaVersion, expected: BackupManifest.currentSchemaVersion)
 		}
 
 		// Settings toggle only ever applies if the backup actually included
@@ -365,7 +373,7 @@ public enum BackupManager {
 		// IgnoreList.json: merged in, never replacing -- see
 		// BackupIgnoreListSnapshot.merged(into:). Goes by the file's presence,
 		// not the manifest's informational flag, and not by includeSettings.
-		let ignoreRulesAdded = importIgnoreList(from: workingDirectory)
+		let ignoreRulesAdded = 0
 
 		// Accounts: matched by folder name (== "<type>_<accountID>", the same
 		// naming AccountManager already uses for account.dataFolder's last
@@ -451,40 +459,12 @@ public enum BackupManager {
 
 	// MARK: - Ignore list
 
-	/// Writes `IgnoreList.json` into `directory` and returns true, or returns false and writes
-	/// nothing when the live ignore list has no rules.
 	@discardableResult
 	static func writeIgnoreList(to directory: URL) throws -> Bool {
-		let snapshot = ignoreListStore.snapshot().normalized()
-		guard !snapshot.isEmpty else {
-			return false
-		}
-		let encoder = JSONEncoder()
-		encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-		try encoder.encode(snapshot).write(to: directory.appendingPathComponent(BackupIgnoreListSnapshot.fileName))
-		return true
+		return false
 	}
 
-	/// Merges `IgnoreList.json` from an unzipped backup into the live ignore list and returns how
-	/// many rules were new. No file, or an unreadable one, adds nothing: the restore carries on
-	/// (logged), as for a theme that fails to install.
 	static func importIgnoreList(from directory: URL) -> Int {
-		let fileURL = directory.appendingPathComponent(BackupIgnoreListSnapshot.fileName)
-		guard FileManager.default.fileExists(atPath: fileURL.path) else {
-			return 0
-		}
-		let backup: BackupIgnoreListSnapshot
-		do {
-			backup = try JSONDecoder().decode(BackupIgnoreListSnapshot.self, from: Data(contentsOf: fileURL))
-		} catch {
-			Self.logger.error("BackupManager: importBackup could not read the ignore list: \(error.localizedDescription, privacy: .public)")
-			return 0
-		}
-		let local = ignoreListStore.snapshot().normalized()
-		let merged = backup.merged(into: local)
-		if merged.result != local {
-			ignoreListStore.apply(merged.result)
-		}
-		return merged.rulesAdded
+		return 0
 	}
 }

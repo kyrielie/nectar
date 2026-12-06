@@ -170,6 +170,7 @@ import os
 		updatedArticlesCount = 0
 		outstandingParseTasks = 0
 		downloadSessionIsComplete = false
+		isSuspended = false
 		interruptedFeedURLs.removeAll()
 		paginationProgress.reset()
 		// Gives AO3PrefetchQueue a fresh per-refresh-pass budget, alongside
@@ -438,11 +439,9 @@ import os
 		if let conditionalGetInfoDate = feed.conditionalGetInfoDate {
 			let eightDaysAgo = Date().bySubtracting(days: 8)
 			if conditionalGetInfoDate < eightDaysAgo {
-				if !SpecialCase.urlStringContainSpecialCase( url.absoluteString, [SpecialCase.openRSSOrgHostName, SpecialCase.rachelByTheBayHostName]) {
-					Self.logger.info("LocalAccountRefresher: dropping conditional GET info for \(url) — more than 8 days old")
-					feed.conditionalGetInfo = nil
-					return nil
-				}
+				Self.logger.info("LocalAccountRefresher: dropping conditional GET info for \(url) — more than 8 days old")
+				feed.conditionalGetInfo = nil
+				return nil
 			}
 		}
 
@@ -875,6 +874,12 @@ import os
 		let finishedCompletions = completions
 		completions = []
 
+		Task { @MainActor in
+			for finishedCompletion in finishedCompletions {
+				finishedCompletion()
+			}
+		}
+
 		if !pendingFeeds.isEmpty {
 			// Feeds were requested (e.g. a manual refresh, or a single-feed
 			// repair) while this pass was still running. Start a follow-up
@@ -895,12 +900,6 @@ import os
 			}
 		} else {
 			isRefreshing = false
-		}
-
-		Task { @MainActor in
-			for finishedCompletion in finishedCompletions {
-				finishedCompletion()
-			}
 		}
 	}
 

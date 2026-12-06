@@ -130,6 +130,25 @@ private struct ExportedEPUBItem: Identifiable {
 	let url: URL
 }
 
+private enum ManualShelfSheetMode: Identifiable {
+	case copy
+	case move(from: Feed)
+
+	var id: String {
+		switch self {
+		case .copy: return "copy"
+		case .move(let feed): return "move-\(feed.feedID)"
+		}
+	}
+
+	var sheetMode: ManualShelfPickerSheet.Mode {
+		switch self {
+		case .copy: return .copy
+		case .move(let feed): return .move(from: feed)
+		}
+	}
+}
+
 private struct ActivityShareSheet: UIViewControllerRepresentable {
 	let activityItems: [Any]
 
@@ -144,6 +163,7 @@ struct AO3WorkInfoSheet: View {
 
 	@StateObject private var model: AO3WorkInfoViewModel
 	@State private var exportedEPUB: ExportedEPUBItem?
+	@State private var manualShelfMode: ManualShelfSheetMode?
 	private weak var coordinator: SceneCoordinator?
 	private let onOpenURL: (URL) -> Void
 	private let onOpenSeries: ((ArticleSeriesEntry) -> Void)?
@@ -212,6 +232,11 @@ struct AO3WorkInfoSheet: View {
 			}
 			.sheet(item: $exportedEPUB) { item in
 				ActivityShareSheet(activityItems: [item.url])
+			}
+			.sheet(item: $manualShelfMode) { mode in
+				if let account = article.account {
+					ManualShelfPickerSheet(article: article, account: account, mode: mode.sheetMode)
+				}
 			}
 		}
 	}
@@ -488,6 +513,27 @@ struct AO3WorkInfoSheet: View {
 					onOpenURL(url)
 				} label: {
 					Label(AO3Link.isAO3Host(url) ? "Open on AO3" : "Open in Browser", systemImage: "safari")
+				}
+			}
+
+			if article.account != nil {
+				if let sourceFeed = article.feed, sourceFeed.isManualImportShelf {
+					Button {
+						manualShelfMode = .move(from: sourceFeed)
+					} label: {
+						Label("Move to Shelf…", systemImage: "folder")
+					}
+					Button {
+						manualShelfMode = .copy
+					} label: {
+						Label("Add to Shelf…", systemImage: "plus.rectangle.on.folder")
+					}
+				} else {
+					Button {
+						manualShelfMode = .copy
+					} label: {
+						Label("Add to Manual Shelf…", systemImage: "plus.rectangle.on.folder")
+					}
 				}
 			}
 		}

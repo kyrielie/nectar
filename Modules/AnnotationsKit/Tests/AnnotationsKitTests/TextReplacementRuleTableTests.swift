@@ -63,25 +63,17 @@ import Testing
 		#expect(matches.allSatisfy { $0.replacementText == "Alex" })
 	}
 
-	@Test func parenthesizedTokenNeverMatchesBecauseWordBoundaryFailsOnPunctuation() {
-		// \b is a transition between a word and a non-word character.
-		// "(" and ")" are themselves non-word characters, so \b can
-		// never anchor immediately next to them when the character on
-		// the *other* side (typically whitespace) is also non-word --
-		// a token like "(Y/N)" (as opposed to bare "Y/N") therefore
-		// never matches at all under this engine's \btoken\b scheme,
-		// regardless of how the token is escaped. Pinned here as
-		// documented, real behavior rather than an assumed edge case,
-		// since a person configuring a parenthesized rule (mirroring
-		// the reference userscript's own default table shape) would
-		// otherwise silently get zero matches with no explanation.
+	@Test func parenthesizedTokenMatchesInProseAndNotInsideWords() {
 		let table = TextReplacementRuleTable(rules: [
-			TextReplacementRule(input: "(Y/N)", output: "Alex")
+			TextReplacementRule(input: "(Y/N), (F/N)", output: "Alex")
 		])
-		let text = "Hello, (Y/N)!"
-		let matches = TextReplacementRuleEngine.findMatches(applying: table, to: text)
+		let prose = "Hello, (Y/N)! Meet (F/N) today."
+		let matches = TextReplacementRuleEngine.findMatches(applying: table, to: prose)
+		#expect(matches.count == 2)
+		#expect(matches.map(\.originalText) == ["(Y/N)", "(F/N)"])
 
-		#expect(matches.isEmpty)
+		let insideWord = "foo(Y/N)bar"
+		#expect(TextReplacementRuleEngine.findMatches(applying: table, to: insideWord).isEmpty)
 	}
 
 	@Test func regexEscapesInputTokens() {

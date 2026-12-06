@@ -144,7 +144,7 @@ enum ToolbarBar: Sendable {
 /// Do not rename an existing rawValue once shipped -- that would orphan
 /// it from any already-persisted order array the same way renaming a
 /// UserDefaults key would.
-enum ToolbarFunction: String, CaseIterable, Sendable {
+enum ToolbarFunction: String, CaseIterable, Sendable, Codable {
 	case theme
 	case tableOfContents
 	case find
@@ -334,6 +334,8 @@ final class AppDefaults: Sendable {
 	struct Key {
 		// MARK: - Appearance, timeline layout, and reader behavior
 		static let userInterfaceColorPalette = "userInterfaceColorPalette"
+		static let folderCustomIcons = "folderCustomIcons"
+		static let lastImportManualShelfFeedID = "lastImportManualShelfFeedID"
 		static let savedLibrarySearches = "savedLibrarySearches"
 		static let lastImageCacheFlushDate = "lastImageCacheFlushDate"
 		static let firstRunDate = "firstRunDate"
@@ -452,6 +454,9 @@ final class AppDefaults: Sendable {
 		/// bottom no longer share one Bool) -- replaces the pre-unification
 		/// articleToolbarUseOverflowMenu, which only existed for the top
 		/// bar.
+		static let toolbarTopConfiguration = "toolbarTopConfiguration"
+		static let toolbarBottomConfiguration = "toolbarBottomConfiguration"
+		static let toolbarConfigurationMigratedV1 = "toolbarConfigurationMigratedV1"
 		static let toolbarTopUseOverflowMenu = "toolbarTopUseOverflowMenu"
 		static let toolbarBottomUseOverflowMenu = "toolbarBottomUseOverflowMenu"
 		/// Persisted per-bar display order -- an array of ToolbarFunction.rawValue
@@ -554,6 +559,7 @@ final class AppDefaults: Sendable {
 	///   Break settings themselves are included below.
 	static let backupEligibleKeys: [String] = [
 		Key.userInterfaceColorPalette,
+		Key.folderCustomIcons,
 		Key.timelineGroupByFeed,
 		Key.refreshClearsReadArticles,
 		Key.timelineNumberOfLines,
@@ -573,33 +579,8 @@ final class AppDefaults: Sendable {
 		Key.articleFullscreenContextMenuEnabled,
 		Key.articlePagingSwipeEnabled,
 		Key.showFeedNameInReaderView,
-		// Unified toolbar-customization keys (see ToolbarFunction). These
-		// are the keys the new Toolbars settings screen actually writes
-		// to going forward.
-		Key.toolbarFnThemeTop, Key.toolbarFnThemeTopOverflow, Key.toolbarFnThemeBottom, Key.toolbarFnThemeBottomOverflow,
-		Key.toolbarFnTableOfContentsTop, Key.toolbarFnTableOfContentsTopOverflow, Key.toolbarFnTableOfContentsBottom, Key.toolbarFnTableOfContentsBottomOverflow,
-		Key.toolbarFnFindTop, Key.toolbarFnFindTopOverflow, Key.toolbarFnFindBottom, Key.toolbarFnFindBottomOverflow,
-		Key.toolbarFnPrevNextTop, Key.toolbarFnPrevNextTopOverflow, Key.toolbarFnPrevNextBottom, Key.toolbarFnPrevNextBottomOverflow,
-		Key.toolbarFnLockTop, Key.toolbarFnLockTopOverflow, Key.toolbarFnLockBottom, Key.toolbarFnLockBottomOverflow,
-		Key.toolbarFnAnnotationsTop, Key.toolbarFnAnnotationsTopOverflow, Key.toolbarFnAnnotationsBottom, Key.toolbarFnAnnotationsBottomOverflow,
-		Key.toolbarFnSettingsTop, Key.toolbarFnSettingsTopOverflow, Key.toolbarFnSettingsBottom, Key.toolbarFnSettingsBottomOverflow,
-		Key.toolbarFnCheckForUpdatesTop, Key.toolbarFnCheckForUpdatesTopOverflow, Key.toolbarFnCheckForUpdatesBottom, Key.toolbarFnCheckForUpdatesBottomOverflow,
-		Key.toolbarFnReadTop, Key.toolbarFnReadTopOverflow, Key.toolbarFnReadBottom, Key.toolbarFnReadBottomOverflow,
-		Key.toolbarFnStarTop, Key.toolbarFnStarTopOverflow, Key.toolbarFnStarBottom, Key.toolbarFnStarBottomOverflow,
-		Key.toolbarFnHeartTop, Key.toolbarFnHeartTopOverflow, Key.toolbarFnHeartBottom, Key.toolbarFnHeartBottomOverflow,
-		Key.toolbarFnNextUnreadTop, Key.toolbarFnNextUnreadTopOverflow, Key.toolbarFnNextUnreadBottom, Key.toolbarFnNextUnreadBottomOverflow,
-		Key.toolbarFnActionTop, Key.toolbarFnActionTopOverflow, Key.toolbarFnActionBottom, Key.toolbarFnActionBottomOverflow,
-		Key.toolbarFnScrollBackTop, Key.toolbarFnScrollBackTopOverflow, Key.toolbarFnScrollBackBottom, Key.toolbarFnScrollBackBottomOverflow,
-		Key.toolbarFnScrollToTopTop, Key.toolbarFnScrollToTopTopOverflow, Key.toolbarFnScrollToTopBottom, Key.toolbarFnScrollToTopBottomOverflow,
-		Key.toolbarFnScrollToBottomTop, Key.toolbarFnScrollToBottomTopOverflow, Key.toolbarFnScrollToBottomBottom, Key.toolbarFnScrollToBottomBottomOverflow,
-		Key.toolbarFnReadingTimeRemainingTop, Key.toolbarFnReadingTimeRemainingTopOverflow, Key.toolbarFnReadingTimeRemainingBottom, Key.toolbarFnReadingTimeRemainingBottomOverflow,
-		Key.toolbarFnReadingStatsTop, Key.toolbarFnReadingStatsTopOverflow, Key.toolbarFnReadingStatsBottom, Key.toolbarFnReadingStatsBottomOverflow,
-		Key.toolbarFnIgnoreTop, Key.toolbarFnIgnoreTopOverflow, Key.toolbarFnIgnoreBottom, Key.toolbarFnIgnoreBottomOverflow,
-		Key.toolbarFnWorkInfoTop, Key.toolbarFnWorkInfoTopOverflow, Key.toolbarFnWorkInfoBottom, Key.toolbarFnWorkInfoBottomOverflow,
-		Key.toolbarTopUseOverflowMenu,
-		Key.toolbarBottomUseOverflowMenu,
-		Key.toolbarTopFunctionOrder,
-		Key.toolbarBottomFunctionOrder,
+		Key.toolbarTopConfiguration,
+		Key.toolbarBottomConfiguration,
 		Key.defaultAnnotationColor,
 		Key.annotationCreationMethod,
 		Key.annotationsSortOrder,

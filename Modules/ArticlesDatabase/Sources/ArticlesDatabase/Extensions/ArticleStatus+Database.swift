@@ -24,6 +24,6 @@ extension ArticleStatus {
 	}
 
 	func databaseDictionary() -> DatabaseDictionary {
-		return [DatabaseKey.articleID: articleID, DatabaseKey.read: read, DatabaseKey.starred: starred, DatabaseKey.dateArrived: dateArrived, DatabaseKey.loved: loved]
+		return [DatabaseKey.workID: articleID, DatabaseKey.read: read, DatabaseKey.starred: starred, "updatedAt": dateArrived, DatabaseKey.loved: loved]
 	}
 }

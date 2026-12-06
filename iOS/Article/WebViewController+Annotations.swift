@@ -147,21 +147,13 @@ extension WebViewController {
 	@MainActor
 	func applyTextReplacementRulesIfNeeded() async {
 		guard AppDefaults.shared.textReplacementApplyAutomatically else { return }
-		guard let article, let account = article.account else { return }
+		guard let article else { return }
 		let articleID = article.articleID
-
-		let existing = await account.fetchAnnotations(forArticleID: articleID)
-		let alreadyRan = existing.contains { !$0.hasHighlight && $0.originalText != nil }
-		guard !alreadyRan else { return }
 
 		var table = TextReplacementRuleTable()
 		if AppDefaults.shared.textReplacementTypoFixesEnabled {
 			table.rules.append(contentsOf: AppDefaults.shared.textReplacementTypoTable.rules)
 		}
-		// A per-work override takes precedence over the global reader-insert table:
-		// prepending its rules suffices because TextReplacementRuleEngine lets the earlier
-		// rule win an overlap (see TextReplacementPerWorkOverride.mergedReaderInsertTable).
-		// A nil bookKey falls through to the global table.
 		let mergedReaderInsertTable = AppDefaults.shared.textReplacementPerWorkOverride.mergedReaderInsertTable(
 			forBookKey: article.bookKey,
 			global: AppDefaults.shared.textReplacementReaderInsertTable
@@ -177,65 +169,33 @@ extension WebViewController {
 		}
 		guard self.article?.articleID == articleID else { return }
 
-		// Rule-table matches (categories 1/3) and quote conversion (category 2) are found
-		// independently. On an overlapping span the rule-table match wins and the quote
-		// candidate is dropped: a rule is an explicit correction, quote conversion a
-		// blanket style pass.
-		var matches = TextReplacementRuleEngine.findMatches(applying: table, to: text)
-		if quoteConversionEnabled {
-			let ruleRanges = matches.map { NSRange(location: $0.startOffset, length: $0.endOffset - $0.startOffset) }
-			let quoteMatches = TextReplacementQuoteConversion.findMatches(in: text).filter { quoteMatch in
-				let quoteRange = NSRange(location: quoteMatch.startOffset, length: quoteMatch.endOffset - quoteMatch.startOffset)
-				return !ruleRanges.contains { NSIntersectionRange($0, quoteRange).length > 0 }
+		let finalTable = table
+		let descending = await Task.detached(priority: .userInitiated) {
+			var matches = TextReplacementRuleEngine.findMatches(applying: finalTable, to: text)
+			if quoteConversionEnabled {
+				let ruleRanges = matches.map { NSRange(location: $0.startOffset, length: $0.endOffset - $0.startOffset) }
+				let quoteMatches = TextReplacementQuoteConversion.findMatches(in: text).filter { quoteMatch in
+					let quoteRange = NSRange(location: quoteMatch.startOffset, length: quoteMatch.endOffset - quoteMatch.startOffset)
+					return !ruleRanges.contains { NSIntersectionRange($0, quoteRange).length > 0 }
+				}
+				matches.append(contentsOf: quoteMatches)
 			}
-			matches.append(contentsOf: quoteMatches)
-		}
-		guard !matches.isEmpty else { return }
+			return matches.sorted { $0.startOffset > $1.startOffset }
+		}.value
 
-		// Capture prefix/suffix as selectorForRange does in JS (CONTEXT_CHARS = 200). Empty
-		// values would starve resolveAnnotation's disambiguation (scoreCandidate) if this
-		// quote later needs multi-match resolution.
-		let nsText = text as NSString
-		let contextChars = 200
+		guard !descending.isEmpty, self.article?.articleID == articleID else { return }
 
-		// Apply in descending offset order (as for manual edits) so an earlier match's
-		// offset is never invalidated by a later match's length delta.
-		let descending = matches.sorted { $0.startOffset > $1.startOffset }
-		var appliedCount = 0
-		for match in descending {
-			let prefixStart = max(0, match.startOffset - contextChars)
-			let quotePrefix = nsText.substring(with: NSRange(location: prefixStart, length: match.startOffset - prefixStart))
-			let suffixEnd = min(nsText.length, match.endOffset + contextChars)
-			let quoteSuffix = nsText.substring(with: NSRange(location: match.endOffset, length: suffixEnd - match.endOffset))
-
-			let annotationID = UUID().uuidString
-			let now = Date()
-			let annotation = Annotation(
-				annotationID: annotationID,
-				articleID: articleID,
-				bookKey: nil,
-				quoteExact: match.originalText,
-				quotePrefix: quotePrefix,
-				quoteSuffix: quoteSuffix,
-				startOffset: match.startOffset,
-				endOffset: match.endOffset,
-				color: .yellow,
-				note: nil,
-				hasHighlight: false,
-				originalText: match.originalText,
-				replacementText: match.replacementText,
-				createdAt: now,
-				updatedAt: now
-			)
-			await account.saveAnnotation(annotation)
-			appliedCount += 1
-		}
+		let payload = descending.map { [
+			"startOffset": $0.startOffset,
+			"endOffset": $0.endOffset,
+			"replacementText": $0.replacementText
+		] as [String: Any] }
+		guard let payloadData = try? JSONSerialization.data(withJSONObject: payload) else { return }
+		let encoded = payloadData.base64EncodedString()
+		let appliedCount = (try? await self.webView?.evaluateJavaScript("Annotations.applyEphemeralReplacementsEncoded(\"\(encoded)\")") as? Int) ?? 0
 
 		if appliedCount > 0, self.article?.articleID == articleID {
-			Self.logger.debug("applyTextReplacementRulesIfNeeded: applied \(appliedCount, privacy: .public) rule-driven replacements for articleID=\(articleID, privacy: .public)")
-			// Surface a one-time summary banner via ArticleViewController. The debug log above
-			// is kept for diagnosing reports of unexpected replacements. A nil closure just
-			// means no visible banner; the pass has already completed and persisted.
+			Self.logger.debug("applyTextReplacementRulesIfNeeded: applied \(appliedCount, privacy: .public) render-time replacements for articleID=\(articleID, privacy: .public)")
 			onTextReplacementReplacementsApplied?(appliedCount)
 		}
 	}
@@ -317,15 +277,18 @@ extension WebViewController {
 	/// than hanging, since callers want the result of a navigation.
 	func awaitNextPageLoad() async {
 		await withCheckedContinuation { continuation in
-			nextPageLoadContinuations.append(continuation)
+			nextPageLoadContinuations.withLock { $0.append(continuation) }
 		}
 	}
 
 	/// Resumes every pending awaitNextPageLoad() caller; called from webView(_:didFinish:)
 	/// (after annotations finish rendering), navigation failure callbacks, and deinit.
 	nonisolated func resumeAwaitingPageLoads() {
-		let continuations = nextPageLoadContinuations
-		nextPageLoadContinuations = []
+		let continuations = nextPageLoadContinuations.withLock { list -> [CheckedContinuation<Void, Never>] in
+			let current = list
+			list = []
+			return current
+		}
 		for continuation in continuations {
 			continuation.resume()
 		}
@@ -488,17 +451,20 @@ extension WebViewController {
 		let editorView = AnnotationEditorView(
 			annotation: annotation,
 			onSave: { [weak self] note, color, editedText, keepHighlight in
-				self?.saveNoteEdit(annotation: annotation, note: note, color: color, account: account)
-				if let editedText {
-					self?.saveTextEdit(annotation: annotation, replacementText: editedText, keepHighlight: keepHighlight, account: account)
-				} else if keepHighlight != annotation.hasHighlight, annotation.originalText != nil {
-					// Text unchanged but "keep highlight" moved on a row that already has an edit.
-					// No offset shift or overlap is possible, so skip saveTextEdit's pipeline and
-					// persist hasHighlight directly. The `originalText != nil` guard matters:
-					// unchecking on a never-edited row would write hasHighlight == false with
-					// originalText == nil, violating the Validity rule (docs/annotations.md, "Storage
-					// shape"). That case is a no-op here rather than a silent delete or invalid row.
-					self?.saveHasHighlightChange(annotation: annotation, hasHighlight: keepHighlight, account: account)
+				Task { @MainActor [weak self] in
+					guard let self else { return }
+					self.saveNoteEdit(annotation: annotation, note: note, color: color, account: account)
+					if let editedText {
+						self.saveTextEdit(annotation: annotation, replacementText: editedText, keepHighlight: keepHighlight, account: account)
+					} else if keepHighlight != annotation.hasHighlight, annotation.originalText != nil {
+						// Text unchanged but "keep highlight" moved on a row that already has an edit.
+						// No offset shift or overlap is possible, so skip saveTextEdit's pipeline and
+						// persist hasHighlight directly. The `originalText != nil` guard matters:
+						// unchecking on a never-edited row would write hasHighlight == false with
+						// originalText == nil, violating the Validity rule (docs/annotations.md, "Storage
+						// shape"). That case is a no-op here rather than a silent delete or invalid row.
+						self.saveHasHighlightChange(annotation: annotation, hasHighlight: keepHighlight, account: account)
+					}
 				}
 			},
 			onDelete: { [weak self] in
@@ -575,6 +541,7 @@ extension WebViewController {
 				"startOffset": annotation.startOffset,
 				"endOffset": annotation.endOffset,
 				"replacementLength": replacementLength,
+				"replacementText": replacementText,
 				"otherAnnotations": otherPayload,
 				"rootSelector": annotation.rootSelector
 			]

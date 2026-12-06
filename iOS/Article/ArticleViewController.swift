@@ -326,7 +326,7 @@ final class ArticleViewController: UIViewController, SurfacePaletteNavigationBar
 		NotificationCenter.default.addObserver(self, selector: #selector(statusesDidChange(_:)), name: .StatusesDidChange, object: nil)
 		NotificationCenter.default.addObserver(self, selector: #selector(contentSizeCategoryDidChange(_:)), name: UIContentSizeCategory.didChangeNotification, object: nil)
 		NotificationCenter.default.addObserver(self, selector: #selector(willEnterForeground(_:)), name: UIApplication.willEnterForegroundNotification, object: nil)
-		NotificationCenter.default.addObserver(self, selector: #selector(userDefaultsDidChange(_:)), name: UserDefaults.didChangeNotification, object: nil)
+		NotificationCenter.default.addObserver(self, selector: #selector(userDefaultsDidChange(_:)), name: .toolbarConfigurationDidChange, object: nil)
 		// Top-toolbar-colors-wrong-on-live-switch bug: this screen used to rely
 		// solely on the generic UserDefaults.didChangeNotification observer
 		// above to repaint the nav bar on a Surface Palette change, unlike
@@ -642,7 +642,7 @@ final class ArticleViewController: UIViewController, SurfacePaletteNavigationBar
 		let limit = AppDefaults.shared.readingTimeDailyLimitMinutes(for: weekday) * 60
 		let remaining = max(0, (limit - AppDefaults.shared.readingTimeMinutesUsedTodaySeconds) / 60)
 		allBarButtonItemInstances(for: .readingTimeRemaining).forEach {
-			$0.title = "(remaining)m"
+			$0.title = "\(remaining)m"
 			$0.accessibilityLabel = "Reading Time remaining: \(remaining) minutes"
 		}
 	}
@@ -1216,6 +1216,7 @@ final class ArticleViewController: UIViewController, SurfacePaletteNavigationBar
 			}
 			let tocViewController = TableOfContentsViewController(entries: entries, currentTocIndex: currentTocIndex) { [weak self] tocIndex in
 				self?.currentWebViewController?.scrollToHeading(tocIndex: tocIndex)
+				self?.updateUI()
 			}
 			let navController = UINavigationController(rootViewController: tocViewController)
 			navController.modalPresentationStyle = .fullScreen
@@ -1358,6 +1359,7 @@ final class ArticleViewController: UIViewController, SurfacePaletteNavigationBar
 	func navigateToAnnotation(_ annotation: Annotation, account: Account) {
 		if article?.articleID == annotation.articleID {
 			currentWebViewController?.scrollToAnnotation(annotationID: annotation.annotationID)
+			updateUI()
 			navigationController?.popViewController(animated: true)
 			return
 		}
@@ -1576,6 +1578,9 @@ extension ArticleViewController: UIGestureRecognizerDelegate {
     }
 
     func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer) -> Bool {
+		guard gestureRecognizer is UIPanGestureRecognizer else {
+			return false
+		}
 		let point = gestureRecognizer.location(in: nil)
 		return point.x > 40
     }
@@ -1600,6 +1605,9 @@ extension ArticleViewController: UIGestureRecognizerDelegate {
 	// investigation. isFullScreenAvailable (and this whole flow) is
 	// phone-only, so no iPad-specific exclusion logic is needed here.
 	func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+		guard gestureRecognizer === navigationBarTapGesture else {
+			return true
+		}
 		// Same parentNavController resolution used in viewDidAppear/
 		// configureNavigationBarTapGestureIfNeeded(on:): this is the nav bar the
 		// gesture was actually installed on.

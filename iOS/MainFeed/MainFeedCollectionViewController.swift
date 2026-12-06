@@ -16,6 +16,7 @@ import RSTree
 import RSWeb
 import HTMLMetadata
 import Account
+import AO3Kit
 import ActivityLog
 import Articles
 import ArticlesDatabase
@@ -35,8 +36,7 @@ final class MainFeedCollectionViewController: UICollectionViewController, Undoab
 	@IBOutlet var filterButton: UIBarButtonItem!
 	@IBOutlet var addNewItemButton: UIBarButtonItem! {
 		didSet {
-			addNewItemButton.target = self
-			addNewItemButton.action = #selector(MainFeedCollectionViewController.add(_:))
+			configureContextMenu()
 		}
 	}
 
@@ -177,6 +177,7 @@ final class MainFeedCollectionViewController: UICollectionViewController, Undoab
 		NotificationCenter.default.addObserver(self, selector: #selector(faviconDidBecomeAvailable(_:)), name: .htmlMetadataAvailable, object: nil)
 		NotificationCenter.default.addObserver(self, selector: #selector(feedIconDidBecomeAvailable(_:)), name: .feedIconDidBecomeAvailable, object: nil)
 		NotificationCenter.default.addObserver(self, selector: #selector(feedSettingDidChange(_:)), name: .feedSettingDidChange, object: nil)
+		NotificationCenter.default.addObserver(self, selector: #selector(folderCustomIconsDidChange(_:)), name: .folderCustomIconsDidChange, object: nil)
 		NotificationCenter.default.addObserver(self, selector: #selector(accentColorDidChange(_:)), name: .accentColorDidChange, object: nil)
 		// See docs/app-chrome-palette.md: repaint the
 		// non-sidebar list background when the surface palette changes.
@@ -283,6 +284,10 @@ final class MainFeedCollectionViewController: UICollectionViewController, Undoab
 						}
 
 						if let action = self.markAllAsReadAlertAction(indexPath: indexPath, completion: completion) {
+							alert.addAction(action)
+						}
+
+						if let action = self.exportArticlesAlertAction(indexPath: indexPath, sourceView: view, completion: completion) {
 							alert.addAction(action)
 						}
 
@@ -904,9 +909,16 @@ final class MainFeedCollectionViewController: UICollectionViewController, Undoab
 		guard let feed = note.object as? Feed, let key = note.userInfo?[Feed.SettingUserInfoKey] as? Feed.SettingKey else {
 			return
 		}
-		if key == .homePageURL || key == .faviconURL {
+		if key == .homePageURL || key == .faviconURL || key == .customIcon {
+			if let itemID = feed.sidebarItemID {
+				IconImageCache.shared.invalidate(sidebarItemID: itemID)
+			}
 			configureCellsForRepresentedObject(feed)
 		}
+	}
+
+	@objc func folderCustomIconsDidChange(_ note: Notification) {
+		applyToAvailableCells(configureIcon)
 	}
 
 	@objc func faviconDidBecomeAvailable(_ note: Notification) {
@@ -940,17 +952,10 @@ final class MainFeedCollectionViewController: UICollectionViewController, Undoab
 		var items: [AddMenuItem] = []
 
 		items.append(AddMenuItem(
-			title: NSLocalizedString("Add AO3 Feed", comment: "Add menu: subscribe to an AO3 search/tag/author listing or feed URL"),
+			title: NSLocalizedString("Add Links", comment: "Add menu: paste or enter AO3 links or feeds"),
 			image: Assets.Images.plus
 		) { [weak self] in
 			self?.coordinator.showAddFeed()
-		})
-
-		items.append(AddMenuItem(
-			title: NSLocalizedString("Import AO3 Work Links", comment: "Add menu: one-time import of pasted AO3 work links"),
-			image: UIImage(systemName: "link")
-		) { [weak self] in
-			self?.present(UIHostingController(rootView: AO3LinkListImportView()), animated: true)
 		})
 
 		let anyActiveAccountSupportsFolders = AccountManager.shared.activeAccounts.contains {
@@ -972,10 +977,7 @@ final class MainFeedCollectionViewController: UICollectionViewController, Undoab
 		let actions = addMenuItems().map { item in
 			UIAction(title: item.title, image: item.image) { _ in item.handler() }
 		}
-		// Reversed: carried over from the previous implementation, which built the
-		// list bottom-to-top. Not verified on device in this pass; if the menu
-		// renders upside down, drop the `.reversed()`.
-		addNewItemButton.menu = UIMenu(title: "", image: nil, identifier: nil, options: [], children: actions.reversed())
+		addNewItemButton.menu = UIMenu(title: "", image: nil, identifier: nil, options: [], children: actions)
 	}
 
 	@objc func refreshAccounts(_ sender: Any) {
@@ -986,19 +988,6 @@ final class MainFeedCollectionViewController: UICollectionViewController, Undoab
 		DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
 			appDelegate.manualRefresh(errorHandler: ErrorHandler.present(self))
 		}
-	}
-
-	@IBAction func add(_ sender: UIBarButtonItem) {
-		let alertController = UIAlertController(title: nil, message: nil, preferredStyle: .actionSheet)
-
-		for item in addMenuItems() {
-			alertController.addAction(UIAlertAction(title: item.title, style: .default) { _ in item.handler() })
-		}
-		alertController.addAction(UIAlertAction(title: NSLocalizedString("Cancel", comment: "Cancel button"), style: .cancel))
-
-		alertController.popoverPresentationController?.barButtonItem = sender
-
-		present(alertController, animated: true)
 	}
 
 	@IBAction func toggleFilter(_ sender: Any) {
@@ -1092,7 +1081,9 @@ extension MainFeedCollectionViewController: UIContextMenuInteractionDelegate {
 				menuElements.append(UIMenu(title: "", options: .displayInline, children: [markAllAction]))
 			}
 
-			menuElements.append(UIMenu(title: "", options: .displayInline, children: [self.deactivateAccountAction(account: account)]))
+			if AccountManager.shared.accounts.count > 1 {
+				menuElements.append(UIMenu(title: "", options: .displayInline, children: [self.deactivateAccountAction(account: account)]))
+			}
 
 			return UIMenu(title: "", children: menuElements)
 		}
@@ -1175,6 +1166,7 @@ extension MainFeedCollectionViewController {
 			menuElements.append(UIMenu(title: "",
 									   options: .displayInline,
 									   children: [
+										self.changeFolderIconAction(indexPath: indexPath),
 										self.renameAction(indexPath: indexPath),
 										self.deleteAction(indexPath: indexPath)
 									   ]))
@@ -1230,12 +1222,15 @@ extension MainFeedCollectionViewController {
 
 	func homePageAction(indexPath: IndexPath) -> UIAction? {
 		guard let feed = dataSource.itemIdentifier(for: indexPath)?.node.representedObject as? Feed,
-			  let homePageURL = feed.homePageURL,
-			  let url = URL(string: homePageURL) else {
+			  !feed.isManualImportShelf,
+			  let urlString = feed.homePageURL ?? Optional(feed.url),
+			  let url = URL(string: urlString) else {
 			return nil
 		}
 
-		let title = NSLocalizedString("Open Home Page", comment: "Command")
+		let title = AO3Link.isAO3Host(url)
+			? NSLocalizedString("Open on AO3", comment: "Command")
+			: NSLocalizedString("Open in Browser", comment: "Command")
 		let action = UIAction(title: title, image: Assets.Images.safari) { _ in
 			UIApplication.shared.open(url, options: [:])
 		}
@@ -1244,12 +1239,15 @@ extension MainFeedCollectionViewController {
 
 	func homePageAlertAction(indexPath: IndexPath, completion: @escaping (Bool) -> Void) -> UIAlertAction? {
 		guard let feed = dataSource.itemIdentifier(for: indexPath)?.node.representedObject as? Feed,
-			  let homePageURL = feed.homePageURL,
-			  let url = URL(string: homePageURL) else {
+			  !feed.isManualImportShelf,
+			  let urlString = feed.homePageURL ?? Optional(feed.url),
+			  let url = URL(string: urlString) else {
 			return nil
 		}
 
-		let title = NSLocalizedString("Open Home Page", comment: "Command")
+		let title = AO3Link.isAO3Host(url)
+			? NSLocalizedString("Open on AO3", comment: "Command")
+			: NSLocalizedString("Open in Browser", comment: "Command")
 		let action = UIAlertAction(title: title, style: .default) { _ in
 			UIApplication.shared.open(url, options: [:])
 			completion(true)
@@ -1259,6 +1257,7 @@ extension MainFeedCollectionViewController {
 
 	func copyFeedPageAction(indexPath: IndexPath) -> UIAction? {
 		guard let feed = dataSource.itemIdentifier(for: indexPath)?.node.representedObject as? Feed,
+			  !feed.isManualImportShelf,
 			  let url = URL(string: feed.url) else {
 				  return nil
 			  }
@@ -1272,6 +1271,7 @@ extension MainFeedCollectionViewController {
 
 	func copyFeedPageAlertAction(indexPath: IndexPath, completion: @escaping (Bool) -> Void) -> UIAlertAction? {
 		guard let feed = dataSource.itemIdentifier(for: indexPath)?.node.representedObject as? Feed,
+			  !feed.isManualImportShelf,
 			  let url = URL(string: feed.url) else {
 				  return nil
 			  }
@@ -1287,6 +1287,7 @@ extension MainFeedCollectionViewController {
 	func copyHomePageAction(indexPath: IndexPath) -> UIAction? {
 		guard let feed = dataSource.itemIdentifier(for: indexPath)?.node.representedObject as? Feed,
 			  let homePageURL = feed.homePageURL,
+			  homePageURL != feed.url,
 			  let url = URL(string: homePageURL) else {
 				  return nil
 			  }
@@ -1301,6 +1302,7 @@ extension MainFeedCollectionViewController {
 	func copyHomePageAlertAction(indexPath: IndexPath, completion: @escaping (Bool) -> Void) -> UIAlertAction? {
 		guard let feed = dataSource.itemIdentifier(for: indexPath)?.node.representedObject as? Feed,
 			  let homePageURL = feed.homePageURL,
+			  homePageURL != feed.url,
 			  let url = URL(string: homePageURL) else {
 				  return nil
 			  }
@@ -1457,6 +1459,37 @@ extension MainFeedCollectionViewController {
 		return action
 	}
 
+	func exportArticlesAlertAction(indexPath: IndexPath, sourceView: UIView, completion: @escaping (Bool) -> Void) -> UIAlertAction? {
+		guard let sidebarItem = dataSource.itemIdentifier(for: indexPath)?.node.representedObject as? SidebarItem else {
+			return nil
+		}
+		let title = NSLocalizedString("Export Works…", comment: "Command")
+		return UIAlertAction(title: title, style: .default) { [weak self] _ in
+			completion(true)
+			self?.presentExportFormatPicker(sourceView: sourceView, sourceRect: sourceView.bounds, sidebarItem: sidebarItem)
+		}
+	}
+
+	func changeFolderIconAction(indexPath: IndexPath) -> UIAction {
+		let title = NSLocalizedString("Change Icon…", comment: "Command")
+		return UIAction(title: title, image: UIImage(systemName: "paintbrush")) { [weak self] _ in
+			guard let self,
+				  let folder = self.dataSource.itemIdentifier(for: indexPath)?.node.representedObject as? Folder else {
+				return
+			}
+			let picker = ShelfIconPickerView(
+				selectedIcon: Binding(
+					get: { AppDefaults.shared.customIcon(for: folder) },
+					set: { AppDefaults.shared.setCustomIcon($0, for: folder) }
+				),
+				supportsAO3Mark: false
+			)
+			let host = UIHostingController(rootView: NavigationStack { picker })
+			host.modalPresentationStyle = .formSheet
+			self.present(host, animated: true)
+		}
+	}
+
 	/// Feed/Folder sidebar items resolve to concrete feedIDs, so both CSV and
 	/// SQLite export are offered. Other SidebarItem kinds (smart feeds like
 	/// Unread/Starred/Today) have no feedID-scoped meaning for the SQLite
@@ -1581,10 +1614,11 @@ extension MainFeedCollectionViewController {
 					}
 				}
 			} else if let folder = sidebarItem as? Folder {
+				let oldPathNames = folder.pathNames
 				folder.rename(to: name) { result in
 					switch result {
 					case .success:
-						break
+						AppDefaults.shared.migrateFolderIconPaths(from: oldPathNames, to: folder.pathNames)
 					case .failure(let error):
 						self?.presentError(error)
 					}
@@ -1664,6 +1698,7 @@ extension MainFeedCollectionViewController {
 
 		if let folder = deleteNode.representedObject as? Folder {
 			ActivityManager.cleanUp(folder)
+			AppDefaults.shared.migrateFolderIconPaths(from: folder.pathNames, to: nil)
 		} else if let feed = deleteNode.representedObject as? Feed {
 			ActivityManager.cleanUp(feed)
 		}
