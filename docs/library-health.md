@@ -1,6 +1,6 @@
 # Library Health & Update Feedback
 
-## Implemented Passes (1–5)
+## Implemented Passes (1–7)
 
 1. **Pass 1 — Honest Update-Check Feedback** (`AO3ChapterFetcher`, `AO3UpdateCheckOutcome`, `AO3UpdateCheckMessaging`, `UpdateCheckBanner`):
    - Every manual single-work check posts `.ao3UpdateCheckDidFinish` with `AO3UpdateCheckOutcome` (`.newChapters(Int)`, `.upToDate`, `.refreshed`, `.heldForReview`, `.failed(String, workMissing: Bool)`).
@@ -22,6 +22,13 @@
 5. **Pass 5 — Missing-Work Presentation** (`ArticleAttentionInfo.isAmbrosiaItem`, `AO3WorksNeedingAttentionViewModel`, `AO3WorksNeedingAttentionView`):
    - Shows `"Removed from AO3; your local Ambrosia copy is intact."` when `isAmbrosiaItem && state == .notFound`.
    - Adds **Export EPUB** (`EPUB3Generator.generateEPUB`) and a Clear Stored Content confirmation alert.
+
+6. **Pass 6 — Search-Index Hygiene on Cleanup** (`ArticlesTable.invalidateSearchIndex`):
+   - Manage Storage's Clear Content (single, orphaned, read-unprotected, size-threshold) removes the cleared works' body text from full-text search in the same transaction and re-indexes them (title only) afterward. Accepting a pending update from Works Needing Attention re-indexes the accepted body. See `database.md` (Full-text search).
+
+7. **Pass 7 — Up-to-Date Checks Clear Attention Flags** (`AO3ChapterFetcher.downloadWithUpdateGate`, `AO3FetchPolicy.hasNewerModifiedDate`):
+   - The `.upToDate` branch clears `ao3ConfirmedMissingAt` always, and `wordCountRegressionFlaggedAt` only when no pending update is stored, so a work whose flag cause has passed stops showing in Works Needing Attention.
+   - A row with no stored `dateModified` now counts a fetched modified date as newer when it is later than the stored `datePublished`, so an edited Ambrosia-imported work is no longer reported up to date.
 
 
 ## Schema v6 Health Queries (Plan 2)

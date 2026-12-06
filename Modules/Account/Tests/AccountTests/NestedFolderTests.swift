@@ -297,4 +297,23 @@ import RSParser
 						   "Child outline must appear nested within Parent's outline span")
 		}
 	}
+
+	// MARK: - Unread count propagation
+
+	func testParentFolderUnreadCountIncludesSubfolderUnreadCounts() {
+		let parent = account.ensureFolder(with: "Parent")!
+		let child = parent.ensureChildFolder(named: "Child")!
+		let feed = account.createFeed(with: "SubFeed", url: "https://example.com/sub.xml", feedID: "https://example.com/sub.xml", homePageURL: nil)
+		child.addFeedToTreeAtTopLevel(feed)
+
+		XCTAssertEqual(parent.unreadCount, 0)
+
+		feed.unreadCount = 5
+		XCTAssertEqual(child.unreadCount, 5)
+		XCTAssertEqual(parent.unreadCount, 5)
+
+		feed.unreadCount = 2
+		XCTAssertEqual(child.unreadCount, 2)
+		XCTAssertEqual(parent.unreadCount, 2)
+	}
 }

@@ -58,7 +58,7 @@ import RSParser
 		descriptor = descriptor.withSymbolicTraits(symbolicTraits)
 		let mergedFont = RSFont(descriptor: descriptor, size: baseFont.pointSize) ?? baseFont
 		#else
-		descriptor = descriptor.withSymbolicTraits(symbolicTraits)!
+		descriptor = descriptor.withSymbolicTraits(symbolicTraits) ?? descriptor
 		let mergedFont = RSFont(descriptor: descriptor, size: baseFont.pointSize)
 		#endif
 
@@ -344,7 +344,7 @@ import RSParser
 		#if canImport(AppKit)
 		descriptor = descriptor.withSymbolicTraits(symbolicTraits)
 		#else
-		descriptor = descriptor.withSymbolicTraits(symbolicTraits)!
+		descriptor = descriptor.withSymbolicTraits(symbolicTraits) ?? descriptor
 		#endif
 
 		if key.contains(.superscript) || key.contains(.subscript) {

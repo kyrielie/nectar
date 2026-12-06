@@ -111,6 +111,36 @@ public struct AO3ExecutionPolicy: Sendable {
 
 // MARK: - Request Coalescer Actor
 
+/// Synchronizes continuation resumption and cancellation release for a single coalesced waiter.
+final class WaiterGate<Value: Sendable>: Sendable {
+	private struct State: @unchecked Sendable {
+		var continuation: CheckedContinuation<Value, Error>?
+		var didRelease = false
+	}
+
+	private let lock = OSAllocatedUnfairLock(initialState: State())
+
+	func setContinuation(_ continuation: CheckedContinuation<Value, Error>) {
+		lock.withLock { $0.continuation = continuation }
+	}
+
+	func takeContinuation() -> CheckedContinuation<Value, Error>? {
+		lock.withLock {
+			let cont = $0.continuation
+			$0.continuation = nil
+			return cont
+		}
+	}
+
+	func releaseOnce() -> Bool {
+		lock.withLock {
+			guard !$0.didRelease else { return false }
+			$0.didRelease = true
+			return true
+		}
+	}
+}
+
 /// Deduplicates simultaneous in-flight operations keyed by a Hashable identifier.
 /// Retains the in-flight entry until the underlying task finishes or all joined callers cancel.
 public actor RequestCoalescer<Key: Hashable & Sendable, Value: Sendable> {
@@ -147,17 +177,19 @@ public actor RequestCoalescer<Key: Hashable & Sendable, Value: Sendable> {
 			task = newTask
 		}
 
-		let waiterGate = OSAllocatedUnfairLock(initialState: CheckedContinuation<Value, Error>?.none)
+		let waiterGate = WaiterGate<Value>()
 
 		return try await withTaskCancellationHandler {
 			try await withCheckedThrowingContinuation { continuation in
-				waiterGate.withLock { $0 = continuation }
+				waiterGate.setContinuation(continuation)
 				if Task.isCancelled {
-					if let cont = waiterGate.withLock({ let c = $0; $0 = nil; return c }) {
+					if let cont = waiterGate.takeContinuation() {
 						cont.resume(throwing: CancellationError())
 					}
-					Task {
-						await self.releaseWaiter(key: key, entryID: entryID, cancelled: true)
+					if waiterGate.releaseOnce() {
+						Task {
+							await self.releaseWaiter(key: key, entryID: entryID, cancelled: true)
+						}
 					}
 					return
 				}
@@ -169,22 +201,24 @@ public actor RequestCoalescer<Key: Hashable & Sendable, Value: Sendable> {
 					}
 					do {
 						let value = try await task.value
-						if let cont = waiterGate.withLock({ let c = $0; $0 = nil; return c }) {
+						if let cont = waiterGate.takeContinuation() {
 							cont.resume(returning: value)
 						}
 					} catch {
-						if let cont = waiterGate.withLock({ let c = $0; $0 = nil; return c }) {
+						if let cont = waiterGate.takeContinuation() {
 							cont.resume(throwing: error)
 						}
 					}
 				}
 			}
 		} onCancel: {
-			if let cont = waiterGate.withLock({ let c = $0; $0 = nil; return c }) {
+			if let cont = waiterGate.takeContinuation() {
 				cont.resume(throwing: CancellationError())
 			}
-			Task {
-				await releaseWaiter(key: key, entryID: entryID, cancelled: true)
+			if waiterGate.releaseOnce() {
+				Task {
+					await releaseWaiter(key: key, entryID: entryID, cancelled: true)
+				}
 			}
 		}
 	}

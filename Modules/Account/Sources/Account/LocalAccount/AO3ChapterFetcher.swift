@@ -443,10 +443,7 @@ nonisolated extension AO3ChapterFetcher {
 				return false
 			}()
 
-			let hasNewerDate: Bool = {
-				guard let newMod = metadata.dateModified, let existingMod = article.dateModified else { return false }
-				return newMod > existingMod
-			}()
+			let hasNewerDate = AO3FetchPolicy.hasNewerModifiedDate(existingModified: article.dateModified, existingPublished: article.datePublished, fetchedModified: metadata.dateModified)
 
 			let completionChanged = (metadata.isComplete != nil && metadata.isComplete != article.isComplete)
 			let wordCountChanged = (metadata.wordCount != nil && article.wordCount != nil && metadata.wordCount! != article.wordCount!)
@@ -518,6 +515,10 @@ nonisolated extension AO3ChapterFetcher {
 					ao3WorkID: workID
 				)
 				_ = await account.updateAsync(feedID: article.feedID, parsedItems: [updatedItem], deleteOlder: false)
+				await account.clearAO3ConfirmedMissingAsync(forArticleID: articleID)
+				if article.pendingUpdateContentHTML == nil {
+					await account.clearWordCountRegressionFlagAsync(forArticleID: articleID)
+				}
 				let currentChapterStr = article.chapterCurrent.map(String.init) ?? "1"
 				let totalChapterStr = article.chapterTotal.map(String.init) ?? "?"
 				activityLog.didComplete(id: activityID, message: "Work is up to date (Ch. \(currentChapterStr)/\(totalChapterStr)) -- no new content", returnedFromCache: effectiveFetchResult.returnedFromCache)

@@ -420,6 +420,78 @@ import Foundation
 		#expect(!ReadingTimeTracker.shared.activeReasons.contains(.recurringBreak))
 	}
 
+	@Test func clearEvent_isHeldBackWhileRecurringBreakLockoutRemains() {
+		resetState()
+		defer { cleanupState() }
+
+		AppDefaults.shared.readingTimeDailyLimitEnabled = false
+		AppDefaults.shared.readingTimeTakeABreakMode = .enforced
+		AppDefaults.shared.readingTimeBreakReadingMinutes = 1
+		AppDefaults.shared.readingTimeBreakEnforcedMinutes = 15
+		let calendar = testCalendar()
+		let start = calendar.date(from: DateComponents(year: 2026, month: 1, day: 1, hour: 12, minute: 0, second: 0))!
+
+		nonisolated(unsafe) var clearFireCount = 0
+		let observer = NotificationCenter.default.addObserver(forName: .readingTimeEnforcementDidClear, object: nil, queue: nil) { _ in clearFireCount += 1 }
+		defer { NotificationCenter.default.removeObserver(observer) }
+
+		drive(from: start, to: start.addingTimeInterval(61))
+		#expect(ReadingTimeTracker.shared.activeReasons.contains(.recurringBreak))
+
+		// A daily limit starts on top of the running break (usage is already
+		// past 1 minute), then is switched off again.
+		AppDefaults.shared.readingTimeDailyLimitEnabled = true
+		setDailyLimit(1)
+		drive(from: start.addingTimeInterval(61), to: start.addingTimeInterval(63))
+		#expect(ReadingTimeTracker.shared.activeReasons.contains(.limit))
+
+		AppDefaults.shared.readingTimeDailyLimitEnabled = false
+		drive(from: start.addingTimeInterval(63), to: start.addingTimeInterval(65))
+		#expect(!ReadingTimeTracker.shared.activeReasons.contains(.limit))
+		#expect(ReadingTimeTracker.shared.activeReasons.contains(.recurringBreak))
+		#expect(clearFireCount == 0)
+
+		// The break started near the 60 second mark and lasts 15 minutes.
+		drive(from: start.addingTimeInterval(65), to: start.addingTimeInterval(60 + 15 * 60 + 5))
+		#expect(ReadingTimeTracker.shared.activeReasons.isEmpty)
+		#expect(clearFireCount == 1)
+	}
+
+	// MARK: - Settings restore
+
+	@Test func invalidateCaches_restoredUsageSurvivesTheNextFlush() {
+		resetState()
+		defer { cleanupState() }
+
+		AppDefaults.shared.readingTimeDailyLimitEnabled = false
+		let calendar = testCalendar()
+		let start = calendar.date(from: DateComponents(year: 2026, month: 1, day: 1, hour: 12, minute: 0, second: 0))!
+		drive(from: start, to: start.addingTimeInterval(30)) // 30s cached, flush still pending
+
+		// What a settings restore writes straight into UserDefaults.
+		AppDefaults.shared.readingTimeMinutesUsedTodaySeconds = 5
+		BackupRestoreCoordinator.refreshTrackersAfterSettingsRestore()
+		ReadingTimeTracker.shared.flushPendingUsage()
+
+		#expect(AppDefaults.shared.readingTimeMinutesUsedTodaySeconds == 5)
+	}
+
+	@Test func invalidateCaches_reevaluatesLimitAgainstRestoredUsage() {
+		resetState()
+		defer { cleanupState() }
+
+		setDailyLimit(1)
+		let calendar = testCalendar()
+		let start = calendar.date(from: DateComponents(year: 2026, month: 1, day: 1, hour: 12, minute: 0, second: 0))!
+		drive(from: start, to: start.addingTimeInterval(10))
+		#expect(ReadingTimeTracker.shared.activeReasons.isEmpty)
+
+		AppDefaults.shared.readingTimeMinutesUsedTodaySeconds = 120
+		BackupRestoreCoordinator.refreshTrackersAfterSettingsRestore()
+
+		#expect(ReadingTimeTracker.shared.activeReasons.contains(.limit))
+	}
+
 	// MARK: - ActiveTimeAccumulator wiring (background credit, clamping, lockout pause)
 
 	@Test func suspendedBackgroundTime_isNotCredited() {

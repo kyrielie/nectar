@@ -505,4 +505,85 @@ import AO3Kit
 			return
 		}
 	}
+
+	// MARK: - Cancellation & zero-pageSize guards (Passes 3 & 4)
+
+	func testDownloadAndAwaitCancelledBeforeSuspensionReturnsCancelledPromptlyWithoutDownloading() async {
+		let downloadCalled = ManagedAtomicFlag()
+		let task = Task {
+			await AO3SeriesNavigator.downloadAndAwaitForTesting(
+				workID: "87955346",
+				existingArticleID: existingArticle.articleID,
+				feedID: existingArticle.feedID,
+				account: account
+			) { _, _, _, _ in
+				downloadCalled.set()
+			}
+		}
+		task.cancel()
+		let result = await task.value
+		XCTAssertEqual(result, .failure(.fetchFailed("Cancelled")))
+		XCTAssertFalse(downloadCalled.isSet)
+	}
+
+	func testDownloadAndAwaitCancelledAtSuspensionReturnsCancelledPromptly() async {
+		let started = expectation(description: "download started")
+		let task = Task {
+			await AO3SeriesNavigator.downloadAndAwaitForTesting(
+				workID: "87955346",
+				existingArticleID: existingArticle.articleID,
+				feedID: existingArticle.feedID,
+				account: account
+			) { _, _, _, _ in
+				started.fulfill()
+			}
+		}
+		await fulfillment(of: [started], timeout: 2.0)
+		task.cancel()
+		let result = await task.value
+		XCTAssertEqual(result, .failure(.fetchFailed("Cancelled")))
+	}
+
+	func testMarkWalkedIgnoresZeroPageSize() {
+		AO3SeriesNavigator.markWalkedForTesting(feedID: existingArticle.feedID, ao3SeriesID: "999001", pageSize: 0, totalPages: 2)
+		XCTAssertNil(AO3SeriesNavigator.walkedPaginationForTesting(feedID: existingArticle.feedID, ao3SeriesID: "999001"))
+	}
+
+	func testStubHitBackfillWithEmptyPageOneDoesNotRecordZeroPageSize() async {
+		_ = await account.updateAsync(feedID: existingArticle.feedID, parsedItems: [
+			ParsedItem(syncServiceID: nil, uniqueID: "87955346", feedURL: existingArticle.feedID,
+			           url: "https://archiveofourown.org/works/87955346", externalURL: nil,
+			           title: "AO3 Work 87955346", language: nil, contentHTML: nil,
+			           contentText: nil, markdown: nil, summary: nil, imageURL: nil, bannerImageURL: nil,
+			           datePublished: nil, dateModified: nil, authors: nil, tags: nil, attachments: nil,
+			           ao3WorkID: "87955346")
+		], deleteOlder: false)
+		TestingURLProtocol.setResponse("archiveofourown.org/series/999001", file: "ao3-series-nav-empty.html")
+		TestingURLProtocol.setResponse("archiveofourown.org/works/87955346", file: "ao3-work-single-chapter.html")
+
+		let result = await AO3SeriesNavigator.openSeriesWork(
+			ao3SeriesID: "999001", direction: .next,
+			targetWorkURL: "https://archiveofourown.org/works/87955346", targetIndex: 2,
+			existingArticle: existingArticle, account: account
+		)
+		XCTAssertEqual(result, .success(WorkIdentity.workID(feedID: existingArticle.feedID, uniqueID: "87955346", ao3WorkID: "87955346")))
+		XCTAssertNil(AO3SeriesNavigator.walkedPaginationForTesting(feedID: existingArticle.feedID, ao3SeriesID: "999001"))
+	}
+}
+
+private final class ManagedAtomicFlag: @unchecked Sendable {
+	private let lock = NSLock()
+	private var value = false
+
+	var isSet: Bool {
+		lock.lock()
+		defer { lock.unlock() }
+		return value
+	}
+
+	func set() {
+		lock.lock()
+		value = true
+		lock.unlock()
+	}
 }

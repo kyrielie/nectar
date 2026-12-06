@@ -1830,7 +1830,10 @@ struct SidebarItemNode: Hashable, Sendable {
 	}
 
 	func showAddFolder() {
-		let hosting = UIHostingController(rootView: NewFolderSheetView())
+		guard let account = AccountManager.shared.sortedActiveAccounts.first else {
+			return
+		}
+		let hosting = UIHostingController(rootView: NewFolderSheetView(initialAccount: account))
 		hosting.modalPresentationStyle = .formSheet
 		mainFeedCollectionViewController.present(hosting, animated: true)
 	}

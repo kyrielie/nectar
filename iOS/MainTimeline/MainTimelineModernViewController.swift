@@ -423,6 +423,11 @@ final class MainTimelineModernViewController: UIViewController, UndoableCommandR
 		reloadCells(visibleArticles)
 	}
 
+	static func survivingItems(_ articles: [Article], in snapshotIdentifiers: [Article]) -> [Article] {
+		let validIDs = Set(snapshotIdentifiers)
+		return articles.filter { validIDs.contains($0) }
+	}
+
 	func reloadCells(_ articles: [Article]) {
 		Self.logger.debug("MainTimelineModernViewController: reloadCells")
 		guard !articles.isEmpty, dataSource != nil else {
@@ -434,7 +439,11 @@ final class MainTimelineModernViewController: UIViewController, UndoableCommandR
 				return
 			}
 			var snapshot = dataSource.snapshot()
-			snapshot.reloadItems(articles)
+			let validArticles = Self.survivingItems(articles, in: snapshot.itemIdentifiers)
+			guard !validArticles.isEmpty else {
+				return
+			}
+			snapshot.reloadItems(validArticles)
 			dataSource.apply(snapshot, animatingDifferences: false) { [weak self] in
 				self?.restoreSelectionIfNecessary(adjustScroll: false)
 			}

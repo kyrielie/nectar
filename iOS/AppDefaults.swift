@@ -646,6 +646,8 @@ final class AppDefaults: Sendable {
 		center.post(name: .CurrentArticleThemeDidChangeNotification, object: self)
 		center.post(name: .folderCustomIconsDidChange, object: nil)
 		center.post(name: .TagIgnoreRulesDidChange, object: nil)
+		center.post(name: .readingStatsDidChange, object: nil)
+		center.post(name: .readingTimeUsageDidChange, object: nil)
 	}
 
 	// MARK: - Build and first-run info

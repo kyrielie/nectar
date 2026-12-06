@@ -160,4 +160,39 @@ import AO3Kit
 		#expect(ch2Body.components(separatedBy: "Chapter 2: The Twist").count - 1 == 1)
 		#expect(!ch2Body.contains("<h2 class=\"heading\">"))
 	}
+
+	@Test("canonicalID containing XML special characters is escaped in NCX and OPF")
+	func canonicalIDIsXMLEscapedInNCXAndOPF() async throws {
+		let status = ArticleStatus(articleID: "art-xml-1", read: false, starred: false, dateArrived: Date())
+		let article = Article(
+			accountID: "acct-1",
+			articleID: "art-xml-1",
+			feedID: "feed-1",
+			uniqueID: "u-xml-1",
+			title: "XML Escape Test",
+			contentHTML: "<p>Body</p>",
+			contentText: nil,
+			markdown: nil,
+			url: "https://example.com/work&id=\"quoted\"",
+			externalURL: nil,
+			summary: nil,
+			imageURL: nil,
+			datePublished: nil,
+			dateModified: nil,
+			authors: nil,
+			bookKey: "u-xml-1",
+			status: status
+		)
+
+		let epubURL = try await EPUB3Generator.generateEPUB(for: article, account: nil, includeAnnotations: false)
+		defer { try? FileManager.default.removeItem(at: epubURL) }
+
+		let ncx = try #require(try EPUB3Generator.readEPUBEntryForTesting("EPUB/toc.ncx", from: epubURL))
+		let opf = try #require(try EPUB3Generator.readEPUBEntryForTesting("EPUB/content.opf", from: epubURL))
+		// URL(string:) percent-encodes `"` to `%22`, while `&` is XML-escaped to `&amp;`.
+		let expectedEscaped = "https://example.com/work&amp;id=%22quoted%22"
+		#expect(ncx.contains("content=\"\(expectedEscaped)\""))
+		#expect(opf.contains("<dc:identifier id=\"pub-id\">\(expectedEscaped)</dc:identifier>"))
+		#expect(EPUB3Generator.escapeXML("a&b\"c") == "a&amp;b&quot;c")
+	}
 }

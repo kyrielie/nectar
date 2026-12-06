@@ -24,16 +24,10 @@ struct ReadingTimeSettingsView: View {
 			}
 
 			ReadingTimeDailyLimitsSection(model: model)
-				.disabled(!model.enabled)
-				.opacity(model.enabled ? 1 : 0.4)
 
 			ReadingTimeBedtimeSection(model: model)
-				.disabled(!model.enabled)
-				.opacity(model.enabled ? 1 : 0.4)
 
 			ReadingTimeTakeABreakSection(model: model)
-				.disabled(!model.enabled)
-				.opacity(model.enabled ? 1 : 0.4)
 
 			Section {
 				Toggle("Show indicator while reading", isOn: $model.indicatorEnabled)

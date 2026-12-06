@@ -383,4 +383,19 @@ struct ArticlesTableUpdateTests {
 		#expect(onFeedA.isAmbrosiaItem == false)
 		#expect(onFeedB.isAmbrosiaItem == false)
 	}
+
+	@Test("articlesWithParsedItems and articlesWithFeedIDsAndItems skip items missing from statusesDictionary")
+	func missingStatusEntriesAreSkippedSafely() {
+		let present = TestFixtures.makeParsedItem(uniqueID: "present", feedURL: "https://example.com/feed")
+		let missing = TestFixtures.makeParsedItem(uniqueID: "missing", feedURL: "https://example.com/feed")
+		let presentID = present.articleID(feedID: "feed-1")
+		let status = ArticleStatus(articleID: presentID, read: false, starred: false, dateArrived: Date())
+		let statuses = [presentID: status]
+
+		let fromParsed = Article.articlesWithParsedItems([present, missing], "feed-1", "acct-1", statuses)
+		#expect(fromParsed.map(\.articleID) == [presentID])
+
+		let fromFeedMap = Article.articlesWithFeedIDsAndItems(["feed-1": [present, missing]], "acct-1", statuses)
+		#expect(fromFeedMap.map(\.articleID) == [presentID])
+	}
 }

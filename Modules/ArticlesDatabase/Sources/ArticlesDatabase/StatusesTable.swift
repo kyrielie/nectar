@@ -206,9 +206,10 @@ final class StatusesTable: DatabaseTable, Sendable {
 			return cachedStatus
 		}
 
-		let dateArrived = row.date(forColumn: "dateAdded")
-			?? row.date(forColumn: "firstAddedAt")
-			?? row.date(forColumn: DatabaseKey.dateArrived)
+		let columnMap = row.columnNameToIndexMap
+		let dateArrived = ((columnMap?["dateadded"] != nil) ? row.date(forColumn: "dateAdded") : nil)
+			?? ((columnMap?["firstaddedat"] != nil) ? row.date(forColumn: "firstAddedAt") : nil)
+			?? ((columnMap?[DatabaseKey.dateArrived.lowercased()] != nil) ? row.date(forColumn: DatabaseKey.dateArrived) : nil)
 			?? Date(timeIntervalSince1970: 0)
 
 		let articleStatus = ArticleStatus(articleID: articleID, dateArrived: dateArrived, row: row)

@@ -65,6 +65,28 @@ public enum AO3FetchPolicy {
 		return article.pendingUpdateContentHTML == nil
 	}
 
+	/// Whether a lightweight page-1 `dateModified` says AO3 changed the work
+	/// since the stored row was written. With a stored `dateModified` it is a
+	/// plain later-than comparison. A row with no stored `dateModified` (an
+	/// Ambrosia import, a feed stub) has nothing to compare against, so a
+	/// fetched date counts as newer only when it is later than the stored
+	/// `datePublished` -- the work's own status date moved past its first
+	/// post. Without either stored date the answer is false, because nothing
+	/// distinguishes an edit from a never-edited work. The full download this
+	/// triggers stores `dateModified`, so the check does not repeat.
+	public static func hasNewerModifiedDate(existingModified: Date?, existingPublished: Date?, fetchedModified: Date?) -> Bool {
+		guard let fetchedModified else {
+			return false
+		}
+		if let existingModified {
+			return fetchedModified > existingModified
+		}
+		guard let existingPublished else {
+			return false
+		}
+		return fetchedModified > existingPublished
+	}
+
 	/// True when the article has no stored content yet, or when it does
 	/// but the user's chosen refetch cadence says the last successful
 	/// fetch through this mechanism is old enough to check again --

@@ -140,6 +140,20 @@ responses never collide, `RequestCoalescer` retains in-flight tasks until
 completion even if an earlier waiter cancels, and `AO3Pacer` enforces monotonic
 pacing using `ContinuousClock`.
 
+Each coalesced waiter owns a `WaiterGate`, which holds its continuation and a
+release-once flag. The cancellation handler and the in-body `Task.isCancelled`
+branch both try `releaseOnce()`, and only the winner decrements the entry's
+waiter count, so one cancelled waiter cannot cancel the shared task for others
+still awaiting it.
+
+`AO3SeriesNavigator.downloadAndAwait` keeps its continuation, a pending result,
+a finished flag, the notification observers and the 60-second timeout in one
+lock-protected state. A cancellation that lands before the continuation is
+stored is held as the pending result and delivered when the continuation
+arrives, so a cancelled caller returns `.failure(.fetchFailed("Cancelled"))`
+instead of hanging, and a caller that was already cancelled never starts the
+download. The `download` closure parameter is the test seam.
+
 The anonymous `Downloader.shared` path is the **fallback**. Both attempts
 are classified by `AO3WorkPageClassifier` and, for an interactive fetch,
 retried once (see below). After the authenticated attempt:

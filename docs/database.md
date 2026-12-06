@@ -301,6 +301,21 @@ articles via `SQLiteIDList` (`json_each(?)`). Async search paths attach a
 recreating `search`, clearing `searchRowID`, and kicking off
 `indexUnindexedArticles()`.
 
+Anything that rewrites or clears a work's body must also invalidate its FTS
+row, or search keeps matching text the reader no longer holds. The three
+content-mutating paths in `ArticlesTable` (`clearContentHTML`,
+`clearContentMatching` -- used by the orphaned, read-unprotected and
+size-threshold bulk clears -- and `resolvePendingContentUpdate(accept: true)`)
+all call `invalidateSearchIndex(whereClause:arguments:database:)` inside their
+transaction and before the content `UPDATE`: it deletes the matching `search`
+rows and nulls `works.searchRowID`. After commit each path schedules
+`indexUnindexedArticles()` on the main queue, which re-indexes from what the
+work holds then (`ArticleSearchInfo.bodyForIndex` prefers `contentHTML`, then
+`contentText`, so accepting a pending update indexes the accepted body with no
+separate `contentText` rewrite; a cleared work keeps its title row only).
+`resolvePendingContentUpdate(accept: false)` leaves the index alone because
+`contentHTML` is unchanged.
+
 ### Normalized tags, tag blocklist & faceted library search
 
 `ArticleTagIndexer.swift` maintains normalized `tags(tagID, name, normalizedName, category)` and

@@ -100,6 +100,47 @@ struct RequestCoalescerTests {
 		#expect(secondResult == "done")
 		#expect(executionCount.withLock { $0 } == 1)
 	}
+
+	@Test("WaiterGate.releaseOnce returns true once then false")
+	func waiterGateReleaseOnce() {
+		let gate = WaiterGate<Int>()
+		#expect(gate.releaseOnce() == true)
+		#expect(gate.releaseOnce() == false)
+		#expect(gate.releaseOnce() == false)
+	}
+
+	@Test("stress test: cancelling one of two coalesced callers at varied points preserves survivor")
+	func cancellingOneCoalescedCallerStressTest() async throws {
+		// A deterministic race test for onCancel vs. Task.isCancelled inside
+		// withCheckedThrowingContinuation is not feasible without scheduler hooks,
+		// so we stress varied cancellation timings across iterations.
+		let coalescer = RequestCoalescer<String, Int>()
+		for iteration in 0..<25 {
+			let key = "stress-\(iteration)"
+			let op: @Sendable () async throws -> Int = {
+				try await Task.sleep(for: .milliseconds(15))
+				return iteration
+			}
+			let victim = Task {
+				try await coalescer.shared(key, op)
+			}
+			let survivor = Task {
+				try await coalescer.shared(key, op)
+			}
+			if iteration % 3 == 0 {
+				victim.cancel()
+			} else if iteration % 3 == 1 {
+				await Task.yield()
+				victim.cancel()
+			} else {
+				try await Task.sleep(for: .milliseconds(2))
+				victim.cancel()
+			}
+			let survivorValue = try await survivor.value
+			#expect(survivorValue == iteration)
+			_ = try? await victim.value
+		}
+	}
 }
 
 @Suite("AO3RequestCoordinator concurrency bounding")
@@ -129,10 +170,10 @@ struct AO3RequestCoordinatorTests {
 			}
 		}
 
-		async let t1 = work()
-		async let t2 = work()
-		async let t3 = work()
-		async let t4 = work()
+		async let t1: Void = work()
+		async let t2: Void = work()
+		async let t3: Void = work()
+		async let t4: Void = work()
 
 		_ = try await (t1, t2, t3, t4)
 

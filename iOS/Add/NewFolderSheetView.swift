@@ -21,10 +21,9 @@ struct NewFolderSheetView: View {
 
 	private let accounts = AccountManager.shared.sortedActiveAccounts
 
-	init(initialAccount: Account? = nil) {
-		let fallback = initialAccount ?? AccountManager.shared.sortedActiveAccounts.first!
-		_selectedAccount = State(initialValue: fallback)
-		_parentContainer = State(initialValue: fallback)
+	init(initialAccount: Account) {
+		_selectedAccount = State(initialValue: initialAccount)
+		_parentContainer = State(initialValue: initialAccount)
 	}
 
 	var body: some View {

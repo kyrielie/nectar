@@ -344,6 +344,10 @@ import os
 						ActivityLog.shared.didComplete(activityOwner, kind: activityKind, message: "Sync incomplete — \(progressDetail) imported so far, will resume next refresh", durationIsSignificant: false)
 					}
 				}
+			} catch is CancellationError {
+				return
+			} catch let error as URLError where error.code == .cancelled {
+				return
 			} catch {
 				Self.logger.error("LocalAccountRefresher: Ambrosia SQLite transfer failed for \(url.absoluteString): \(error.localizedDescription)")
 				self.reportFeedRefreshError(feed: feed, error: error, activityKind: activityKind)

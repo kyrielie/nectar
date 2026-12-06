@@ -101,6 +101,7 @@ import BackupRestore
 		if isFirstRun {
 			Self.logger.info("Is first run.")
 		}
+		AppDefaults.shared.migrateLegacyToolbarConfigurationIfNeeded(isFirstRun: isFirstRun)
 
 		registerBackgroundTasks()
 		CacheCleaner.purgeIfNecessary()

@@ -57,6 +57,8 @@ Export, `.troubleshooting`, `.help`) plus `.searchable` (backed by
   reading" toggle (`readingTimeIndicatorDisplayMode`), independent of the
   Page Counter toggle below — see `reading-time.md` for the full
   interaction.
+  The Daily Limits, Bedtime and Take a Break sections stay editable while
+  "Enable Reading Time" is off.
   (also `annotations.md`: master auto-apply toggle, reader-insert names
   — with a per-work override `NavigationLink` into
   `TextReplacementPerWorkOverrideView` when a "current work" is
@@ -361,6 +363,20 @@ visit this screen and explicitly move something into overflow.
 `toolbarBottomUseOverflowMenu` has no legacy counterpart at all (the
 bottom bar never had an overflow concept before unification) and stays
 at its registered-default `false`.
+
+Current migration (verified against `AppDefaults+Toolbars.swift`): the live
+source of truth is `toolbarTopConfiguration`/`toolbarBottomConfiguration`
+(JSON `ToolbarBarConfiguration`, read by `toolbarConfiguration(for:)`).
+`migrateLegacyToolbarConfigurationIfNeeded(isFirstRun:)` builds them once from
+the legacy per-function Bool keys, overflow flags and function order, guarded
+by `Key.toolbarConfigurationMigratedV1`. `AppDelegate.application(_:didFinishLaunchingWithOptions:)`
+calls it right after reading `isFirstRun`, before any scene reads a toolbar
+configuration. `isFirstRun` is a stored value fixed when `AppDefaults.shared`
+is created, so the call does not race the `firstRunDate` write. On a first run
+or with no legacy key on disk it writes only the migrated flag. The paragraphs
+above that name `migrateUnifiedToolbarsIfNeeded()`, `hasMigratedUnifiedToolbars`
+and the per-function Bools as the source of truth predate this model and no
+longer match the code.
 
 The Toolbars row's detail label (`updateToolbarsModeLabel()`, on
 `FullScreenReadingViewController`) shows "Off" when no function is

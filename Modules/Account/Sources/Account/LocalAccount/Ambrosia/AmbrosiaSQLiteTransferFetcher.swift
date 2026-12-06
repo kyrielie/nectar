@@ -260,6 +260,10 @@ enum AmbrosiaSQLiteTransferFetcher {
 		for attempt in 1...maxAttemptsPerPage {
 			do {
 				return try await Self.fetchPageOnce(url: url, expectedWalkID: expectedWalkID, articlesDatabase: articlesDatabase)
+			} catch is CancellationError {
+				throw CancellationError()
+			} catch let error as URLError where error.code == .cancelled {
+				throw error
 			} catch AmbrosiaSQLiteTransferWalkControl.walkIDMismatch {
 				throw AmbrosiaSQLiteTransferWalkControl.walkIDMismatch
 			} catch let error as AmbrosiaSQLiteImportError {
@@ -273,7 +277,7 @@ enum AmbrosiaSQLiteTransferFetcher {
 
 			if attempt < maxAttemptsPerPage {
 				let backoffSeconds = retryBackoffBaseSeconds * pow(2, Double(attempt - 1))
-				try? await Task.sleep(nanoseconds: UInt64(backoffSeconds * 1_000_000_000))
+				try await Task.sleep(nanoseconds: UInt64(backoffSeconds * 1_000_000_000))
 			}
 		}
 		throw AmbrosiaSQLiteTransferWalkControl.exhaustedRetries

@@ -167,7 +167,7 @@ public final class EPUB3Generator {
 			    \(workskinLink)
 			  </head>
 			  <body epub:type="bodymatter">
-			    <section id="\(ch.chapterID)" epub:type="chapter" role="doc-chapter">
+			    <section id="\(escapeXML(ch.chapterID))" epub:type="chapter" role="doc-chapter">
 			      <header class="chapter-header">
 			        <h2 class="chapter-title">\(escapeXML(ch.title))</h2>
 			      </header>
@@ -776,7 +776,7 @@ public final class EPUB3Generator {
 		<?xml version="1.0" encoding="UTF-8"?>
 		<ncx xmlns="http://www.daisy.org/z3986/2005/ncx/" version="2005-1" xml:lang="\(language)">
 		  <head>
-		    <meta name="dtb:uid" content="\(canonicalID)"/>
+		    <meta name="dtb:uid" content="\(escapeXML(canonicalID))"/>
 		    <meta name="dtb:depth" content="2"/>
 		    <meta name="dtb:generator" content="Nectar"/>
 		    <meta name="dtb:totalPageCount" content="0"/>
@@ -884,7 +884,7 @@ public final class EPUB3Generator {
 		<?xml version="1.0" encoding="UTF-8"?>
 		<package xmlns="http://www.idpf.org/2007/opf" version="3.0" xml:lang="\(language)" unique-identifier="pub-id" prefix="nectar: https://nectar.reader/ns/1.0">
 		  <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
-		    <dc:identifier id="pub-id">\(canonicalID)</dc:identifier>
+		    <dc:identifier id="pub-id">\(escapeXML(canonicalID))</dc:identifier>
 		    <dc:title id="title">\(escapeXML(workTitle))</dc:title>
 		    <dc:creator id="author_1">\(escapeXML(authorStr))</dc:creator>
 		    <meta refines="#author_1" property="role" scheme="marc:relators">aut</meta>

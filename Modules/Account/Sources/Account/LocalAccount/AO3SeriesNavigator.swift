@@ -283,7 +283,9 @@ public enum AO3SeriesNavigator {
 				let (page1Works, _, page1TotalPages) = AO3SeriesListingExtractor.workPermalinks(fromSeriesListingHTML: page1HTML)
 				let newPage1Works = page1Works.filter { existingByWorkID[$0.workID] == nil }
 				await stubImport(newPage1Works, feedID: existingArticle.feedID, account: account)
-				markWalked(feedID: existingArticle.feedID, ao3SeriesID: ao3SeriesID, pageSize: page1Works.count, totalPages: page1TotalPages)
+				if !page1Works.isEmpty {
+					markWalked(feedID: existingArticle.feedID, ao3SeriesID: ao3SeriesID, pageSize: page1Works.count, totalPages: page1TotalPages)
+				}
 				ao3SeriesNavigatorLogger.debug("AO3SeriesNavigator: openSeriesWork stub-hit backfill parsed workCount=\(page1Works.count, privacy: .public) newStubs=\(newPage1Works.count, privacy: .public)")
 			} else {
 				ao3SeriesNavigatorLogger.debug("AO3SeriesNavigator: openSeriesWork stub-hit backfill page-1 fetch failed, proceeding to target workID=\(knownTargetWorkID, privacy: .public)")
@@ -448,6 +450,7 @@ private extension AO3SeriesNavigator {
 	}()
 
 	static func markWalked(feedID: String, ao3SeriesID: String, pageSize: Int, totalPages: Int?) {
+		guard pageSize > 0 else { return }
 		_ = installPruningObservers
 		let key = walkKey(feedID: feedID, ao3SeriesID: ao3SeriesID)
 		let record = SeriesWalkRecord(date: Date(), pageSize: pageSize, totalPages: totalPages)
@@ -464,6 +467,9 @@ private extension AO3SeriesNavigator {
 	static func walkedPagination(feedID: String, ao3SeriesID: String) -> (pageSize: Int, totalPages: Int?)? {
 		let key = walkKey(feedID: feedID, ao3SeriesID: ao3SeriesID)
 		guard let record = seriesWalkedRecords.withLock({ $0[key] }) else {
+			return nil
+		}
+		guard record.pageSize > 0 else {
 			return nil
 		}
 		guard Date().timeIntervalSince(record.date) < AO3PrefaceRefetchPreference.current.timeInterval else {
@@ -577,78 +583,6 @@ private extension AO3SeriesNavigator {
 			return .networkError(failure.localizedMessage)
 		}
 		return .networkError(NSLocalizedString("Couldn't load the series page", comment: "AO3 series navigation error"))
-	}
-
-	public enum AO3SeriesListingPageOutcome: Sendable {
-		case success(entries: [AO3SeriesListingExtractor.WorkListingEntry], hasNextPage: Bool, totalPages: Int?)
-		case rateLimited(until: Date?)
-		case challenge
-		case failure(String)
-	}
-
-	/// Public on-demand series-listing fetch for the ephemeral series timeline
-	/// and sequel checker. Reuses `fetchListingPage` (authenticated-first with
-	/// anonymous fallback, `AO3RequestCoordinator` pacing, and Cloudflare
-	/// challenge detection) without creating feed subscriptions or DB stubs.
-	public static func fetchSeriesListingPage(ao3SeriesID: String, page: Int) async -> AO3SeriesListingPageOutcome {
-		switch await fetchListingPage(ao3SeriesID: ao3SeriesID, page: page) {
-		case .html(let html):
-			let parsed = AO3SeriesListingExtractor.workPermalinks(fromSeriesListingHTML: html)
-			return .success(entries: parsed.permalinks, hasNextPage: parsed.hasNextPage, totalPages: parsed.totalPages)
-		case .failure(let failure):
-			switch failure {
-			case .rateLimited(let until):
-				return .rateLimited(until: until)
-			case .challenge:
-				return .challenge
-			default:
-				return .failure(failure.localizedMessage)
-			}
-		}
-	}
-
-	/// Fetches page 1 of `/series/<ao3SeriesID>` on demand and stub-imports any
-	/// works not yet present in `account` under `feedID` (matching the
-	/// stub-then-fetch model of `openSeriesWork`). Returns `true` if the live
-	/// series page was fetched, or `false` when offline / rate-limited /
-	/// challenged so callers can still display locally available works.
-	@discardableResult
-	public static func stubImportSeries(ao3SeriesID: String, seriesName: String, feedID: String, account: Account) async -> Bool {
-		let result = await fetchListingPage(ao3SeriesID: ao3SeriesID, page: 1)
-		guard case .html(let html) = result else {
-			return false
-		}
-		let (works, _, _) = AO3SeriesListingExtractor.workPermalinks(fromSeriesListingHTML: html)
-		guard !works.isEmpty else {
-			return true
-		}
-		let bookKeys = Set(works.compactMap { AO3Link.workBookKey(forWorkID: $0.workID) })
-		let existing = await account.fetchArticlesAsync(bookKeys: bookKeys)
-		var existingWorkIDs = Set<String>()
-		for article in existing {
-			if let workID = AO3Link.workID(fromBookKey: article.bookKey) {
-				existingWorkIDs.insert(workID)
-			}
-		}
-		let newEntries = works.enumerated().compactMap { offset, entry -> (AO3SeriesListingExtractor.WorkListingEntry, Int)? in
-			guard !existingWorkIDs.contains(entry.workID) else { return nil }
-			return (entry, entry.partIndex ?? (offset + 1))
-		}
-		guard !newEntries.isEmpty else {
-			return true
-		}
-		let stubs = Set(newEntries.map { entry, partIndex in
-			placeholderStub(
-				from: entry,
-				feedID: feedID,
-				series: [ParsedSeriesEntry(name: seriesName, index: partIndex, ao3ID: ao3SeriesID)]
-			)
-		})
-		let articleChanges = await account.updateAsync(feedID: feedID, parsedItems: stubs, deleteOlder: false)
-		if let newArticles = articleChanges.new, !newArticles.isEmpty {
-			account.enqueueAO3PrefetchIfEnabled(for: newArticles)
-		}
-		return true
 	}
 
 	static func fetchListingPage(ao3SeriesID: String, page: Int) async -> AO3ListingPageResult {
@@ -911,7 +845,15 @@ private extension AO3SeriesNavigator {
 	/// Waits on the notification pair `download` posts rather than
 	/// re-querying the database afterward, since `articleID` is known
 	/// up front either way.
-	static func downloadAndAwait(workID: String, existingArticleID: String?, feedID: String, account: Account) async -> Result<String, AO3SeriesNavigationError> {
+	static func downloadAndAwait(
+		workID: String,
+		existingArticleID: String?,
+		feedID: String,
+		account: Account,
+		download: @escaping @Sendable (_ workID: String, _ articleID: String, _ accountID: String, _ feedID: String) -> Void = {
+			AO3ChapterFetcher.shared.download(workID: $0, articleID: $1, accountID: $2, feedID: $3)
+		}
+	) async -> Result<String, AO3SeriesNavigationError> {
 		// AO3ChapterFetcher.download returns without posting either
 		// notification when it can't build a URL for the id, which would
 		// leave the continuation below waiting forever -- so refuse a
@@ -942,57 +884,103 @@ private extension AO3SeriesNavigator {
 			_ = await account.updateAsync(feedID: feedID, parsedItems: [placeholderStub(workID: workID, permalink: workURL.absoluteString, title: String(format: NSLocalizedString("AO3 Work %@", comment: "Series-navigation placeholder title, before the work is fetched"), workID), feedID: feedID)], deleteOlder: false)
 		}
 
-		final class TokenBox: @unchecked Sendable {
-			var tokens: [NSObjectProtocol] = []
+		struct ObserverBox: @unchecked Sendable {
+			let tokens: [NSObjectProtocol]
+		}
+		struct AwaitState: @unchecked Sendable {
+			var continuation: CheckedContinuation<Result<String, AO3SeriesNavigationError>, Never>?
+			var pendingResult: Result<String, AO3SeriesNavigationError>?
+			var finished = false
+			var tokens = ObserverBox(tokens: [])
 			var timeoutTask: Task<Void, Never>?
 		}
-		let tokenBox = TokenBox()
-		let didResume = OSAllocatedUnfairLock(initialState: false)
-		let continuationBox = OSAllocatedUnfairLock(initialState: CheckedContinuation<Result<String, AO3SeriesNavigationError>, Never>?.none)
+		let stateLock = OSAllocatedUnfairLock(initialState: AwaitState())
 
 		@Sendable func finish(_ result: Result<String, AO3SeriesNavigationError>) {
-			let shouldResume = didResume.withLock { resumed -> Bool in
-				guard !resumed else { return false }
-				resumed = true
-				return true
+			let cleanup: (continuation: CheckedContinuation<Result<String, AO3SeriesNavigationError>, Never>?, tokens: ObserverBox, timeoutTask: Task<Void, Never>?)? = stateLock.withLock { state in
+				guard !state.finished else { return nil }
+				state.finished = true
+				let cont = state.continuation
+				state.continuation = nil
+				if cont == nil {
+					state.pendingResult = result
+				}
+				let tokens = state.tokens
+				state.tokens = ObserverBox(tokens: [])
+				let timeoutTask = state.timeoutTask
+				state.timeoutTask = nil
+				return (cont, tokens, timeoutTask)
 			}
-			guard shouldResume else { return }
-			tokenBox.timeoutTask?.cancel()
-			tokenBox.timeoutTask = nil
-			tokenBox.tokens.forEach(NotificationCenter.default.removeObserver)
-			tokenBox.tokens.removeAll()
-			if let continuation = continuationBox.withLock({ let c = $0; $0 = nil; return c }) {
-				continuation.resume(returning: result)
-			}
+			guard let cleanup else { return }
+			cleanup.timeoutTask?.cancel()
+			cleanup.tokens.tokens.forEach(NotificationCenter.default.removeObserver)
+			cleanup.continuation?.resume(returning: result)
 		}
 
 		return await withTaskCancellationHandler {
 			await withCheckedContinuation { continuation in
-				continuationBox.withLock { $0 = continuation }
 				if Task.isCancelled {
 					finish(.failure(.fetchFailed(NSLocalizedString("Cancelled", comment: "AO3 series navigation cancelled"))))
-					return
 				}
 
-				let completeToken = NotificationCenter.default.addObserver(forName: .ao3ChapterFetchDidComplete, object: nil, queue: .main) { note in
-					guard note.userInfo?[AO3ChapterFetchUserInfoKey.articleID] as? String == articleID else { return }
-					ao3SeriesNavigatorLogger.debug("AO3SeriesNavigator: downloadAndAwait succeeded, workID=\(workID, privacy: .public) articleID=\(articleID, privacy: .public)")
-					finish(.success(articleID))
-				}
-				let failToken = NotificationCenter.default.addObserver(forName: .ao3ChapterFetchDidFail, object: nil, queue: .main) { note in
-					guard note.userInfo?[AO3ChapterFetchUserInfoKey.articleID] as? String == articleID else { return }
-					let message = note.userInfo?[AO3ChapterFetchUserInfoKey.message] as? String ?? NSLocalizedString("Couldn't load this work", comment: "AO3 series navigation error")
-					ao3SeriesNavigatorLogger.debug("AO3SeriesNavigator: downloadAndAwait failed, workID=\(workID, privacy: .public) articleID=\(articleID, privacy: .public) message=\(message, privacy: .public)")
-					finish(.failure(.fetchFailed(message)))
-				}
-				tokenBox.tokens = [completeToken, failToken]
-				tokenBox.timeoutTask = Task {
-					try? await Task.sleep(for: .seconds(60))
-					guard !Task.isCancelled else { return }
-					finish(.failure(.fetchFailed(NSLocalizedString("Timed out loading work", comment: "AO3 series navigation timeout"))))
+				enum Action {
+					case resumeNow(Result<String, AO3SeriesNavigationError>)
+					case installObservers
+					case alreadyFinished
 				}
 
-				AO3ChapterFetcher.shared.download(workID: workID, articleID: articleID, accountID: account.accountID, feedID: feedID)
+				let action: Action = stateLock.withLock { state in
+					if let pending = state.pendingResult {
+						state.pendingResult = nil
+						return .resumeNow(pending)
+					}
+					if state.finished {
+						return .alreadyFinished
+					}
+					state.continuation = continuation
+					return .installObservers
+				}
+
+				switch action {
+				case .resumeNow(let result):
+					continuation.resume(returning: result)
+				case .alreadyFinished:
+					break
+				case .installObservers:
+					let completeToken = NotificationCenter.default.addObserver(forName: .ao3ChapterFetchDidComplete, object: nil, queue: .main) { note in
+						guard note.userInfo?[AO3ChapterFetchUserInfoKey.articleID] as? String == articleID else { return }
+						ao3SeriesNavigatorLogger.debug("AO3SeriesNavigator: downloadAndAwait succeeded, workID=\(workID, privacy: .public) articleID=\(articleID, privacy: .public)")
+						finish(.success(articleID))
+					}
+					let failToken = NotificationCenter.default.addObserver(forName: .ao3ChapterFetchDidFail, object: nil, queue: .main) { note in
+						guard note.userInfo?[AO3ChapterFetchUserInfoKey.articleID] as? String == articleID else { return }
+						let message = note.userInfo?[AO3ChapterFetchUserInfoKey.message] as? String ?? NSLocalizedString("Couldn't load this work", comment: "AO3 series navigation error")
+						ao3SeriesNavigatorLogger.debug("AO3SeriesNavigator: downloadAndAwait failed, workID=\(workID, privacy: .public) articleID=\(articleID, privacy: .public) message=\(message, privacy: .public)")
+						finish(.failure(.fetchFailed(message)))
+					}
+					let timeoutTask = Task {
+						try? await Task.sleep(for: .seconds(60))
+						guard !Task.isCancelled else { return }
+						finish(.failure(.fetchFailed(NSLocalizedString("Timed out loading work", comment: "AO3 series navigation timeout"))))
+					}
+
+					let observerBox = ObserverBox(tokens: [completeToken, failToken])
+					let shouldCleanUpImmediately = stateLock.withLock { state -> Bool in
+						if state.finished {
+							return true
+						}
+						state.tokens = observerBox
+						state.timeoutTask = timeoutTask
+						return false
+					}
+					if shouldCleanUpImmediately {
+						timeoutTask.cancel()
+						NotificationCenter.default.removeObserver(completeToken)
+						NotificationCenter.default.removeObserver(failToken)
+					} else {
+						download(workID, articleID, account.accountID, feedID)
+					}
+				}
 			}
 		} onCancel: {
 			finish(.failure(.fetchFailed(NSLocalizedString("Cancelled", comment: "AO3 series navigation cancelled"))))
@@ -1037,6 +1025,20 @@ extension AO3SeriesNavigator {
 			}
 		}
 	}
+
+	static func walkedPaginationForTesting(feedID: String, ao3SeriesID: String) -> (pageSize: Int, totalPages: Int?)? {
+		walkedPagination(feedID: feedID, ao3SeriesID: ao3SeriesID)
+	}
+
+	static func downloadAndAwaitForTesting(
+		workID: String,
+		existingArticleID: String?,
+		feedID: String,
+		account: Account,
+		download: @escaping @Sendable (_ workID: String, _ articleID: String, _ accountID: String, _ feedID: String) -> Void
+	) async -> Result<String, AO3SeriesNavigationError> {
+		await downloadAndAwait(workID: workID, existingArticleID: existingArticleID, feedID: feedID, account: account, download: download)
+	}
 }
 
 // MARK: - One-Time Series Import
@@ -1050,6 +1052,78 @@ public extension AO3SeriesNavigator {
 		public let truncatedAtPageLimit: Bool
 		public let totalPages: Int?
 		public let failure: AO3FetchFailure?
+	}
+
+	public enum AO3SeriesListingPageOutcome: Sendable {
+		case success(entries: [AO3SeriesListingExtractor.WorkListingEntry], hasNextPage: Bool, totalPages: Int?)
+		case rateLimited(until: Date?)
+		case challenge
+		case failure(String)
+	}
+
+	/// Public on-demand series-listing fetch for the ephemeral series timeline
+	/// and sequel checker. Reuses `fetchListingPage` (authenticated-first with
+	/// anonymous fallback, `AO3RequestCoordinator` pacing, and Cloudflare
+	/// challenge detection) without creating feed subscriptions or DB stubs.
+	public static func fetchSeriesListingPage(ao3SeriesID: String, page: Int) async -> AO3SeriesListingPageOutcome {
+		switch await fetchListingPage(ao3SeriesID: ao3SeriesID, page: page) {
+		case .html(let html):
+			let parsed = AO3SeriesListingExtractor.workPermalinks(fromSeriesListingHTML: html)
+			return .success(entries: parsed.permalinks, hasNextPage: parsed.hasNextPage, totalPages: parsed.totalPages)
+		case .failure(let failure):
+			switch failure {
+			case .rateLimited(let until):
+				return .rateLimited(until: until)
+			case .challenge:
+				return .challenge
+			default:
+				return .failure(failure.localizedMessage)
+			}
+		}
+	}
+
+	/// Fetches page 1 of `/series/<ao3SeriesID>` on demand and stub-imports any
+	/// works not yet present in `account` under `feedID` (matching the
+	/// stub-then-fetch model of `openSeriesWork`). Returns `true` if the live
+	/// series page was fetched, or `false` when offline / rate-limited /
+	/// challenged so callers can still display locally available works.
+	@discardableResult
+	public static func stubImportSeries(ao3SeriesID: String, seriesName: String, feedID: String, account: Account) async -> Bool {
+		let result = await fetchListingPage(ao3SeriesID: ao3SeriesID, page: 1)
+		guard case .html(let html) = result else {
+			return false
+		}
+		let (works, _, _) = AO3SeriesListingExtractor.workPermalinks(fromSeriesListingHTML: html)
+		guard !works.isEmpty else {
+			return true
+		}
+		let bookKeys = Set(works.compactMap { AO3Link.workBookKey(forWorkID: $0.workID) })
+		let existing = await account.fetchArticlesAsync(bookKeys: bookKeys)
+		var existingWorkIDs = Set<String>()
+		for article in existing {
+			if let workID = AO3Link.workID(fromBookKey: article.bookKey) {
+				existingWorkIDs.insert(workID)
+			}
+		}
+		let newEntries = works.enumerated().compactMap { offset, entry -> (AO3SeriesListingExtractor.WorkListingEntry, Int)? in
+			guard !existingWorkIDs.contains(entry.workID) else { return nil }
+			return (entry, entry.partIndex ?? (offset + 1))
+		}
+		guard !newEntries.isEmpty else {
+			return true
+		}
+		let stubs = Set(newEntries.map { entry, partIndex in
+			placeholderStub(
+				from: entry,
+				feedID: feedID,
+				series: [ParsedSeriesEntry(name: seriesName, index: partIndex, ao3ID: ao3SeriesID)]
+			)
+		})
+		let articleChanges = await account.updateAsync(feedID: feedID, parsedItems: stubs, deleteOlder: false)
+		if let newArticles = articleChanges.new, !newArticles.isEmpty {
+			account.enqueueAO3PrefetchIfEnabled(for: newArticles)
+		}
+		return true
 	}
 
 	/// Imports works from `/series/<ao3SeriesID>` into a manual shelf up to

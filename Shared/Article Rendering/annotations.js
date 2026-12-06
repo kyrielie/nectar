@@ -671,6 +671,22 @@
 			var startOffset = resolution.status === "reanchored" ? resolution.startOffset : annotation.startOffset;
 			var endOffset = resolution.status === "reanchored" ? resolution.endOffset : annotation.endOffset;
 
+			// Wrapping splits text nodes, which leaves the cached entry for
+			// a node that an earlier (higher-offset) highlight already
+			// wrapped pointing at only its first half. A range that
+			// overlaps one of those would then be clipped, so re-walk the
+			// DOM first. Wraps never change text, so offsets stay valid;
+			// non-overlapping annotations keep using the cached index, and
+			// edits are not re-indexed here because they change text length
+			// and rely on the descending-offset order instead.
+			var overlapsRendered = renderedHighlights.some(function (r) {
+				return startOffset < r.end && endOffset > r.start;
+			});
+			if (overlapsRendered) {
+				cachedIndex = buildTextIndex(effectiveRoot);
+				index = cachedIndex;
+			}
+
 			if (annotation.originalText != null && annotation.replacementText != null) {
 				var editRange = applyTextEdit(index.entries, startOffset, endOffset, annotation.replacementText);
 				if (editRange) {

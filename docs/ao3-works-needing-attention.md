@@ -49,6 +49,12 @@ precedence:
 | Not found | "Not found on AO3" | `AO3ChapterFetcher` on positive evidence only (see `ao3-preface-rendering.md`) |
 | Flagged | "Flagged after a smaller-than-expected feed report" | a feed item with a much smaller word count than stored |
 
+A work also leaves this list without a manual Retry: an automatic or manual
+update check that finds the work up to date clears `ao3ConfirmedMissingAt`
+(page 1 loaded) and, when no pending update exists, `wordCountRegressionFlaggedAt`.
+A work with a pending update keeps its regression flag until the update is
+accepted or dismissed. See `ao3-preface-rendering.md`.
+
 ## Row actions
 
 - **Retry Now** (not shown for a pending update). Clears

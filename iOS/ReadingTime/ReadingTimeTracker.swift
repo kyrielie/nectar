@@ -184,7 +184,28 @@ import Account
 		isRecurringBreakLockout = false
 		recurringBreakEndDate = nil
 		secondsSinceLastBreak = 0
-		NotificationCenter.default.post(name: .readingTimeEnforcementDidClear, object: self)
+		// Observers hide the overlay and clear their reasons outright, so only
+		// post once nothing else (limit, bedtime) is still locking reading.
+		if activeReasons.isEmpty {
+			NotificationCenter.default.post(name: .readingTimeEnforcementDidClear, object: self)
+		}
+	}
+
+	/// Drops the in-memory copies of the persisted usage counters without
+	/// flushing them, then re-evaluates against what `AppDefaults` now holds.
+	/// Used after a settings restore: flushing the old cache would overwrite
+	/// the restored values, and a restored usage total may already be over
+	/// (or back under) a limit. The recurring-break end date is not part of
+	/// the backup, so it is left alone.
+	func invalidateCaches() {
+		cachedMinutesUsedTodaySeconds = nil
+		cachedSecondsSinceLastBreak = nil
+		hasPendingUsageFlush = false
+		lastUsageFlushDate = nil
+		guard AppDefaults.shared.readingTimeEnabled else { return }
+		let now = Self.now()
+		rolloverIfNeeded(at: now)
+		evaluate(at: now)
 	}
 
 	func dismissBreak() {
@@ -244,7 +265,9 @@ import Account
 			isBedtimeLockout = false
 		}
 
-		let isLocked = isLimitLockout || isBedtimeLockout
+		// A running recurring-break lockout still needs the overlay; its own
+		// expiry posts the clear once everything is released.
+		let isLocked = isLimitLockout || isBedtimeLockout || isRecurringBreakLockout
 		if wasLocked, !isLocked {
 			NotificationCenter.default.post(name: .readingTimeEnforcementDidClear, object: self)
 		}

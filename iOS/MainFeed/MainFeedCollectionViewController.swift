@@ -1648,7 +1648,8 @@ extension MainFeedCollectionViewController {
 	}
 
 	func delete(indexPath: IndexPath) {
-		guard let sidebarItem = dataSource.itemIdentifier(for: indexPath)?.node.representedObject as? SidebarItem else {
+		guard let sidebarItemNode = dataSource.itemIdentifier(for: indexPath),
+			  let sidebarItem = sidebarItemNode.node.representedObject as? SidebarItem else {
 			return
 		}
 
@@ -1675,7 +1676,7 @@ extension MainFeedCollectionViewController {
 
 		let deleteTitle = NSLocalizedString("Delete", comment: "Delete button")
 		let deleteAction = UIAlertAction(title: deleteTitle, style: .destructive) { [weak self] _ in
-			self?.performDelete(indexPath: indexPath)
+			self?.performDelete(sidebarItemNode: sidebarItemNode)
 		}
 		alertController.addAction(deleteAction)
 		alertController.preferredAction = deleteAction
@@ -1683,13 +1684,12 @@ extension MainFeedCollectionViewController {
 		self.present(alertController, animated: true)
 	}
 
-	func performDelete(indexPath: IndexPath) {
-		guard let deleteNode = dataSource.itemIdentifier(for: indexPath)?.node else {
-			return
-		}
+	func performDelete(sidebarItemNode: SidebarItemNode) {
+		let deleteNode = sidebarItemNode.node
+		let currentIndexPath = dataSource.indexPath(for: sidebarItemNode)
 
 		if let smartFeed = deleteNode.representedObject as? SmartFeed, let savedSearchID = smartFeed.savedSearchID {
-			if indexPath == coordinator.currentFeedIndexPath {
+			if let currentIndexPath, currentIndexPath == coordinator.currentFeedIndexPath {
 				coordinator.selectSidebarItem(indexPath: nil)
 			}
 			SavedSearchStore.shared.delete(id: savedSearchID)
@@ -1708,7 +1708,7 @@ extension MainFeedCollectionViewController {
 			ActivityManager.cleanUp(feed)
 		}
 
-		if indexPath == coordinator.currentFeedIndexPath {
+		if let currentIndexPath, currentIndexPath == coordinator.currentFeedIndexPath {
 			coordinator.selectSidebarItem(indexPath: nil)
 		}
 

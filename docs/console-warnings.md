@@ -123,3 +123,11 @@ Expected, by design -- see `BadgeColorPalettePreviewCell.swift`'s own
 is swapped for a measured real height after `layoutIfNeeded()`; the
 transient conflict during that one-frame swap is the documented tradeoff
 of that approach, not a bug. No action needed.
+
+## Fixed: FMDB `dateAdded` missing-column warnings on non-membership queries
+
+`Article.init(row:)` and `StatusesTable.statusWithRow(_:articleID:)` now
+check `row.columnNameToIndexMap` before reading `dateAdded` (and
+`firstAddedAt`/`dateArrived`), avoiding FMDB `FMResultSet` missing-column
+log spam on queries like `fetchArticlesWithWhereClause` that don't
+project `shelfMemberships.dateAdded`.

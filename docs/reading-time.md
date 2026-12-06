@@ -84,15 +84,28 @@ is `.pie`, preserving the previous always-shown-when-conditions-met
 behavior for existing users; it's in `backupEligibleKeys`. Edited from
 `ReadingTimeSettingsView`'s "Show indicator while reading" toggle.
 
-`ReadingTimeSettingsView`'s "Daily limits" and "Bedtime" sections are
-editable regardless of whether "Enable Reading Time" is on — the toggle
-only controls whether the tracker enforces the values, per
+`ReadingTimeSettingsView`'s "Daily Limits", "Bedtime" and "Take a Break"
+sections are editable regardless of whether "Enable Reading Time" is on —
+the toggle only controls whether the tracker enforces the values, per
 `ReadingTimeTracker.tick()`'s `readingTimeEnabled` guard, not whether they
-can be set. They previously carried `.disabled(!enabled)` /
+can be set. All three previously carried `.disabled(!enabled)` /
 `.opacity(enabled ? 1 : 0.4)`, which is why they used to appear greyed out
-and unreachable while Reading Time was off; both modifiers were removed
-since nothing about setting a limit or bedtime window actually depends on
-the feature being enabled.
+and unreachable while Reading Time was off; the modifiers were removed
+since nothing about setting a limit, bedtime window or break mode actually
+depends on the feature being enabled.
+
+`.readingTimeEnforcementDidClear` means "nothing is locking reading any
+more": its observers (`SceneDelegate`, `ReadingTimeSettingsModel`) hide the
+overlay and empty their reason sets outright. The tracker therefore posts it
+only when `activeReasons` is empty after the state change: a limit or
+bedtime lockout clearing while an enforced break is still running posts
+nothing (the break's own expiry posts once everything is released), and a
+break expiring under a still-active limit or bedtime lockout posts nothing.
+
+Bedtime span clamping: editing one bound can make `AppDefaults` rewrite the
+other to keep the window within 12 hours. The "Undo" action on that
+confirmation captures both persisted bounds before the edit and restores
+both (edited side first, the other last) and the model's pickers.
 
 `readingTimeEnabled` is registered as `false`, so a fresh install has Screen
 Time off. `ReadingTimeTrackerTests` run inside the Nectar.app host and write
@@ -111,6 +124,13 @@ symmetric with `readingTimeBedtimeEnabled`. `ReadingTimeTracker.evaluate(at:)`
 only computes `limitReached` when it is on. It defaults to `true` (registered
 default) so upgraders keep the previous always-on behavior, and it is in
 `backupEligibleKeys`.
+
+`ReadingTimeTracker` caches `readingTimeMinutesUsedTodaySeconds` and
+`readingTimeSecondsSinceLastBreak` in memory and flushes on a timer. After a
+settings restore, `invalidateCaches()` drops the cached copies and pending
+flush (so the restore is not overwritten), then re-runs rollover and
+`evaluate(at:)` against the restored usage. The recurring-break end date is
+excluded from backups and is not touched. See `backup-restore.md`.
 
 `ReadingTimeSettingsView`'s in-settings lockout status line (SF Symbol +
 message, above the "Enable Reading Time" toggle) and

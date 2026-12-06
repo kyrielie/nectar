@@ -243,4 +243,17 @@ struct ArticleThemeOverridesTests {
 		#expect(css.contains("font-family: inherit !important;"))
 		#expect(css.contains("background: transparent !important;"))
 	}
+
+	@Test func hideAuthorStyleRoundTripsThroughCodableAndDefaultsNilInLegacyJSON() throws {
+		let original = ArticleThemeOverrides(hideAuthorStyle: true)
+		let data = try JSONEncoder().encode(original)
+		let decoded = try JSONDecoder().decode(ArticleThemeOverrides.self, from: data)
+		#expect(decoded.hideAuthorStyle == true)
+		#expect(!decoded.isEmpty)
+
+		let legacyJSON = Data(#"{"fontSize": 18}"#.utf8)
+		let legacyDecoded = try JSONDecoder().decode(ArticleThemeOverrides.self, from: legacyJSON)
+		#expect(legacyDecoded.fontSize == 18)
+		#expect(legacyDecoded.hideAuthorStyle == nil)
+	}
 }

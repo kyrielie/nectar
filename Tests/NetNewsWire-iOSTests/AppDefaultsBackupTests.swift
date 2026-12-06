@@ -288,7 +288,9 @@ import Testing
 			(.folderCustomIconsDidChange, nil),
 			(.TagIgnoreRulesDidChange, nil),
 			(.toolbarConfigurationDidChange, nil),
-			(.CurrentArticleThemeDidChangeNotification, nil)
+			(.CurrentArticleThemeDidChangeNotification, nil),
+			(.readingStatsDidChange, nil),
+			(.readingTimeUsageDidChange, nil)
 		]
 
 		let tokens = expectedFilters.map { name, object in

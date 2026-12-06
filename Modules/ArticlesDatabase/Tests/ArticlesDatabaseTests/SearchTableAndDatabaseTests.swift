@@ -292,4 +292,22 @@ struct SearchTableAndDatabaseTests {
 		)
 		#expect(scopedMatches.map(\.article.uniqueID) == ["snippet-body"])
 	}
+
+	@Test("back-to-back fetchAllUnreadCountsAsync preserves nil on cancellation and returns real counts on completion")
+	func backToBackFetchAllUnreadCountsDoesNotFabricateEmptyDictionary() async {
+		let db = TestFixtures.makeDatabase()
+		let item = TestFixtures.makeParsedItem(uniqueID: "unread-1", feedURL: Self.feedURL)
+		_ = await db.updateAsync(parsedItems: [item], feedID: Self.feedID, deleteOlder: false)
+
+		async let first = db.fetchAllUnreadCountsAsync()
+		async let second = db.fetchAllUnreadCountsAsync()
+		let (r1, r2) = await (first, second)
+
+		// Neither result should be a fabricated empty dictionary `[:]`; a cancelled op returns nil.
+		if let r1 {
+			#expect(r1[Self.feedID] == 1)
+		}
+		let finalResult = r2 ?? r1
+		#expect(finalResult?[Self.feedID] == 1)
+	}
 }

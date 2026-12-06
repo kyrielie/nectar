@@ -24,4 +24,4 @@ For full-backup-to-EPUB conversion (`scripts/nectar_backup_to_epub.py`), see `ba
 
 
 ## Off-Main-Actor Generation & XHTML Fixes (Plan 1)
-- `EPUB3Generator` runs parsing, XHTML generation, and ZIP packaging off `@MainActor`, emits `&#160;` instead of `&nbsp;`, XML-escapes interpolated IDs/attributes, declares the `nectar:` OPF prefix, avoids duplicate `#afterword` IDs, prefers `author.url`, and preserves drabbles/short endnotes (`!textOnly.isEmpty`).
+- `EPUB3Generator` runs parsing, XHTML generation, and ZIP packaging off `@MainActor`, emits `&#160;` instead of `&nbsp;`, XML-escapes interpolated IDs/attributes (including `canonicalID` in NCX/OPF and `ch.chapterID` in chapter `<section>` elements), declares the `nectar:` OPF prefix, avoids duplicate `#afterword` IDs, prefers `author.url`, and preserves drabbles/short endnotes (`!textOnly.isEmpty`).

@@ -7,6 +7,7 @@
 //
 
 import Foundation
+import os
 import RSDatabase
 import RSDatabaseObjC
 import Articles
@@ -24,7 +25,8 @@ extension Article {
 			assertionFailure("Expected uniqueID.")
 			return nil
 		}
-		let membershipDateAdded = row.date(forColumn: "dateAdded")
+		let hasDateAdded = row.columnNameToIndexMap?["dateadded"] != nil
+		let membershipDateAdded = hasDateAdded ? row.date(forColumn: "dateAdded") : nil
 
 		let title = row.swiftString(forColumn: DatabaseKey.title)
 		// contentHTML is stored as raw LZFSE-compressed binary Data (BLOB)
@@ -344,12 +346,18 @@ extension Article {
 		return Date().addingTimeInterval(60 * 60 * 24) // Allow dates up to about 24 hours ahead of now
 	}
 
+	private static let articleDatabaseLogger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "com.ranchero.NetNewsWire", category: "ArticleDatabase")
+
 	static func articlesWithFeedIDsAndItems(_ feedIDsAndItems: [String: Set<ParsedItem>], _ accountID: String, _ statusesDictionary: [String: ArticleStatus]) -> Set<Article> {
 		let maximumDateAllowed = _maximumDateAllowed()
 		var feedArticles = Set<Article>()
 		for (feedID, parsedItems) in feedIDsAndItems {
 			for parsedItem in parsedItems {
-				let status = statusesDictionary[parsedItem.articleID(feedID: feedID)]!
+				let id = parsedItem.articleID(feedID: feedID)
+				guard let status = statusesDictionary[id] else {
+					articleDatabaseLogger.error("Missing ArticleStatus for articleID \(id, privacy: .public) in feedID \(feedID, privacy: .public)")
+					continue
+				}
 				let article = Article(parsedItem: parsedItem, maximumDateAllowed: maximumDateAllowed, accountID: accountID, feedID: feedID, status: status)
 				feedArticles.insert(article)
 			}
@@ -359,7 +367,14 @@ extension Article {
 
 	static func articlesWithParsedItems(_ parsedItems: Set<ParsedItem>, _ feedID: String, _ accountID: String, _ statusesDictionary: [String: ArticleStatus]) -> Set<Article> {
 		let maximumDateAllowed = _maximumDateAllowed()
-		return Set(parsedItems.map { Article(parsedItem: $0, maximumDateAllowed: maximumDateAllowed, accountID: accountID, feedID: feedID, status: statusesDictionary[$0.articleID(feedID: feedID)]!) })
+		return Set(parsedItems.compactMap { parsedItem in
+			let id = parsedItem.articleID(feedID: feedID)
+			guard let status = statusesDictionary[id] else {
+				articleDatabaseLogger.error("Missing ArticleStatus for articleID \(id, privacy: .public) in feedID \(feedID, privacy: .public)")
+				return nil
+			}
+			return Article(parsedItem: parsedItem, maximumDateAllowed: maximumDateAllowed, accountID: accountID, feedID: feedID, status: status)
+		})
 	}
 }
 

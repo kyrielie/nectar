@@ -208,6 +208,20 @@ learned.
 Not yet changed: existing `ao3ConfirmedMissingAt` values written before
 this classification are not cleared until the schema 6 migration (T11).
 
+The lightweight update check (`AO3ChapterFetcher.downloadWithUpdateGate`)
+fetches page 1 and compares it against the stored row; any of a changed
+chapter count, a changed completion flag, a changed word count or a newer
+modified date sends it on to the full download. The date test is
+`AO3FetchPolicy.hasNewerModifiedDate`: against a stored `dateModified` it is a
+plain later-than; a row with no stored `dateModified` (an Ambrosia import)
+compares the fetched date against the stored `datePublished`, and with neither
+stored date it is never newer. The full download then stores `dateModified`, so
+the comparison does not repeat. When the check finds the work up to date, page 1
+was reached, so `ao3ConfirmedMissingAt` is cleared. `wordCountRegressionFlaggedAt`
+is cleared too, but only when no `pendingUpdateContentHTML` exists, because that
+flag stays set until the reader resolves the pending update (see
+`ao3-works-needing-attention.md`).
+
 ## Table of contents and author headings
 
 `main_ios.js`'s `tocNodes()` (document-wide `h1, h2.heading,

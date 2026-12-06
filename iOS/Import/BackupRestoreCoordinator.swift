@@ -97,7 +97,12 @@ final class BackupRestoreCoordinator: NSObject {
 			} catch {
 				stopSecurityScopedAccess()
 				let title = NSLocalizedString("Restore Failed", comment: "Restore Failed")
-				presentingController?.presentError(title: title, message: error.localizedDescription)
+				if let controller = presentingController {
+					let message = error.localizedDescription
+					Self.whenReadyToPresent(on: controller) {
+						controller.presentError(title: title, message: message)
+					}
+				}
 				Self.current = nil
 				return
 			}
@@ -131,19 +136,26 @@ final class BackupRestoreCoordinator: NSObject {
 				Self.current = nil
 			})
 
-			if let presented = presentingController.presentedViewController {
-				if presented.isBeingDismissed {
-					DispatchQueue.main.async {
-						presentingController.present(alert, animated: true)
-					}
-				} else {
-					presented.dismiss(animated: true) {
-						presentingController.present(alert, animated: true)
-					}
-				}
-			} else {
+			Self.whenReadyToPresent(on: presentingController) {
 				presentingController.present(alert, animated: true)
 			}
+		}
+	}
+
+	/// Runs `body` once nothing is mid-dismissal on `presentingController`:
+	/// immediately when nothing is presented, on the next main-queue turn when
+	/// a presented controller is already being dismissed (the document picker
+	/// closing after a pick), and after dismissing it otherwise. Presenting
+	/// during a dismissal is dropped by UIKit, which would swallow the alert.
+	private static func whenReadyToPresent(on presentingController: UIViewController, _ body: @escaping () -> Void) {
+		guard let presented = presentingController.presentedViewController else {
+			body()
+			return
+		}
+		if presented.isBeingDismissed {
+			DispatchQueue.main.async { body() }
+		} else {
+			presented.dismiss(animated: true) { body() }
 		}
 	}
 
@@ -173,17 +185,33 @@ final class BackupRestoreCoordinator: NSObject {
 					try await BackupManager.importBackup(from: zipURL, includeSettings: includeSettings)
 				}
 				if includeSettings {
+					Self.refreshTrackersAfterSettingsRestore()
 					AppDefaults.shared.postBackupRestoreNotifications()
 					SavedSearchStore.shared.reload()
 				}
 				Self.presentResultAlert(result, on: presentingController)
 			} catch {
 				let title = NSLocalizedString("Restore Failed", comment: "Restore Failed")
-				presentingController?.presentError(title: title, message: error.localizedDescription)
+				if let controller = presentingController {
+					let message = error.localizedDescription
+					Self.whenReadyToPresent(on: controller) {
+						controller.presentError(title: title, message: message)
+					}
+				}
 			}
 			stopSecurityScopedAccess()
 			Self.current = nil
 		}
+	}
+
+	/// The restored Reading Stats / Reading Time keys are in the backup list, but
+	/// both trackers keep in-memory copies and write them back on the next
+	/// flush, which would overwrite what was just restored. Drop pending
+	/// state and the cached copies first, then re-evaluate lockouts against
+	/// the restored usage.
+	static func refreshTrackersAfterSettingsRestore() {
+		ReadingStatsTracker.shared.discardPendingStats()
+		ReadingTimeTracker.shared.invalidateCaches()
 	}
 
 	private static func presentResultAlert(_ result: BackupImportResult, on presentingController: UIViewController?) {
@@ -214,7 +242,9 @@ final class BackupRestoreCoordinator: NSObject {
 			preferredStyle: .alert
 		)
 		alert.addAction(UIAlertAction(title: NSLocalizedString("OK", comment: "OK"), style: .default))
-		presentingController.present(alert, animated: true)
+		whenReadyToPresent(on: presentingController) {
+			presentingController.present(alert, animated: true)
+		}
 	}
 }
 

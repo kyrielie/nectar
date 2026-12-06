@@ -93,6 +93,28 @@ import RSParser
 		#expect(!AO3FetchPolicy.canCheckForUpdates(for: article))
 	}
 
+	// MARK: - hasNewerModifiedDate
+
+	@Test func fetchedModifiedDateLaterThanStoredModifiedIsNewer() {
+		let stored = Date(timeIntervalSince1970: 1_000)
+		#expect(AO3FetchPolicy.hasNewerModifiedDate(existingModified: stored, existingPublished: nil, fetchedModified: stored.addingTimeInterval(1)))
+		#expect(!AO3FetchPolicy.hasNewerModifiedDate(existingModified: stored, existingPublished: nil, fetchedModified: stored))
+		#expect(!AO3FetchPolicy.hasNewerModifiedDate(existingModified: stored, existingPublished: nil, fetchedModified: stored.addingTimeInterval(-1)))
+	}
+
+	@Test func missingStoredModifiedComparesAgainstPublished() {
+		let published = Date(timeIntervalSince1970: 1_000)
+		#expect(AO3FetchPolicy.hasNewerModifiedDate(existingModified: nil, existingPublished: published, fetchedModified: published.addingTimeInterval(86_400)))
+		// A fetched status date equal to the publish date is a never-edited work.
+		#expect(!AO3FetchPolicy.hasNewerModifiedDate(existingModified: nil, existingPublished: published, fetchedModified: published))
+	}
+
+	@Test func noStoredDatesOrNoFetchedDateIsNeverNewer() {
+		let date = Date(timeIntervalSince1970: 1_000)
+		#expect(!AO3FetchPolicy.hasNewerModifiedDate(existingModified: nil, existingPublished: nil, fetchedModified: date))
+		#expect(!AO3FetchPolicy.hasNewerModifiedDate(existingModified: date, existingPublished: date, fetchedModified: nil))
+	}
+
 	// MARK: - isStale
 
 	@Test func staleWithNilContentHTML() {

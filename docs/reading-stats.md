@@ -229,3 +229,11 @@ long ago it was.
 The persisted key strings and the `ReadingStatsDailyEntry` JSON shape are
 pinned by `ReadingTimePersistedContractTests`; see `reading-time.md`,
 "Persisted contract and test locations".
+
+## Settings restore
+
+`ReadingStatsTracker` caches its progress, daily history and word counters and
+flushes them periodically. A settings restore calls `discardPendingStats()`
+first (via `BackupRestoreCoordinator.refreshTrackersAfterSettingsRestore()`)
+so the next flush cannot overwrite restored values, then posts
+`.readingStatsDidChange`. See `backup-restore.md`.

@@ -5,6 +5,7 @@
 
 import Foundation
 import Testing
+import Articles
 @testable import Nectar
 @testable import Account
 import AO3Kit
@@ -148,5 +149,27 @@ struct SmartAddAndInspectorTests {
 
 		#expect(vm.hasSubmitted == true)
 		#expect(vm.liveShelfResults.count == 1)
+	}
+
+	@Test("SolverDelegate.finish invokes onFinish only once across repeated calls")
+	func solverDelegateFinishIsIdempotent() {
+		let delegate = SolverDelegate()
+		var callCount = 0
+		delegate.onFinish = { callCount += 1 }
+		delegate.finish()
+		delegate.finish()
+		#expect(callCount == 1)
+	}
+
+	@Test("MainTimelineModernViewController.survivingItems drops articles absent from snapshot")
+	func survivingItemsFiltersStaleArticles() {
+		let makeArticle: (String) -> Article = { id in
+			let status = ArticleStatus(articleID: id, read: false, starred: false, dateArrived: Date(timeIntervalSince1970: 1_500_000_000))
+			return Article(accountID: "acct", articleID: id, feedID: "feed", uniqueID: id, title: id, contentHTML: nil, contentText: nil, markdown: nil, url: nil, externalURL: nil, summary: nil, imageURL: nil, datePublished: nil, dateModified: nil, authors: nil, bookKey: id, status: status)
+		}
+		let kept = makeArticle("kept")
+		let stale = makeArticle("stale")
+		let result = MainTimelineModernViewController.survivingItems([kept, stale], in: [kept])
+		#expect(result == [kept])
 	}
 }

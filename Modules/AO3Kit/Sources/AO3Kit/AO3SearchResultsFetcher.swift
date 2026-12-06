@@ -207,7 +207,7 @@ public enum AO3SearchResultsFetcher {
 			throw AO3SearchResultsFetchError.exhaustedRetries
 		}
 		let backoffSeconds = min(retryBackoffBaseSeconds * pow(2, Double(attempt - 1)), maxBackoffSeconds)
-		try? await Task.sleep(nanoseconds: UInt64(backoffSeconds * 1_000_000_000))
+		try await Task.sleep(nanoseconds: UInt64(backoffSeconds * 1_000_000_000))
 	}
 }
 

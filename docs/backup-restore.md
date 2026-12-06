@@ -147,6 +147,15 @@ and Ambrosia transfer walk state (runtime state). The AO3 ignore list is backed 
    below) — scoped to `backupEligibleKeys` specifically so a backup
    written by an older app version can't smuggle in a key the current
    version doesn't recognize as eligible.
+   After a settings restore, `BackupRestoreCoordinator.performImport` calls
+   `refreshTrackersAfterSettingsRestore()` (`ReadingStatsTracker.discardPendingStats()`,
+   `ReadingTimeTracker.invalidateCaches()`) before `postBackupRestoreNotifications()`
+   (which now also posts `.readingStatsDidChange` and `.readingTimeUsageDidChange`).
+   Both trackers keep in-memory copies of restored keys and flush them on a
+   timer, so without this the next flush would overwrite the restore. The
+   coordinator's alerts (including the two error alerts) present through
+   `whenReadyToPresent(on:)`, which waits out a dismissal in flight, such as
+   the document picker closing.
 3. Install `.nnwtheme` files from the zip's `Themes/` folder —
    unconditional, not gated by `includeSettings`. A name collision with
    an already-installed theme (`ArticleThemesManager.themeExists(filename:)`)

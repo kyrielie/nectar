@@ -535,6 +535,16 @@ concern.
    `{moved, orphanedIDs}` report per call rather than posting per-annotation
    — keeps the bridge chatty-message count bounded on chapters with many
    highlights.
+   `renderAnnotations` caches one `buildTextIndex` per root and walks
+   annotations in descending `startOffset` order. Wrapping a highlight splits
+   its text node, so a later (lower-offset) highlight whose range overlaps one
+   already drawn would resolve against a stale cached entry and be clipped to
+   the first half of the split node. Before wrapping, a range that overlaps any
+   entry in `renderedHighlights` triggers a fresh `buildTextIndex`; wraps never
+   change text, so offsets stay valid, and the index already includes text
+   inside `<mark>`. Non-overlapping annotations keep the cached index, and
+   the index is not rebuilt after `applyTextEdit`, because edits change text
+   length and the descending order is what keeps lower offsets valid.
 5. `chapterTitle` is derived by `buildHeadingIndex`/`nearestChapterTitle`
    at the same two points `quotePrefix`/`quoteSuffix` are computed:
    initial capture (`selectorForRange`) and every re-anchor
@@ -1034,6 +1044,11 @@ in scope here — that's a change to a server not in this repository.
   width, decides the winner), the empty-output skip, and the
   parenthesized-token gap described above (`(Y/N)` never matches, only
   bare `Y/N` does).
+- `Tests/JS/annotations/overlapping-highlights.test.js`: two highlights
+  overlapping inside one text node each cover their whole range (the
+  regression for the stale cached index above), the shorter one carries
+  `data-overlap="underline"`, non-overlapping highlights carry no marker, and
+  an edit-only row later in the text does not disturb the overlap handling.
 - `Tests/JS/annotations/text-replacement-edit-application.test.js`:
   `renderAnnotations`' handling of edit rows — an edit-only row
   (`hasHighlight = false`) replaces text with no `<mark>` drawn, but is

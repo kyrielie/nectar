@@ -269,6 +269,17 @@ page adds any new works, never removes any.
 - Tappable "already fetched" page numbers for one-tap refetch are
   deferred — type-a-number-and-tap-Fetch only, for this first pass.
 
+## Dismissing the challenge sheet
+
+`presentSolverAndRetry` presents `AO3ChallengeSolverViewController` in a
+`UINavigationController` and awaits `SolverDelegate.onFinish`. `SolverDelegate`
+is both the solver's delegate (Cancel or success) and the sheet's
+`UIAdaptivePresentationControllerDelegate`, so a swipe-down dismissal finishes
+too and the awaiting caller resumes with `.cancelled`; without that, callers
+holding in-flight flags (`isAO3LoadMoreInFlight`, `isFetchingAO3Page`) would
+stay stuck. `SolverDelegate.finish()` is idempotent, so Cancel plus the
+dismissal callback resume the continuation once.
+
 ## Symbols touched, for search
 
 `FeedSettings.ao3SearchFetchedPages`, `FeedSettings.ao3SearchTotalPages`,

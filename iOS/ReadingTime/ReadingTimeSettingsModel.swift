@@ -120,9 +120,29 @@ import ReadingTime
 		AppDefaults.shared.setReadingTimeDailyLimitMinutes(newValue, for: weekday)
 	}
 
+	private enum BedtimeSide { case start, end }
+
+	/// Restores both persisted bedtime bounds and the model's pickers. The
+	/// `AppDefaults` setters rewrite the opposite bound to keep the span
+	/// within the cap, so the edited side is written first and the other
+	/// side last, which leaves the original (valid) pair in place.
+	private func restoreBedtime(startMinutes: Int, endMinutes: Int, editedSide: BedtimeSide) {
+		switch editedSide {
+		case .start:
+			AppDefaults.shared.readingTimeBedtimeStartMinutesFromMidnight = startMinutes
+			AppDefaults.shared.readingTimeBedtimeEndMinutesFromMidnight = endMinutes
+		case .end:
+			AppDefaults.shared.readingTimeBedtimeEndMinutesFromMidnight = endMinutes
+			AppDefaults.shared.readingTimeBedtimeStartMinutesFromMidnight = startMinutes
+		}
+		start = Self.minutesDate(startMinutes)
+		end = Self.minutesDate(endMinutes)
+	}
+
 	func updateBedtimeStart(_ value: Date) {
 		let newStart = Self.minutes(value)
 		let oldStart = AppDefaults.shared.readingTimeBedtimeStartMinutesFromMidnight
+		let oldEnd = AppDefaults.shared.readingTimeBedtimeEndMinutesFromMidnight
 		let span = ReadingTimeCalendar.bedtimeWindowSpanMinutes(startMinutes: newStart, endMinutes: Self.minutes(end))
 		AppDefaults.shared.readingTimeBedtimeStartMinutesFromMidnight = newStart
 		if span > ReadingTimeCalendar.maxBedtimeWindowSpanMinutes {
@@ -132,8 +152,7 @@ import ReadingTime
 				kind: .bedtimeSpan,
 				message: "Bedtime can't be longer than 12 hours, so the end time was moved to \(Self.timeString(end)). Reading will be blocked for the full 12 hours.",
 				revert: { [weak self] in
-					self?.start = Self.minutesDate(oldStart)
-					AppDefaults.shared.readingTimeBedtimeStartMinutesFromMidnight = oldStart
+					self?.restoreBedtime(startMinutes: oldStart, endMinutes: oldEnd, editedSide: .start)
 				}
 			)
 		}
@@ -141,6 +160,7 @@ import ReadingTime
 
 	func updateBedtimeEnd(_ value: Date) {
 		let newEnd = Self.minutes(value)
+		let oldStart = AppDefaults.shared.readingTimeBedtimeStartMinutesFromMidnight
 		let oldEnd = AppDefaults.shared.readingTimeBedtimeEndMinutesFromMidnight
 		let span = ReadingTimeCalendar.bedtimeWindowSpanMinutes(startMinutes: Self.minutes(start), endMinutes: newEnd)
 		AppDefaults.shared.readingTimeBedtimeEndMinutesFromMidnight = newEnd
@@ -151,8 +171,7 @@ import ReadingTime
 				kind: .bedtimeSpan,
 				message: "Bedtime can't be longer than 12 hours, so the start time was moved to \(Self.timeString(start)). Reading will be blocked for the full 12 hours.",
 				revert: { [weak self] in
-					self?.end = Self.minutesDate(oldEnd)
-					AppDefaults.shared.readingTimeBedtimeEndMinutesFromMidnight = oldEnd
+					self?.restoreBedtime(startMinutes: oldStart, endMinutes: oldEnd, editedSide: .end)
 				}
 			)
 		}

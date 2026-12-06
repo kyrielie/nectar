@@ -95,6 +95,7 @@ import Account
 		solverViewController.delegate = delegate
 
 		let navigationController = UINavigationController(rootViewController: solverViewController)
+		navigationController.presentationController?.delegate = delegate
 		presentingViewController.topmostPresentedViewController.present(navigationController, animated: true)
 
 		// AO3ChallengeSolverViewControllerDidFinish fires once, covering
@@ -144,11 +145,22 @@ import Account
 /// success path, so its presence after `onFinish` is exactly the signal
 /// `presentSolverAndRetry` needs to distinguish "harvested" from
 /// "cancelled".
-@MainActor private final class SolverDelegate: NSObject, AO3ChallengeSolverViewControllerDelegate {
+@MainActor final class SolverDelegate: NSObject, AO3ChallengeSolverViewControllerDelegate, UIAdaptivePresentationControllerDelegate {
 	var harvestedHTML: String?
 	var onFinish: (() -> Void)?
+	private var didFinish = false
+
+	func finish() {
+		guard !didFinish else { return }
+		didFinish = true
+		onFinish?()
+	}
 
 	func ao3ChallengeSolverViewControllerDidFinish(_ viewController: AO3ChallengeSolverViewController) {
-		onFinish?()
+		finish()
+	}
+
+	func presentationControllerDidDismiss(_ presentationController: UIPresentationController) {
+		finish()
 	}
 }

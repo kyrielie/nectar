@@ -165,4 +165,75 @@ struct ClearContentHTMLTests {
 		let articles = await db.fetchArticlesAsync(articleIDs: [articleID])
 		#expect(articles.first?.contentHTML == "<p>content</p>")
 	}
+
+	// 7. FTS5 search index invalidation & re-index on clearContentHTML, bulk clear, and accept.
+	@Test("clearContentHTMLAsync removes body tokens from FTS5 search while keeping title")
+	func clearContentHTMLUpdatesSearchIndex() async throws {
+		let db = TestFixtures.makeDatabase()
+		let item = TestFixtures.makeParsedItem(
+			uniqueID: "u-fts-1",
+			feedURL: "https://example.com/feed",
+			title: "UniqueTitleToken",
+			contentHTML: "<p>UniqueBodyOnlyToken</p>"
+		)
+		_ = await db.updateAsync(parsedItems: [item], feedID: "feed-1", deleteOlder: false)
+		let articleID = TestFixtures.workID(feedID: "feed-1", uniqueID: "u-fts-1")
+
+		let initialBody = await db.fetchArticlesMatchingAsync(searchString: "UniqueBodyOnlyToken", feedIDs: ["feed-1"])
+		#expect(initialBody.count == 1)
+
+		await db.clearContentHTMLAsync(articleIDs: [articleID])
+		try await Task.sleep(for: .milliseconds(100))
+
+		let clearedBody = await db.fetchArticlesMatchingAsync(searchString: "UniqueBodyOnlyToken", feedIDs: ["feed-1"])
+		let keptTitle = await db.fetchArticlesMatchingAsync(searchString: "UniqueTitleToken", feedIDs: ["feed-1"])
+		#expect(clearedBody.isEmpty)
+		#expect(keptTitle.count == 1)
+	}
+
+	@Test("bulk clearContentForWorksAboveSizeAsync removes body tokens from FTS5 search while keeping title")
+	func bulkClearUpdatesSearchIndex() async throws {
+		let db = TestFixtures.makeDatabase()
+		let item = TestFixtures.makeParsedItem(
+			uniqueID: "u-fts-2",
+			feedURL: "https://example.com/feed",
+			title: "BulkTitleToken",
+			contentHTML: "<p>BulkBodyOnlyToken</p>"
+		)
+		_ = await db.updateAsync(parsedItems: [item], feedID: "feed-1", deleteOlder: false)
+
+		let initialBody = await db.fetchArticlesMatchingAsync(searchString: "BulkBodyOnlyToken", feedIDs: ["feed-1"])
+		#expect(initialBody.count == 1)
+
+		let clearedCount = await db.clearContentForWorksAboveSizeAsync(10)
+		#expect(clearedCount == 1)
+		try await Task.sleep(for: .milliseconds(100))
+
+		let clearedBody = await db.fetchArticlesMatchingAsync(searchString: "BulkBodyOnlyToken", feedIDs: ["feed-1"])
+		let keptTitle = await db.fetchArticlesMatchingAsync(searchString: "BulkTitleToken", feedIDs: ["feed-1"])
+		#expect(clearedBody.isEmpty)
+		#expect(keptTitle.count == 1)
+	}
+
+	@Test("resolvePendingContentUpdateAsync(accept: true) reindexes new body token and drops old body token")
+	func resolvePendingUpdateAcceptUpdatesSearchIndex() async throws {
+		let db = TestFixtures.makeDatabase()
+		let item = TestFixtures.makeParsedItem(
+			uniqueID: "u-fts-3",
+			feedURL: "https://example.com/feed",
+			title: "UpdateTitleToken",
+			contentHTML: "<p>OldBodyOnlyToken</p>"
+		)
+		_ = await db.updateAsync(parsedItems: [item], feedID: "feed-1", deleteOlder: false)
+		let articleID = TestFixtures.workID(feedID: "feed-1", uniqueID: "u-fts-3")
+
+		await db.setPendingContentUpdateAsync("<p>NewBodyOnlyToken</p>", detectedAt: Date(), articleID: articleID)
+		await db.resolvePendingContentUpdateAsync(articleID: articleID, accept: true)
+		try await Task.sleep(for: .milliseconds(100))
+
+		let oldBody = await db.fetchArticlesMatchingAsync(searchString: "OldBodyOnlyToken", feedIDs: ["feed-1"])
+		let newBody = await db.fetchArticlesMatchingAsync(searchString: "NewBodyOnlyToken", feedIDs: ["feed-1"])
+		#expect(oldBody.isEmpty)
+		#expect(newBody.count == 1)
+	}
 }

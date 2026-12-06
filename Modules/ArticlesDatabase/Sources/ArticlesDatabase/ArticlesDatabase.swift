@@ -1630,6 +1630,7 @@ private extension ArticlesDatabase {
 // MARK: - Articles Table (Private)
 
 typealias UnreadCountDictionaryCompletionBlock = @Sendable (UnreadCountDictionary) -> Void
+typealias OptionalUnreadCountDictionaryCompletionBlock = @Sendable (UnreadCountDictionary?) -> Void
 typealias UpdateArticlesCompletionBlock = @Sendable (ArticleChanges) -> Void
 typealias SingleUnreadCountCompletionBlock = @Sendable (Int) -> Void
 typealias ArticleSetResultBlock = @Sendable (Set<Article>) -> Void
@@ -1637,7 +1638,7 @@ typealias ArticleIDsCompletionBlock = @Sendable (Set<String>) -> Void
 
 private extension ArticlesDatabase {
 
-	func _fetchAllUnreadCounts(_ completion: @escaping UnreadCountDictionaryCompletionBlock) {
+	func _fetchAllUnreadCounts(_ completion: @escaping OptionalUnreadCountDictionaryCompletionBlock) {
 		Self.logger.debug("ArticlesDatabase: \(#function, privacy: .public) \(self.accountID, privacy: .public)")
 		Task { @MainActor in
 			let operation = FetchAllUnreadCountsOperation(databaseQueue: queue)
@@ -1646,7 +1647,7 @@ private extension ArticlesDatabase {
 			}
 			operation.completionBlock = { operation in
 				let fetchOperation = operation as! FetchAllUnreadCountsOperation
-				completion(fetchOperation.unreadCountDictionary ?? UnreadCountDictionary())
+				completion(fetchOperation.unreadCountDictionary)
 			}
 			operationQueue.add(operation)
 		}

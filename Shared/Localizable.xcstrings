@@ -99,31 +99,11 @@
     "%lld" : {
       "comment" : "Text replacement settings: edit history count"
     },
-    "%lld copies • %@" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "%1$lld copies • %2$@"
-          }
-        }
-      }
-    },
     "%lld months" : {
       "comment" : "Dinosaur staleness threshold in months"
     },
     "%lld series truncated at 3 pages to respect AO3 rate limits." : {
 
-    },
-    "%lld work(s), %lld extra copy(ies)" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "%1$lld work(s), %2$lld extra copy(ies)"
-          }
-        }
-      }
     },
     "%lld works" : {
 
@@ -201,11 +181,8 @@
     "Add a note…" : {
       "comment" : "Annotation editor: note field placeholder"
     },
-    "Add AO3 Feed" : {
-      "comment" : "Add menu: subscribe to an AO3 search/tag/author listing or feed URL"
-    },
     "Add Links" : {
-      "comment" : "Add menu: paste or enter AO3 links or feeds"
+      "comment" : "Add menu: add links or subscribe to an AO3/feed URL\nAdd menu: paste or enter AO3 links or feeds"
     },
     "Add Rule" : {
       "comment" : "Text replacement settings: add rule button label"
@@ -375,7 +352,7 @@
     "Are you sure you want to delete the “%@” saved search?" : {
       "comment" : "Saved search delete text"
     },
-    "Are you sure you want to delete the “%@” shelf? Works you've read, starred, loved, or started stay in your library. Works you haven't touched are removed." : {
+    "Are you sure you want to delete the “%@” shelf? All works remain in your library as orphaned works and can still be browsed in the Orphaned Works shelf." : {
       "comment" : "Feed delete text"
     },
     "Are you sure you want to delete the feed “%@”?" : {
@@ -556,11 +533,54 @@
     "Clear Stored Content?" : {
       "comment" : "Works Needing Attention: clear content confirmation title"
     },
+    "Clear Stored Text" : {
+
+    },
+    "Clear Stored Text (> 1 MB)" : {
+      "comment" : "Bulk clear title"
+    },
+    "Clear Stored Text for Orphaned Works" : {
+      "comment" : "Bulk clear title"
+    },
+    "Clear Stored Text for Orphaned Works?" : {
+
+    },
+    "Clear Stored Text for Read Works" : {
+      "comment" : "Bulk clear title"
+    },
+    "Clear Text" : {
+
+    },
+    "Clear Text for Orphaned Works (%lld)" : {
+
+    },
+    "Clear Text for Read Works (%lld)" : {
+
+    },
+    "Clear Text for Works > 1 MB (%lld)" : {
+
+    },
     "Clear this work's stored text while keeping its title, status and notes?" : {
       "comment" : "Works Needing Attention: clear content confirmation"
     },
-    "Clearing content here frees space inside the database file, but the file itself won't shrink until it's compacted -- so the size shown in Library Stats won't drop right away." : {
-      "comment" : "Manage Storage VACUUM explanation"
+    "Cleared stored text for \"%@\". Work metadata and state are preserved." : {
+      "comment" : "Cleared stored text confirmation"
+    },
+    "Cleared stored text from %d orphaned work(s). All work entries and metadata remain preserved." : {
+      "comment" : "Cleared orphaned text confirmation"
+    },
+    "Clearing stored text frees space while keeping all work entries, metadata, reading progress, stars, loves, and annotations intact. Run Vacuum Databases below to shrink the database file on disk." : {
+
+    },
+    "Clears stored HTML text from %lld orphaned work(s) (%@). Work entries, stubs, metadata, reading progress, stars, loves, and annotations are never deleted." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Clears stored HTML text from %1$lld orphaned work(s) (%2$@). Work entries, stubs, metadata, reading progress, stars, loves, and annotations are never deleted."
+          }
+        }
+      }
     },
     "Close" : {
       "comment" : "Annotations list: close button accessibility label\nClose\nGuide overlay: close button accessibility label"
@@ -642,6 +662,9 @@
     },
     "Copy Work Link" : {
       "comment" : "Command"
+    },
+    "Could Not Create Shelf" : {
+
     },
     "Could not extract any chapters from story text." : {
       "comment" : "Error message"
@@ -730,7 +753,7 @@
     "Databases" : {
       "comment" : "Database size row label"
     },
-    "Databases adds up the sizes of each account's article, feed-settings, and sync-queue databases. Some counts can look out of step with the main window — for example, status records for articles that no longer appear in a feed — which is expected, not an error." : {
+    "Databases adds up the sizes of each account's work, shelf-settings, and sync-queue databases. Some counts can look out of step with the main window — for example, orphaned works that are no longer on any shelf — which is expected." : {
       "comment" : "Account Stats explainer"
     },
     "Date" : {
@@ -1211,6 +1234,12 @@
     "Include Highlights & Notes in EPUB Exports" : {
       "comment" : "Annotations settings: EPUB export annotations toggle"
     },
+    "Include Orphaned Works" : {
+
+    },
+    "Incompatible Library Database" : {
+      "comment" : "Legacy database alert title"
+    },
     "Informational only. Keeping the same work on different shelves is intentional for separate collections." : {
 
     },
@@ -1237,7 +1266,7 @@
     "Interface Font" : {
       "comment" : "Interface Font picker label"
     },
-    "Items without an AO3 work ID cannot be checked on AO3. Works imported from Ambrosia may still have their local EPUB copy intact." : {
+    "Items without an AO3 work ID cannot be checked on AO3. Works imported from Ambrosia may still have their local EPUB copy intact. Swipe left to clear stored text while keeping metadata." : {
 
     },
     "JSON" : {
@@ -1258,9 +1287,6 @@
     "Keep Works You’ve Interacted with Visible" : {
 
     },
-    "Keeps the copy with your reading progress, annotations and stars, and removes extra copies on the same shelf." : {
-
-    },
     "Kudos" : {
       "comment" : "Sort field"
     },
@@ -1271,6 +1297,9 @@
 
     },
     "Large batch selected (~%llds paced). AO3 requests are spaced automatically to avoid rate limits." : {
+
+    },
+    "Largest Stored Works (Top %lld)" : {
 
     },
     "Last 7 days" : {
@@ -1315,8 +1344,8 @@
     "Library looks clean" : {
 
     },
-    "Library Stats" : {
-      "comment" : "Library Stats\nLibrary Stats screen title"
+    "Library Stats & Storage" : {
+      "comment" : "Library Stats & Storage\nLibrary Stats & Storage screen title"
     },
     "Library Tags" : {
 
@@ -1351,9 +1380,6 @@
     "Lists incomplete works in your local library whose last AO3 update date is older than the selected threshold. Reading this list is 100% local and never hits AO3 automatically." : {
 
     },
-    "Live Shelves (%lld)" : {
-
-    },
     "Load More %@" : {
 
     },
@@ -1371,9 +1397,6 @@
     },
     "Loved" : {
       "comment" : "Loved\nToolbar function: loved"
-    },
-    "Manage Storage" : {
-      "comment" : "Manage Storage"
     },
     "Manual Shelf" : {
       "comment" : "Shelf type: manual"
@@ -1578,6 +1601,9 @@
     "No ignored works" : {
 
     },
+    "No manual shelves available. Tap + to create one." : {
+
+    },
     "No matching %@" : {
 
     },
@@ -1590,6 +1616,9 @@
     "No new updates" : {
       "comment" : "AO3 update check outcome: up to date"
     },
+    "No orphaned works, cross-shelf works, anthologies, or unfetchable works were found." : {
+
+    },
     "No Reading Time history yet." : {
 
     },
@@ -1599,14 +1628,11 @@
     "No Results for \"%@\"" : {
 
     },
-    "No same-shelf duplicate works." : {
-
-    },
-    "No same-shelf duplicates, cross-shelf duplicates, anthologies or unfetchable works were found." : {
-
-    },
     "No stalled works found for this threshold." : {
 
+    },
+    "No works were found in this series." : {
+      "comment" : "Empty series expansion message"
     },
     "None" : {
       "comment" : "No theme overrides active"
@@ -1619,6 +1645,9 @@
     },
     "Not Now" : {
       "comment" : "Decline AO3 verification"
+    },
+    "Not on Any Shelf" : {
+      "comment" : "Fallback shelf name in Library Cleanup for orphaned works"
     },
     "Not Signed In" : {
       "comment" : "AO3 signed-out status\nAO3 status: not signed in"
@@ -1646,6 +1675,9 @@
     },
     "Off" : {
       "comment" : "Article scrollbar: off\nHighlight creation method: off\nToolbar placement: hidden"
+    },
+    "Off by default. Turning a shelf on subscribes and fetches page 1 immediately; AO3 listing shelves do not auto-refresh in the background." : {
+
     },
     "OK" : {
       "comment" : "Dismiss\nDismiss button\nOK\nOK button"
@@ -1685,6 +1717,12 @@
     "Open on AO3" : {
       "comment" : "Command"
     },
+    "Open Orphaned Works Shelf" : {
+
+    },
+    "Open Orphaned Works Shelf (%lld)" : {
+
+    },
     "Open Settings" : {
       "comment" : "Open Settings button"
     },
@@ -1705,6 +1743,12 @@
     },
     "Original text is never changed -- every replacement below is reviewable and reversible in Edit History." : {
       "comment" : "Text replacement settings: non-destructive guarantee footer"
+    },
+    "Orphaned works" : {
+
+    },
+    "Orphaned Works" : {
+      "comment" : "Hidden smart shelf title for works not on any shelf"
     },
     "Other Links (%lld)" : {
 
@@ -1856,6 +1900,9 @@
     "Recently Added" : {
       "comment" : "Recently Added pseudo-feed title"
     },
+    "Reclaims free space inside SQLite after clearing stored text and may make databases faster." : {
+      "comment" : "Vacuum explanation"
+    },
     "Red" : {
       "comment" : "Highlight color"
     },
@@ -1888,9 +1935,6 @@
     },
     "Remove All from Read Later?" : {
       "comment" : "Confirm title"
-    },
-    "Remove Extra Copies" : {
-
     },
     "Remove from Loved" : {
       "comment" : "Command"
@@ -1991,9 +2035,6 @@
     "Running" : {
       "comment" : "Running"
     },
-    "Same-Shelf Duplicates" : {
-
-    },
     "Save" : {
       "comment" : "Save button"
     },
@@ -2060,7 +2101,7 @@
     "See first unread work" : {
       "comment" : "First Unread"
     },
-    "See works in “%@”" : {
+    "See works in  “%@”" : {
       "comment" : "See articles in Folder"
     },
     "Select Next Down" : {
@@ -2096,7 +2137,7 @@
     "Series" : {
 
     },
-    "Series anthologies combine multiple works into one entry and are not updated per work automatically." : {
+    "Series anthologies combine multiple works into one entry and are not updated per work automatically. Swipe left to clear stored text while keeping metadata." : {
 
     },
     "Session Expired" : {
@@ -2213,11 +2254,20 @@
     "Storage & Backup" : {
       "comment" : "Storage & Backup section header"
     },
+    "Stored text size" : {
+
+    },
+    "Stored Work Text" : {
+      "comment" : "Stored work text section header\nStored work text total label"
+    },
     "Streaks" : {
 
     },
     "Style Corrections" : {
       "comment" : "Text replacement settings: style corrections section header"
+    },
+    "Subscribable Shelves (%lld)" : {
+
     },
     "Summary" : {
 
@@ -2227,6 +2277,9 @@
     },
     "Swipe a feed to show the action menu and delete button." : {
       "comment" : "Dinosaurs swipe hint."
+    },
+    "Swipe left on a work to clear its stored text. Stubs and metadata are never deleted." : {
+
     },
     "Table of Contents" : {
       "comment" : "Table of Contents\nToolbar function: table of contents"
@@ -2286,6 +2339,9 @@
     "The highlight will be removed." : {
       "comment" : "Annotation editor: delete confirmation message, no note"
     },
+    "The on-disk library uses schema v%u, which cannot be opened directly in this release. Restore from a v2 backup or reinstall the app to start with a fresh database." : {
+      "comment" : "Legacy database alert message"
+    },
     "The theme “%@” already exists. Overwrite it?" : {
       "comment" : "Overwrite theme"
     },
@@ -2313,10 +2369,7 @@
     "This permanently deletes all recorded reading history, per-work progress, and the all-time word count. This can't be undone." : {
 
     },
-    "This shelf and its unread works will be removed from your library." : {
-
-    },
-    "This shelf will be removed from your library. Works you've read, starred, or loved will remain in your library." : {
+    "This shelf will be removed from your library. Any works not on other shelves will remain in your library under Orphaned Works." : {
 
     },
     "This shelf's account is unavailable" : {
@@ -2328,13 +2381,13 @@
     "This theme cannot be used because of data corruption in the Info.plist. %@." : {
       "comment" : "Decoding key missing"
     },
-    "This theme cannot be used because the key—“%@”—is not found in the Info.plist." : {
+    "This theme cannot be used because the the key—“%@”—is not found in the Info.plist." : {
       "comment" : "Decoding key missing"
     },
-    "This theme cannot be used because the type—“%@”—is mismatched in the Info.plist" : {
+    "This theme cannot be used because the the type—“%@”—is mismatched in the Info.plist" : {
       "comment" : "Type mismatch"
     },
-    "This theme cannot be used because the value—“%@”—is not found in the Info.plist." : {
+    "This theme cannot be used because the the value—“%@”—is not found in the Info.plist." : {
       "comment" : "Decoding value missing"
     },
     "This will discard all custom font, layout, and color overrides." : {
@@ -2431,9 +2484,6 @@
     "Top tags" : {
 
     },
-    "Total Storage Used" : {
-      "comment" : "Manage Storage total row"
-    },
     "Total words read" : {
 
     },
@@ -2482,6 +2532,9 @@
     "Untitled" : {
       "comment" : "Article title\nFallback article title\nFeed name"
     },
+    "Untitled Work" : {
+      "comment" : "Fallback work title in Library Cleanup"
+    },
     "Update check failed: %@" : {
       "comment" : "Inline notice when checking for updates on a cached AO3 work fails"
     },
@@ -2520,9 +2573,6 @@
     },
     "Vacuum Databases" : {
       "comment" : "Vacuum databases button"
-    },
-    "Vacuuming may make databases faster." : {
-      "comment" : "Vacuum explanation"
     },
     "Value" : {
 
@@ -2578,7 +2628,7 @@
     "Work Info" : {
       "comment" : "Toolbar function: show full metadata and actions for the current work"
     },
-    "Work metadata updated." : {
+    "Work metadata updated" : {
       "comment" : "AO3 update check outcome: metadata refreshed"
     },
     "Work Scrollbar" : {
@@ -2601,6 +2651,9 @@
     },
     "Works Needing Attention" : {
       "comment" : "AO3 settings: works needing attention row title\nAO3 settings: works needing attention screen title\nAO3 settings: works needing attention section header"
+    },
+    "Works not currently on any shelf (for example, after deleting a shelf or aging out of a feed). Works and stubs are never deleted; you can browse them in the Orphaned Works shelf or clear their stored text to save space." : {
+
     },
     "Works on multiple shelves" : {
 

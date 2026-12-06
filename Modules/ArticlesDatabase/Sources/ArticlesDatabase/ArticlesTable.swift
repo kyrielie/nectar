@@ -613,6 +613,7 @@ final class ArticlesTable: DatabaseTable, Sendable {
 				rs.close()
 			}
 			if !clearedIDs.isEmpty {
+				self.invalidateSearchIndex(whereClause: whereClause, arguments: arguments, database: database)
 				database.executeUpdate(
 					"update works set contentHTML = null, contentText = null, pendingUpdateContentHTML = null, pendingUpdateDetectedAt = null, wordCountRegressionFlaggedAt = null, ao3ConfirmedMissingAt = null where \(whereClause);",
 					withArgumentsIn: arguments
@@ -621,6 +622,9 @@ final class ArticlesTable: DatabaseTable, Sendable {
 			}
 			let count = clearedIDs.count
 			DispatchQueue.main.async {
+				if count > 0 {
+					self.indexUnindexedArticles()
+				}
 				completion(count)
 			}
 		}
@@ -1006,6 +1010,23 @@ final class ArticlesTable: DatabaseTable, Sendable {
 		}
 	}
 
+	/// Drops the FTS5 `search` rows for every work matching `whereClause` and
+	/// nulls `works.searchRowID`, so `indexUnindexedArticles()` re-indexes them
+	/// from whatever content they hold afterward. Must run inside the caller's
+	/// transaction and BEFORE the content update: `whereClause` may depend on
+	/// the columns that update clears. Callers schedule
+	/// `indexUnindexedArticles()` on the main queue after the transaction.
+	private func invalidateSearchIndex(whereClause: String, arguments: [any Sendable], database: FMDatabase) {
+		database.executeUpdate(
+			"DELETE FROM search WHERE rowid IN (SELECT searchRowID FROM works WHERE searchRowID IS NOT NULL AND (\(whereClause)));",
+			withArgumentsIn: arguments
+		)
+		database.executeUpdate(
+			"UPDATE works SET searchRowID = NULL WHERE \(whereClause);",
+			withArgumentsIn: arguments
+		)
+	}
+
 	/// Clears an article's content while leaving its row -- and every other
 	/// column (title, tags, status, bookKey, Ambrosia metadata) -- intact.
 	/// This is the Manage Storage screen's "Clear Content" action: unlike
@@ -1031,6 +1052,9 @@ final class ArticlesTable: DatabaseTable, Sendable {
 	/// user-initiated, batch-sized (not library-sized) operation.
 	public func clearContentHTML(articleIDs: Set<String>, completion: DatabaseCompletionBlock?) {
 		self.queue.runInTransaction { database in
+			if !articleIDs.isEmpty, let filter = SQLiteIDList.clause(column: DatabaseKey.workID, strings: articleIDs) {
+				self.invalidateSearchIndex(whereClause: filter.sql, arguments: [filter.parameter], database: database)
+			}
 			let clearedColumns: DatabaseDictionary = [
 				DatabaseKey.contentHTML: NSNull(),
 				DatabaseKey.contentText: NSNull(),
@@ -1044,6 +1068,9 @@ final class ArticlesTable: DatabaseTable, Sendable {
 			}
 			self.removeArticleIDsFromCache(articleIDs)
 			DispatchQueue.main.async {
+				if !articleIDs.isEmpty {
+					self.indexUnindexedArticles()
+				}
 				completion?()
 			}
 		}
@@ -1479,15 +1506,21 @@ final class ArticlesTable: DatabaseTable, Sendable {
 	/// again.
 	func resolvePendingContentUpdate(articleID: String, accept: Bool, _ completion: @escaping DatabaseCompletionBlock) {
 		queue.runInTransaction { database in
+			var didAcceptContent = false
 			if accept, let pendingHTML = self.fetchPendingUpdateContentHTML(articleID: articleID, database) {
+				self.invalidateSearchIndex(whereClause: "workID = ?", arguments: [articleID], database: database)
 				let d: DatabaseDictionary = [DatabaseKey.contentHTML: pendingHTML]
 				self.updateRowsWithDictionary(d, whereKey: DatabaseKey.workID, matches: articleID, database: database)
+				didAcceptContent = true
 			}
 			if !database.executeUpdate("update works set pendingUpdateContentHTML = NULL, pendingUpdateDetectedAt = NULL, wordCountRegressionFlaggedAt = NULL where workID = ?", withArgumentsIn: [articleID]) {
 				Self.logger.error("ArticlesTable: resolvePendingContentUpdate failed for articleID \(articleID, privacy: .public) -- \(database.lastErrorMessage(), privacy: .public)")
 			}
 			self.removeArticleIDsFromCache(Set([articleID]))
 			DispatchQueue.main.async {
+				if didAcceptContent {
+					self.indexUnindexedArticles()
+				}
 				completion()
 			}
 		}

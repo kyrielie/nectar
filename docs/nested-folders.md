@@ -53,6 +53,15 @@ place of a bare name wherever a single folder needs to be addressed
 unambiguously — see the identifier section below for why a bare name
 stopped being enough.
 
+## Unread counts
+
+`Folder.updateUnreadCount()` sums its own `topLevelFeeds` plus each child
+folder's `unreadCount`. Subfolder feeds are not in the parent's
+`topLevelFeeds`, so nothing is counted twice. Child changes reach the parent
+because `objectIsChild` already treats subfolders as children for the
+unread-count notifications. A parent holding only a subfolder with unread
+works therefore shows a badge and is not hidden by Filter Read Shelves.
+
 ## Why folder identifiers needed a path, not just a name
 
 Before nesting, a folder's name was unique enough within an account to
@@ -235,3 +244,4 @@ caller invokes it only on `Account`) at every level.
 - `Account.addFolder(_:in:)` creates nested folders directly while enforcing the depth-3 cap (`parentDepth < 3`).
 - `NewFolderSheetView` (`iOS/Add/NewFolderSheetView.swift`) and `FolderPickerSheetView` (`iOS/Import/FolderPickerSheetView.swift`) replace `AddFolderViewController`, `AddFeedFolderViewController`, and `FolderPickerView`, supporting inline `+ New Folder` creation and custom folder icons.
 - `MainFeedCollectionViewController+Drag.swift` & `+Drop.swift` enable folder drag-and-drop with depth-3/ancestor cycle validation and call `AppDefaults.shared.migrateFolderIconPaths(from:to:)` on move, rename, and delete.
+- `Folder.updateUnreadCount()` sums both `topLevelFeeds` and child `folders` so parent folders reflect nested subfolder unread counts.

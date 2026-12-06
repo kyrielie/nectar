@@ -261,6 +261,11 @@ private extension Folder {
 		for feed in topLevelFeeds {
 			updatedUnreadCount += feed.unreadCount
 		}
+		if let folders {
+			for folder in folders {
+				updatedUnreadCount += folder.unreadCount
+			}
+		}
 		unreadCount = updatedUnreadCount
 	}
 

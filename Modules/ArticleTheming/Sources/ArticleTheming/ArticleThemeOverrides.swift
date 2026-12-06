@@ -101,6 +101,7 @@ public struct ArticleThemeOverrides: Codable, Equatable, Sendable {
 		case marginTop
 		case justifyText
 		case hyphenate
+		case hideAuthorStyle
 		case textColorHex
 		case textColorDarkHex
 		case backgroundColorHex
