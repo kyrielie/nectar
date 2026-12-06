@@ -95,7 +95,7 @@ import Account
 		solverViewController.delegate = delegate
 
 		let navigationController = UINavigationController(rootViewController: solverViewController)
-		presentingViewController.present(navigationController, animated: true)
+		presentingViewController.topmostPresentedViewController.present(navigationController, animated: true)
 
 		// AO3ChallengeSolverViewControllerDidFinish fires once, covering
 		// both "challenge cleared" (onHTMLHarvested already ran first,

@@ -445,6 +445,8 @@ struct SidebarItemNode: Hashable, Sendable {
 	func restoreWindowState(_ stateInfo: StateRestorationInfo) {
 		Self.logger.debug("SceneCoordinator: restoreWindowState")
 
+		guard !presentMigrationFailureAlertIfNeeded() else { return }
+
 		isRestoringState = true
 
 		if AppDefaults.shared.isFirstRun {
@@ -1970,5 +1972,25 @@ struct SidebarItemNode: Hashable, Sendable {
 	func showHiddenWorksTimeline() {
 		rootSplitViewController.show(.supplementary)
 		setTimelineFeed(SmartFeed(delegate: HiddenArticlesFeedDelegate()), animated: true)
+	}
+}
+
+private extension SceneCoordinator {
+
+	func presentMigrationFailureAlertIfNeeded() -> Bool {
+		guard AccountManager.shared.hasMigrationFailure else {
+			return false
+		}
+		let reasons = AccountManager.shared.migrationFailureReasons.joined(separator: "\n")
+		let message = reasons.isEmpty
+			? NSLocalizedString("Nectar could not migrate your library database. Sync has been paused to protect your existing data.", comment: "Database migration failure message")
+			: String(format: NSLocalizedString("Nectar could not migrate your library database. Sync has been paused to protect your existing data.\n\n%@", comment: "Database migration failure message with reason"), reasons)
+		DispatchQueue.main.async { [weak self] in
+			self?.rootSplitViewController.presentError(
+				title: NSLocalizedString("Database Migration Failed", comment: "Database migration failure title"),
+				message: message
+			)
+		}
+		return true
 	}
 }

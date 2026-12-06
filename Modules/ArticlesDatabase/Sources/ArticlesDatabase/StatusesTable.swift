@@ -253,8 +253,11 @@ final class StatusesTable: DatabaseTable, Sendable {
 	}
 
 	func fetchScrollPosition(articleID: String, _ database: FMDatabase) -> Double {
-		guard let resultSet = self.selectRowsWhere(key: DatabaseKey.workID, equals: articleID, in: database),
-			  resultSet.next() else {
+		guard let resultSet = self.selectRowsWhere(key: DatabaseKey.workID, equals: articleID, in: database) else {
+			return 0
+		}
+		defer { resultSet.close() }
+		guard resultSet.next() else {
 			return 0
 		}
 		return resultSet.double(forColumn: DatabaseKey.scrollPosition)
@@ -380,8 +383,8 @@ private extension StatusesTable {
 	}
 
 	func fetchAndCacheStatusesForArticleIDs(_ articleIDs: Set<String>, _ database: FMDatabase) {
-		guard let filter = SQLiteIDList.clause(column: DatabaseKey.workID, strings: articleIDs),
-		      let resultSet = database.executeQuery("select * from workState where \(filter.sql);", withArgumentsIn: [filter.parameter]) else {
+		guard let filter = SQLiteIDList.clause(column: "workState.\(DatabaseKey.workID)", strings: articleIDs),
+		      let resultSet = database.executeQuery("select workState.*, works.firstAddedAt from workState left join works on works.workID = workState.workID where \(filter.sql);", withArgumentsIn: [filter.parameter]) else {
 			return
 		}
 

@@ -22,7 +22,7 @@ enum AO3UpdateCheckMessaging {
 		case .upToDate:
 			return NSLocalizedString("No new updates", comment: "AO3 update check outcome: up to date")
 		case .refreshed:
-			return NSLocalizedString("Work metadata updated.", comment: "AO3 update check outcome: metadata refreshed")
+			return NSLocalizedString("Work metadata updated", comment: "AO3 update check outcome: metadata refreshed")
 		case .heldForReview:
 			return NSLocalizedString("An update is waiting for your review", comment: "AO3 update check outcome: held for review")
 		case .failed(let message, let workMissing):

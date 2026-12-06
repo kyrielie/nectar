@@ -259,7 +259,6 @@ existing upstream files. Grouped by top-level directory.
 - `Modules/RSCore/Sources/RSCoreResources/RSCoreResources.swift`
 - `Modules/AO3Kit/Sources/AO3Kit/AO3ChapterHTMLExtractor.swift`
 - `Modules/AO3Kit/Sources/AO3Kit/AO3HTMLHelpers.swift`
-- `Modules/AO3Kit/Sources/AO3Kit/AO3IgnoreList.swift`
 - `Modules/AO3Kit/Sources/AO3Kit/AO3ListingPagination.swift`
 - `Modules/AO3Kit/Sources/AO3Kit/AO3PrefaceRenderer.swift`
 - `Modules/AO3Kit/Sources/AO3Kit/AO3SearchResultsExtractor.swift`
@@ -268,7 +267,6 @@ existing upstream files. Grouped by top-level directory.
 - `Modules/RSParser/Sources/RSParser/Feeds/ParsedSeriesEntry.swift`
 - `Modules/AO3Kit/Sources/AO3Kit/HTMLLiteTree.swift`
 - `Modules/AO3Kit/Tests/AO3KitTests/AO3ChapterHTMLExtractorTests.swift`
-- `Modules/AO3Kit/Tests/AO3KitTests/AO3IgnoreListTests.swift`
 - `Modules/AO3Kit/Tests/AO3KitTests/AO3PrefaceRendererTests.swift`
 - `Modules/AO3Kit/Tests/AO3KitTests/AO3SearchResultsExtractorTests.swift`
 - `Modules/AO3Kit/Tests/AO3KitTests/AO3SeriesListingExtractorTests.swift`
@@ -579,8 +577,7 @@ rule against asserting things that haven't been verified by reading the code.
 
 - `iOS/Account/Account.storyboard`
 - `iOS/AccountStats/AccountStatsView.swift`
-- `iOS/Add/AddComboTableViewCell.swift`
-- `iOS/Add/AddFeedViewController.swift`
+- `iOS/Import/SmartAddSheetView.swift`
 - `Modules/AppChrome/Sources/AppChrome/Palettes.swift` -- AccentColor/SurfacePalette/BadgeColorPalette/HighlightPalette enums (see app-chrome-palette.md); `iOS/AppDefaults.swift` only stores the selections
 - `iOS/AppDelegate.swift`
 - `iOS/Article/ArticleSearchBar.swift`
@@ -591,7 +588,7 @@ rule against asserting things that haven't been verified by reading the code.
 - `iOS/Article/WebViewController.swift`
 - `iOS/CurrentActivity/CurrentActivityView.swift`
 - `iOS/Inspector/AccountInspectorViewController.swift`
-- `iOS/Inspector/FeedInspectorViewController.swift`
+- `iOS/Inspector/ShelfInspectorView.swift`
 - `iOS/Inspector/Inspector.storyboard`
 - `iOS/KeyboardManager.swift`
 - `iOS/MainFeed/Collection View Cells/MainFeedCollectionViewCell.swift`

@@ -59,14 +59,7 @@ struct WorkIdentitySQLParityTests {
 		)
 		try #require(inserted, "insert failed for \(row.label)")
 
-		let sql = """
-		SELECT CASE
-			WHEN a.bookKey LIKE 'ao3-work:%' AND length(a.bookKey) > 9 THEN a.bookKey
-			WHEN a.uniqueID LIKE 'series-placeholder-%' THEN a.uniqueID
-			WHEN COALESCE(a.isAmbrosiaItem, 0) != 0 THEN 'ambrosia:' || a.uniqueID
-			ELSE 'feed-item:' || a.articleID
-		END FROM articles a;
-		"""
+		let sql = "SELECT \(SchemaV6Migration.workIDDerivationSQLExpression) FROM articles a;"
 		let resultSet = try #require(database.executeQuery(sql, withArgumentsIn: []))
 		defer { resultSet.close() }
 		try #require(resultSet.next())

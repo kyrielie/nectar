@@ -46,17 +46,13 @@ The sidebar's `+` menu has three items, built once by
 `MainFeedCollectionViewController.addMenuItems()` and shared by the
 tap action sheet and the long-press menu:
 
-- **Add AO3 Feed** opens `AddFeedViewController`. One URL, an
-  optional title, a folder. The result is a shelf that keeps refreshing.
-  The sheet still accepts every AO3 listing page (tag results, search
-  results, an author's works, bookmarks, marked-for-later, subscriptions,
-  collections, series) and ordinary RSS/Atom/JSON Feed URLs through feed
-  autodiscovery. A URL for a single AO3 work is not subscribed to; the
-  sheet offers a one-time import instead.
-- **Import AO3 Work Links** opens `AO3LinkListImportView`. Pasted text
-  containing individual work links, imported once. The result is not a
-  shelf and does not refresh; its own footer says so.
-- **New Folder** opens `AddFolderViewController`.
+- **Add / Smart Add** opens `SmartAddSheetView` (replacing the retired
+  `AddFeedViewController` and `AO3LinkListImportView`). Pasted text is
+  triaged by `LinkTriageParser` into live subscribing shelves (AO3
+  listing pages or RSS/Atom/JSON feeds) and one-time work/series
+  imports.
+- **New Folder** opens `NewFolderSheetView` (replacing the retired
+  `AddFolderViewController`).
 
 The pair has to teach subscribe versus one-time import: "Add ... Feed"
 subscribes, "Import ... Links" is one-time. Don't reuse "Import" for an

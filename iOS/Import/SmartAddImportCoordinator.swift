@@ -14,7 +14,6 @@ final class SmartAddImportCoordinator {
 		case pending
 		case subscribed(Feed)
 		case pausedForRateLimit(Date)
-		case cloudflareChallenge(URL)
 		case failed(String)
 
 		nonisolated static func == (lhs: LiveShelfOutcome, rhs: LiveShelfOutcome) -> Bool {
@@ -24,8 +23,6 @@ final class SmartAddImportCoordinator {
 			case (.subscribed(let a), .subscribed(let b)):
 				return a === b
 			case (.pausedForRateLimit(let a), .pausedForRateLimit(let b)):
-				return a == b
-			case (.cloudflareChallenge(let a), .cloudflareChallenge(let b)):
 				return a == b
 			case (.failed(let a), .failed(let b)):
 				return a == b
@@ -61,12 +58,13 @@ final class SmartAddImportCoordinator {
 		onProgress(results)
 
 		for (index, candidate) in candidates.enumerated() {
-			if let resumeDate = AO3RateLimit.activeResumeDate(), resumeDate > Date(), AO3Link.isAO3Host(candidate.url) {
-				for remainingIndex in index..<candidates.count where AO3Link.isAO3Host(candidates[remainingIndex].url) {
-					results[remainingIndex].outcome = .pausedForRateLimit(resumeDate)
-				}
-				onProgress(results)
+			if Task.isCancelled {
 				break
+			}
+			if let resumeDate = AO3RateLimit.activeResumeDate(), resumeDate > Date(), AO3Link.isAO3Host(candidate.url) {
+				results[index].outcome = .pausedForRateLimit(resumeDate)
+				onProgress(results)
+				continue
 			}
 
 			let container = containers[candidate.id] ?? account
@@ -97,7 +95,9 @@ final class SmartAddImportCoordinator {
 			}
 			onProgress(results)
 
-			if index + 1 < candidates.count, AO3Link.isAO3Host(candidate.url) {
+			if index + 1 < candidates.count,
+			   AO3Link.isAO3Host(candidate.url),
+			   AO3RateLimit.activeResumeDate() == nil {
 				let delay = 3.5 + Double.random(in: 0.0...0.5)
 				try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
 			}

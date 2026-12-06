@@ -256,4 +256,185 @@ struct SchemaV6MigrationTests {
 		#expect(try scalar(path: dbPath, sql: "SELECT count(*) FROM workState WHERE read = 1;") == 1)
 		#expect(try !tableExists("articles", path: dbPath))
 	}
+
+	@Test("recency beats lexicographical BLOB ordering for contentHTML and pairs pending updates from the same row")
+	func contentHTMLRecencyAndPendingUpdatePairing() async throws {
+		let dir = try makeDatabaseDirectory()
+		defer { try? FileManager.default.removeItem(at: dir) }
+		let dbPath = dir.appendingPathComponent("Articles.sqlite3").path
+
+		try makeV5Database(at: dbPath, breakWith: [
+			"DELETE FROM articles;",
+			"DELETE FROM statuses;",
+			"DELETE FROM bookState;",
+			"""
+			INSERT INTO articles (articleID, feedID, uniqueID, title, contentHTML, lastPrefaceFetchDate, pendingUpdateContentHTML, pendingUpdateDetectedAt, bookKey)
+			VALUES ('old-hi', 'shelf-a', 'u1', 'Work', X'FF', 100, X'EE', 100, 'ao3-work:777');
+			""",
+			"""
+			INSERT INTO articles (articleID, feedID, uniqueID, title, contentHTML, lastPrefaceFetchDate, pendingUpdateContentHTML, pendingUpdateDetectedAt, bookKey)
+			VALUES ('new-lo', 'shelf-b', 'u1', 'Work', X'01', 500, X'02', 500, 'ao3-work:777');
+			"""
+		])
+
+		let articlesDB = await MainActor.run {
+			ArticlesDatabase(databaseFilePath: dbPath, accountID: "test-account", retentionStyle: .feedBased)
+		}
+		await MainActor.run {
+			#expect(!articlesDB.migrationFailed, "\(articlesDB.migrationFailureReason ?? "")")
+		}
+
+		let queue = DatabaseQueue(databasePath: dbPath)
+		queue.runInDatabaseSync { db in
+			if let rs = db.executeQuery("SELECT contentHTML, pendingUpdateContentHTML, pendingUpdateDetectedAt FROM works WHERE workID = 'ao3-work:777';", withArgumentsIn: []) {
+				#expect(rs.next())
+				#expect(rs.data(forColumnIndex: 0) == Data([0x01]))
+				#expect(rs.data(forColumnIndex: 1) == Data([0x02]))
+				#expect(rs.double(forColumnIndex: 2) == 500)
+				rs.close()
+			}
+		}
+	}
+
+	@Test("statuses readingProgress and scrollPosition survive newer bookState row with NULL/0 progress")
+	func bookStateDoesNotWipeReadingProgress() async throws {
+		let dir = try makeDatabaseDirectory()
+		defer { try? FileManager.default.removeItem(at: dir) }
+		let dbPath = dir.appendingPathComponent("Articles.sqlite3").path
+
+		try makeV5Database(at: dbPath, breakWith: [
+			"DELETE FROM articles;",
+			"DELETE FROM statuses;",
+			"DELETE FROM bookState;",
+			"INSERT INTO articles (articleID, feedID, uniqueID, title, bookKey) VALUES ('a1', 'shelf-a', 'u1', 'Work', 'ao3-work:888');",
+			"INSERT INTO statuses (articleID, read, starred, loved, dateArrived, scrollPosition, readingProgress, lastOpenedAt) VALUES ('a1', 0, 0, 0, 1000, 0.42, 0.65, 1500);",
+			"INSERT INTO bookState (bookKey, read, starred, loved, scrollPosition, readingProgress, lastOpenedAt, updatedAt) VALUES ('ao3-work:888', 0, 1, 1, 0, NULL, NULL, 9000);"
+		])
+
+		let articlesDB = await MainActor.run {
+			ArticlesDatabase(databaseFilePath: dbPath, accountID: "test-account", retentionStyle: .feedBased)
+		}
+		await MainActor.run {
+			#expect(!articlesDB.migrationFailed)
+		}
+
+		let queue = DatabaseQueue(databasePath: dbPath)
+		queue.runInDatabaseSync { db in
+			if let rs = db.executeQuery("SELECT scrollPosition, readingProgress, starred, loved FROM workState WHERE workID = 'ao3-work:888';", withArgumentsIn: []) {
+				#expect(rs.next())
+				#expect(abs(rs.double(forColumnIndex: 0) - 0.42) < 0.001)
+				#expect(abs(rs.double(forColumnIndex: 1) - 0.65) < 0.001)
+				#expect(rs.bool(forColumnIndex: 2) == true)
+				#expect(rs.bool(forColumnIndex: 3) == true)
+				rs.close()
+			}
+		}
+	}
+
+	@Test("duplicate where one row lacks statuses preserves non-zero dateArrived and articles without statuses get default workState")
+	func missingStatusesDateArrivedAndDefaultWorkState() async throws {
+		let dir = try makeDatabaseDirectory()
+		defer { try? FileManager.default.removeItem(at: dir) }
+		let dbPath = dir.appendingPathComponent("Articles.sqlite3").path
+
+		try makeV5Database(at: dbPath, breakWith: [
+			"DELETE FROM articles;",
+			"DELETE FROM statuses;",
+			"DELETE FROM bookState;",
+			"INSERT INTO articles (articleID, feedID, uniqueID, title, bookKey) VALUES ('d1', 'shelf-a', 'u1', 'Dup', 'ao3-work:555');",
+			"INSERT INTO articles (articleID, feedID, uniqueID, title, bookKey) VALUES ('d2', 'shelf-a', 'u1-alt', 'Dup', 'ao3-work:555');",
+			"INSERT INTO statuses (articleID, read, dateArrived) VALUES ('d1', 0, 12345);",
+			"INSERT INTO articles (articleID, feedID, uniqueID, title, bookKey) VALUES ('orphan-1', 'rss-1', 'orphan-u1', 'Orphan', 'orphan-u1');"
+		])
+
+		let articlesDB = await MainActor.run {
+			ArticlesDatabase(databaseFilePath: dbPath, accountID: "test-account", retentionStyle: .feedBased)
+		}
+		await MainActor.run {
+			#expect(!articlesDB.migrationFailed)
+		}
+
+		let queue = DatabaseQueue(databasePath: dbPath)
+		queue.runInDatabaseSync { db in
+			if let rs = db.executeQuery("SELECT firstAddedAt FROM works WHERE workID = 'ao3-work:555';", withArgumentsIn: []) {
+				#expect(rs.next())
+				#expect(rs.double(forColumnIndex: 0) == 12345)
+				rs.close()
+			}
+			if let rs = db.executeQuery("SELECT dateAdded FROM shelfMemberships WHERE workID = 'ao3-work:555' AND feedID = 'shelf-a';", withArgumentsIn: []) {
+				#expect(rs.next())
+				#expect(rs.double(forColumnIndex: 0) == 12345)
+				rs.close()
+			}
+			if let rs = db.executeQuery("SELECT count(*) FROM workState WHERE workID = 'feed-item:orphan-1';", withArgumentsIn: []) {
+				#expect(rs.next())
+				#expect(rs.long(forColumnIndex: 0) == 1)
+				rs.close()
+			}
+		}
+	}
+
+	@Test("unsupported user_version 4 sets migrationFailed and leaves DB untouched")
+	func unsupportedVersion4FailsSafely() async throws {
+		let dir = try makeDatabaseDirectory()
+		defer { try? FileManager.default.removeItem(at: dir) }
+		let dbPath = dir.appendingPathComponent("Articles.sqlite3").path
+		try makeV5Database(at: dbPath)
+		let db = try #require(FMDatabase(path: dbPath))
+		try #require(db.open())
+		db.setUserVersion(4)
+		db.close()
+
+		let articlesDB = await MainActor.run {
+			ArticlesDatabase(databaseFilePath: dbPath, accountID: "test-account", retentionStyle: .feedBased)
+		}
+		await MainActor.run {
+			#expect(articlesDB.migrationFailed)
+			#expect(articlesDB.migrationFailureReason?.contains("4") == true)
+		}
+		#expect(try scalar(path: dbPath, sql: "PRAGMA user_version;") == 4)
+		#expect(try tableExists("articles", path: dbPath))
+	}
+
+	@Test("tags, ignoreRules, and allowlistRules rebuild with canonical workIDs")
+	func tagsAndIgnoreRulesRebuildWithCanonicalWorkIDs() async throws {
+		let dir = try makeDatabaseDirectory()
+		defer { try? FileManager.default.removeItem(at: dir) }
+		let dbPath = dir.appendingPathComponent("Articles.sqlite3").path
+
+		try makeV5Database(at: dbPath, breakWith: [
+			"DELETE FROM articles;",
+			"DELETE FROM statuses;",
+			"DELETE FROM bookState;",
+			"""
+			INSERT INTO articles (articleID, feedID, uniqueID, title, additionalTags, bookKey)
+			VALUES ('old-tagged', 'shelf-a', 'u1', 'Tagged Work', '["Angst","Fluff"]', 'ao3-work:999');
+			""",
+			"INSERT INTO statuses (articleID, read, dateArrived) VALUES ('old-tagged', 0, 1000);",
+			"INSERT INTO ignoreRules (kind, value, normalizedValue, createdAt) VALUES ('tag', 'Angst', 'angst', 1000);",
+			"INSERT INTO allowlistRules (kind, value, normalizedValue, createdAt) VALUES ('tag', 'Fluff', 'fluff', 1000);"
+		])
+
+		let articlesDB = await MainActor.run {
+			ArticlesDatabase(databaseFilePath: dbPath, accountID: "test-account", retentionStyle: .feedBased)
+		}
+		await MainActor.run {
+			#expect(!articlesDB.migrationFailed)
+		}
+
+		let queue = DatabaseQueue(databasePath: dbPath)
+		queue.runInDatabaseSync { db in
+			if let rs = db.executeQuery("SELECT count(*) FROM article_tags WHERE articleID = 'ao3-work:999';", withArgumentsIn: []) {
+				#expect(rs.next())
+				#expect(rs.long(forColumnIndex: 0) == 2)
+				rs.close()
+			}
+			if let rs = db.executeQuery("SELECT count(*) FROM hiddenArticles WHERE articleID = 'ao3-work:999';", withArgumentsIn: []) {
+				#expect(rs.next())
+				// Allowlisted by Fluff, so hiddenArticles should be 0 (or if not allowlisted, 1).
+				#expect(rs.long(forColumnIndex: 0) == 0)
+				rs.close()
+			}
+		}
+	}
 }

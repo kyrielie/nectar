@@ -344,52 +344,22 @@ fields or `AO3SummaryExtractor`'s output) — see `ArticleRenderer`'s
 `ao3SyntheticPrefaceHTML(for:)` in `ao3-integration.md`/`theme-system.md`
 for where that synthetic path is invoked.
 
-## `AO3IgnoreList` — by-work / by-author filtering
+## Legacy `AO3IgnoreList` (retired)
 
-A `UserDefaults`-backed (app-group suite) allow/deny list of AO3 work IDs
-and author URLs, consulted at `ParsedItem` construction time —
-`shouldExclude(_:)` is called right after raw items are mapped to
-`ParsedItem`s: from `RSSParser`/`AtomParser` through the
-`AO3FeedExtending`/`AO3FeedExtensionPoint` seam (see below), and directly
-from `AO3SearchResultsExtractor`.
-Filtering this early is what makes one mechanism simultaneously solve
-"don't show," "don't fetch," and "don't save": an excluded item never
-becomes a persisted `Article` at all, so it never reaches account update,
-`AO3ChapterFetcher`, or the timeline.
-
-- `ignoredWorkIDs: Set<String>` — bare numeric AO3 work IDs (matching
-  `ParsedItem.ao3WorkID`'s shape), not full permalinks.
-- `ignoredAuthorURLs: Set<String>` — full author URLs, matched by exact
-  string equality (display names collide and are never used for matching).
-- `shouldExclude(_:)` — excludes on `ao3WorkID` membership, or if *any*
-  co-author's URL is in the ignored set (multi-author default: any one
-  ignored co-author is sufficient to hide the whole work).
-- Explicitly **not retroactive**: adding a rule only affects items parsed
-  after the rule was added. There is no cleanup pass over already-stored
-  articles, and none is planned — a documented, deliberate scope
-  limitation, not an oversight.
-
-Lives in `AO3Kit` (`Modules/AO3Kit/Sources/AO3Kit/AO3IgnoreList.swift`), not
-`RSParser`: `RSParser` cannot depend on `AO3Kit` (the dependency points the
-other way), so `RSSParser`/`AtomParser` reach it through the
-`AO3FeedExtending` protocol and `AO3FeedExtensionPoint.provider` in
-`RSParser`, and `AO3FeedExtension` in `AO3Kit` (the registered provider)
-forwards to `AO3IgnoreList.shouldExclude(_:)`. The search extractor and the
-pasted-link-list import are in `AO3Kit` and call it directly.
-
-The rules are stored in the app-group `NectarAppGroupUserDefaults` suite
-(keys `ao3IgnoredWorkIDs`, `ao3IgnoredAuthorURLs` and the two label
-dictionaries), not in `AppDefaults`, so they are not in
-`AppDefaults.backupEligibleKeys` — instead, `BackupManager` and
-`BackupIgnoreListStore` serialize them to `IgnoreList.json` inside the
-backup zip (see `backup-restore.md`). Where rules are added and managed
-is in `ao3-direct-feed-ingestion.md`.
+The former `UserDefaults`-backed `AO3IgnoreList` (`AO3IgnoreList.swift`) and
+`BackupIgnoreListStore.swift` have been retired in favor of SQLite `ignoreRules`
+(`TagIgnoreEvaluator` in `ArticlesDatabase`; see `ao3-direct-feed-ingestion.md`
+and `database.md`). `AO3FeedExtending`/`AO3FeedExtensionPoint` remains in
+`RSParser` as the extension hook.
 
 ## Pasted-AO3-link-list import destinations
 
-`Account.importPastedAO3Links(_:destination:)` (`AO3LinkListImportView`'s
-"Import" action) writes into one of three places, chosen via
-`Account.AO3LinkImportDestination`:
+`SmartAddSheetView` / `SmartAddViewModel` (`iOS/Import/`, replacing the retired
+`AO3LinkListImportView` and `AddFeedViewController`) triages pasted text via
+`LinkTriageParser` (`AO3Kit`) into one-time work/series imports and live shelf
+subscriptions, using `FolderPickerSheetView` (`iOS/Import/FolderPickerSheetView.swift`)
+for container selection. Under the hood, `Account.importPastedAO3Links(_:destination:)`
+writes into one of three `Account.AO3LinkImportDestination` places:
 
 - **`.sharedTopLevel`** (the default, and the only option before this
   destination picker existed) — the single top-level feed at the fixed
@@ -399,34 +369,9 @@ is in `ao3-direct-feed-ingestion.md`.
   imported articles stay attached to this exact feed identity.
 - **`.newFolder(name:)`** — creates (or reuses, by exact name match at
   the account's top level) a folder, then imports into a feed inside it.
-  `AO3LinkListImportView`'s "New dated folder" row prefills `name` with
-  today's date (`MM-dd-yy`) but it's freely editable.
 - **`.existingContainer(_:)`** — an already-existing folder, or the
-  account's own top level (both reachable, not merely "in principle" —
-  see `nested-folders.md`'s note on `accountFilter` previously dropping
-  that top-level row), picked via `FolderPickerView` (see
-  `nested-folders.md`'s note on that shared component), scoped by
-  `AddFeedFolderViewController.accountFilter` to just the account already
-  selected in `AO3LinkListImportView`'s own account picker.
-
-`AO3LinkListImportView`'s "Add to" section presents these three
-destinations as a single-line-per-row list (no per-row descriptive
-subtitles), matching Add Feed's own folder row style rather than a
-description-and-chevron disclosure row. The "Imported Links" and "New
-dated folder" rows are mutually exclusive — selecting one fades the
-other's text to secondary and moves the checkmark — while the "Folder"
-row (labelled "Folder" with the currently-chosen folder, or the
-account's own root name, as its detail text) always stays in normal text
-color rather than fading, since picking a folder isn't mutually
-exclusive with the other two in the same visual sense: it's always a
-live, ready destination. Selecting "New dated folder" is still driven by
-focusing its text field (`AO3LinkListImportView`'s
-`isNewFolderNameFocused`), so a `destinationMode` `onChange` handler
-resigns that focus whenever a different row becomes the active
-destination — without it, switching away from the date row left its
-text field focused (cursor still blinking) even though the row no longer
-showed as selected, since `@FocusState` doesn't resign itself just
-because a sibling row's own `Button` action ran.
+  account's own top level, picked via `FolderPickerSheetView` (see
+  `nested-folders.md`).
 
 A folder destination's feed URL is `Account.importedLinksFeedURL` plus
 `/` plus the folder's `pathNames` joined by `/` — deliberately *not* the

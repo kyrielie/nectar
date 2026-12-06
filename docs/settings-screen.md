@@ -1,9 +1,10 @@
 # Settings screen structure
 
 This covers `SettingsView`/`SettingsModel` (`iOS/Settings/`) specifically —
-the app-wide Settings screen. The per-feed **feed inspector**
-(`FeedInspectorViewController`/`Inspector.storyboard`, `iOS/Inspector/`)
-is a separate screen entirely; its AO3-search-specific "AO3 Pages" row is
+the app-wide Settings screen. The per-shelf **shelf inspector**
+(`ShelfInspectorView`/`ShelfInspectorViewModel`, `iOS/Inspector/`, replacing
+the retired `FeedInspectorViewController`/`Inspector.storyboard`)
+is a separate screen entirely; its AO3-search-specific "AO3 Pages" section is
 covered in `ao3-arbitrary-page-fetch.md`, not here.
 
 `SettingsView` (`iOS/Settings/SettingsView.swift`) is a SwiftUI

@@ -54,6 +54,19 @@ struct ShelfIconPickerView: View {
 	init(selectedIcon: Binding<CustomIcon?>, supportsAO3Mark: Bool = true) {
 		_selectedIcon = selectedIcon
 		self.supportsAO3Mark = supportsAO3Mark
+
+		switch selectedIcon.wrappedValue {
+		case .symbol(_, let colorHex):
+			_selectedTab = State(initialValue: .symbols)
+			_selectedColorHex = State(initialValue: colorHex)
+		case .ao3Mark:
+			_selectedTab = State(initialValue: .symbols)
+		case .emoji(let emoji):
+			_selectedTab = State(initialValue: .emoji)
+			_emojiInput = State(initialValue: emoji)
+		case nil:
+			_selectedTab = State(initialValue: .auto)
+		}
 	}
 
 	var body: some View {
@@ -181,8 +194,8 @@ struct ShelfIconPickerView: View {
 					.textFieldStyle(.roundedBorder)
 					.padding(.horizontal)
 					.onChange(of: emojiInput) { newValue in
-						if let first = newValue.first {
-							let single = String(first)
+						if let last = newValue.last {
+							let single = String(last)
 							emojiInput = single
 							selectedIcon = .emoji(single)
 						}

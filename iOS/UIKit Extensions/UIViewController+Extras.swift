@@ -12,6 +12,14 @@ import Account
 
 extension UIViewController {
 
+	var topmostPresentedViewController: UIViewController {
+		var top = self
+		while let next = top.presentedViewController {
+			top = next
+		}
+		return top
+	}
+
 	func presentError(_ error: Error, dismiss: (() -> Void)? = nil) {
 		if let accountError = error as? AccountError, accountError.isCredentialsError {
 			presentAccountError(accountError, dismiss: dismiss)

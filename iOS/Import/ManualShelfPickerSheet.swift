@@ -21,12 +21,18 @@ struct ManualShelfPickerSheet: View {
 
 	@State private var isShowingNewShelfPrompt = false
 	@State private var newShelfName = ""
+	@State private var createErrorMessage: String?
 
 	var body: some View {
 		NavigationStack {
 			List {
-				ForEach(availableShelves, id: \.feedID) { shelf in
-					shelfRow(for: shelf)
+				if availableShelves.isEmpty {
+					Text("No manual shelves available. Tap + to create one.")
+						.foregroundStyle(.secondary)
+				} else {
+					ForEach(availableShelves, id: \.feedID) { shelf in
+						shelfRow(for: shelf)
+					}
 				}
 			}
 			.navigationTitle(titleText)
@@ -53,6 +59,16 @@ struct ManualShelfPickerSheet: View {
 					createNewShelfAndPerformAction()
 				}
 			}
+			.alert("Could Not Create Shelf", isPresented: Binding(
+				get: { createErrorMessage != nil },
+				set: { if !$0 { createErrorMessage = nil } }
+			)) {
+				Button("OK", role: .cancel) {}
+			} message: {
+				if let createErrorMessage {
+					Text(createErrorMessage)
+				}
+			}
 		}
 	}
 
@@ -64,7 +80,9 @@ struct ManualShelfPickerSheet: View {
 			}
 		} label: {
 			HStack {
-				if let icon = CustomIconRenderer.defaultAutoIcon(for: shelf)?.image {
+				let iconImage = (shelf.customIcon.flatMap { CustomIconRenderer.iconImage(for: $0) }
+					?? CustomIconRenderer.defaultAutoIcon(for: shelf))?.image
+				if let icon = iconImage {
 					Image(uiImage: icon)
 						.resizable()
 						.scaledToFit()
@@ -85,12 +103,16 @@ struct ManualShelfPickerSheet: View {
 			container: account,
 			validateFeed: false
 		) { result in
-			guard case .success(let shelf) = result else { return }
 			Task { @MainActor in
-				shelf.timelineSortField = .dateAdded
-				shelf.timelineSortDirection = .orderedDescending
-				await performAction(on: shelf)
-				dismiss()
+				switch result {
+				case .success(let shelf):
+					shelf.timelineSortField = .dateAdded
+					shelf.timelineSortDirection = .orderedDescending
+					await performAction(on: shelf)
+					dismiss()
+				case .failure(let error):
+					createErrorMessage = error.localizedDescription
+				}
 			}
 		}
 	}

@@ -25,8 +25,6 @@ final class SmartAddViewModel: ObservableObject {
 	@Published var longURLConfirmedIDs: Set<String> = []
 
 	@Published var shelfTitles: [String: String] = [:]
-	@Published var shelfContainers: [String: Container] = [:]
-	@Published var shelfIcons: [String: CustomIcon?] = [:]
 
 	@Published var useExistingShelf: Bool = false
 	@Published var selectedExistingShelf: Feed?
@@ -116,6 +114,7 @@ final class SmartAddViewModel: ObservableObject {
 	}
 
 	func submit() async {
+		guard !isSubmitting else { return }
 		isSubmitting = true
 		defer { isSubmitting = false }
 
@@ -166,12 +165,16 @@ final class SmartAddViewModel: ObservableObject {
 		}
 
 		for ignored in triageResult.ignoredLinks where selectedIgnoredIDs.contains(ignored.id) {
+			let exceedsLimit = ignored.url.absoluteString.count > LinkTriageParser.longURLCharacterLimit
+			if exceedsLimit && !longURLConfirmedIDs.contains(ignored.id) {
+				continue
+			}
 			liveCandidates.append(LinkTriageParser.LiveShelfCandidate(
 				url: ignored.url,
 				originalURL: ignored.url,
 				suggestedTitle: ignored.url.host() ?? ignored.url.absoluteString,
 				requiresAO3SignIn: false,
-				exceedsLongURLLimit: ignored.url.absoluteString.count > LinkTriageParser.longURLCharacterLimit,
+				exceedsLongURLLimit: exceedsLimit,
 				wasNormalizedFromBareProfileOrCollection: false,
 				isAutodiscoveryCandidate: true
 			))
@@ -181,8 +184,8 @@ final class SmartAddViewModel: ObservableObject {
 			liveShelfResults = await SmartAddImportCoordinator.createLiveShelvesSerially(
 				candidates: liveCandidates,
 				titles: shelfTitles,
-				containers: shelfContainers,
-				icons: shelfIcons,
+				containers: [:],
+				icons: [:],
 				account: account
 			) { [weak self] updated in
 				self?.liveShelfResults = updated
@@ -218,10 +221,24 @@ final class SmartAddViewModel: ObservableObject {
 	}
 
 	private func reparse() {
+		let previousOneTimeIDs = Set(triageResult.oneTimeItems.map(\.id))
+		let previousLiveShelfIDs = Set(triageResult.liveShelves.map(\.id))
+
 		let parsed = LinkTriageParser.parse(rawText)
+		let newOneTimeIDs = Set(parsed.oneTimeItems.map(\.id))
+		let newLiveShelfIDs = Set(parsed.liveShelves.map(\.id))
+		let newIgnoredIDs = Set(parsed.ignoredLinks.map(\.id))
+
 		triageResult = parsed
-		selectedOneTimeIDs = Set(parsed.oneTimeItems.map(\.id))
-		selectedLiveShelfIDs = Set(parsed.liveShelves.map(\.id))
+		selectedOneTimeIDs = selectedOneTimeIDs
+			.intersection(newOneTimeIDs)
+			.union(newOneTimeIDs.subtracting(previousOneTimeIDs))
+		selectedLiveShelfIDs = selectedLiveShelfIDs
+			.intersection(newLiveShelfIDs)
+			.union(newLiveShelfIDs.subtracting(previousLiveShelfIDs))
+		selectedIgnoredIDs.formIntersection(newIgnoredIDs)
+		longURLConfirmedIDs.formIntersection(newLiveShelfIDs.union(newIgnoredIDs))
+
 		for candidate in parsed.liveShelves where shelfTitles[candidate.id] == nil {
 			shelfTitles[candidate.id] = candidate.suggestedTitle
 		}

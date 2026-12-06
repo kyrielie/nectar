@@ -133,13 +133,13 @@ it's trusted by default. Specifically:
 | `AmbrosiaSQLiteImportTable`, `AmbrosiaSQLiteTransferFetcher`, the `.sqlite` route | `sqlite-transfer.md` |
 | `OrderedSet<Feed>`, `Container.topLevelFeeds`, `addFeedToTreeAtTopLevel(_:at:)`, `AccountDelegate.moveFeed`'s `targetIndex` parameter | `feed-reordering.md` |
 | `OrderedSet<Folder>`, `Container.folders`, `Folder.parent`/`.pathNames`, `addFolderToTree(_:at:)`, `AccountDelegate.moveFolder`, `ContainerIdentifier.folder`/`SidebarItemIdentifier.folder`'s path encoding, `OPMLNormalizer`'s nesting behavior, the depth-3 cap | `nested-folders.md` |
-| `AO3IgnoreList` (including its labels), `AO3IgnoreListView`, the reader's "Ignore This Work"/"Ignore Author" actions (`ArticleIgnoreActions`, shared by the full-screen context menu and the `ToolbarFunction.ignore` toolbar item), `AO3SummaryExtractor` call sites in `RSSItem`/`AtomParser`, AO3 RSS/Atom subscription wiring | `ao3-direct-feed-ingestion.md` |
-| `FeedSettings.ao3SearchFetchedPages`/`.ao3SearchTotalPages`, `AO3SearchResultsPaginator.nextPageToFetch`/`.validate`/`.fetchSpecificPage`, `AO3SearchResultsImporter.importFetchedPage`, `AO3FilterURLLength`, `AO3FilterFallbackPage`, `AddFeedViewController`'s long-URL warning, `AO3SearchResultsFetchCoordinator.presentSolverAndRetry`'s `updatesFeedName` parameter, `FeedInspectorViewController`'s AO3 Pages section | `ao3-arbitrary-page-fetch.md` |
+| `TagIgnoreEvaluator`, `TagBlacklistView`, the reader's "Ignore This Work"/"Ignore Author" actions (`ArticleIgnoreActions`, shared by the full-screen context menu and the `ToolbarFunction.ignore` toolbar item), `AO3SummaryExtractor` call sites in `RSSItem`/`AtomParser`, AO3 RSS/Atom subscription wiring | `ao3-direct-feed-ingestion.md` |
+| `FeedSettings.ao3SearchFetchedPages`/`.ao3SearchTotalPages`, `AO3SearchResultsPaginator.nextPageToFetch`/`.validate`/`.fetchSpecificPage`, `AO3SearchResultsImporter.importFetchedPage`, `AO3FilterURLLength`, `AO3FilterFallbackPage`, `SmartAddSheetView`'s long-URL confirmation, `AO3SearchResultsFetchCoordinator.presentSolverAndRetry`'s `updatesFeedName` parameter, `ShelfInspectorView`'s AO3 Pages section | `ao3-arbitrary-page-fetch.md` |
 | The AO3 HTML extractors themselves (`Modules/AO3Kit/Sources/AO3Kit/`) | `ao3-feeds.md` |
 | `Feed.repoint(to:)`, `collectionKeyIndex`, `rewriteAmbrosiaJSONFeedURLs` | `feed-repointing.md` |
 | `LocalAccountRefresher.feedShouldBeSkipped`, `BGTaskScheduler`/`backgroundRefreshDeadline`, `LastOpenedFeedDelegate` | `refresh-throttling.md` |
 | `WebViewController`'s scroll-position tracking, `ReadingProgressEvaluator`/`ReadingProgressSample`, the completion threshold, `BookStateTable` reading-progress fields, `articleWindowScrollY` | `reading-progress.md` |
-| `AO3ChapterFetcher`, `AO3ChapterHTMLExtractor`, `AO3PrefaceRenderer`, `Downloader`'s per-host 429 handling | `ao3-preface-rendering.md` |
+| `AO3ChapterFetcher`, `AO3ChapterHTMLExtractor`, `AO3PrefaceRenderer`, `Downloader`'s per-host 429 handling, `AO3UpdateCheckMessaging`, `UpdateCheckBanner` | `ao3-preface-rendering.md`, `library-health.md` |
 | `AO3Link`, or any AO3 host check, id parse, hand-built AO3 URL, or listing-shape classifier | `ao3-link.md` |
 | `AO3WorksNeedingAttentionView`, `AO3WorksNeedingAttentionViewModel`, `ArticleAttentionInfo`, `fetchAO3AttentionInfo` | `ao3-works-needing-attention.md` |
 | `LibraryCleanupView`, `LibraryCleanupViewModel`, `LibraryCleanupReport`, `StalledWorkInfo`, `DinosaursViewModel` (Stalled Works mode) | `library-health.md` |
@@ -156,14 +156,14 @@ it's trusted by default. Specifically:
 | Theme mockups (fixed page layout, sample text, review page, title check), mockup-to-bundle conversion, `buildscripts/theme-mockups/` (not in this checkout) | `theme-mockups.md` |
 | `gallery/build.py` (zip naming, bundle checks, `--check-release-identity`), `gallery/test_build.py`, `gallery/test_upstream_pins.py`, `gallery/index.template.html`, `BUNDLED`/`BUNDLED_ID_PREFIXES`, `.github/workflows/gallery.yml`, the `theme-gallery` and `upstream-compat` jobs in `.github/workflows/ci.yml`, `gallery/upstream-compatible.txt`, `gallery/upstream_compat.py`, `gallery/test_upstream_compat.py` | `theme-gallery.md` |
 | `landing/` (`build.py`, `template.html`, `site.json`), the optional-section rules, `gallery.yml` (publishes landing page and gallery) | `landing-page.md` |
-| `ArticlesDatabase` schema/tables not covered by a more specific doc above, `ArticleTagIndexer`, `ArticlesTable+LibrarySearch`, `LibrarySearchState` | `database.md` |
+| `ArticlesDatabase` schema/tables (including `SchemaV6Migration`, `WorkIdentity`, `shelfMemberships`) not covered by a more specific doc above, `ArticleTagIndexer`, `ArticlesTable+LibrarySearch`, `LibrarySearchState` | `database.md` |
 | `SavedSearchStore`, `SavedSearchesController`, `LibrarySearchFeedDelegate`, `LibrarySearchSheetView` | `database.md` (and `settings-screen.md` if defaults change) |
 | Any row/case in `SettingsViewController`'s `*Row` enums, `Settings.storyboard`, `AppDefaults`, or an `AppDefaults+<Feature>.swift` extension file | `settings-screen.md` |
 | `.swiftlint.yml`'s `file_length`/`type_body_length` thresholds, or adding a large new file/type to `iOS/` | `module-layout.md` |
 | `ReadingTimeTracker`, `ReadingTimeEnforcementOverlay`, `ReadingTimeSettingsView` | `reading-time.md` |
 | `ReadingStatsTracker`, `ReadingStatsView`, how completed works are counted | `reading-stats.md` |
 | Any new or renamed user-facing string, or a decision about which vocabulary (UI vs. code) a screen should use | `terminology.md` |
-| `BackupManager`, `BackupRestoreCoordinator`, `BackupIgnoreList`, `BackupIgnoreListStore`, `IgnoreList.json`, the backup zip's file layout, `scripts/nectar_backup_to_epub.py`, backup size optimization planning | `backup-restore.md`, `backup-size-optimization-plan.md` |
+| `BackupManager`, `BackupRestoreCoordinator`, `BackupIgnoreList`, `IgnoreList.json`, the backup zip's file layout, `scripts/nectar_backup_to_epub.py`, backup size optimization planning | `backup-restore.md`, `backup-size-optimization-plan.md` |
 | `EPUB3Generator`, `ShareEPUBActivity` | `epub-export.md` |
 | `GuideOverlayView`, `GuideContent`, `HelpRow.guide` | `guide.md` |
 | `HTMLMetadata`/favicon extraction | `metadata-extraction.md` |

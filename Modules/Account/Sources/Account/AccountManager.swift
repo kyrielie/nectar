@@ -69,6 +69,14 @@ import ActivityLog
 		Array(accountsDictionary.values)
 	}
 
+	public var hasMigrationFailure: Bool {
+		accounts.contains(where: \.hasMigrationFailure)
+	}
+
+	public var migrationFailureReasons: [String] {
+		accounts.filter(\.hasMigrationFailure).compactMap(\.migrationFailureReason)
+	}
+
 	public var sortedAccounts: [Account] {
 		sortByName(accounts)
 	}
@@ -304,7 +312,7 @@ import ActivityLog
 		}
 
 		await withTaskGroup(of: Void.self, isolation: MainActor.shared) { group in
-			for account in activeAccounts {
+			for account in activeAccounts where !account.hasMigrationFailure {
 				group.addTask {
 					do {
 						try await account.refreshAll()

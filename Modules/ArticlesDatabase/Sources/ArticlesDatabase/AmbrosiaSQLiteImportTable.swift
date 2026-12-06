@@ -308,7 +308,8 @@ enum AmbrosiaSQLiteImportTable {
 		  kudosCount = COALESCE(works.kudosCount, excluded.kudosCount),
 		  isRestricted = COALESCE(excluded.isRestricted, works.isRestricted),
 		  language = COALESCE(excluded.language, works.language),
-		  bookKey = COALESCE(excluded.bookKey, works.bookKey);
+		  bookKey = COALESCE(excluded.bookKey, works.bookKey),
+		  isAmbrosiaItem = 1;
 		"""
 		guard database.executeUpdate(upsertWorksSQL, withArgumentsIn: [now]) else {
 			throw AmbrosiaSQLiteImportError.importFailed("works upsert: \(database.lastErrorMessage() ?? "unknown error")")
@@ -331,7 +332,9 @@ enum AmbrosiaSQLiteImportTable {
 		  starred = (workState.starred OR excluded.starred),
 		  loved = (workState.loved OR excluded.loved),
 		  readingProgress = CASE
-		    WHEN workState.lastOpenedAt IS NOT NULL AND workState.readingProgress IS NOT NULL THEN workState.readingProgress
+		    WHEN (workState.lastOpenedAt IS NOT NULL AND workState.readingProgress IS NOT NULL)
+		      OR (workState.readingProgress IS NOT NULL AND (excluded.readingProgress IS NULL OR excluded.readingProgress <= 0))
+		      THEN workState.readingProgress
 		    ELSE COALESCE(excluded.readingProgress, workState.readingProgress)
 		  END,
 		  updatedAt = MAX(workState.updatedAt, excluded.updatedAt);

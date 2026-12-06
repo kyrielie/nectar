@@ -4,8 +4,7 @@ Full device backup and non-destructive restore, driven from a new
 **Backup** section in Settings (`settings-screen.md`). Implemented by
 `BackupManager` (`Modules/BackupRestore`, a package so its tests run without an
 app host; the app supplies settings through `BackupSettingsStoring`, adapted in
-`iOS/Backup/BackupSettingsStore.swift`, and the AO3 ignore list through
-`BackupIgnoreListStoring`, adapted in `iOS/Backup/BackupIgnoreListStore.swift`) and
+`iOS/Backup/BackupSettingsStore.swift`) and
 `BackupRestoreCoordinator` (`iOS/Import/BackupRestoreCoordinator.swift`,
 the restore-side document-picker → merge-options → import flow).
 
@@ -268,31 +267,16 @@ itself — the earlier "needs verification" flag on this (Correction 7 in
 the original plan) is resolved: the code is correct as written for the
 restore case without modification.
 
-## Ignore list and future tag/fandom rules
+## Ignore list and tag/fandom rules
 
-The only content-filter concept in the app is `AO3IgnoreList` (ignored AO3
-works and authors, see `ao3-direct-feed-ingestion.md`). It is stored in the
-app-group `NectarAppGroupUserDefaults` suite, not in `AppDefaults`, so the
-settings allowlist does not cover it. It is backed up as its own file,
-`IgnoreList.json` (`BackupIgnoreListSnapshot`, `BackupIgnoreList.swift` in the
-`BackupRestore` package): four collections (`workIDs`, `authorURLs`,
-`workLabels`, `authorLabels`), every key optional on decode. The package cannot
-see AO3Kit, so the live list goes through `BackupIgnoreListStoring`, adapted
-by `AO3IgnoreListBackupStore` (`iOS/Backup/BackupIgnoreListStore.swift`) and
-installed in `AppDelegate` next to `settingsStore`. The merge rules live in the
-package (`BackupIgnoreListSnapshot.merged(into:)`), so the adapter only reads
-and writes, and `BackupIgnoreListTests` covers them without an app host.
-
-It is merged, never replaced, and not gated by the settings toggle: it is user
-content, like a feed subscription. A restore reports the number of rules it
-added (`BackupImportResult.ignoreRulesAdded`), shown in the restore summary.
-AO3 sign-in is still never backed up.
-
-A later rule type (tag, fandom, other metadata) is another additive change:
-extend `BackupIgnoreListSnapshot` with a new optional collection and give it
-the same union-merge treatment, or add a sibling file and a manifest flag.
-Every new `AO3IgnoreList` property has to be added to `AO3IgnoreListBackupStore`
-and `BackupIgnoreListSnapshot` by hand, or it silently stays out of backups.
+Legacy backups could include `IgnoreList.json` (`BackupIgnoreListSnapshot`,
+`BackupIgnoreList.swift` in the `BackupRestore` package) with four optional
+collections (`workIDs`, `authorURLs`, `workLabels`, `authorLabels`). In current
+builds, `AO3IgnoreList` and `iOS/Backup/BackupIgnoreListStore.swift` have been
+retired into SQLite `ignoreRules` (`TagIgnoreEvaluator`, stored in `DB.sqlite3`
+and therefore backed up inside the account database). `BackupIgnoreList.swift`
+and `BackupIgnoreListTests` remain in `BackupRestore` for decoding/merging
+legacy `IgnoreList.json` archives. AO3 sign-in is still never backed up.
 
 ## EPUB Export & Backup Conversion
 

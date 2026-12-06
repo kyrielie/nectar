@@ -248,6 +248,14 @@ public enum FetchType {
 	let database: ArticlesDatabase
 	var delegate: AccountDelegate
 
+	public var hasMigrationFailure: Bool {
+		database.migrationFailed
+	}
+
+	public var migrationFailureReason: String? {
+		database.migrationFailureReason
+	}
+
 	private var unreadCounts = [String: Int]() // [feedID: Int]
 
 	var _flattenedFeeds = Set<Feed>()
@@ -340,6 +348,7 @@ public enum FetchType {
 		// live settings. See feed-repointing.md.
 
 		DispatchQueue.main.async {
+			guard !self.hasMigrationFailure else { return }
 			self.database.cleanupDatabaseAtStartup(subscribedToFeedIDs: self.flattenedFeedsIDs)
 			self._fetchAllUnreadCounts()
 		}
@@ -358,6 +367,7 @@ public enum FetchType {
 	}
 
 	public func refreshAll() async throws {
+		guard !hasMigrationFailure else { return }
 		try await delegate.refreshAll()
 	}
 

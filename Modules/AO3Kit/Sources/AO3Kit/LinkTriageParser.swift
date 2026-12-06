@@ -108,9 +108,10 @@ public struct LinkTriageParser: Sendable {
 			}
 
 			if let normalized = AO3Link.normalizedListingSuggestion(for: url) {
-				if seenShelfURLs.insert(normalized.absoluteString).inserted {
+				let cleanNormalized = strippingFragment(normalized)
+				if seenShelfURLs.insert(cleanNormalized.absoluteString).inserted {
 					liveShelves.append(makeShelfCandidate(
-						url: normalized,
+						url: cleanNormalized,
 						originalURL: url,
 						wasNormalized: true,
 						isAutodiscoveryCandidate: false
@@ -120,9 +121,10 @@ public struct LinkTriageParser: Sendable {
 			}
 
 			if AO3Link.isListingFeed(url) || AO3Link.isNativeRSSOrAtomFeed(url) || isAmbrosiaFeedURL(url) || isExplicitFeedURL(url) {
-				if seenShelfURLs.insert(url.absoluteString).inserted {
+				let cleanURL = strippingFragment(url)
+				if seenShelfURLs.insert(cleanURL.absoluteString).inserted {
 					liveShelves.append(makeShelfCandidate(
-						url: url,
+						url: cleanURL,
 						originalURL: url,
 						wasNormalized: false,
 						isAutodiscoveryCandidate: false
@@ -131,13 +133,16 @@ public struct LinkTriageParser: Sendable {
 				continue
 			}
 
-			if seenIgnoredURLs.insert(url.absoluteString).inserted {
-				ignoredLinks.append(IgnoredLink(url: url))
+			let cleanURL = strippingFragment(url)
+			if seenIgnoredURLs.insert(cleanURL.absoluteString).inserted {
+				ignoredLinks.append(IgnoredLink(url: cleanURL))
 			}
 		}
 
-		// Single-URL shortcut
-		if oneTimeItems.isEmpty && liveShelves.isEmpty && ignoredLinks.count == 1, let single = ignoredLinks.first {
+		// Single-URL shortcut (skip non-listing AO3 utility pages such as /faq or /users/login)
+		if oneTimeItems.isEmpty && liveShelves.isEmpty && ignoredLinks.count == 1,
+		   let single = ignoredLinks.first,
+		   !AO3Link.isAO3Host(single.url) {
 			liveShelves.append(LiveShelfCandidate(
 				url: single.url,
 				originalURL: single.url,
@@ -157,10 +162,20 @@ public struct LinkTriageParser: Sendable {
 		guard !text.isEmpty, let detector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue) else {
 			return []
 		}
-		let range = NSRange(text.startIndex..<text.endIndex, in: text)
+		let nsText = text as NSString
+		let range = NSRange(location: 0, length: nsText.length)
 		let matches = detector.matches(in: text, options: [], range: range)
 		return matches.compactMap { match in
-			guard let url = match.url, let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https" else {
+			var candidateURL = match.url
+			let matchEnd = match.range.location + match.range.length
+			if matchEnd < nsText.length,
+			   let swiftRange = Range(NSRange(location: match.range.location, length: nsText.length - match.range.location), in: text) {
+				let token = text[swiftRange].prefix(while: { !$0.isWhitespace && $0 != "<" && $0 != ">" && $0 != "\"" && $0 != "'" })
+				if token.count > match.range.length, let fullURL = URL(string: String(token)) {
+					candidateURL = fullURL
+				}
+			}
+			guard let url = candidateURL, let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https" else {
 				return nil
 			}
 			return url
@@ -194,10 +209,22 @@ public struct LinkTriageParser: Sendable {
 			|| path.hasPrefix("/feed/random-daily")
 	}
 
+	private static func strippingFragment(_ url: URL) -> URL {
+		guard url.fragment != nil, var components = URLComponents(url: url, resolvingAgainstBaseURL: false) else {
+			return url
+		}
+		components.fragment = nil
+		return components.url ?? url
+	}
+
 	private static func isExplicitFeedURL(_ url: URL) -> Bool {
 		let path = url.path.lowercased()
-		let extensions = [".xml", ".rss", ".atom", ".json"]
+		let extensions = [".xml", ".rss", ".atom"]
 		if extensions.contains(where: { path.hasSuffix($0) }) {
+			return true
+		}
+		let jsonFeedSuffixes = ["/feed.json", "/index.json"]
+		if jsonFeedSuffixes.contains(where: { path.hasSuffix($0) }) {
 			return true
 		}
 		let suffixes = ["/feed", "/rss", "/atom"]

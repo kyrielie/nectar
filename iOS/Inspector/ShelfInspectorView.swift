@@ -92,34 +92,30 @@ struct ShelfInspectorView: View {
 	}
 
 	private var iconPickerSheet: some View {
-		NavigationStack {
-			ShelfIconPickerView(
-				selectedIcon: Binding(
-					get: { model.customIcon },
-					set: { model.updateCustomIcon($0) }
-				),
-				supportsAO3Mark: true
-			)
-		}
+		ShelfIconPickerView(
+			selectedIcon: Binding(
+				get: { model.customIcon },
+				set: { model.updateCustomIcon($0) }
+			),
+			supportsAO3Mark: true
+		)
 	}
 
 	@ViewBuilder
 	private var folderPickerSheet: some View {
 		if let account = model.feed.account {
-			NavigationStack {
-				FolderPickerSheetView(
-					account: account,
-					maxSelectableDepth: 3,
-					selectedContainer: Binding(
-						get: { model.selectedContainer ?? account },
-						set: { chosen in
-							if let chosen {
-								model.move(to: chosen)
-							}
+			FolderPickerSheetView(
+				account: account,
+				maxSelectableDepth: 3,
+				selectedContainer: Binding(
+					get: { model.selectedContainer ?? account },
+					set: { chosen in
+						if let chosen {
+							model.move(to: chosen)
 						}
-					)
+					}
 				)
-			}
+			)
 		}
 	}
 
@@ -276,7 +272,7 @@ struct ShelfInspectorView: View {
 				if let browserURL = model.openInBrowserURL {
 					Button("Open in Browser") {
 						let safari = SFSafariViewController(url: browserURL)
-						model.coordinator?.rootSplitViewController.present(safari, animated: true)
+						model.coordinator?.rootSplitViewController.topmostPresentedViewController.present(safari, animated: true)
 					}
 				}
 

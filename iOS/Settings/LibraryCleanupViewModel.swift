@@ -17,23 +17,10 @@ struct AccountCleanupSnapshot: Sendable {
 
 /// View model for the Library Cleanup Settings screen.
 ///
-/// Groups same-shelf duplicate works by shelf so the user can collapse extra
-/// copies via `deduplicateArticlesAsync(feedID:)`, surfaces the informational
-/// cross-shelf duplicate count, and lists anthologies and unfetchable works.
+/// Surfaces the informational cross-shelf work count, and lists anthologies
+/// and unfetchable works.
 @MainActor
 final class LibraryCleanupViewModel: ObservableObject {
-
-	struct ShelfDuplicateGroup: Identifiable, Sendable {
-		var id: String { "\(accountID)|\(feedID)" }
-		let accountID: String
-		let feedID: String
-		let shelfName: String
-		let groups: [LibraryCleanupDuplicateGroup]
-
-		var extraCopiesCount: Int {
-			groups.reduce(0) { $0 + max(0, $1.rows.count - 1) }
-		}
-	}
 
 	struct WorkEntry: Identifiable, Sendable {
 		let id: String
@@ -42,33 +29,25 @@ final class LibraryCleanupViewModel: ObservableObject {
 		let bookKey: String?
 	}
 
-	@Published private(set) var sameShelfGroups: [ShelfDuplicateGroup] = []
 	@Published private(set) var crossShelfBookKeyCount: Int = 0
 	@Published private(set) var anthologyItems: [WorkEntry] = []
 	@Published private(set) var unfetchableItems: [WorkEntry] = []
 	@Published private(set) var isLoading = false
-	@Published private(set) var removingShelfIDs: Set<String> = []
 
 	var isEmpty: Bool {
-		sameShelfGroups.isEmpty
-			&& crossShelfBookKeyCount == 0
+		crossShelfBookKeyCount == 0
 			&& anthologyItems.isEmpty
 			&& unfetchableItems.isEmpty
 	}
 
 	private let fetchSnapshots: @Sendable () async -> [AccountCleanupSnapshot]
-	private let deduplicateShelf: @Sendable (_ accountID: String, _ feedID: String) async -> Void
 
 	init(
 		fetchSnapshots: @escaping @Sendable () async -> [AccountCleanupSnapshot] = {
 			await LibraryCleanupViewModel.defaultFetchSnapshots()
-		},
-		deduplicateShelf: @escaping @Sendable (_ accountID: String, _ feedID: String) async -> Void = { accountID, feedID in
-			await LibraryCleanupViewModel.defaultDeduplicateShelf(accountID: accountID, feedID: feedID)
 		}
 	) {
 		self.fetchSnapshots = fetchSnapshots
-		self.deduplicateShelf = deduplicateShelf
 	}
 
 	func reload() async {
@@ -77,31 +56,21 @@ final class LibraryCleanupViewModel: ObservableObject {
 
 		let snapshots = await fetchSnapshots()
 
-		var shelfGroups = [ShelfDuplicateGroup]()
 		var crossCount = 0
 		var anthologies = [WorkEntry]()
 		var unfetchable = [WorkEntry]()
+		let unknownShelf = NSLocalizedString("Unknown Shelf", comment: "Fallback shelf name in Library Cleanup")
+		let untitledWork = NSLocalizedString("Untitled Work", comment: "Fallback work title in Library Cleanup")
 
 		for snapshot in snapshots {
 			let report = snapshot.report
 			crossCount += report.crossFeedDuplicateBookKeysCount
 
-			let groupedByFeed = Dictionary(grouping: report.sameFeedDuplicates, by: \.feedID)
-			for (feedID, groups) in groupedByFeed {
-				let shelfName = snapshot.shelfNamesByFeedID[feedID] ?? "Unknown Shelf"
-				shelfGroups.append(ShelfDuplicateGroup(
-					accountID: snapshot.accountID,
-					feedID: feedID,
-					shelfName: shelfName,
-					groups: groups.sorted { ($0.title ?? "") < ($1.title ?? "") }
-				))
-			}
-
 			for item in report.anthologyRows {
 				anthologies.append(WorkEntry(
 					id: item.articleID,
-					title: item.title ?? "Untitled Work",
-					shelfName: snapshot.shelfNamesByFeedID[item.feedID] ?? "Unknown Shelf",
+					title: item.title ?? untitledWork,
+					shelfName: snapshot.shelfNamesByFeedID[item.feedID] ?? unknownShelf,
 					bookKey: item.bookKey
 				))
 			}
@@ -109,27 +78,16 @@ final class LibraryCleanupViewModel: ObservableObject {
 			for item in report.unfetchableRows {
 				unfetchable.append(WorkEntry(
 					id: item.articleID,
-					title: item.title ?? "Untitled Work",
-					shelfName: snapshot.shelfNamesByFeedID[item.feedID] ?? "Unknown Shelf",
+					title: item.title ?? untitledWork,
+					shelfName: snapshot.shelfNamesByFeedID[item.feedID] ?? unknownShelf,
 					bookKey: item.bookKey
 				))
 			}
 		}
 
-		sameShelfGroups = shelfGroups.sorted { $0.shelfName.localizedCaseInsensitiveCompare($1.shelfName) == .orderedAscending }
 		crossShelfBookKeyCount = crossCount
 		anthologyItems = anthologies.sorted { $0.title.localizedCaseInsensitiveCompare($1.title) == .orderedAscending }
 		unfetchableItems = unfetchable.sorted { $0.title.localizedCaseInsensitiveCompare($1.title) == .orderedAscending }
-	}
-
-	func removeExtraCopies(for shelfGroup: ShelfDuplicateGroup) async {
-		let key = shelfGroup.id
-		guard !removingShelfIDs.contains(key) else { return }
-		removingShelfIDs.insert(key)
-		defer { removingShelfIDs.remove(key) }
-
-		await deduplicateShelf(shelfGroup.accountID, shelfGroup.feedID)
-		await reload()
 	}
 
 	// MARK: - Default AccountManager Implementations
@@ -152,11 +110,5 @@ final class LibraryCleanupViewModel: ObservableObject {
 			))
 		}
 		return snapshots
-	}
-
-	@MainActor
-	private static func defaultDeduplicateShelf(accountID: String, feedID: String) async {
-		// Schema v6 enforces PRIMARY KEY (feedID, workID) on shelfMemberships,
-		// so same-shelf duplicates cannot exist.
 	}
 }

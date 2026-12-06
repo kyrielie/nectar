@@ -58,7 +58,7 @@ struct SmartAddSheetView: View {
 					}
 					if model.showLargeBatchNudge {
 						Section {
-							Text("Large batch selected (~\\(model.estimatedBatchSeconds)s paced). AO3 requests are spaced automatically to avoid rate limits.")
+							Text("Large batch selected (~\(model.estimatedBatchSeconds)s paced). AO3 requests are spaced automatically to avoid rate limits.")
 								.font(.footnote)
 								.foregroundStyle(.secondary)
 						}
@@ -69,7 +69,7 @@ struct SmartAddSheetView: View {
 			.navigationBarTitleDisplayMode(.inline)
 			.toolbar {
 				ToolbarItem(placement: .cancellationAction) {
-					Button("Cancel") {
+					Button(model.hasSubmitted ? "Done" : "Cancel") {
 						dismiss()
 					}
 				}
@@ -106,7 +106,8 @@ struct SmartAddSheetView: View {
 					.foregroundStyle(.secondary)
 					.multilineTextAlignment(.center)
 				PasteButton(payloadType: String.self) { strings in
-					if let joined = strings.first {
+					let joined = strings.joined(separator: "\n")
+					if !joined.isEmpty {
 						model.appendPastedText(joined)
 					}
 				}
@@ -123,7 +124,8 @@ struct SmartAddSheetView: View {
 		Section {
 			HStack {
 				PasteButton(payloadType: String.self) { strings in
-					if let joined = strings.first {
+					let joined = strings.joined(separator: "\n")
+					if !joined.isEmpty {
 						model.appendPastedText(joined)
 					}
 				}
@@ -178,13 +180,15 @@ struct SmartAddSheetView: View {
 				}
 			}
 
-			Picker("Add Works To", selection: $model.useExistingShelf) {
-				Text("Existing Shelf").tag(true)
-				Text("New Shelf").tag(false)
+			if !model.account.manualImportShelves.isEmpty {
+				Picker("Add Works To", selection: $model.useExistingShelf) {
+					Text("Existing Shelf").tag(true)
+					Text("New Shelf").tag(false)
+				}
+				.pickerStyle(.segmented)
 			}
-			.pickerStyle(.segmented)
 
-			if model.useExistingShelf {
+			if model.useExistingShelf && !model.account.manualImportShelves.isEmpty {
 				Picker("Shelf", selection: $model.selectedExistingShelf) {
 					ForEach(model.account.manualImportShelves, id: \.feedID) { shelf in
 						Text(shelf.nameForDisplay).tag(Optional(shelf))
@@ -270,17 +274,34 @@ struct SmartAddSheetView: View {
 	}
 
 	private func ignoredLinkRow(for link: LinkTriageParser.IgnoredLink) -> some View {
-		Toggle(link.url.absoluteString, isOn: Binding(
-			get: { model.selectedIgnoredIDs.contains(link.id) },
-			set: { isOn in
-				if isOn {
-					model.selectedIgnoredIDs.insert(link.id)
-				} else {
-					model.selectedIgnoredIDs.remove(link.id)
+		VStack(alignment: .leading, spacing: 6) {
+			Toggle(link.url.absoluteString, isOn: Binding(
+				get: { model.selectedIgnoredIDs.contains(link.id) },
+				set: { isOn in
+					if isOn {
+						model.selectedIgnoredIDs.insert(link.id)
+					} else {
+						model.selectedIgnoredIDs.remove(link.id)
+					}
 				}
+			))
+			.font(.caption)
+
+			if model.selectedIgnoredIDs.contains(link.id),
+			   link.url.absoluteString.count > LinkTriageParser.longURLCharacterLimit {
+				Toggle("Confirm long URL (> 4096 chars)", isOn: Binding(
+					get: { model.longURLConfirmedIDs.contains(link.id) },
+					set: { isOn in
+						if isOn {
+							model.longURLConfirmedIDs.insert(link.id)
+						} else {
+							model.longURLConfirmedIDs.remove(link.id)
+						}
+					}
+				))
+				.font(.caption)
 			}
-		))
-		.font(.caption)
+		}
 	}
 
 	private var postImportSection: some View {
@@ -308,10 +329,6 @@ struct SmartAddSheetView: View {
 							.foregroundStyle(.green)
 					case .pausedForRateLimit(let date):
 						Text("Paused until \(date.formatted(date: .omitted, time: .shortened))")
-							.font(.caption)
-							.foregroundStyle(.orange)
-					case .cloudflareChallenge:
-						Text("Verify")
 							.font(.caption)
 							.foregroundStyle(.orange)
 					case .failed(let message):

@@ -32,6 +32,17 @@ enum SchemaV6MigrationError: Error, Equatable, CustomStringConvertible {
 enum SchemaV6Migration {
 	private static let logger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "ArticlesDatabase", category: "SchemaV6Migration")
 
+	/// Shared SQL CASE expression for deriving `workID` from a v5 `articles` row (`a`).
+	/// Uses `substr(...) = ...` (case-sensitive, matching Swift `hasPrefix`) instead of `LIKE`.
+	static let workIDDerivationSQLExpression = """
+		CASE
+			WHEN substr(a.bookKey, 1, 9) = 'ao3-work:' AND length(a.bookKey) > 9 THEN a.bookKey
+			WHEN substr(a.uniqueID, 1, 19) = 'series-placeholder-' THEN a.uniqueID
+			WHEN COALESCE(a.isAmbrosiaItem, 0) != 0 THEN 'ambrosia:' || a.uniqueID
+			ELSE 'feed-item:' || a.articleID
+		END
+		"""
+
 	/// Legacy v5 tables the migration reads and then drops. All three must exist.
 	static let requiredLegacyTables = ["articles", "statuses", "bookState"]
 
@@ -111,12 +122,7 @@ enum SchemaV6Migration {
 		INSERT INTO v5_map (oldArticleID, workID, feedID, uniqueID, isAmbrosiaItem)
 		SELECT
 			a.articleID,
-			CASE
-				WHEN a.bookKey LIKE 'ao3-work:%' AND length(a.bookKey) > 9 THEN a.bookKey
-				WHEN a.uniqueID LIKE 'series-placeholder-%' THEN a.uniqueID
-				WHEN COALESCE(a.isAmbrosiaItem, 0) != 0 THEN 'ambrosia:' || a.uniqueID
-				ELSE 'feed-item:' || a.articleID
-			END AS workID,
+			\(workIDDerivationSQLExpression) AS workID,
 			a.feedID,
 			a.uniqueID,
 			COALESCE(a.isAmbrosiaItem, 0)
@@ -126,7 +132,7 @@ enum SchemaV6Migration {
 		SELECT
 			m.feedID,
 			m.workID,
-			MIN(COALESCE(s.dateArrived, 0)),
+			COALESCE(MIN(s.dateArrived), 0),
 			MIN(m.uniqueID),
 			MAX(m.isAmbrosiaItem)
 		FROM v5_map m
@@ -138,6 +144,7 @@ enum SchemaV6Migration {
 				m.workID,
 				a.uniqueID,
 				a.title,
+				a.contentHTML,
 				a.contentText,
 				a.markdown,
 				a.url,
@@ -177,12 +184,24 @@ enum SchemaV6Migration {
 			FROM v5_map m
 			INNER JOIN articles a ON a.articleID = m.oldArticleID
 		),
+		pending_updates AS (
+			SELECT
+				m.workID,
+				a.pendingUpdateContentHTML,
+				a.pendingUpdateDetectedAt,
+				ROW_NUMBER() OVER (
+					PARTITION BY m.workID
+					ORDER BY
+						(a.pendingUpdateContentHTML IS NOT NULL) DESC,
+						COALESCE(a.pendingUpdateDetectedAt, 0) DESC,
+						a.rowid DESC
+				) AS rn
+			FROM v5_map m
+			INNER JOIN articles a ON a.articleID = m.oldArticleID
+		),
 		coalesced AS (
 			SELECT
 				m.workID,
-				MAX(a.contentHTML) AS contentHTML,
-				MAX(a.pendingUpdateContentHTML) AS pendingUpdateContentHTML,
-				MAX(a.pendingUpdateDetectedAt) AS pendingUpdateDetectedAt,
 				MAX(a.wordCountRegressionFlaggedAt) AS wordCountRegressionFlaggedAt,
 				MAX(a.ao3ConfirmedMissingAt) AS ao3ConfirmedMissingAt,
 				MAX(a.kudosCount) AS kudosCount,
@@ -190,7 +209,7 @@ enum SchemaV6Migration {
 				MAX(a.commentCount) AS commentCount,
 				MAX(a.bookmarkCount) AS bookmarkCount,
 				MAX(a.dateBookmarked) AS dateBookmarked,
-				MIN(COALESCE(s.dateArrived, 0)) AS firstAddedAt
+				COALESCE(MIN(s.dateArrived), 0) AS firstAddedAt
 			FROM v5_map m
 			INNER JOIN articles a ON a.articleID = m.oldArticleID
 			LEFT JOIN statuses s ON s.articleID = m.oldArticleID
@@ -209,7 +228,7 @@ enum SchemaV6Migration {
 			wordCountRegressionFlaggedAt, ao3ConfirmedMissingAt
 		)
 		SELECT
-			r.workID, r.uniqueID, r.title, c.contentHTML, r.contentText, r.markdown,
+			r.workID, r.uniqueID, r.title, r.contentHTML, r.contentText, r.markdown,
 			r.url, r.externalURL, r.summary, r.imageURL, r.bannerImageURL,
 			r.datePublished, r.dateModified, NULL, r.authors,
 			r.wordCount, r.chapterCurrent, r.chapterTotal, r.isComplete,
@@ -218,10 +237,11 @@ enum SchemaV6Migration {
 			c.bookmarkCount, c.hitCount, r.isRestricted, r.language, r.collections,
 			c.dateBookmarked, r.lastPrefaceFetchDate, COALESCE(r.isAmbrosiaItem, 0),
 			COALESCE(NULLIF(r.bookKey, ''), r.workID),
-			c.firstAddedAt, c.pendingUpdateContentHTML, c.pendingUpdateDetectedAt,
+			c.firstAddedAt, pu.pendingUpdateContentHTML, pu.pendingUpdateDetectedAt,
 			c.wordCountRegressionFlaggedAt, c.ao3ConfirmedMissingAt
 		FROM ranked r
 		INNER JOIN coalesced c ON c.workID = r.workID
+		LEFT JOIN pending_updates pu ON pu.workID = r.workID AND pu.rn = 1
 		WHERE r.rn = 1;
 
 		WITH state_sources AS (
@@ -261,8 +281,9 @@ enum SchemaV6Migration {
 				ROW_NUMBER() OVER (
 					PARTITION BY workID
 					ORDER BY
-						COALESCE(updatedAt, 0) DESC,
+						(readingProgress IS NOT NULL OR scrollPosition > 0) DESC,
 						COALESCE(lastOpenedAt, 0) DESC,
+						COALESCE(updatedAt, 0) DESC,
 						COALESCE(readingProgress, -1) DESC
 				) AS rn
 			FROM state_sources
@@ -290,6 +311,9 @@ enum SchemaV6Migration {
 			a.lastOpenedAt, a.updatedAt, a.kudosAttemptedAt, a.kudosAttemptedAuthenticated
 		FROM agg_state a
 		LEFT JOIN latest_progress lp ON lp.workID = a.workID AND lp.rn = 1;
+
+		INSERT OR IGNORE INTO workState (workID, read, starred, loved, scrollPosition, updatedAt, kudosAttemptedAuthenticated)
+		SELECT workID, 0, 0, 0, 0, 0, 0 FROM works;
 
 		UPDATE annotations
 		SET

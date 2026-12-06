@@ -35,4 +35,35 @@ struct LinkTriageParserTests {
 		#expect(result.liveShelves.count == 1)
 		#expect(result.liveShelves.first?.isAutodiscoveryCandidate == true)
 	}
+
+	@Test("Single non-listing AO3 utility page is not promoted to autodiscovery")
+	func singleAO3UtilityPageNotPromoted() {
+		let result = LinkTriageParser.parse("https://archiveofourown.org/faq")
+		#expect(result.liveShelves.isEmpty)
+		#expect(result.ignoredLinks.count == 1)
+	}
+
+	@Test("Arbitrary JSON API URL is ignored while feed.json is recognized")
+	func jsonFeedNarrowing() {
+		let apiResult = LinkTriageParser.parse("https://example.com/api/v1/user.json\nhttps://example.com/other")
+		#expect(apiResult.liveShelves.isEmpty)
+
+		let feedResult = LinkTriageParser.parse("https://example.com/feed.json")
+		#expect(feedResult.liveShelves.count == 1)
+	}
+
+	@Test("Fragments are stripped before deduplicating shelf URLs and long URLs are flagged")
+	func fragmentDeduplicationAndLongURL() {
+		let text = """
+		https://example.com/feed.xml#top
+		https://example.com/feed.xml#bottom
+		"""
+		let result = LinkTriageParser.parse(text)
+		#expect(result.liveShelves.count == 1)
+		#expect(result.liveShelves.first?.url.fragment == nil)
+
+		let longQuery = String(repeating: "a", count: 4100)
+		let longResult = LinkTriageParser.parse("https://example.com/feed.xml?q=\(longQuery)")
+		#expect(longResult.liveShelves.first?.exceedsLongURLLimit == true)
+	}
 }

@@ -29,6 +29,7 @@ public extension Account {
 	}
 
 	func moveMembership(workID: String, fromFeedID: String, toFeedID: String) async {
+		guard fromFeedID != toFeedID else { return }
 		await database.moveMembership(workID: workID, fromFeedID: fromFeedID, toFeedID: toFeedID)
 		let affectedFeeds = Set([existingFeed(withFeedID: fromFeedID), existingFeed(withFeedID: toFeedID)].compactMap { $0 })
 		postShelfMembershipsDidChange(workID: workID, affectedFeeds: affectedFeeds)

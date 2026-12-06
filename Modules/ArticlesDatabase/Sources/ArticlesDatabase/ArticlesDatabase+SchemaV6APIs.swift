@@ -132,18 +132,28 @@ public extension ArticlesDatabase {
 	}
 
 	func moveMembership(workID: String, fromFeedID: String, toFeedID: String) async {
+		guard fromFeedID != toFeedID else { return }
 		await withCheckedContinuation { continuation in
 			queue.runInDatabase { database in
 				database.beginTransaction()
-				database.executeUpdate(
-					"INSERT OR IGNORE INTO shelfMemberships (feedID, workID, dateAdded, isAmbrosiaSource) VALUES (?, ?, ?, 0);",
-					withArgumentsIn: [toFeedID, workID, Date()]
+				let insertSucceeded = database.executeUpdate(
+					"""
+					INSERT OR IGNORE INTO shelfMemberships (feedID, workID, dateAdded, sourceUniqueID, isAmbrosiaSource)
+					SELECT ?, workID, dateAdded, sourceUniqueID, isAmbrosiaSource
+					FROM shelfMemberships
+					WHERE feedID = ? AND workID = ?;
+					""",
+					withArgumentsIn: [toFeedID, fromFeedID, workID]
 				)
-				database.executeUpdate(
-					"DELETE FROM shelfMemberships WHERE feedID = ? AND workID = ?;",
-					withArgumentsIn: [fromFeedID, workID]
-				)
-				database.commit()
+				if insertSucceeded {
+					database.executeUpdate(
+						"DELETE FROM shelfMemberships WHERE feedID = ? AND workID = ?;",
+						withArgumentsIn: [fromFeedID, workID]
+					)
+					database.commit()
+				} else {
+					database.rollback()
+				}
 				continuation.resume()
 			}
 		}

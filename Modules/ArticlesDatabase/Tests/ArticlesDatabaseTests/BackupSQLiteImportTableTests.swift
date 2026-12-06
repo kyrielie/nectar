@@ -403,6 +403,46 @@ struct BackupSQLiteImportTableTests {
 		#expect(restored("unknown")?.language == nil)
 		#expect(restored("unknown")?.collections == nil)
 	}
+
+	@Test("newer backup updatedAt with NULL readingProgress or 0 scrollPosition preserves local reading position and authenticated kudos")
+	func backupDoesNotClobberReadingPositionOrAuthenticatedKudos() async throws {
+		let localDB = TestFixtures.makeDatabase()
+		let backupDB = TestFixtures.makeDatabase()
+
+		let item = TestFixtures.makeParsedItem(uniqueID: "shared-pos", feedURL: "https://example.com/feed-a")
+		_ = await localDB.updateAsync(parsedItems: [item], feedID: "feed-a", deleteOlder: false)
+		_ = await backupDB.updateAsync(parsedItems: [item], feedID: "feed-a", deleteOlder: false)
+
+		let workID = TestFixtures.workID(feedID: "feed-a", uniqueID: "shared-pos")
+		let earlier = Date(timeIntervalSince1970: 1000)
+		let later = Date(timeIntervalSince1970: 5000)
+
+		localDB.queue.runInDatabaseSync { db in
+			db.executeUpdate(
+				"UPDATE workState SET scrollPosition = 0.55, readingProgress = 0.72, lastOpenedAt = ?, updatedAt = ?, kudosAttemptedAt = ?, kudosAttemptedAuthenticated = 0 WHERE workID = ?;",
+				withArgumentsIn: [earlier, earlier, earlier, workID]
+			)
+		}
+		backupDB.queue.runInDatabaseSync { db in
+			db.executeUpdate(
+				"UPDATE workState SET starred = 1, scrollPosition = 0, readingProgress = NULL, lastOpenedAt = NULL, updatedAt = ?, kudosAttemptedAt = ?, kudosAttemptedAuthenticated = 1 WHERE workID = ?;",
+				withArgumentsIn: [later, later, workID]
+			)
+		}
+
+		try mergeBackup(of: backupDB, into: localDB)
+
+		localDB.queue.runInDatabaseSync { db in
+			if let rs = db.executeQuery("SELECT scrollPosition, readingProgress, starred, kudosAttemptedAuthenticated FROM workState WHERE workID = ?;", withArgumentsIn: [workID]) {
+				#expect(rs.next())
+				#expect(abs(rs.double(forColumnIndex: 0) - 0.55) < 0.001)
+				#expect(abs(rs.double(forColumnIndex: 1) - 0.72) < 0.001)
+				#expect(rs.bool(forColumnIndex: 2) == true)
+				#expect(rs.bool(forColumnIndex: 3) == true)
+				rs.close()
+			}
+		}
+	}
 }
 
 @Suite("BackupSchemaParity")

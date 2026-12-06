@@ -168,25 +168,21 @@ enum BackupSQLiteImportTable {
 		  starred = workState.starred OR b.starred,
 		  loved = workState.loved OR b.loved,
 		  scrollPosition = CASE
-		    WHEN b.updatedAt > workState.updatedAt THEN b.scrollPosition
-		    ELSE workState.scrollPosition
+		    WHEN b.updatedAt > workState.updatedAt AND b.scrollPosition > 0 THEN b.scrollPosition
+		    WHEN workState.scrollPosition > 0 THEN workState.scrollPosition
+		    ELSE b.scrollPosition
 		  END,
 		  readingProgress = CASE
-		    WHEN b.updatedAt > workState.updatedAt THEN b.readingProgress
-		    ELSE workState.readingProgress
+		    WHEN b.updatedAt > workState.updatedAt AND b.readingProgress IS NOT NULL THEN b.readingProgress
+		    ELSE COALESCE(workState.readingProgress, b.readingProgress)
 		  END,
-		  lastOpenedAt = CASE
-		    WHEN b.updatedAt > workState.updatedAt THEN b.lastOpenedAt
-		    ELSE workState.lastOpenedAt
-		  END,
+		  lastOpenedAt = COALESCE(MAX(workState.lastOpenedAt, b.lastOpenedAt), workState.lastOpenedAt, b.lastOpenedAt),
 		  kudosAttemptedAt = CASE
+		    WHEN COALESCE(b.kudosAttemptedAuthenticated, 0) > COALESCE(workState.kudosAttemptedAuthenticated, 0) AND b.kudosAttemptedAt IS NOT NULL THEN b.kudosAttemptedAt
 		    WHEN workState.kudosAttemptedAt IS NOT NULL THEN workState.kudosAttemptedAt
 		    ELSE b.kudosAttemptedAt
 		  END,
-		  kudosAttemptedAuthenticated = CASE
-		    WHEN workState.kudosAttemptedAt IS NOT NULL THEN workState.kudosAttemptedAuthenticated
-		    ELSE b.kudosAttemptedAuthenticated
-		  END,
+		  kudosAttemptedAuthenticated = MAX(COALESCE(workState.kudosAttemptedAuthenticated, 0), COALESCE(b.kudosAttemptedAuthenticated, 0)),
 		  updatedAt = CASE
 		    WHEN b.updatedAt > workState.updatedAt THEN b.updatedAt
 		    ELSE workState.updatedAt

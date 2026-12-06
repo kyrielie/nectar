@@ -91,7 +91,13 @@ final class BackupRestoreCoordinator: NSObject {
 				Self.current = nil
 			})
 
-			presentingController.present(alert, animated: true)
+			if let presented = presentingController.presentedViewController {
+				presented.dismiss(animated: true) {
+					presentingController.present(alert, animated: true)
+				}
+			} else {
+				presentingController.present(alert, animated: true)
+			}
 		}
 	}
 

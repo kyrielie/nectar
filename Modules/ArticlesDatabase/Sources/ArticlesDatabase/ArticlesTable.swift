@@ -800,7 +800,7 @@ final class ArticlesTable: DatabaseTable, Sendable {
 			// explicitly so it can't be mistaken for "lost."
 			let newCount = newArticles?.count ?? 0
 			let updatedCount = updatedArticles?.count ?? 0
-			let matchedExistingCount = incomingArticles.filter { fetchedArticlesDictionary[$0.articleID] != nil }.count
+			let matchedExistingCount = incomingArticles.filter { globalExistingDictionary[$0.articleID] != nil }.count
 			let unchangedCount = matchedExistingCount - updatedCount
 			let unaccountedCount = incomingArticles.count - newCount - matchedExistingCount
 			Self.logger.info("ArticlesTable: update(feedID:\(feedID, privacy: .public)) incoming=\(incomingArticles.count, privacy: .public) existingBeforeUpdate=\(fetchedArticles.count, privacy: .public) new=\(newCount, privacy: .public) updated=\(updatedCount, privacy: .public) unchanged=\(unchangedCount, privacy: .public) toDelete=\(articleIDsToDelete.count, privacy: .public) unaccounted=\(unaccountedCount, privacy: .public)")

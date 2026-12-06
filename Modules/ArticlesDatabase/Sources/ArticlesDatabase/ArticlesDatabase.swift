@@ -255,6 +255,10 @@ public struct StalledWorkInfo: Sendable, Equatable, Hashable {
 				return
 			}
 
+			// Ensure tag/ignore tables exist before v5 -> v6 migration backfills them.
+			database.executeStatements(ArticleTagIndexer.tableCreationStatements)
+			Self.ensureColumns([("normalizedName", "TEXT NOT NULL DEFAULT ''")], in: "tags", database: database)
+
 			// On success the migration stamps `user_version` itself, inside its transaction.
 			if case .failure(let error) = SchemaV6Migration.migrateIfNeeded(in: database, existingVersion: existingVersion, searchTableCreationStatement: Self.searchTableCreationStatement) {
 				migrationError = error
@@ -405,6 +409,9 @@ public struct StalledWorkInfo: Sendable, Equatable, Hashable {
 		// since a restore is a rare, whole-database operation where cache-clear
 		// cost is a non-issue.
 		articlesTable.emptyCaches()
+		DispatchQueue.main.async {
+			self.articlesTable.indexUnindexedArticles()
+		}
 	}
 
 	public func fetchArticles(feedID: String) -> Set<Article> {

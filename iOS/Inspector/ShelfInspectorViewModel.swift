@@ -43,6 +43,9 @@ final class ShelfInspectorViewModel: ObservableObject {
 	@Published var challengedAO3URL: URL?
 	@Published var pendingChallengedPage: Int?
 
+	nonisolated(unsafe) private var feedSettingObserver: NSObjectProtocol?
+	private var activeTasks: [Task<Void, Never>] = []
+
 	init(feed: Feed, coordinator: SceneCoordinator?) {
 		self.feed = feed
 		self.coordinator = coordinator
@@ -57,15 +60,25 @@ final class ShelfInspectorViewModel: ObservableObject {
 		self.totalAO3Pages = feed.ao3SearchTotalPages
 		self.editedURLString = feed.url
 
-		NotificationCenter.default.addObserver(self, selector: #selector(feedSettingDidChange(_:)), name: .feedSettingDidChange, object: feed)
+		feedSettingObserver = NotificationCenter.default.addObserver(forName: .feedSettingDidChange, object: feed, queue: .main) { [weak self] _ in
+			MainActor.assumeIsolated {
+				self?.refreshAO3PagesFromFeed()
+			}
+		}
 	}
 
-	@objc private func feedSettingDidChange(_ note: Notification) {
-		guard let key = note.userInfo?[Feed.SettingUserInfoKey] as? Feed.SettingKey else { return }
-		if key == .ao3SearchFetchedPages || key == .ao3SearchTotalPages {
-			fetchedAO3Pages = (feed.ao3SearchFetchedPages ?? []).sorted()
-			totalAO3Pages = feed.ao3SearchTotalPages
+	deinit {
+		if let feedSettingObserver {
+			NotificationCenter.default.removeObserver(feedSettingObserver)
 		}
+		for task in activeTasks {
+			task.cancel()
+		}
+	}
+
+	private func refreshAO3PagesFromFeed() {
+		fetchedAO3Pages = (feed.ao3SearchFetchedPages ?? []).sorted()
+		totalAO3Pages = feed.ao3SearchTotalPages
 	}
 
 	var defaultPreviewIcon: IconImage? {
@@ -99,11 +112,12 @@ final class ShelfInspectorViewModel: ObservableObject {
 
 	func onAppear() {
 		refreshNotificationStatus()
-		Task {
-			if let articles = await feed.account?.fetchArticlesAsync(.feed(feed)) {
-				workCount = articles.count
-			}
+		let task = Task { [weak self] in
+			guard let self, let articles = await self.feed.account?.fetchArticlesAsync(.feed(self.feed)) else { return }
+			guard !Task.isCancelled else { return }
+			self.workCount = articles.count
 		}
+		activeTasks.append(task)
 	}
 
 	func commitNameIfChanged() {
@@ -178,14 +192,21 @@ final class ShelfInspectorViewModel: ObservableObject {
 
 	func commitEditedURL() {
 		let trimmed = editedURLString.trimmingCharacters(in: .whitespacesAndNewlines)
-		guard !trimmed.isEmpty, URL(string: trimmed) != nil, trimmed != feed.url else {
+		guard !trimmed.isEmpty,
+		      let url = URL(string: trimmed),
+		      let scheme = url.scheme?.lowercased(),
+		      scheme == "http" || scheme == "https",
+		      url.host?.isEmpty == false,
+		      trimmed != feed.url else {
 			editedURLString = feed.url
 			return
 		}
 		feed.account?.repointFeed(feed, to: trimmed)
-		Task {
-			await feed.account?.refreshFeed(feed)
+		let task = Task { [weak self] in
+			guard let self else { return }
+			await self.feed.account?.refreshFeed(self.feed)
 		}
+		activeTasks.append(task)
 	}
 
 	func refreshNow() async {
@@ -198,7 +219,8 @@ final class ShelfInspectorViewModel: ObservableObject {
 	}
 
 	func fetchAO3Page() {
-		guard !isFetchingAO3Page, let page = Int(ao3PageInput), page > 0 else { return }
+		let trimmedInput = ao3PageInput.trimmingCharacters(in: .whitespacesAndNewlines)
+		guard !isFetchingAO3Page, let page = Int(trimmedInput), page > 0 else { return }
 		guard let account = feed.account else {
 			ao3PageError = NSLocalizedString("This shelf's account is unavailable", comment: "AO3 arbitrary-page-fetch: missing account")
 			return
@@ -210,20 +232,26 @@ final class ShelfInspectorViewModel: ObservableObject {
 		}
 
 		isFetchingAO3Page = true
-		Task { @MainActor in
-			let outcome = await AO3SearchResultsPaginator.fetchSpecificPage(page, for: feed, account: account)
-			isFetchingAO3Page = false
+		let task = Task { @MainActor [weak self] in
+			guard let self else { return }
+			let outcome = await AO3SearchResultsPaginator.fetchSpecificPage(page, for: self.feed, account: account)
+			guard !Task.isCancelled else {
+				self.isFetchingAO3Page = false
+				return
+			}
+			self.isFetchingAO3Page = false
 			switch outcome {
 			case .loaded, .noResults:
-				ao3PageInput = ""
+				self.ao3PageInput = ""
 			case .cloudflareChallenge(let challengedURL):
 				self.challengedAO3URL = challengedURL
 				self.pendingChallengedPage = page
 				self.showAO3ChallengeAlert = true
 			case .registrationRequired, .rateLimited, .notSignedIn, .filtersNotApplied:
-				ao3PageError = outcome.failure?.localizedMessage
+				self.ao3PageError = outcome.failure?.localizedMessage
 			}
 		}
+		activeTasks.append(task)
 	}
 
 	func solveAO3Challenge() {
@@ -234,25 +262,33 @@ final class ShelfInspectorViewModel: ObservableObject {
 			return
 		}
 		isFetchingAO3Page = true
-		Task { @MainActor in
+		let task = Task { @MainActor [weak self] in
+			guard let self else { return }
 			let solver = AO3SearchResultsFetchCoordinator()
 			let outcome = await solver.presentSolverAndRetry(
 				challengedURL: challengedURL,
-				feedURL: feed.url,
-				feed: feed,
+				feedURL: self.feed.url,
+				feed: self.feed,
 				account: account,
 				advancePageTo: page,
 				updatesFeedName: false,
 				presentingViewController: presenter
 			)
-			isFetchingAO3Page = false
-			if case .cancelled = outcome {
-				return
-			}
-			if case .needsVerification = outcome {
-				ao3PageError = NSLocalizedString("Verification did not complete.", comment: "AO3 verification incomplete")
+			self.isFetchingAO3Page = false
+			switch outcome {
+			case .imported, .noResults:
+				self.ao3PageInput = ""
+				self.challengedAO3URL = nil
+				self.pendingChallengedPage = nil
+			case .cancelled:
+				break
+			case .needsVerification:
+				self.ao3PageError = NSLocalizedString("Verification did not complete.", comment: "AO3 verification incomplete")
+			case .failed(let failure):
+				self.ao3PageError = failure.localizedMessage
 			}
 		}
+		activeTasks.append(task)
 	}
 
 	func prepareDelete() {

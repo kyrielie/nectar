@@ -1,18 +1,15 @@
 # Library Health & Update Feedback
 
-See `plans/nectar-plan-library-health-and-update-feedback.md`.
-
 ## Implemented Passes (1–5)
 
-1. **Pass 1 — Honest Update-Check Feedback** (`AO3ChapterFetcher`, `AO3UpdateCheckOutcome`, `AO3UpdateCheckMessaging`):
-   - Every manual single-work check posts `.ao3UpdateCheckDidFinish` with `AO3UpdateCheckOutcome` (`updatedChapters`, `upToDate`, `heldForReview`, `failed(String)`).
-   - Synchronous rejections (`checkForUpdatesWithResult`) return `AO3UpdateCheckStart` (`started`, `alreadyInFlight`, `notAnAO3Work`, `networkDisabled`, `restrictedRequiresAccount`) with immediate user-facing messaging.
+1. **Pass 1 — Honest Update-Check Feedback** (`AO3ChapterFetcher`, `AO3UpdateCheckOutcome`, `AO3UpdateCheckMessaging`, `UpdateCheckBanner`):
+   - Every manual single-work check posts `.ao3UpdateCheckDidFinish` with `AO3UpdateCheckOutcome` (`.newChapters(Int)`, `.upToDate`, `.refreshed`, `.heldForReview`, `.failed(String, workMissing: Bool)`).
+   - Synchronous rejections (`checkForUpdatesWithResult`) return `AO3UpdateCheckStart` (`.started`, `.inFlight`, `.throttled`, `.anthologyUnsupported`, `.noWorkID`, `.pendingUpdate`, `.updatesDisabled`) with immediate user-facing messaging.
    - `inFlightArticleIDs` prevents duplicate concurrent checks on the same `articleID`.
 
 2. **Pass 2 — Library Cleanup Report** (`ArticlesDatabase.fetchLibraryCleanupReport`, `LibraryCleanupViewModel`, `LibraryCleanupView`):
    - Settings → Troubleshooting → **Library Cleanup**.
-   - Groups same-shelf `(feedID, bookKey)` duplicate rows and offers a one-tap **Remove Extra Copies** button calling `Account.deduplicateArticlesAsync(feedID:)` (preserving starred/loved/annotated/reading-progress state).
-   - Surfaces informational cross-shelf duplicate `bookKey` count, series anthologies (`ao3-series:` / `calibre-series:`), and unfetchable works (noting Ambrosia works may still have local EPUB text intact).
+   - Surfaces cross-shelf duplicate `bookKey` count, series anthologies (`ao3-series:` / `calibre-series:`), and unfetchable works (noting Ambrosia works may still have local EPUB text intact). Under Schema v6 (`PRIMARY KEY (feedID, workID)` on `shelfMemberships`), same-shelf duplicates cannot exist, so `defaultDeduplicateShelf` is a no-op.
 
 3. **Pass 3 — Ambrosia Regression Activity Log** (`AO3ChapterFetcher.finishSuccessfulFetch`):
    - Logs an explicit `"Ambrosia item hit regression guard: ..."` Activity Log message when `AO3FetchPolicy.detectRegression` holds an Ambrosia work's incoming AO3 fetch for review.
