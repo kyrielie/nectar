@@ -127,7 +127,9 @@ public enum AO3AuthenticatedFetcher {
 		}
 
 		if httpResponse.statusCode == HTTPResponseCode.tooManyRequests {
-			let resumeDate = await AO3RateLimit.record(url: url, response: httpResponse) ?? Date()
+			// AO3RequestCoordinator.execute already called AO3RateLimit.record for 429s;
+			// read the resulting resumeDate rather than recording a duplicate 429.
+			let resumeDate = await AO3RateLimit.resumeDate(for: url) ?? Date()
 			return .rateLimited(until: resumeDate)
 		}
 		return .response(data, httpResponse)

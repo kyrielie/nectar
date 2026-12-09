@@ -159,13 +159,13 @@ public enum BackupManager {
 			let feedSettingsSource = (account.dataFolder as NSString).appendingPathComponent("FeedSettings.db")
 			if FileManager.default.fileExists(atPath: feedSettingsSource) {
 				let feedSettingsDestination = destinationFolder.appendingPathComponent("FeedSettings.db").path
-				try account.exportFeedSettingsSnapshot(toPath: feedSettingsDestination)
+				try await account.exportFeedSettingsSnapshotAsync(toPath: feedSettingsDestination)
 			}
 
 			// DB.sqlite3 -- a full, atomic, consistent snapshot (VACUUM
 			// INTO), not the partial ATTACH-based per-feed export.
 			let dbDestination = destinationFolder.appendingPathComponent("DB.sqlite3").path
-			try account.exportFullSnapshot(toPath: dbDestination)
+			try await account.exportFullSnapshotAsync(toPath: dbDestination)
 		}
 
 		let themesSourceFolder = ArticleThemesManager.shared.folderPath
@@ -227,6 +227,7 @@ public enum BackupManager {
 				try FileManager.default.zipItem(at: workingDirectory, to: zipDestination, shouldKeepParent: false, compressionMethod: .deflate)
 			} catch {
 				try? FileManager.default.removeItem(at: workingDirectory)
+				try? FileManager.default.removeItem(at: exportsFolder)
 				throw BackupManagerError.zipFailed(error.localizedDescription)
 			}
 
@@ -425,7 +426,7 @@ public enum BackupManager {
 			// Propagate failures instead of silently continuing to OPML-only restore.
 			let backupDatabasePath = backupAccountFolder.appendingPathComponent("DB.sqlite3").path
 			if FileManager.default.fileExists(atPath: backupDatabasePath) {
-				try account.importBackupSnapshot(backupDatabasePath: backupDatabasePath)
+				try await account.importBackupSnapshotAsync(backupDatabasePath: backupDatabasePath)
 			}
 
 			// Subscriptions.opml: reuse account.importOPML directly

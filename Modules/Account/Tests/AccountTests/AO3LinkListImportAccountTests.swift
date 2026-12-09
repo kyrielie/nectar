@@ -304,4 +304,199 @@ import AO3Kit
 		let imported = try XCTUnwrap(articles.first(where: { $0.bookKey == "ao3-work:777999" }))
 		XCTAssertEqual(imported.title, "The Real Work Title")
 	}
+
+	func testImportAO3ItemsPersistsResolvedWorkMetadataWithoutNetwork() async throws {
+		TestingURLProtocol.reset()
+		DownloadCache.shared.removeAll()
+		defer { TestingURLProtocol.reset() }
+
+		let workID = "888111"
+		let metadata = AO3LightweightMetadata(
+			title: "Resolved Work Title",
+			authors: [ParsedAuthor(name: "silverquill", url: "https://archiveofourown.org/users/silverquill", avatarURL: nil, emailAddress: nil)],
+			summary: "<p>A quiet room.</p>",
+			fandoms: ["Star Trek: TOS"],
+			additionalTags: ["Slow Burn", "Fluff"],
+			chapterCurrent: 3,
+			chapterTotal: 5,
+			isComplete: false,
+			wordCount: 18400
+		)
+
+		let result = await account.importAO3Items(
+			workLinks: [AO3ImportedLink(permalink: "https://archiveofourown.org/works/\(workID)", ao3WorkID: workID)],
+			seriesIDs: [],
+			resolvedWorkMetadata: [workID: metadata],
+			destination: .newShelf(name: "Resolved Shelf", container: account),
+			expandSeries: false,
+			fetchMetadataInBackground: false
+		)
+
+		let shelf = try XCTUnwrap(result.feed)
+		let articles = await account.fetchArticlesAsync(.feed(shelf))
+		let article = try XCTUnwrap(articles.first(where: { $0.bookKey == "ao3-work:\(workID)" }))
+
+		XCTAssertEqual(article.title, "Resolved Work Title")
+		XCTAssertEqual(article.authors?.map(\.name), ["silverquill"])
+		XCTAssertEqual(Set(article.additionalTags ?? []), Set(["Slow Burn", "Fluff"]))
+		XCTAssertEqual(article.wordCount, 18400)
+		XCTAssertEqual(article.chapterCurrent, 3)
+		XCTAssertEqual(article.chapterTotal, 5)
+		XCTAssertNotNil(article.lastPrefaceFetchDate)
+		XCTAssertNil(article.contentHTML)
+		XCTAssertTrue(TestingURLProtocol.requestedURLs.isEmpty)
+		XCTAssertTrue(AO3FetchPolicy.isStale(article))
+	}
+
+	func testImportAO3ItemsDoesNotOverwriteExistingWorkWithResolvedMetadata() async throws {
+		let initialFeed = try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Feed, Error>) in
+			account.createFeed(url: Account.makeManualImportShelfURL(), name: "Seed Shelf", container: account, validateFeed: false) { result in
+				continuation.resume(with: result)
+			}
+		}
+		let existingItem = ParsedItem(
+			syncServiceID: nil,
+			uniqueID: "888222",
+			feedURL: initialFeed.url,
+			url: "https://archiveofourown.org/works/888222",
+			externalURL: nil,
+			title: "Existing Stored Title",
+			language: nil,
+			contentHTML: "<p>Full stored body</p>",
+			contentText: nil,
+			markdown: nil,
+			summary: nil,
+			imageURL: nil,
+			bannerImageURL: nil,
+			datePublished: nil,
+			dateModified: nil,
+			authors: nil,
+			tags: nil,
+			attachments: nil,
+			ao3WorkID: "888222"
+		)
+		_ = await account.updateAsync(feedID: initialFeed.feedID, parsedItems: [existingItem], deleteOlder: false)
+
+		let resolved = AO3LightweightMetadata(title: "Different Resolved Title", wordCount: 9999)
+		let result = await account.importAO3Items(
+			workLinks: [AO3ImportedLink(permalink: "https://archiveofourown.org/works/888222", ao3WorkID: "888222")],
+			seriesIDs: [],
+			resolvedWorkMetadata: ["888222": resolved],
+			destination: .newShelf(name: "Second Resolved Shelf", container: account),
+			expandSeries: false,
+			fetchMetadataInBackground: false
+		)
+
+		let secondShelf = try XCTUnwrap(result.feed)
+		let articles = await account.fetchArticlesAsync(.feed(secondShelf))
+		let imported = try XCTUnwrap(articles.first(where: { $0.bookKey == "ao3-work:888222" }))
+		XCTAssertEqual(imported.title, "Existing Stored Title")
+		XCTAssertNil(imported.wordCount)
+	}
+
+	func testImportAO3ItemsExpandSeriesTrueWithBackgroundFetchDisabledExpandsSeries() async throws {
+		TestingURLProtocol.reset()
+		DownloadCache.shared.removeAll()
+		for host in AO3Link.recognizedHosts {
+			Downloader.shared.clearCooldown(forHost: host)
+		}
+		defer {
+			TestingURLProtocol.reset()
+			DownloadCache.shared.removeAll()
+			for host in AO3Link.recognizedHosts {
+				Downloader.shared.clearCooldown(forHost: host)
+			}
+		}
+		TestingURLProtocol.setResponse("archiveofourown.org/series/43794", file: "ao3-series-nav-43794-page1.html")
+
+		let result = await account.importAO3Items(
+			workLinks: [],
+			seriesIDs: ["43794"],
+			destination: .newShelf(name: "Explicit Expand", container: account),
+			expandSeries: true,
+			fetchMetadataInBackground: false
+		)
+
+		let shelf = try XCTUnwrap(result.feed)
+		let articles = await account.fetchArticlesAsync(.feed(shelf))
+		XCTAssertTrue(TestingURLProtocol.requestedURLs.contains { $0.absoluteString.contains("archiveofourown.org/series/43794") })
+		XCTAssertFalse(articles.contains(where: { $0.uniqueID == "series-placeholder-43794" }))
+		XCTAssertFalse(articles.isEmpty)
+		XCTAssertTrue(result.unprocessedSeriesIDs.isEmpty)
+	}
+
+	func testImportAO3ItemsSeries429RecordsUnprocessedIDsAndSkipsCallback() async {
+		TestingURLProtocol.reset()
+		DownloadCache.shared.removeAll()
+		for host in AO3Link.recognizedHosts {
+			Downloader.shared.clearCooldown(forHost: host)
+		}
+		defer {
+			TestingURLProtocol.reset()
+			DownloadCache.shared.removeAll()
+			for host in AO3Link.recognizedHosts {
+				Downloader.shared.clearCooldown(forHost: host)
+			}
+		}
+		TestingURLProtocol.responses["archiveofourown.org/series/11111"] = TestingURLProtocol.Response(
+			statusCode: 429,
+			headers: ["Retry-After": "60"]
+		)
+
+		var callbackInvocations: [(Int, Int)] = []
+		let result = await account.importAO3Items(
+			workLinks: [],
+			seriesIDs: ["11111", "22222"],
+			destination: .newShelf(name: "Rate Limited Series", container: account),
+			expandSeries: true,
+			fetchMetadataInBackground: false,
+			onSeriesProcessed: { processed, total in
+				callbackInvocations.append((processed, total))
+			}
+		)
+
+		XCTAssertEqual(result.unprocessedSeriesIDs, ["11111", "22222"])
+		if case .rateLimited = result.failure {
+			// expected
+		} else {
+			XCTFail("Expected .rateLimited failure, got \(String(describing: result.failure))")
+		}
+		XCTAssertTrue(callbackInvocations.isEmpty)
+	}
+
+	func testImportAO3ItemsTwoSeriesInvokeProgressCallbackAndLeaveNoneUnprocessed() async {
+		TestingURLProtocol.reset()
+		DownloadCache.shared.removeAll()
+		for host in AO3Link.recognizedHosts {
+			Downloader.shared.clearCooldown(forHost: host)
+		}
+		defer {
+			TestingURLProtocol.reset()
+			DownloadCache.shared.removeAll()
+			for host in AO3Link.recognizedHosts {
+				Downloader.shared.clearCooldown(forHost: host)
+			}
+		}
+		TestingURLProtocol.setResponse("archiveofourown.org/series/43794", file: "ao3-series-nav-43794-page1.html")
+		TestingURLProtocol.setResponse("archiveofourown.org/series/43795", file: "ao3-series-nav-43794-page1.html")
+
+		var callbackInvocations: [(Int, Int)] = []
+		let result = await account.importAO3Items(
+			workLinks: [],
+			seriesIDs: ["43794", "43795"],
+			destination: .newShelf(name: "Two Series", container: account),
+			expandSeries: true,
+			fetchMetadataInBackground: false,
+			onSeriesProcessed: { processed, total in
+				callbackInvocations.append((processed, total))
+			}
+		)
+
+		XCTAssertEqual(callbackInvocations.count, 2)
+		XCTAssertEqual(callbackInvocations[0].0, 1)
+		XCTAssertEqual(callbackInvocations[0].1, 2)
+		XCTAssertEqual(callbackInvocations[1].0, 2)
+		XCTAssertEqual(callbackInvocations[1].1, 2)
+		XCTAssertTrue(result.unprocessedSeriesIDs.isEmpty)
+	}
 }

@@ -35,7 +35,7 @@ extension WebViewController: UIScrollViewDelegate {
 				didMarkReadFromScroll = true
 				coordinator.markCurrentArticleAsReadFromScrollCompletion()
 			}
-			switch AppDefaults.shared.pageCounterDisplayMode {
+			switch cachedPageCounterDisplayMode {
 			case .off:
 				break
 			case .percentage:
@@ -63,7 +63,13 @@ extension WebViewController: UIScrollViewDelegate {
 	}
 
 	@objc func scrollPositionDidChange() {
-		webView?.evaluateJavaScript("({ scrollY: window.scrollY, scrollHeight: document.body.scrollHeight, innerHeight: window.innerHeight })") { result, error in
+		let targetArticleID = article?.articleID
+		webView?.evaluateJavaScript("({ scrollY: window.scrollY, scrollHeight: document.body.scrollHeight, innerHeight: window.innerHeight })") { [weak self] result, error in
+			guard let self else { return }
+			guard self.article?.articleID == targetArticleID else {
+				Self.logger.debug("scrollPositionDidChange: discarding sample, article changed during JS evaluation")
+				return
+			}
 			guard error == nil, let result = result as? [String: Any] else {
 				Self.logger.debug("scrollPositionDidChange: evaluateJavaScript failed, error=\(String(describing: error), privacy: .public)")
 				return
@@ -106,7 +112,7 @@ extension WebViewController: UIScrollViewDelegate {
 				}
 
 				// Page counter; reuses this JS payload rather than a second round trip.
-				switch AppDefaults.shared.pageCounterDisplayMode {
+				switch self.cachedPageCounterDisplayMode {
 				case .off:
 					break
 				case .percentage:
@@ -141,6 +147,7 @@ extension WebViewController: UIScrollViewDelegate {
 	/// Synchronously persists the last known scroll position/progress (no JS evaluation,
 	/// so nothing races view teardown). See viewWillDisappear.
 	func flushLastKnownScrollState() {
+		guard !isRestoringScrollPosition, !isContentProvisional, activeInitialScrollFetchGeneration == nil else { return }
 		guard let article, let account = article.account else { return }
 		let articleID = article.articleID
 		let scrollY = windowScrollY

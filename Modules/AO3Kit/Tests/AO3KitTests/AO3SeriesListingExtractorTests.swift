@@ -229,4 +229,48 @@ import Testing
 		#expect(works.first?.isComplete == true)
 		#expect(works.first?.partIndex == 2)
 	}
+
+	// MARK: - Series overview
+
+	@Test func overviewExtractsTitleCountAndTotalPagesFromFixtures() throws {
+		let singlePageHTML = htmlFixtureString("ao3-series-listing.html")
+		let singleOverview = try #require(AO3SeriesListingExtractor.overview(fromSeriesListingHTML: singlePageHTML))
+		#expect(singleOverview.title == AO3SeriesListingExtractor.extractSeriesTitle(fromSeriesListingHTML: singlePageHTML))
+		#expect(singleOverview.firstPageWorkCount == 10)
+		#expect(singleOverview.totalPages == nil)
+
+		let multiPageHTML = htmlFixtureString("longseries.html")
+		let multiOverview = try #require(AO3SeriesListingExtractor.overview(fromSeriesListingHTML: multiPageHTML))
+		#expect(multiOverview.title == AO3SeriesListingExtractor.extractSeriesTitle(fromSeriesListingHTML: multiPageHTML))
+		#expect(multiOverview.firstPageWorkCount == 20)
+		#expect(multiOverview.totalPages == 7)
+	}
+
+	@Test func overviewExtractsSyntheticPageAndReturnsNilWhenEmpty() throws {
+		let html = """
+		<html><body>
+		<h2 class="heading">Collected Starfleet Stories</h2>
+		<ol class="pagination actions" role="navigation">
+			<li><a href="/series/99?page=1">1</a></li>
+			<li><a href="/series/99?page=3">3</a></li>
+		</ol>
+		<ul class="series work index group">
+			<li id="work_1" class="work blurb group work-1 user-1" role="article">
+				<h4 class="heading"><a href="/works/1">Work One</a></h4>
+			</li>
+			<li id="work_2" class="work blurb group work-2 user-1" role="article">
+				<h4 class="heading"><a href="/works/2">Work Two</a></h4>
+			</li>
+		</ul>
+		</body></html>
+		"""
+		let overview = try #require(AO3SeriesListingExtractor.overview(fromSeriesListingHTML: html))
+		#expect(overview == AO3SeriesListingExtractor.SeriesOverview(
+			title: "Collected Starfleet Stories",
+			firstPageWorkCount: 2,
+			totalPages: 3
+		))
+
+		#expect(AO3SeriesListingExtractor.overview(fromSeriesListingHTML: "<html><body><p>Empty</p></body></html>") == nil)
+	}
 }

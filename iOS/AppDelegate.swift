@@ -244,7 +244,7 @@ import BackupRestore
 		let wrappedCompletionHandler = UnsafeSendable(value: completionHandler)
 
 		Task { @MainActor in
-			handleNotificationResponse(wrappedResponse.value, completionHandler: wrappedCompletionHandler.value)
+			await handleNotificationResponse(wrappedResponse.value, completionHandler: wrappedCompletionHandler.value)
 		}
     }
 
@@ -252,16 +252,15 @@ import BackupRestore
 	/// Task body -- that closure combined a switch and a targetScene cast in
 	/// one inferred expression tree, which pushed it over Xcode's per-expression
 	/// type-check budget. Same extraction pattern already used elsewhere in
-	/// this codebase (FandomWedge, ToolbarsCustomizerViewController). No
-	/// behavior change.
-	@MainActor private func handleNotificationResponse(_ response: UNNotificationResponse, completionHandler: @escaping () -> Void) {
+	/// this codebase (FandomWedge, ToolbarsCustomizerViewController).
+	@MainActor private func handleNotificationResponse(_ response: UNNotificationResponse, completionHandler: @escaping () -> Void) async {
 		let userInfo = response.notification.request.content.userInfo
 
 		switch response.actionIdentifier {
 		case UserNotificationManager.ActionIdentifier.markAsRead:
-			handleMarkAsRead(userInfo: userInfo)
+			await handleMarkAsRead(userInfo: userInfo)
 		case UserNotificationManager.ActionIdentifier.markAsStarred:
-			handleMarkAsStarred(userInfo: userInfo)
+			await handleMarkAsStarred(userInfo: userInfo)
 		default:
 			if let sceneDelegate = response.targetScene?.delegate as? SceneDelegate {
 				sceneDelegate.handle(response)
@@ -359,6 +358,7 @@ private extension AppDelegate {
 	}
 
 	func completeProcessing(_ suspend: Bool) {
+		guard waitBackgroundUpdateTask != .invalid else { return }
 		if suspend {
 			suspendApplication()
 		}
@@ -432,6 +432,23 @@ private extension AppDelegate {
 
 		Self.logger.info("Performing background refresh.")
 
+		final class CompletionBox: @unchecked Sendable {
+			var didComplete = false
+		}
+		let completionBox = CompletionBox()
+		nonisolated(unsafe) let bgTask = task
+
+		@MainActor func finish(success: Bool) {
+			guard !completionBox.didComplete else { return }
+			completionBox.didComplete = true
+			AccountManager.shared.backgroundRefreshDeadline = nil
+			self.suspendApplication()
+			if success {
+				Self.logger.info("Background refresh completed.")
+			}
+			bgTask.setTaskCompleted(success: success)
+		}
+
 		Task { @MainActor in
 			if AccountManager.shared.isSuspended {
 				AccountManager.shared.resumeAll()
@@ -441,20 +458,14 @@ private extension AppDelegate {
 				AccountManager.shared.backgroundRefreshDeadline = Date().addingTimeInterval(max(0, remaining - Self.backgroundDeadlineSafetyMargin))
 			}
 			await AccountManager.shared.refreshAll(errorHandler: ErrorHandler.log)
-			if !AccountManager.shared.isSuspended {
-				self.suspendApplication()
-				Self.logger.info("Background refresh completed.")
-				task.setTaskCompleted(success: true)
-			}
+			finish(success: true)
 		}
 
 		// set expiration handler
-		task.expirationHandler = { [weak task] in
+		task.expirationHandler = {
 			Self.logger.info("Background refresh terminated for running too long.")
-			nonisolated(unsafe) let expiredTask = task
 			Task { @MainActor in
-				self.suspendApplication()
-				expiredTask?.setTaskCompleted(success: false)
+				finish(success: false)
 			}
 		}
 	}
@@ -463,15 +474,15 @@ private extension AppDelegate {
 // MARK: - Handle Notification Actions
 
 private extension AppDelegate {
-	func handleMarkAsRead(userInfo: [AnyHashable: Any]) {
-		handleStatusNotification(userInfo: userInfo, statusKey: .read)
+	func handleMarkAsRead(userInfo: [AnyHashable: Any]) async {
+		await handleStatusNotification(userInfo: userInfo, statusKey: .read)
 	}
 
-	func handleMarkAsStarred(userInfo: [AnyHashable: Any]) {
-		handleStatusNotification(userInfo: userInfo, statusKey: .starred)
+	func handleMarkAsStarred(userInfo: [AnyHashable: Any]) async {
+		await handleStatusNotification(userInfo: userInfo, statusKey: .starred)
 	}
 
-	private func handleStatusNotification(userInfo: [AnyHashable: Any], statusKey: ArticleStatus.Key) {
+	private func handleStatusNotification(userInfo: [AnyHashable: Any], statusKey: ArticleStatus.Key) async {
 		guard let articlePathUserInfo = userInfo[UserInfoKey.articlePath] as? [AnyHashable: Any],
 			let accountID = articlePathUserInfo[ArticlePathKey.accountID] as? String,
 			let articleID = articlePathUserInfo[ArticlePathKey.articleID] as? String else {
@@ -486,12 +497,10 @@ private extension AppDelegate {
 			return
 		}
 
-		Task { @MainActor in
-			try? await account.markArticles(articleIDs: [articleID], statusKey: statusKey, flag: true)
-			if UIApplication.shared.applicationState == .background {
-				prepareAccountsForBackground()
-				suspendApplication()
-			}
+		try? await account.markArticles(articleIDs: [articleID], statusKey: statusKey, flag: true)
+		if UIApplication.shared.applicationState == .background {
+			prepareAccountsForBackground()
+			suspendApplication()
 		}
 	}
 }

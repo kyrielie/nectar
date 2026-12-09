@@ -54,13 +54,14 @@ chosen.
 ## Export (`BackupManager.exportBackup(includeSettings:)`)
 
 1. For each `AccountManager.shared.accounts`: copy `Subscriptions.opml`
-   as-is; export `FeedSettings.db` via `account.exportFeedSettingsSnapshot(toPath:)`
-   (`VACUUM INTO`, then on the exported copy only delete orphaned `feedID` rows,
-   clear HTTP Conditional-GET / Cache-Control columns for feeds inactive $>90$
-   days, and `VACUUM`); write `DB.sqlite3` via
-   `account.exportFullSnapshot(toPath:)` (`ArticlesDatabaseFullSnapshotExport`'s
-   `VACUUM INTO`, see `database.md`) — atomic, consistent, and the only
-   export path that includes `bookState`. After `VACUUM INTO`,
+   as-is; export `FeedSettings.db` off-MainActor via
+   `account.exportFeedSettingsSnapshotAsync(toPath:)` (`VACUUM INTO`, then on
+   the exported copy only delete orphaned `feedID` rows, clear HTTP
+   Conditional-GET / Cache-Control columns for feeds inactive $>90$ days, and
+   `VACUUM`); write `DB.sqlite3` off-MainActor via
+   `account.exportFullSnapshotAsync(toPath:)` (`ArticlesDatabaseFullSnapshotExport`'s
+   `VACUUM INTO`, see `database.md`), atomic, consistent, and the only export
+   path that includes `bookState`. After `VACUUM INTO`,
    `stripSearchIndexFromSnapshot(atPath:)` drops the FTS5 `search` table and
    the normalized `article_tags`/`tags` tables, clears `articles.searchRowID`,
    and runs `VACUUM` on the exported copy to cut archive size; on
@@ -186,8 +187,8 @@ and Ambrosia transfer walk state (runtime state). The AO3 ignore list is backed 
      `BackupSQLiteImportTable` (DETACH only after an explicit
      commit/rollback, since SQLite refuses to DETACH a database still
      part of an open transaction).
-   - **`DB.sqlite3`** — `Account.importBackupSnapshot(backupDatabasePath:)`
-     → `ArticlesDatabase.importBackupSnapshot(backupDatabasePath:)` →
+   - **`DB.sqlite3`**: `Account.importBackupSnapshotAsync(backupDatabasePath:)`
+     -> `ArticlesDatabase.importBackupSnapshotAsync(backupDatabasePath:)` ->
      `BackupSQLiteImportTable.importBackup` (see "Merge guarantees" per
      table, below). The backup's `DB.sqlite3` is merged as-is, never
      migrated first, so one from an older app version can lack a column

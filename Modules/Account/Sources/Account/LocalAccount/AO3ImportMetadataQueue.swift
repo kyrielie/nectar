@@ -321,82 +321,15 @@ public actor AO3ImportMetadataQueue {
 			return
 		}
 
-		let authors: Set<ParsedAuthor>?
-		if !metadata.authors.isEmpty {
-			authors = metadata.authors
-		} else if let existingAuthors = existingArticle.authors {
-			authors = Set(existingAuthors.map { ParsedAuthor(name: $0.name, url: $0.url, avatarURL: $0.avatarURL, emailAddress: $0.emailAddress) })
-		} else {
-			authors = nil
-		}
-
-		let additionalTags: Set<String>?
-		if !metadata.additionalTags.isEmpty {
-			additionalTags = Set(metadata.additionalTags)
-		} else if let existingTags = existingArticle.additionalTags {
-			additionalTags = Set(existingTags)
-		} else {
-			additionalTags = nil
-		}
-
-		let series: [ParsedSeriesEntry]?
-		if !metadata.seriesEntries.isEmpty {
-			series = metadata.seriesEntries.map(\.entry)
-		} else if let existingSeries = existingArticle.series {
-			series = existingSeries.map { ParsedSeriesEntry(name: $0.name, index: $0.index, ao3ID: $0.ao3ID, previousWorkURL: $0.previousWorkURL, nextWorkURL: $0.nextWorkURL) }
-		} else {
-			series = nil
-		}
-
-		let collections: [ParsedCollectionEntry]?
-		if let parsedCollections = metadata.collections {
-			collections = parsedCollections
-		} else if let existingCollections = existingArticle.collections {
-			collections = existingCollections.map { ParsedCollectionEntry(name: $0.name, slug: $0.slug) }
-		} else {
-			collections = nil
-		}
-
-		let updatedItem = ParsedItem(
+		let updatedItem = AO3ImportedWorkParsedItem.build(
+			workID: item.workID,
+			metadata: metadata,
+			existing: existingArticle,
 			syncServiceID: existingArticle.articleID,
 			uniqueID: existingArticle.uniqueID,
 			feedURL: item.feedID,
 			url: existingArticle.rawLink ?? "https://archiveofourown.org/works/\(item.workID)",
-			externalURL: existingArticle.rawExternalLink,
-			title: metadata.title ?? existingArticle.title,
-			language: nil,
-			contentHTML: nil, // Full chapter text is NEVER scraped or stored in batch import
-			contentText: nil,
-			markdown: nil,
-			summary: metadata.summary ?? existingArticle.summary,
-			imageURL: nil,
-			bannerImageURL: nil,
-			datePublished: metadata.datePublished ?? existingArticle.datePublished,
-			dateModified: metadata.dateModified ?? existingArticle.dateModified,
-			authors: authors,
-			tags: additionalTags,
-			attachments: nil,
-			isAmbrosiaItem: existingArticle.isAmbrosiaItem,
-			wordCount: metadata.wordCount ?? existingArticle.wordCount,
-			chapterCurrent: metadata.chapterCurrent ?? existingArticle.chapterCurrent,
-			chapterTotal: metadata.chapterTotal ?? existingArticle.chapterTotal,
-			isComplete: metadata.isComplete ?? existingArticle.isComplete,
-			fandoms: metadata.fandoms.isEmpty ? existingArticle.fandoms : metadata.fandoms,
-			relationships: metadata.relationships.isEmpty ? existingArticle.relationships : metadata.relationships,
-			characters: metadata.characters.isEmpty ? existingArticle.characters : metadata.characters,
-			ratings: metadata.ratings.isEmpty ? existingArticle.ratings : metadata.ratings,
-			warnings: metadata.warnings.isEmpty ? existingArticle.warnings : metadata.warnings,
-			categories: metadata.categories.isEmpty ? existingArticle.categories : metadata.categories,
-			series: series,
-			commentCount: metadata.commentCount ?? existingArticle.commentCount,
-			kudosCount: metadata.kudosCount ?? existingArticle.kudosCount,
-			bookmarkCount: metadata.bookmarkCount ?? existingArticle.bookmarkCount,
-			hitCount: metadata.hitCount ?? existingArticle.hitCount,
-			isRestricted: metadata.isRestricted ?? existingArticle.isRestricted,
-			ao3Language: metadata.language ?? existingArticle.language,
-			collections: collections,
-			lastPrefaceFetchDate: Date(),
-			ao3WorkID: item.workID
+			externalURL: existingArticle.rawExternalLink
 		)
 
 		let articleChanges = await account.updateAsync(feedID: item.feedID, parsedItems: [updatedItem], deleteOlder: false)

@@ -1814,11 +1814,9 @@ struct SidebarItemNode: Hashable, Sendable {
 		guard let account = AccountManager.shared.sortedActiveAccounts.first else {
 			return
 		}
-		let sheet = SmartAddSheetView(account: account, initialText: initialFeed) { [weak self] feed in
+		let hosting = SmartAddSheetView.makeHostingController(account: account, initialText: initialFeed) { [weak self] feed in
 			self?.selectFeed(feed)
 		}
-		let hosting = UIHostingController(rootView: sheet)
-		hosting.modalPresentationStyle = .formSheet
 
 		guard let mainTimelineViewController else {
 			mainFeedCollectionViewController.present(hosting, animated: true)

@@ -154,8 +154,9 @@ final class WebViewController: UIViewController {
 	// loadWebView so the first render uses the restored windowScrollY, instead of
 	// rendering at 0 and then re-rendering (where reset suppression could race and
 	// save 0 over the real position).
-	private var activeInitialScrollFetchGeneration: UInt64?
+	var activeInitialScrollFetchGeneration: UInt64?
 	private var nextInitialScrollFetchGeneration: UInt64 = 0
+	var cachedPageCounterDisplayMode: PageCounterDisplayMode = AppDefaults.shared.pageCounterDisplayMode
 
 	/// Session-only stack of pre-jump windowScrollY values, pushed before each
 	/// programmatic jump (scrollToHeading, scrollToAnnotation); see scrollBack().
@@ -239,6 +240,7 @@ final class WebViewController: UIViewController {
 	// a key window. Re-resolving here is a no-op when the earlier read was right.
 	override func viewDidAppear(_ animated: Bool) {
 		super.viewDidAppear(animated)
+		cachedPageCounterDisplayMode = AppDefaults.shared.pageCounterDisplayMode
 		applyResolvedBackgroundColors()
 	}
 
@@ -275,6 +277,11 @@ final class WebViewController: UIViewController {
 	// MARK: Notifications
 
 	@objc func handleSceneDidEnterBackground(_ notification: Notification) {
+		if let scene = notification.object as? UIScene,
+		   let myScene = view.window?.windowScene,
+		   scene !== myScene {
+			return
+		}
 		flushLastKnownScrollState()
 		// A share sheet popover on iPad is orphaned if opening another browser
 		// backgrounds the app mid-presentation; dismiss it on backgrounding. (#4269)
@@ -413,6 +420,7 @@ final class WebViewController: UIViewController {
 			if self.article != nil {
 				flushLastKnownScrollState()
 			}
+			lastKnownReadingProgress = nil
 			didMarkReadFromScroll = false
 			self.article = article
 			ReadingStatsTracker.shared.setArticle(article)

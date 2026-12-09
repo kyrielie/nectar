@@ -387,8 +387,9 @@ import feed is still correctly permanently refresh-skipped the same way
 the shared one always was.
 
 
-## Unified Smart Add, Manual Shelves & Series Import (Plan 3)
-- `LinkTriageParser` (`AO3Kit`) classifies pasted tab dumps into 3 buckets: (1) AO3 Works & Series, (2) Recognized Live Shelves (including normalized `/users/<name>` and `/collections/<slug>` suggestions, plus 1-URL autodiscovery promotion), and (3) Other Links.
+## Unified Smart Add, Manual Shelves & Series Import
+- `LinkTriageParser` (`AO3Kit`) classifies pasted tab dumps into 3 buckets: (1) AO3 Works & Series, (2) Recognized Live Shelves (including normalized `/users/<name>` and `/collections/<slug>` suggestions, plus 1-URL autodiscovery promotion), and (3) Other Links. Over-limit filtered AO3 URLs (`AO3FilterURLLength.exceedsLimit`, > 4,096 UTF-8 bytes) are hard-blocked in the sheet.
+- `SmartAddSheetView` supports opt-in foreground metadata resolution (`AO3LightweightMetadataFetcher` and `AO3SeriesNavigator.fetchSeriesOverview`) before import and saves resolved metadata directly without enqueuing `AO3ImportMetadataQueue` (see `smart-add-sheet.md`).
 - Newly created manual shelves use UUID URLs (`nectar-import://shelf/<UUID>`) and default to `Date Added` descending sort.
-- Series one-time import respects `AO3PrefetchNewWorksPreference.isEnabled`: when ON, `AO3SeriesNavigator.importSeriesOneTime` expands up to 3 pages; when OFF, a zero-network `series-placeholder-<id>` row is inserted and expands on tap in `SceneCoordinator.selectArticle(_:)`.
+- From `SmartAddSheetView`, selected series always expand up to 3 pages via `AO3SeriesNavigator.importSeriesOneTime` (`expandSeries: true`). The legacy `Account.importAO3Links` path still respects `AO3PrefetchNewWorksPreference.isEnabled` (inserting a zero-network `series-placeholder-<id>` row when disabled).
 - Move/Copy between manual shelves uses 1-query `shelfMemberships` mutations (`Account.addMembership` / `Account.moveMembership`) via `ManualShelfPickerSheet`.

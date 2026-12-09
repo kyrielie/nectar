@@ -67,6 +67,9 @@ final class ShareEPUBActivity: UIActivity, @unchecked Sendable {
 				self.activityDidFinish(true)
 
 				let shareVC = UIActivityViewController(activityItems: [epubURL], applicationActivities: nil)
+				shareVC.completionWithItemsHandler = { _, _, _, _ in
+					try? FileManager.default.removeItem(at: epubURL)
+				}
 				if let popover = shareVC.popoverPresentationController, let presenter {
 					popover.sourceView = presenter.view
 					popover.sourceRect = CGRect(x: presenter.view.bounds.midX, y: presenter.view.bounds.midY, width: 0, height: 0)

@@ -149,6 +149,44 @@ import Testing
 		#expect(!AO3WorkPageClassifier.isInterstitial(html))
 	}
 
+	// MARK: - Lightweight classifier
+
+	private static func lightweightFailure(_ result: Result<AO3LightweightMetadata, AO3FetchFailure>) -> AO3FetchFailure? {
+		if case .failure(let failure) = result {
+			return failure
+		}
+		return nil
+	}
+
+	@Test func classifyLightweightStatusAndErrorPages() {
+		let registrationHTML = "<html><body><div id=\"signin\"><p>This work is only available to registered users of the Archive.</p></div></body></html>"
+		let adultHTML = htmlFixtureString("ao3-work-adult-content-gate.html")
+
+		#expect(Self.lightweightFailure(AO3WorkPageClassifier.classifyLightweight(data: nil, statusCode: 429)) == .rateLimited(until: nil))
+		#expect(Self.lightweightFailure(AO3WorkPageClassifier.classifyLightweight(data: nil, statusCode: 404)) == .workMissing)
+		#expect(Self.lightweightFailure(AO3WorkPageClassifier.classifyLightweight(data: Self.data("<html></html>"), statusCode: 410)) == .workMissing)
+		#expect(Self.lightweightFailure(AO3WorkPageClassifier.classifyLightweight(data: Self.data(Self.challengeHTML), statusCode: 403)) == .challenge)
+		#expect(Self.lightweightFailure(AO3WorkPageClassifier.classifyLightweight(data: Self.data(Self.unavailableHTML), statusCode: 503)) == .serviceUnavailable)
+		#expect(Self.lightweightFailure(AO3WorkPageClassifier.classifyLightweight(data: Data(), statusCode: 200)) == .http(200))
+		#expect(Self.lightweightFailure(AO3WorkPageClassifier.classifyLightweight(data: Self.data(adultHTML), statusCode: 200)) == .adultGate)
+		#expect(Self.lightweightFailure(AO3WorkPageClassifier.classifyLightweight(data: Self.data(registrationHTML), statusCode: 200)) == .registrationRequired)
+		#expect(Self.lightweightFailure(AO3WorkPageClassifier.classifyLightweight(data: Self.data(Self.hiddenHTML), statusCode: 200)) == .hiddenUntilRevealed)
+		#expect(Self.lightweightFailure(AO3WorkPageClassifier.classifyLightweight(data: Self.data(Self.permissionHTML), statusCode: 200)) == .permissionDenied)
+		#expect(Self.lightweightFailure(AO3WorkPageClassifier.classifyLightweight(data: Self.data("<html><body><p>Unparseable page.</p></body></html>"), statusCode: 200)) == .unrecognizedPage)
+	}
+
+	@Test func classifyLightweightSucceedsOnRealWorkFixture() throws {
+		let html = htmlFixtureString("ao3-work-single-chapter.html")
+		let result = AO3WorkPageClassifier.classifyLightweight(data: Self.data(html), statusCode: 200)
+		guard case .success(let metadata) = result else {
+			Issue.record("Expected .success, got \(result)")
+			return
+		}
+		#expect(metadata.title == "[podfic] Shut The God Damn Door")
+		#expect(metadata.chapterCurrent == 1)
+		#expect(metadata.chapterTotal == 1)
+	}
+
 	@Test func isInterstitial() {
 		#expect(AO3WorkPageClassifier.isInterstitial(Self.challengeHTML))
 		#expect(AO3WorkPageClassifier.isInterstitial(Self.unavailableHTML))

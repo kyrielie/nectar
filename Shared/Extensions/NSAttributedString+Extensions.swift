@@ -62,6 +62,9 @@ import RSParser
 		let mergedFont = RSFont(descriptor: descriptor, size: baseFont.pointSize)
 		#endif
 
+		if baseFontMergeCache.count >= maxBaseFontMergeCacheEntries {
+			baseFontMergeCache.removeAll(keepingCapacity: true)
+		}
 		baseFontMergeCache[key] = mergedFont
 		return mergedFont
 	}
@@ -420,6 +423,7 @@ private struct BaseFontMergeKey: Hashable {
 	let baseFont: RSFont
 }
 
+private let maxBaseFontMergeCacheEntries = 256
 @MainActor private var baseFontMergeCache: [BaseFontMergeKey: RSFont] = [:]
 
 // MARK: - CountedSet

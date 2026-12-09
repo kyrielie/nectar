@@ -120,30 +120,16 @@ public enum AO3SearchResultsFetcher {
 
 		for attempt in 1...maxAttempts {
 			do {
-				var request = URLRequest(url: url)
-				if let clearanceCookieHeaderValue {
-					request.setValue(clearanceCookieHeaderValue, forHTTPHeaderField: "Cookie")
-				}
-				let urlRequest = request
-				let sessionScope: AO3SessionScope = clearanceCookieHeaderValue != nil ? .clearanceCookie : .guest
-				let downloadResponse = try await AO3RequestCoordinator.shared.execute(
-					key: AO3RequestKey(url: url, method: .get, sessionScope: sessionScope),
-					policy: .defaultPaced
-				) {
-					try await Downloader.shared.download(urlRequest, shouldCache: { data, _ in
-						// See Downloader's own doc comment on the caching check:
-						// a Cloudflare challenge page is a 200, so it needs its
-						// own veto here on top of Downloader's status-code check,
-						// or it gets cached and replayed as a false "success" on
-						// every subsequent call to this URL, including the
-						// clearance-cookie retry a few lines below on a future
-						// attempt.
-						guard let data, let html = String(data: data, encoding: .utf8) else {
-							return true
-						}
-						return !isCloudflareChallenge(html)
-					})
-				}
+				// A Cloudflare challenge page is a 200, so it needs its own
+				// cache-veto predicate on top of Downloader's status-code check,
+				// or it gets cached and replayed as a false "success" on every
+				// subsequent call to this URL.
+				let downloadResponse = try await AO3HTMLTransport.executeCoordinatedDownload(
+					url: url,
+					clearanceCookieHeaderValue: clearanceCookieHeaderValue,
+					policy: .defaultPaced,
+					shouldCacheHTML: { !isCloudflareChallenge($0) }
+				)
 
 				guard let response = downloadResponse.response else {
 					throw AO3SearchResultsFetchError.exhaustedRetries
@@ -283,84 +269,53 @@ extension AO3SearchResultsFetcher {
 			}
 		}
 
-		if AO3SessionStore.isSignedIn {
-			do {
-				switch try await AO3AuthenticatedFetcher.fetch(url) {
-				case .rateLimited:
-					// A shared cooldown is active (or this request just
-					// started one). Never fall back to an anonymous
-					// request: it would hit the same host and the same
-					// limit.
-					return .rateLimited
-				case .noSession:
-					// No session after all -- AO3SessionStore.isSignedIn and
-					// AO3AuthenticatedFetcher.fetch both read the same
-					// stored cookie, so this is only reachable if it was
-					// cleared between the two checks (e.g. a concurrent
-					// sign-out). Fall through to the anonymous path below.
-					await logFallback("session cleared mid-fetch")
-				case .response(let data, let response):
-					guard response.statusIsOK, !data.isEmpty, let html = String(data: data, encoding: .utf8) else {
-						await logFallback("HTTP \(response.statusCode)")
-						break
-					}
-					// A signed-in user's *first* attempt goes through this
-					// authenticated branch, so it needs its own Cloudflare
-					// check -- same as the anonymous fetch(url:feedURL:)
-					// below already does -- or a challenge page here gets
-					// handed straight to AO3SearchResultsExtractor.extract,
-					// which has no Cloudflare case of its own and would
-					// silently misclassify it (most likely as .noResults).
-					if isCloudflareChallenge(html) {
-						return .cloudflareChallenge(challengedURL: url)
-					}
-					switch AO3SearchResultsExtractor.extract(fromResultsPageHTML: html, feedURL: feedURL) {
-					case .success(let items, let hasNextPage, let pageTitle, let totalPages):
-						if AO3FilterURLLength.needsFallbackCheck(url), AO3FilterFallbackPage.isFallbackPage(pageTitle: pageTitle) {
-							return .filtersNotApplied
-						}
-						return .success(items, hasNextPage: hasNextPage, pageTitle: pageTitle, totalPages: totalPages)
-					case .noResults(let pageTitle, let totalPages):
-						if AO3FilterURLLength.needsFallbackCheck(url), AO3FilterFallbackPage.isFallbackPage(pageTitle: pageTitle) {
-							return .filtersNotApplied
-						}
-						return .noResults(pageTitle: pageTitle, totalPages: totalPages)
-					case .registrationRequired:
-						// The stored session itself is what's rejected --
-						// distinct from never having signed in at all.
-						// Ended here: AO3SessionStore.endSession(reason:)
-						// deletes the Keychain item (harmless to call
-						// redundantly or concurrently with a chapter-fetch
-						// retry against the same store) and records why,
-						// so Settings can say the session ended. There's no
-						// reason to leave a known-expired session in place
-						// and pay the doomed authenticated attempt on
-						// every listing fetch until the person happens to
-						// open a chapter. Falls back to the anonymous
-						// path, which for an always-authenticated listing
-						// type will itself come back .registrationRequired
-						// -- folded into .notSignedIn just below (matches
-						// the previous anonymous-then-authenticated
-						// shape's identical fold), since there is no
-						// separate UI for "your AO3 session expired, sign
-						// in again" on this path. For a general listing
-						// page, the plain .registrationRequired is
-						// returned as-is instead.
-						AO3SessionStore.endSession(reason: .rejectedByAO3)
-						await logFallback("session rejected")
-						let anonymousOutcome = try await fetch(url: url, feedURL: feedURL)
-						guard isAlwaysAuthenticatedListing, case .registrationRequired = anonymousOutcome else {
-							return anonymousOutcome
-						}
-						return .notSignedIn
-					}
+		switch await AO3HTMLTransport.fetchAuthenticatedIfSignedIn(url: url) {
+		case .notSignedIn:
+			break
+		case .rateLimited:
+			// A shared cooldown is active (or this request just started one).
+			// Never fall back to an anonymous request: it would hit the same
+			// host and the same limit.
+			return .rateLimited
+		case .cancelled(let message), .failed(let message):
+			// Network-level failure on the authenticated attempt -- not a login
+			// problem, so the stored session is left alone; fall back to the
+			// anonymous path rather than throwing outright.
+			await logFallback(message)
+		case .response(let data, let statusCode):
+			guard (200...299).contains(statusCode), !data.isEmpty, let html = String(data: data, encoding: .utf8) else {
+				await logFallback("HTTP \(statusCode)")
+				break
+			}
+			// A signed-in user's *first* attempt goes through this
+			// authenticated branch, so it needs its own Cloudflare check --
+			// same as the anonymous fetch(url:feedURL:) above already does --
+			// or a challenge page here gets handed straight to
+			// AO3SearchResultsExtractor.extract, which would misclassify it.
+			if isCloudflareChallenge(html) {
+				return .cloudflareChallenge(challengedURL: url)
+			}
+			switch AO3SearchResultsExtractor.extract(fromResultsPageHTML: html, feedURL: feedURL) {
+			case .success(let items, let hasNextPage, let pageTitle, let totalPages):
+				if AO3FilterURLLength.needsFallbackCheck(url), AO3FilterFallbackPage.isFallbackPage(pageTitle: pageTitle) {
+					return .filtersNotApplied
 				}
-			} catch {
-				// Network-level failure on the authenticated attempt --
-				// not a login problem, so the stored session is left
-				// alone; fall back to the anonymous path rather than
-				// throwing outright.
-				await logFallback(error.localizedDescription)
+				return .success(items, hasNextPage: hasNextPage, pageTitle: pageTitle, totalPages: totalPages)
+			case .noResults(let pageTitle, let totalPages):
+				if AO3FilterURLLength.needsFallbackCheck(url), AO3FilterFallbackPage.isFallbackPage(pageTitle: pageTitle) {
+					return .filtersNotApplied
+				}
+				return .noResults(pageTitle: pageTitle, totalPages: totalPages)
+			case .registrationRequired:
+				// The stored session itself is rejected -- end it so Settings
+				// reflects the ended session, then fall back anonymously.
+				AO3SessionStore.endSession(reason: .rejectedByAO3)
+				await logFallback("session rejected")
+				let anonymousOutcome = try await fetch(url: url, feedURL: feedURL)
+				guard isAlwaysAuthenticatedListing, case .registrationRequired = anonymousOutcome else {
+					return anonymousOutcome
+				}
+				return .notSignedIn
 			}
 		}
 

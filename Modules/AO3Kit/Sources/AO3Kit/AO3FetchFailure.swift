@@ -12,7 +12,7 @@
 //
 import Foundation
 
-public enum AO3FetchFailure: Sendable, Equatable {
+public enum AO3FetchFailure: Error, Sendable, Equatable {
 	/// AO3 or Cloudflare answered 429, or a cooldown from an earlier 429 is
 	/// still active. `until` is the resume date when known.
 	case rateLimited(until: Date?)

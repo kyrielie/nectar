@@ -25,7 +25,7 @@ let package = Package(
 			]),
 		.testTarget(
 			name: "AO3KitTests",
-			dependencies: ["AO3Kit", "Articles", "ArticlesDatabase", "RSParser"],
+			dependencies: ["AO3Kit", "Articles", "ArticlesDatabase", "RSParser", "RSWeb"],
 			resources: [.copy("Resources")],
 			swiftSettings: [.swiftLanguageMode(.v6)])
 	]

@@ -16,6 +16,7 @@ task**, not this whole index cover-to-cover.
 - **Annotations (highlights + notes), anchor resolution, the annotations toolbar/settings UI** → `annotations.md`
 - **AO3 RSS/Atom subscription (the feed itself)** → `ao3-direct-feed-ingestion.md`, `ao3-feeds.md`
 - **AO3 search-results pagination, "Load more", or fetching a specific page number** → `ao3-arbitrary-page-fetch.md`, `ao3-integration.md`
+- **Add Links / Smart Add sheet (link triage, in-sheet metadata resolution, over-limit URL block, live shelf subscription, manual shelf import)** → `smart-add-sheet.md`
 - **AO3 HTML extraction internals** (summary/work-page/series parsing) → `ao3-feeds.md`
 - **AO3 login/session, kudos-on-like, the in-app AO3 browser** → `ao3-authenticated-reading.md`
 - **AO3 networking/session layer generally** → `ao3-integration.md`
@@ -97,8 +98,10 @@ Automated test runs on push/PR in GitHub Actions are disabled; `.github/workflow
   fetches are strictly on-demand on reader open (`WebViewController.setArticle`
   → `AO3ChapterFetcher.fetchIfNeeded`) or via the bounded, opt-in
   `AO3PrefetchQueue` (max 20 works, 5s delay). `AO3ImportMetadataQueue`
-  separately performs 3s-paced lightweight Page 1 metadata fetches for
-  pasted link imports. Never add bulk AO3 scraping to background refresh
+  separately performs 5.5s-paced lightweight Page 1 metadata fetches for
+  legacy pasted link imports (`importAO3Links`), while `SmartAddSheetView`
+  uses opt-in foreground resolution through `AO3LightweightMetadataFetcher`
+  and `AO3RequestCoordinator`. Never add bulk AO3 scraping to background refresh
   cycles (see `refresh-throttling.md` and `ao3-direct-feed-ingestion.md`).
 - **Single-account invariant.** Nectar ships a single local account in
   production (`AccountManager.shared.defaultAccount`, `AccountType.onMyMac` —
@@ -134,7 +137,8 @@ it's trusted by default. Specifically:
 | `OrderedSet<Feed>`, `Container.topLevelFeeds`, `addFeedToTreeAtTopLevel(_:at:)`, `AccountDelegate.moveFeed`'s `targetIndex` parameter | `feed-reordering.md` |
 | `OrderedSet<Folder>`, `Container.folders`, `Folder.parent`/`.pathNames`, `addFolderToTree(_:at:)`, `AccountDelegate.moveFolder`, `ContainerIdentifier.folder`/`SidebarItemIdentifier.folder`'s path encoding, `OPMLNormalizer`'s nesting behavior, the depth-3 cap | `nested-folders.md` |
 | `TagIgnoreEvaluator`, `TagBlacklistView`, the reader's "Ignore This Work"/"Ignore Author" actions (`ArticleIgnoreActions`, shared by the full-screen context menu and the `ToolbarFunction.ignore` toolbar item), `AO3SummaryExtractor` call sites in `RSSItem`/`AtomParser`, AO3 RSS/Atom subscription wiring | `ao3-direct-feed-ingestion.md` |
-| `FeedSettings.ao3SearchFetchedPages`/`.ao3SearchTotalPages`, `AO3SearchResultsPaginator.nextPageToFetch`/`.validate`/`.fetchSpecificPage`, `AO3SearchResultsImporter.importFetchedPage`, `AO3FilterURLLength`, `AO3FilterFallbackPage`, `SmartAddSheetView`'s long-URL confirmation, `AO3SearchResultsFetchCoordinator.presentSolverAndRetry`'s `updatesFeedName` parameter, `ShelfInspectorView`'s AO3 Pages section | `ao3-arbitrary-page-fetch.md` |
+| `FeedSettings.ao3SearchFetchedPages`/`.ao3SearchTotalPages`, `AO3SearchResultsPaginator.nextPageToFetch`/`.validate`/`.fetchSpecificPage`, `AO3SearchResultsImporter.importFetchedPage`, `AO3FilterURLLength`, `AO3FilterFallbackPage`, `SmartAddSheetView`'s long-URL block, `AO3SearchResultsFetchCoordinator.presentSolverAndRetry`'s `updatesFeedName` parameter, `ShelfInspectorView`'s AO3 Pages section | `ao3-arbitrary-page-fetch.md` |
+| `SmartAddSheetView`, `SmartAddViewModel`, `SmartAddRowViews`, `SmartAddImportCoordinator`, `AO3LightweightMetadataFetcher`, `AO3SeriesListingFetcher`, `AO3ImportedWorkParsedItem`, `LinkTriageParser` | `smart-add-sheet.md` |
 | The AO3 HTML extractors themselves (`Modules/AO3Kit/Sources/AO3Kit/`) | `ao3-feeds.md` |
 | `Feed.repoint(to:)`, `collectionKeyIndex`, `rewriteAmbrosiaJSONFeedURLs` | `feed-repointing.md` |
 | `LocalAccountRefresher.feedShouldBeSkipped`, `BGTaskScheduler`/`backgroundRefreshDeadline`, `LastOpenedFeedDelegate` | `refresh-throttling.md` |

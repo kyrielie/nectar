@@ -278,6 +278,56 @@ public struct AO3LightweightMetadata: Sendable, Equatable {
 		self.isRestricted = isRestricted
 		self.seriesEntries = seriesEntries
 	}
+
+	/// Creates lightweight metadata using only Foundation/Swift standard library types
+	/// so callers in targets that do not link `RSParser` directly avoid referencing
+	/// `RSParser` symbols through default arguments.
+	public static func basic(
+		title: String? = nil,
+		authorNames: [String] = [],
+		summary: String? = nil,
+		fandoms: [String] = [],
+		relationships: [String] = [],
+		characters: [String] = [],
+		ratings: [String] = [],
+		warnings: [String] = [],
+		categories: [String] = [],
+		additionalTags: [String] = [],
+		language: String? = nil,
+		chapterCurrent: Int? = nil,
+		chapterTotal: Int? = nil,
+		isComplete: Bool? = nil,
+		commentCount: Int? = nil,
+		kudosCount: Int? = nil,
+		bookmarkCount: Int? = nil,
+		hitCount: Int? = nil,
+		wordCount: Int? = nil,
+		isRestricted: Bool? = nil
+	) -> AO3LightweightMetadata {
+		let parsedAuthors = Set(authorNames.map { ParsedAuthor(name: $0, url: nil, avatarURL: nil, emailAddress: nil) })
+		return AO3LightweightMetadata(
+			title: title,
+			authors: parsedAuthors,
+			summary: summary,
+			fandoms: fandoms,
+			relationships: relationships,
+			characters: characters,
+			ratings: ratings,
+			warnings: warnings,
+			categories: categories,
+			additionalTags: additionalTags,
+			language: language,
+			chapterCurrent: chapterCurrent,
+			chapterTotal: chapterTotal,
+			isComplete: isComplete,
+			commentCount: commentCount,
+			kudosCount: kudosCount,
+			bookmarkCount: bookmarkCount,
+			hitCount: hitCount,
+			wordCount: wordCount,
+			isRestricted: isRestricted
+		)
+	}
 }
 
 /// The ways a fetched AO3 work page can come back, distinguished by

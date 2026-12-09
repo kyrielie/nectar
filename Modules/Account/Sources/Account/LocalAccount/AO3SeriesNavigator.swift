@@ -586,70 +586,7 @@ private extension AO3SeriesNavigator {
 	}
 
 	static func fetchListingPage(ao3SeriesID: String, page: Int) async -> AO3ListingPageResult {
-		guard let url = AO3Link.seriesURL(id: ao3SeriesID, page: page) else {
-			return .failure(.unrecognizedPage)
-		}
-
-		if AO3SessionStore.isSignedIn {
-			do {
-				switch try await AO3AuthenticatedFetcher.fetch(url) {
-				case .rateLimited(let until):
-					// Shared cooldown. No anonymous fallback: it would hit
-					// the same host and the same limit.
-					return .failure(.rateLimited(until: until))
-				case .noSession:
-					// The session was cleared between the isSignedIn check
-					// and the fetch (concurrent sign-out), or the host may
-					// not receive it -- fall through to the anonymous path.
-					break
-				case .response(let data, let response):
-					if response.statusIsOK, !data.isEmpty, let html = String(data: data, encoding: .utf8) {
-						if AO3CloudflareChallenge.isChallengePage(html) {
-							ao3SeriesNavigatorLogger.info("AO3SeriesNavigator: fetchListingPage authenticated attempt hit a Cloudflare challenge for \(url.absoluteString, privacy: .public) -- retrying anonymously")
-						} else {
-							return .html(html)
-						}
-					} else {
-						ao3SeriesNavigatorLogger.info("AO3SeriesNavigator: fetchListingPage authenticated attempt got bad response for \(url.absoluteString, privacy: .public) -- retrying anonymously")
-					}
-				}
-			} catch {
-				// Network-level failure on the authenticated attempt --
-				// not a login problem, so the stored session is left
-				// alone; fall back to the anonymous path rather than
-				// returning a failure outright.
-				ao3SeriesNavigatorLogger.info("AO3SeriesNavigator: fetchListingPage authenticated attempt threw (\(error.localizedDescription, privacy: .public)) for \(url.absoluteString, privacy: .public) -- retrying anonymously")
-			}
-		}
-
-		let downloadResponse: DownloadResponse
-		do {
-			downloadResponse = try await AO3RequestCoordinator.shared.execute(
-				key: AO3RequestKey(url: url, method: .get, sessionScope: .guest),
-				policy: .defaultPaced
-			) {
-				try await Downloader.shared.download(url, shouldCache: { data, _ in
-					guard let data, let html = String(data: data, encoding: .utf8) else { return true }
-					return !AO3WorkPageClassifier.isInterstitial(html)
-				})
-			}
-		} catch {
-			return .failure(.network(error.localizedDescription))
-		}
-		let statusCode = downloadResponse.response?.forcedStatusCode
-		if statusCode == HTTPResponseCode.tooManyRequests {
-			return .failure(.rateLimited(until: nil))
-		}
-		guard let data = downloadResponse.data, !data.isEmpty,
-		      let response = downloadResponse.response, response.statusIsOK,
-		      let html = String(data: data, encoding: .utf8) else {
-			return .failure(.http(statusCode ?? -1))
-		}
-		guard !AO3CloudflareChallenge.isChallengePage(html) else {
-			ao3SeriesNavigatorLogger.info("AO3SeriesNavigator: fetchListingPage anonymous attempt hit a Cloudflare challenge for \(url.absoluteString, privacy: .public)")
-			return .failure(.challenge)
-		}
-		return .html(html)
+		await AO3SeriesListingFetcher.fetchListingPage(ao3SeriesID: ao3SeriesID, page: page)
 	}
 
 	/// Bug 3b (cross-feed reuse): builds a `ParsedItem` for
@@ -1052,34 +989,21 @@ public extension AO3SeriesNavigator {
 		public let truncatedAtPageLimit: Bool
 		public let totalPages: Int?
 		public let failure: AO3FetchFailure?
+		public let nextUnfetchedPage: Int?
 	}
 
-	public enum AO3SeriesListingPageOutcome: Sendable {
-		case success(entries: [AO3SeriesListingExtractor.WorkListingEntry], hasNextPage: Bool, totalPages: Int?)
-		case rateLimited(until: Date?)
-		case challenge
-		case failure(String)
-	}
+	typealias AO3SeriesListingPageOutcome = AO3Kit.AO3SeriesListingPageOutcome
 
 	/// Public on-demand series-listing fetch for the ephemeral series timeline
-	/// and sequel checker. Reuses `fetchListingPage` (authenticated-first with
-	/// anonymous fallback, `AO3RequestCoordinator` pacing, and Cloudflare
-	/// challenge detection) without creating feed subscriptions or DB stubs.
-	public static func fetchSeriesListingPage(ao3SeriesID: String, page: Int) async -> AO3SeriesListingPageOutcome {
-		switch await fetchListingPage(ao3SeriesID: ao3SeriesID, page: page) {
-		case .html(let html):
-			let parsed = AO3SeriesListingExtractor.workPermalinks(fromSeriesListingHTML: html)
-			return .success(entries: parsed.permalinks, hasNextPage: parsed.hasNextPage, totalPages: parsed.totalPages)
-		case .failure(let failure):
-			switch failure {
-			case .rateLimited(let until):
-				return .rateLimited(until: until)
-			case .challenge:
-				return .challenge
-			default:
-				return .failure(failure.localizedMessage)
-			}
-		}
+	/// and sequel checker. Delegates to `AO3SeriesListingFetcher` in `AO3Kit`.
+	static func fetchSeriesListingPage(ao3SeriesID: String, page: Int) async -> AO3SeriesListingPageOutcome {
+		await AO3SeriesListingFetcher.fetchSeriesListingPage(ao3SeriesID: ao3SeriesID, page: page)
+	}
+
+	/// Fetches page 1 of `/series/<ao3SeriesID>` and parses a lightweight
+	/// overview off the main actor. Delegates to `AO3SeriesListingFetcher` in `AO3Kit`.
+	static func fetchSeriesOverview(ao3SeriesID: String) async -> Result<AO3SeriesListingExtractor.SeriesOverview, AO3FetchFailure> {
+		await AO3SeriesListingFetcher.fetchSeriesOverview(ao3SeriesID: ao3SeriesID)
 	}
 
 	/// Fetches page 1 of `/series/<ao3SeriesID>` on demand and stub-imports any
@@ -1088,7 +1012,7 @@ public extension AO3SeriesNavigator {
 	/// series page was fetched, or `false` when offline / rate-limited /
 	/// challenged so callers can still display locally available works.
 	@discardableResult
-	public static func stubImportSeries(ao3SeriesID: String, seriesName: String, feedID: String, account: Account) async -> Bool {
+	static func stubImportSeries(ao3SeriesID: String, seriesName: String, feedID: String, account: Account) async -> Bool {
 		let result = await fetchListingPage(ao3SeriesID: ao3SeriesID, page: 1)
 		guard case .html(let html) = result else {
 			return false
@@ -1132,14 +1056,16 @@ public extension AO3SeriesNavigator {
 		ao3SeriesID: String,
 		feedID: String,
 		account: Account,
+		startPage: Int = 1,
 		maxPages: Int = 3
 	) async -> SeriesOneTimeImportResult {
+		let effectiveStartPage = max(1, startPage)
 		var resolvedTitle: String?
 		var newWorkCount = 0
 		var existingWorkCount = 0
 		var truncatedAtPageLimit = false
 		var observedTotalPages: Int?
-		var page = 1
+		var page = effectiveStartPage
 
 		while page <= maxPages {
 			if Task.isCancelled {
@@ -1149,10 +1075,11 @@ public extension AO3SeriesNavigator {
 					existingWorkCount: existingWorkCount,
 					truncatedAtPageLimit: truncatedAtPageLimit,
 					totalPages: observedTotalPages,
-					failure: nil
+					failure: nil,
+					nextUnfetchedPage: nil
 				)
 			}
-			if page > 1, !Platform.isRunningUnitTests {
+			if page > effectiveStartPage, !Platform.isRunningUnitTests {
 				try? await Task.sleep(for: .seconds(AO3ChapterFetcher.secondsBetweenAO3PagedRequests))
 				if Task.isCancelled {
 					return SeriesOneTimeImportResult(
@@ -1161,20 +1088,28 @@ public extension AO3SeriesNavigator {
 						existingWorkCount: existingWorkCount,
 						truncatedAtPageLimit: truncatedAtPageLimit,
 						totalPages: observedTotalPages,
-						failure: nil
+						failure: nil,
+						nextUnfetchedPage: nil
 					)
 				}
 			}
 
 			switch await fetchListingPage(ao3SeriesID: ao3SeriesID, page: page) {
 			case .failure(let failure):
+				let resumePage: Int?
+				if case .rateLimited = failure {
+					resumePage = page
+				} else {
+					resumePage = nil
+				}
 				return SeriesOneTimeImportResult(
 					seriesTitle: resolvedTitle,
 					newWorkCount: newWorkCount,
 					existingWorkCount: existingWorkCount,
 					truncatedAtPageLimit: truncatedAtPageLimit,
 					totalPages: observedTotalPages,
-					failure: failure
+					failure: failure,
+					nextUnfetchedPage: resumePage
 				)
 			case .html(let html):
 				if resolvedTitle == nil {
@@ -1219,7 +1154,8 @@ public extension AO3SeriesNavigator {
 						existingWorkCount: existingWorkCount,
 						truncatedAtPageLimit: false,
 						totalPages: observedTotalPages,
-						failure: nil
+						failure: nil,
+						nextUnfetchedPage: nil
 					)
 				}
 				if page == maxPages {
@@ -1236,7 +1172,8 @@ public extension AO3SeriesNavigator {
 			existingWorkCount: existingWorkCount,
 			truncatedAtPageLimit: truncatedAtPageLimit,
 			totalPages: observedTotalPages,
-			failure: nil
+			failure: nil,
+			nextUnfetchedPage: nil
 		)
 	}
 }

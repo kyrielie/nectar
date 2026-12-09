@@ -369,7 +369,8 @@ extension WebViewController {
 	/// to the peek state made it flicker. pageCounterLabel is fullscreen-reading chrome,
 	/// so it is additionally gated on articleFullscreenEnabled.
 	func updateNotchAndPageCounterVisibility(resolvedBackground: UIColor? = nil, resolvedText: UIColor? = nil) {
-		let pageCounterOn = AppDefaults.shared.pageCounterDisplayMode != .off
+		cachedPageCounterDisplayMode = AppDefaults.shared.pageCounterDisplayMode
+		let pageCounterOn = cachedPageCounterDisplayMode != .off
 		// A visible page counter implies hiding the notch, without needing hideNotchInFullScreen.
 		let shouldHideNotch = AppDefaults.shared.hideNotchInFullScreen || pageCounterOn
 

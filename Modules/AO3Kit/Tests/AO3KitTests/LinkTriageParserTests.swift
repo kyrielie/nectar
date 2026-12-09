@@ -10,6 +10,14 @@ import Testing
 @Suite("LinkTriageParser")
 struct LinkTriageParserTests {
 
+	private static func paddedURLString(prefix: String, totalLength: Int) -> String {
+		let padding = totalLength - prefix.utf8.count
+		precondition(padding >= 0)
+		let urlString = prefix + String(repeating: "a", count: padding)
+		precondition(urlString.utf8.count == totalLength)
+		return urlString
+	}
+
 	@Test("Mixed tab dump separates works, series, live shelves, and other links")
 	func mixedTabDump() {
 		let text = """
@@ -52,7 +60,7 @@ struct LinkTriageParserTests {
 		#expect(feedResult.liveShelves.count == 1)
 	}
 
-	@Test("Fragments are stripped before deduplicating shelf URLs and long URLs are flagged")
+	@Test("Fragments are stripped before deduplicating shelf URLs and non-AO3 long URLs are not flagged")
 	func fragmentDeduplicationAndLongURL() {
 		let text = """
 		https://example.com/feed.xml#top
@@ -64,6 +72,50 @@ struct LinkTriageParserTests {
 
 		let longQuery = String(repeating: "a", count: 4100)
 		let longResult = LinkTriageParser.parse("https://example.com/feed.xml?q=\(longQuery)")
-		#expect(longResult.liveShelves.first?.exceedsLongURLLimit == true)
+		#expect(longResult.liveShelves.first?.exceedsLongURLLimit == false)
+	}
+
+	@Test("AO3 filtered listing URLs flag strictly above 4096 bytes")
+	func ao3FilteredListingLongURLBoundary() {
+		let prefix = "https://archiveofourown.org/works?work_search%5Bquery%5D="
+		let atLimit = LinkTriageParser.parse(Self.paddedURLString(prefix: prefix, totalLength: 4096))
+		#expect(atLimit.liveShelves.count == 1)
+		#expect(atLimit.liveShelves.first?.exceedsLongURLLimit == false)
+
+		let overLimit = LinkTriageParser.parse(Self.paddedURLString(prefix: prefix, totalLength: 4097))
+		#expect(overLimit.liveShelves.count == 1)
+		#expect(overLimit.liveShelves.first?.exceedsLongURLLimit == true)
+	}
+
+	@Test("Unfiltered AO3 URLs over 4096 bytes are not flagged")
+	func unfilteredAO3LongURLNotFlagged() {
+		let prefix = "https://archiveofourown.org/tags/Fluff/works?query="
+		let result = LinkTriageParser.parse(Self.paddedURLString(prefix: prefix, totalLength: 4200))
+		#expect(result.liveShelves.count == 1)
+		#expect(result.liveShelves.first?.exceedsLongURLLimit == false)
+	}
+
+	@Test("Filtered non-listing AO3 URLs stay in ignoredLinks and flag exceedsLongURLLimit")
+	func ignoredFilteredAO3LongURLFlagged() {
+		let prefix = "https://archiveofourown.org/faq?work_search%5Bquery%5D="
+		let result = LinkTriageParser.parse(Self.paddedURLString(prefix: prefix, totalLength: 4097))
+		#expect(result.liveShelves.isEmpty)
+		#expect(result.ignoredLinks.count == 1)
+		#expect(result.ignoredLinks.first?.exceedsLongURLLimit == true)
+	}
+
+	@Test("OneTimeItem canonicalDisplayString normalizes work, collection work, and series URLs")
+	func oneTimeCanonicalDisplayString() {
+		let text = """
+		https://archiveofourown.org/works/12345/chapters/999#workskin
+		https://archiveofourown.org/collections/trek_exchange/works/67890
+		https://archiveofourown.org/series/24680?page=2
+		"""
+		let result = LinkTriageParser.parse(text)
+		#expect(result.oneTimeItems.map(\.canonicalDisplayString) == [
+			"archiveofourown.org/works/12345",
+			"archiveofourown.org/works/67890",
+			"archiveofourown.org/series/24680"
+		])
 	}
 }

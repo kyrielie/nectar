@@ -132,8 +132,13 @@ A multi-select love now runs its CSRF fetches one at a time with
 `secondsBetweenAO3PagedRequests` between them, rather than all at once.
 
 All HTML AO3 fetchers (`AO3AuthenticatedFetcher`, `AO3SearchResultsFetcher`,
-`AO3ChapterFetcher.anonymousFetch`, `AO3SeriesNavigator`, and `AO3KudosFetcher`)
-route through `AO3RequestCoordinator.shared.execute(key:policy:operation:)`.
+`AO3ChapterFetcher.anonymousFetch`, `AO3SeriesListingFetcher` / `AO3SeriesNavigator`,
+`AO3LightweightMetadataFetcher`, and `AO3KudosFetcher`) route through
+`AO3RequestCoordinator.shared.execute(key:policy:operation:)`. `AO3HTMLTransport`
+centralizes the shared authenticated-first attempt and coordinated guest/clearance
+`Downloader.shared` download (including interstitial cache-veto and 429 cooldown
+lookup) for `AO3LightweightMetadataFetcher`, `AO3SeriesListingFetcher`, and
+`AO3SearchResultsFetcher`.
 `AO3RequestKey` partitions in-flight coalescing by `(url, method, sessionScope)`
 (`.guest`, `.authenticated`, or `.clearanceCookie`) so guest and signed-in
 responses never collide, `RequestCoalescer` retains in-flight tasks until
@@ -245,7 +250,7 @@ credentials wrapper elsewhere, so each is a minimal, purpose-built type):
 | Represents | An AO3 login session (account-scoped) | A Cloudflare clearance cookie (anonymous — proves "real browser," not identity) |
 | Captured via | `AO3LoginViewController` (WKWebView login) | `AO3ChallengeSolverViewController` (WKWebView challenge solve) |
 | Lifetime | Long-lived until explicit sign-out or a rejected retry | Deliberately short: `cookieHeaderValueIfFresh` refuses to hand back a cookie older than a 20-minute freshness window, chosen conservatively shorter than Cloudflare's typical (unpublished, per-site) `cf_clearance` lifetime — serving with an already-expired cookie just costs one more challenge, but treating an expired one as fresh would silently hide a real wall from `AO3SearchResultsFetcher`. |
-| Keychain accessibility | `kSecAttrAccessibleAfterFirstUnlock` — deliberately not `WhenUnlocked`, since background-refresh fetches can happen while the device is locked | — |
+| Keychain accessibility | `kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly`, allowing background-refresh fetches while the device is locked without including the session cookie in backups | none |
 | Cleared by | Explicit "Sign Out" action, or a rejected authenticated retry | (analogous — a request sent with this cookie that still comes back challenged) |
 
 Both are consulted, not verified independently — validity is only
@@ -462,9 +467,9 @@ When users paste AO3 links via `Account.importAO3Links(_:destination:)` and `AO3
 To populate these stubs with rich metadata without stressing OTW servers or violating archive etiquette:
 - **Lightweight Page 1 / Preface Requests**: Requests are made to `https://archiveofourown.org/works/<workID>?view_adult=true` WITHOUT `view_full_work=true`. This avoids multi-chapter MySQL `MEDIUMTEXT` content selects and hits Memcached fragment caches on the OTW backend.
 - **Zero Full-Text Scraping**: Full chapter text is never scraped or downloaded during batch imports (`contentHTML` remains `nil` in the SQLite database).
-- **Serialized 1-Slot Queue with 3.0-Second Pacing**: `AO3ImportMetadataQueue` maintains a serialized FIFO queue with a strict default 3.0-second pause between consecutive requests (`defaultDelayBetweenRequests = 3.0`).
+- **Serialized 1-Slot Queue with 5.5-Second Pacing**: `AO3ImportMetadataQueue` maintains a serialized FIFO queue with a default 5.5-second pause between consecutive requests (`defaultDelayBetweenRequests = 5.5`, plus jitter).
 - **429 Rate Limit Cooldown**: Hooks into shared cooldown state (`AO3RateLimit.activeResumeDate()`). If a 429 response is encountered, `AO3ImportMetadataQueue` records the cooldown and suspends draining until the cooldown has expired.
-- **Progress Reporting**: Posts `AO3ImportMetadataQueue.progressNotification` with `progressCompletedKey` and `progressTotalKey`, powering live progress display and a "Continue in Background" affordance in `AO3LinkListImportView`.
+- **Progress Reporting**: Posts `AO3ImportMetadataQueue.progressNotification` with `progressCompletedKey` and `progressTotalKey`. `SmartAddSheetView` no longer enqueues into `AO3ImportMetadataQueue` (passing `fetchMetadataInBackground: false` and using opt-in foreground resolution instead; see `smart-add-sheet.md`).
 - **Database Persistence**: Updates the placeholder article record in SQLite with metadata (title, author, fandom, tags, summary, chapter counts, stats) and stamps `lastPrefaceFetchDate = Date()`.
 
 ## Schema 6: confirmed-missing reset
@@ -524,7 +529,7 @@ import entry point:
   pre-existing rows on the first upgrade.
 
 
-## Unified Transport & Direct Async Series Fetch (Plan 1)
-- `AO3ChapterFetcher`, `AO3SearchResultsFetcher`, `AO3SeriesNavigator`, and `AO3ImportMetadataQueue` route through `AO3Transport` / `AO3RequestCoordinator`.
+## Unified Request Coordination & Direct Async Series Fetch
+- `AO3ChapterFetcher`, `AO3SearchResultsFetcher`, `AO3SeriesNavigator`, `AO3LightweightMetadataFetcher`, and `AO3ImportMetadataQueue` route through `AO3RequestCoordinator`.
 - `AO3ChapterFetcher.downloadAndAwait(workID:...)` provides a direct `async` entry point, and `AO3ChapterFetcher.downloadWithUpdateGate` handles terminal failures immediately while triggering Step 2 on word/chapter count changes in either direction.
 - `AO3IgnoreList` has been retired into `TagIgnoreEvaluator` (SQLite `ignoreRules`).

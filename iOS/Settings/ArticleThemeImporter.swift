@@ -69,9 +69,11 @@ import ArticleTheming
 
 		func importTheme() {
 
-			_ = url.startAccessingSecurityScopedResource()
+			let hasAccess = url.startAccessingSecurityScopedResource()
 			defer {
-				url.stopAccessingSecurityScopedResource()
+				if hasAccess {
+					url.stopAccessingSecurityScopedResource()
+				}
 			}
 
 			do {

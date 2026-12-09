@@ -2,6 +2,9 @@
 //  SmartAddImportCoordinator.swift
 //  Nectar
 //
+//  Coordinates serial live-shelf subscriptions from SmartAddSheetView,
+//  respecting AO3 rate limits and sign-in requirements.
+//
 
 import Foundation
 import Account
@@ -14,6 +17,7 @@ final class SmartAddImportCoordinator {
 		case pending
 		case subscribed(Feed)
 		case pausedForRateLimit(Date)
+		case requiresSignIn
 		case failed(String)
 
 		nonisolated static func == (lhs: LiveShelfOutcome, rhs: LiveShelfOutcome) -> Bool {
@@ -24,6 +28,8 @@ final class SmartAddImportCoordinator {
 				return a === b
 			case (.pausedForRateLimit(let a), .pausedForRateLimit(let b)):
 				return a == b
+			case (.requiresSignIn, .requiresSignIn):
+				return true
 			case (.failed(let a), .failed(let b)):
 				return a == b
 			default:
@@ -60,6 +66,11 @@ final class SmartAddImportCoordinator {
 		for (index, candidate) in candidates.enumerated() {
 			if Task.isCancelled {
 				break
+			}
+			if candidate.requiresAO3SignIn && !AO3SessionStore.isSignedIn {
+				results[index].outcome = .requiresSignIn
+				onProgress(results)
+				continue
 			}
 			if let resumeDate = AO3RateLimit.activeResumeDate(), resumeDate > Date(), AO3Link.isAO3Host(candidate.url) {
 				results[index].outcome = .pausedForRateLimit(resumeDate)

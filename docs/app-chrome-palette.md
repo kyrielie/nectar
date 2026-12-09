@@ -508,8 +508,9 @@ to the annotation UI proper, covered in `annotations.md`):
   `UIView` outlet, which doesn't apply to a SwiftUI `View` — it covers
   the six `UIHostingController`-wrapped settings screens (`AboutView`,
   `AO3AccountSettingsView`, `ErrorLogView`, `AccountStatsView`,
-  `ActivityLogView`, `ArticleThemeListView`), giving them the same live
-  palette/accent tracking every UIKit settings screen has.
+  `ActivityLogView`, `ArticleThemeListView`), plus the Add Links sheet
+  (`SmartAddSheetView` via `SmartAddHostingController`), giving them the same
+  live palette/accent tracking every UIKit settings screen has.
   `ArticleThemeListView` is the one exception with its own internal
   color-picking UI (a `ColorPicker` bound to article-theme colors,
   unrelated to `Assets.Colors`) — confirmed not to bleed the wrapper's

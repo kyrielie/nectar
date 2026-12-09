@@ -151,6 +151,7 @@ account for existing installs that never customized it.
 
 - The sidebar `+` button opens a native `UIMenu` with **Add Links** (opening `SmartAddSheetView`) and **New Folder** (opening `NewFolderSheetView`).
 - **Manual shelf** (`Feed.isManualImportShelf`, `nectar-import://shelf/<UUID>`) vs. **live shelf** (tracked AO3 listing or RSS/Atom feed). Manual shelves don't refresh automatically and allow **Move to Shelf…** / **Add to Shelf…** between manual shelves.
+- **Smart Add sheet strings** (`SmartAddSheetView` / `SmartAddRowViews`): uses "Works", "Live Shelves", "Resolve Metadata", "Resolved", "Open Shelf", "Import More Works", and the over-limit error copy ("URL too long (<N> characters). AO3 drops the filters on listing URLs over 4,096 characters and shows unfiltered recent works. Remove some filters and try again.").
 
 ## Wording that is still ambiguous
 

@@ -248,6 +248,34 @@ struct AO3RequestCoordinatorTests {
 		#expect(try await liveWaiter.value == "live")
 		#expect(await coordinator.availableSlots == 1)
 	}
+
+	@Test("queued requests pace after acquiring slots rather than bursting together")
+	func queuedRequestsPaceInsideSlots() async throws {
+		let pacer = AO3Pacer(minRequestInterval: .milliseconds(40))
+		let coordinator = AO3RequestCoordinator(limit: 2, pacer: pacer)
+		let startTimes = Mutex<[ContinuousClock.Instant]>([])
+
+		try await withThrowingTaskGroup(of: Void.self) { group in
+			for i in 0..<4 {
+				let url = URL(string: "https://archiveofourown.org/works/\(1000 + i)")!
+				let key = AO3RequestKey(url: url, method: .get, sessionScope: .guest)
+				group.addTask {
+					_ = try await coordinator.execute(key: key, policy: .defaultPaced) {
+						startTimes.withLock { $0.append(ContinuousClock.now) }
+						try await Task.sleep(for: .milliseconds(120))
+						return i
+					}
+				}
+			}
+			try await group.waitForAll()
+		}
+
+		let recorded = startTimes.withLock { $0 }.sorted()
+		#expect(recorded.count == 4)
+		// The 3rd and 4th requests wait for slots and must still be paced apart.
+		let delta = recorded[3] - recorded[2]
+		#expect(delta >= .milliseconds(30))
+	}
 }
 
 // Simple test helper for thread-safe mutations in testing

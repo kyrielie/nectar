@@ -167,7 +167,7 @@ the cross-file call compiles.
 | --- | --- | --- |
 | under 4096 | nothing | not inspected |
 | exactly 4096 | no warning | checked for the fallback title |
-| over 4096 | warning with Cancel / Add Anyway | checked for the fallback title |
+| over 4096 | blocked in the Smart Add sheet | checked for the fallback title |
 
 The check is applied to each request URL, not once to the feed URL: a
 later page appends `page=N`, so a stored page-1 URL just under the limit
@@ -201,15 +201,20 @@ What each caller does with it:
 - **Load more / inspector page fetch:** shown as the footer or
   validation error text.
 
-**Known test gap:** no tests currently exist for `AO3SearchResultsFetcher`'s
-`.filtersNotApplied` outcome itself, `LocalAccountDelegate.createFeed`'s
-feed-removal-on-failure branch, `AO3SearchFeedRefresher`'s handling of it, or `AddFeedViewController`'s long-URL warning UI — only
-`AO3FilterURLLengthTests` (URL-length tiers) and one importer-test outcome
-exist today.
+**Test coverage:** `AO3SearchResultsFetcherTests` covers
+`AO3SearchResultsFetcher`'s `.filtersNotApplied` outcome (including the
+URL-length gate), `AO3SearchResultsPaginatorTests` covers gap-filling and
+page-1 discovery before arbitrary-page fetches, and `AO3FilterURLLengthTests`,
+`LinkTriageParserTests`, `SmartAddAndInspectorTests`, and one importer-test
+outcome cover URL-length tiers, the Smart Add hard block, and fallback
+detection. Remaining gaps: `LocalAccountDelegate.createFeed`'s
+feed-removal-on-failure branch and `AO3SearchFeedRefresher`'s handling of
+`.filtersNotApplied`.
 
-"Add Anyway" sets `userAcceptedLongAO3URL` so the re-entrant `add(_:)`
-does not warn twice; it is cleared when the URL text changes and after
-each attempt. It does not skip the fallback check.
+`SmartAddSheetView` hard-blocks over-limit filtered AO3 URLs (both live shelves
+and unrecognized links) rather than offering an override: continuing could only
+fail once the fallback check rejects AO3's unfiltered response (see
+`smart-add-sheet.md`).
 
 ## Delete-and-re-add
 
@@ -292,8 +297,8 @@ dismissal callback resume the continuation once.
 `updatesFeedName` parameter, `FeedInspectorViewController`'s AO3 Pages
 section, `AO3PagesInspectorCell`, `AO3FilterURLLength`,
 `AO3FilterFallbackPage`, `AO3SearchResultsFetchOutcome.filtersNotApplied`,
-`AccountError.ao3FiltersNotApplied`, `AddFeedViewController`'s long-URL
-warning (`userAcceptedLongAO3URL`).
+`AccountError.ao3FiltersNotApplied`, `SmartAddSheetView`'s long-URL
+block (`LinkTriageParser` / `SmartAddOverLimitRow`).
 Search-result importing and pagination are implemented in `Modules/AO3Kit`
 behind `AO3ArticleUpdating` and `AO3SearchFeedPageTracking`.
 

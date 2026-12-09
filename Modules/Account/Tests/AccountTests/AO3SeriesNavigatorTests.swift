@@ -569,6 +569,53 @@ import AO3Kit
 		XCTAssertEqual(result, .success(WorkIdentity.workID(feedID: existingArticle.feedID, uniqueID: "87955346", ao3WorkID: "87955346")))
 		XCTAssertNil(AO3SeriesNavigator.walkedPaginationForTesting(feedID: existingArticle.feedID, ao3SeriesID: "999001"))
 	}
+
+	// MARK: - fetchSeriesOverview
+
+	func testFetchSeriesOverviewParsesPage1Fixture() async throws {
+		TestingURLProtocol.setResponse("archiveofourown.org/series/43794", file: "ao3-series-nav-43794-page1.html")
+
+		let result = await AO3SeriesNavigator.fetchSeriesOverview(ao3SeriesID: "43794")
+
+		guard case .success(let overview) = result else {
+			XCTFail("Expected .success, got \(result)")
+			return
+		}
+		XCTAssertNotNil(overview.title)
+		XCTAssertEqual(overview.firstPageWorkCount, 5)
+		XCTAssertNil(overview.totalPages)
+	}
+
+	func testFetchSeriesOverviewReturnsRateLimitedOn429() async {
+		defer {
+			for host in AO3Link.recognizedHosts {
+				Downloader.shared.clearCooldown(forHost: host)
+			}
+		}
+		TestingURLProtocol.responses["archiveofourown.org/series/43794"] = TestingURLProtocol.Response(
+			statusCode: 429,
+			headers: ["Retry-After": "60"]
+		)
+
+		let result = await AO3SeriesNavigator.fetchSeriesOverview(ao3SeriesID: "43794")
+
+		if case .failure(.rateLimited) = result {
+			// expected
+		} else {
+			XCTFail("Expected .failure(.rateLimited), got \(result)")
+		}
+	}
+
+	func testFetchSeriesOverviewReturnsUnrecognizedOnUnstructuredPage() async {
+		TestingURLProtocol.responses["archiveofourown.org/series/999002"] = TestingURLProtocol.Response(
+			statusCode: 200,
+			data: Data("<html><body><p>Not a series page</p></body></html>".utf8)
+		)
+
+		let result = await AO3SeriesNavigator.fetchSeriesOverview(ao3SeriesID: "999002")
+
+		XCTAssertEqual(result, .failure(.unrecognizedPage))
+	}
 }
 
 private final class ManagedAtomicFlag: @unchecked Sendable {

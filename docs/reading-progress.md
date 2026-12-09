@@ -88,11 +88,16 @@ page-counter numbers. It has no UIKit/WebKit dependency, so it is covered by
 `ReadingProgressEvaluatorTests` without a live `WKWebView`.
 
 `WebViewController.scrollPositionDidChange` still owns everything that
-depends on its private state: the four discard guards (the `33554432`
-sentinel, `isRestoringScrollPosition`, shrinking `scrollHeight`, and
+depends on its private state: the discard guards (article-identity check
+across async JS evaluation, the `33554432` sentinel,
+`isRestoringScrollPosition`, shrinking `scrollHeight`, and
 `isContentProvisional`) and the side effects (persist scroll position and
 reading progress, mark read, feed `ReadingStatsTracker`, update the page
-counter). It builds a `ReadingProgressSample` only after the guards pass.
+counter). `flushLastKnownScrollState` applies the same restore/provisional/
+initial-fetch guards before persisting on teardown or backgrounding, and
+`setArticle` resets `lastKnownReadingProgress` to `nil` on article switch so
+progress cannot bleed across articles. It builds a `ReadingProgressSample`
+only after the guards pass.
 
 - **One threshold.** `ReadingProgressEvaluator.completionThreshold` (0.99)
   is the single definition of "complete". `WebViewController` (mark read)

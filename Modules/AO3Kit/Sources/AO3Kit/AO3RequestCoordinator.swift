@@ -311,10 +311,10 @@ public actor AO3RequestCoordinator {
 		operation: @Sendable @escaping () async throws -> T
 	) async throws -> T {
 		let runInSlot: @Sendable () async throws -> T = {
-			if policy.pace {
-				try await self.pacer.pace()
-			}
 			return try await self.withSlot {
+				if policy.pace {
+					try await self.pacer.pace()
+				}
 				let result = try await operation()
 				if let (_, response) = result as? (Data, HTTPURLResponse), response.statusCode == 429 {
 					Self.logger.warning("AO3RequestCoordinator received 429 for \(key.url.absoluteString, privacy: .public)")

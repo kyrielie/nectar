@@ -417,6 +417,16 @@ public struct StalledWorkInfo: Sendable, Equatable, Hashable {
 		try ArticlesDatabaseFullSnapshotExportTable.exportFullSnapshot(toPath: destinationPath, queue: queue)
 	}
 
+	/// Async off-MainActor counterpart to `exportFullSnapshot(toPath:)` so
+	/// `VACUUM INTO` and post-export FTS compaction never block the UI thread.
+	public func exportFullSnapshotAsync(toPath destinationPath: String) async throws {
+		Self.logger.debug("ArticlesDatabase: exportFullSnapshotAsync \(self.accountID, privacy: .public)")
+		let databaseQueue = queue
+		try await Task.detached(priority: .userInitiated) {
+			try ArticlesDatabaseFullSnapshotExportTable.exportFullSnapshot(toPath: destinationPath, queue: databaseQueue)
+		}.value
+	}
+
 	/// Backup/restore: non-destructive merge of a backup's full-snapshot
 	/// `DB.sqlite3` (produced by `exportFullSnapshot` above, on this device
 	/// or another one) into the live database -- articles, statuses,
@@ -444,6 +454,21 @@ public struct StalledWorkInfo: Sendable, Equatable, Hashable {
 		// thread the exact conflicting-ID set back out of BackupSQLiteImportTable,
 		// since a restore is a rare, whole-database operation where cache-clear
 		// cost is a non-issue.
+		articlesTable.emptyCaches()
+		DispatchQueue.main.async {
+			self.articlesTable.indexUnindexedArticles()
+		}
+	}
+
+	/// Async off-MainActor counterpart to `importBackupSnapshot(backupDatabasePath:)`
+	/// so the ATTACH merge transaction runs off the UI thread while cache
+	/// invalidation and FTS reindexing still run on `@MainActor`.
+	public func importBackupSnapshotAsync(backupDatabasePath: String) async throws {
+		Self.logger.debug("ArticlesDatabase: importBackupSnapshotAsync \(self.accountID, privacy: .public)")
+		let databaseQueue = queue
+		try await Task.detached(priority: .userInitiated) {
+			try BackupSQLiteImportTable.importBackup(backupDatabasePath: backupDatabasePath, queue: databaseQueue)
+		}.value
 		articlesTable.emptyCaches()
 		DispatchQueue.main.async {
 			self.articlesTable.indexUnindexedArticles()

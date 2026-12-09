@@ -57,4 +57,16 @@ import Testing
 		let result = ArticleRenderer.stripFakeParagraphIndents(html)
 		#expect(result == "<p>Mixed numeric-entity indent.</p>")
 	}
+
+	@Test func preservesPreAndOtherPTags() {
+		let html = "<pre>    indented code</pre><pre class=\"code\">  line</pre><picture>  <source></picture>"
+		let result = ArticleRenderer.stripFakeParagraphIndents(html)
+		#expect(result == html)
+	}
+
+	@Test func stripsUppercaseParagraphTag() {
+		let html = "<P>&nbsp;&nbsp;Uppercase paragraph.</P>"
+		let result = ArticleRenderer.stripFakeParagraphIndents(html)
+		#expect(result == "<P>Uppercase paragraph.</P>")
+	}
 }

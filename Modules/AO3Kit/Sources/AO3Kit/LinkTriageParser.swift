@@ -27,6 +27,15 @@ public struct LinkTriageParser: Sendable {
 				self.id = "series:\(seriesID)"
 			}
 		}
+
+		public var canonicalDisplayString: String {
+			switch kind {
+			case .work(let workID):
+				return "archiveofourown.org/works/\(workID)"
+			case .series(let seriesID):
+				return "archiveofourown.org/series/\(seriesID)"
+			}
+		}
 	}
 
 	public struct LiveShelfCandidate: Identifiable, Hashable, Sendable {
@@ -62,10 +71,12 @@ public struct LinkTriageParser: Sendable {
 	public struct IgnoredLink: Identifiable, Hashable, Sendable {
 		public let id: String
 		public let url: URL
+		public let exceedsLongURLLimit: Bool
 
 		public init(url: URL) {
 			self.id = url.absoluteString
 			self.url = url
+			self.exceedsLongURLLimit = AO3FilterURLLength.exceedsLimit(url)
 		}
 	}
 
@@ -78,8 +89,6 @@ public struct LinkTriageParser: Sendable {
 			oneTimeItems.isEmpty && liveShelves.isEmpty && ignoredLinks.isEmpty
 		}
 	}
-
-	public static let longURLCharacterLimit = 4096
 
 	public static func parse(_ text: String) -> Result {
 		let urls = extractHTTPURLs(from: text)
@@ -148,7 +157,7 @@ public struct LinkTriageParser: Sendable {
 				originalURL: single.url,
 				suggestedTitle: single.url.host() ?? single.url.absoluteString,
 				requiresAO3SignIn: false,
-				exceedsLongURLLimit: single.url.absoluteString.count > longURLCharacterLimit,
+				exceedsLongURLLimit: AO3FilterURLLength.exceedsLimit(single.url),
 				wasNormalizedFromBareProfileOrCollection: false,
 				isAutodiscoveryCandidate: true
 			))
@@ -196,7 +205,7 @@ public struct LinkTriageParser: Sendable {
 			originalURL: originalURL,
 			suggestedTitle: title,
 			requiresAO3SignIn: AO3Link.isAlwaysAuthenticatedListing(url),
-			exceedsLongURLLimit: url.absoluteString.count > longURLCharacterLimit,
+			exceedsLongURLLimit: AO3FilterURLLength.exceedsLimit(url),
 			wasNormalizedFromBareProfileOrCollection: wasNormalized,
 			isAutodiscoveryCandidate: isAutodiscoveryCandidate
 		)

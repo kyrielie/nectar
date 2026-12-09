@@ -16,10 +16,14 @@ import RSParser
 
 	static let shared = ArticleStringFormatter()
 
+	static let maxCacheEntries = 2000
+
 	private var feedNameCache = [String: String]()
 	private var titleCache = [TitleCacheKey: String]()
 	private var attributedTitleCache = [String: NSAttributedString]()
 	private var summaryCache = [SummaryCacheKey: String]()
+
+	var summaryCacheCountForTesting: Int { summaryCache.count }
 
 	private let dateFormatter: DateFormatter = {
 		let formatter = DateFormatter()
@@ -43,6 +47,9 @@ import RSParser
 
 		// `utf8.count` is O(1); grapheme count <= utf8.count, so
 		// this is a conservative-but-correct short-enough check.
+		if feedNameCache.count >= Self.maxCacheEntries {
+			feedNameCache.removeAll(keepingCapacity: true)
+		}
 		if feedName.utf8.count <= maxFeedNameLength {
 			feedNameCache[feedName] = feedName
 			return feedName
@@ -87,6 +94,9 @@ import RSParser
 
 		let maxLength = 1000
 
+		if titleCache.count >= Self.maxCacheEntries {
+			titleCache.removeAll(keepingCapacity: true)
+		}
 		if s.utf8.count <= maxLength {
 			titleCache[cacheKey] = s
 			return s
@@ -110,6 +120,9 @@ import RSParser
 
 		let title = truncatedTitle(article, forHTML: true)
 		let attributed = NSAttributedString(simpleHTML: title)
+		if attributedTitleCache.count >= Self.maxCacheEntries {
+			attributedTitleCache.removeAll(keepingCapacity: true)
+		}
 		attributedTitleCache[rawTitle] = attributed
 		return attributed
 	}
@@ -147,6 +160,9 @@ import RSParser
 		s = s.decodingHTMLEntities()
 		if s == "Comments" { // Hacker News.
 			s = ""
+		}
+		if summaryCache.count >= Self.maxCacheEntries {
+			summaryCache.removeAll(keepingCapacity: true)
 		}
 		summaryCache[key] = s
 		return s

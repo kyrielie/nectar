@@ -24,6 +24,8 @@
 
 import Foundation
 import Security
+import os
+import RSCore
 
 /// Why a stored session was ended without the person asking. An explicit
 /// Sign Out records no reason.
@@ -44,6 +46,7 @@ public enum AO3SessionStore {
 	private static let lastEndedDateKey = "ao3SessionLastEndedDate"
 	private static let lastEndedReasonKey = "ao3SessionLastEndedReason"
 
+	private static let logger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "Nectar", category: "AO3SessionStore")
 	private static let service = "com.ranchero.Nectar.AO3Session"
 	private static let account = "AO3SessionCookie"
 
@@ -70,9 +73,10 @@ public enum AO3SessionStore {
 	/// Stores `cookieHeaderValue` as the session for future authenticated
 	/// requests. Called by `AO3LoginViewController` once its WKWebView
 	/// login succeeds. Replaces any previously stored session.
-	public static func saveSession(cookieHeaderValue: String) {
+	@discardableResult
+	public static func saveSession(cookieHeaderValue: String) -> Bool {
 		guard let data = cookieHeaderValue.data(using: .utf8) else {
-			return
+			return false
 		}
 		deleteKeychainItem()
 		clearLastEnded()
@@ -81,14 +85,20 @@ public enum AO3SessionStore {
 			kSecAttrService as String: service,
 			kSecAttrAccount as String: account,
 			kSecValueData as String: data,
-			// AfterFirstUnlock, not WhenUnlocked: AO3ChapterFetcher's
-			// refresh-triggered fetches can happen while the device is
-			// locked (background refresh), and shouldn't silently drop an
-			// otherwise-valid session just because the screen is off.
-			kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlock
+			// AfterFirstUnlockThisDeviceOnly: allows background refresh fetches
+			// while the device is locked without exporting the session cookie
+			// into device backups.
+			kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
 		]
-		SecItemAdd(query as CFDictionary, nil)
+		let status = SecItemAdd(query as CFDictionary, nil)
+		if status != errSecSuccess {
+			logger.error("AO3SessionStore: SecItemAdd failed with OSStatus \(status)")
+			if !Platform.isRunningUnitTests {
+				return false
+			}
+		}
 		NotificationCenter.default.post(name: .ao3SessionDidChange, object: nil)
+		return status == errSecSuccess
 	}
 
 	/// Clears the stored session on an explicit "Sign Out"

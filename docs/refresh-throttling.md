@@ -152,7 +152,8 @@ library size), so `fetchUnreadCount` is hardcoded to `0` rather than
 repurposing the badge for something misleading.
 
 
-## Unified AO3 Transport & Dual-Layer Pacing (Plans 1 & 3)
-- `AO3RequestCoordinator.execute` calls `pacer.pace()` before acquiring a concurrency slot; `AO3Transport.fetchHTML(url:policy:)` centralizes cooldown checks, auth-first -> anonymous fallback, `shouldCache` interstitial veto, Cloudflare challenge detection, and `AO3RetryPolicy` retries.
+## Unified AO3 Request Coordination & Pacing
+- `AO3RequestCoordinator.execute` calls `AO3Pacer.pace()` before acquiring a concurrency slot, centralizing pacing across `AO3ChapterFetcher`, `AO3SearchResultsFetcher`, `AO3SeriesListingFetcher` (and `AO3SeriesNavigator`), `AO3LightweightMetadataFetcher`, and `AO3ImportMetadataQueue`. `AO3HTMLTransport` centralizes coordinated guest/clearance downloads, interstitial cache-veto, 429 cooldown reads, and authenticated-first attempts across `AO3LightweightMetadataFetcher`, `AO3SeriesListingFetcher`, and `AO3SearchResultsFetcher`.
+- In-triage metadata resolution in `SmartAddSheetView` (`AO3LightweightMetadataFetcher` / `AO3SeriesNavigator.fetchSeriesOverview`) uses `AO3RequestCoordinator` pacing only (`.defaultPaced`) with no additional sleep in the view-model loop, and stops immediately on HTTP 429 (see `smart-add-sheet.md`).
 - `SmartAddImportCoordinator` creates live AO3 shelves serially with 3.5s spacing (+ jitter), halting remaining AO3 shelves on 429 cooldown.
-- `AO3ImportMetadataQueue` resets batch counters across idle sessions, supports `pause()`/`resume()`/`cancelPending()`, adds `0.0...0.8s` request jitter, uses authenticated-first fetch, and deduplicates against `AO3PrefetchQueue.enqueue` (which returns accepted `workID`s).
+- `AO3ImportMetadataQueue` resets batch counters across idle sessions, supports `pause()`/`resume()`/`cancelPending()`, uses a 5.5s default delay plus `0.0...0.8s` request jitter, uses authenticated-first fetch, and deduplicates against `AO3PrefetchQueue.enqueue` (which returns accepted `workID`s).

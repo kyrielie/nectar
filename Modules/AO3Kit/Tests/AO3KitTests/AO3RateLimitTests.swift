@@ -1,12 +1,11 @@
 //
 //  AO3RateLimitTests.swift
-//  AccountTests
+//  AO3KitTests
 //
 
 import XCTest
 import RSWeb
 import AO3Kit
-@testable import Account
 
 @MainActor
 final class AO3RateLimitTests: XCTestCase {

@@ -26,6 +26,9 @@ public final class TestingURLProtocol: URLProtocol {
 	/// Populated by tests; consulted per request, so it may change between requests.
 	nonisolated(unsafe) public static var responses = [String: Response]()
 
+	/// Optional per-request handler consulted before `responses`.
+	nonisolated(unsafe) public static var requestHandler: (@Sendable (URLRequest) -> Response?)?
+
 	/// URLs actually requested through this protocol. Useful for tests that
 	/// need to distinguish "no network request" from a cached response.
 	nonisolated(unsafe) public static var requestedURLs = [URL]()
@@ -33,6 +36,7 @@ public final class TestingURLProtocol: URLProtocol {
 	/// Clears all registered responses. Call between tests.
 	public static func reset() {
 		responses = [:]
+		requestHandler = nil
 		requestedURLs = []
 	}
 
@@ -53,7 +57,7 @@ public final class TestingURLProtocol: URLProtocol {
 		Self.requestedURLs.append(url)
 
 		let urlString = url.absoluteString
-		let match = Self.responses
+		let match = Self.requestHandler?(request) ?? Self.responses
 			.filter { urlString.contains($0.key) }
 			.max { $0.key.count < $1.key.count }?
 			.value

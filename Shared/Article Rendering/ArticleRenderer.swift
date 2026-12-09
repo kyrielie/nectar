@@ -103,13 +103,9 @@ import ArticleTheming
 	/// entire.html's `<dd class="published">2026-07-07</dd>`), so the
 	/// synthesized preface's Published/Updated rows read the same as both
 	/// AO3's live page and Ambrosia's own epub-derived preface.
-	private nonisolated static let ao3StatsDateFormatter: DateFormatter = {
-		let formatter = DateFormatter()
-		formatter.dateFormat = "yyyy-MM-dd"
-		formatter.locale = Locale(identifier: "en_US_POSIX")
-		formatter.timeZone = TimeZone(identifier: "UTC")
-		return formatter
-	}()
+	private nonisolated static let ao3StatsDateFormatStyle = Date.ISO8601FormatStyle(
+		timeZone: TimeZone(secondsFromGMT: 0)!
+	).year().month().day()
 
 	private init(article: Article?, theme: ArticleTheme, timelineFeed: SidebarItem? = nil) {
 		self.article = article
@@ -215,7 +211,13 @@ import ArticleTheming
 private extension ArticleRenderer {
 
 	private var articleHTML: String {
-		return try! MacroProcessor.renderedText(withTemplate: template(), substitutions: articleSubstitutions())
+		let substitutions = articleSubstitutions()
+		do {
+			return try MacroProcessor.renderedText(withTemplate: template(), substitutions: substitutions)
+		} catch {
+			Self.logger.error("ArticleRenderer: failed rendering theme template, falling back to default: \(error.localizedDescription, privacy: .public)")
+			return (try? MacroProcessor.renderedText(withTemplate: ArticleRenderer.defaultTemplate, substitutions: substitutions)) ?? body
+		}
 	}
 
 	private var multipleSelectionHTML: String {
@@ -238,7 +240,13 @@ private extension ArticleRenderer {
 	}
 
 	private var articleCSS: String {
-		return try! MacroProcessor.renderedText(withTemplate: styleString(), substitutions: styleSubstitutions())
+		let substitutions = styleSubstitutions()
+		do {
+			return try MacroProcessor.renderedText(withTemplate: styleString(), substitutions: substitutions)
+		} catch {
+			Self.logger.error("ArticleRenderer: failed rendering theme stylesheet, falling back to default: \(error.localizedDescription, privacy: .public)")
+			return (try? MacroProcessor.renderedText(withTemplate: ArticleRenderer.defaultStyleSheet, substitutions: substitutions)) ?? ""
+		}
 	}
 
 	private var importStyle: String {
@@ -558,10 +566,10 @@ extension ArticleRenderer {
 		// markup (see AO3PrefaceRenderer).
 		var statsRows: [AO3PrefaceStatsRow] = []
 		if let datePublished = article.datePublished {
-			statsRows.append(AO3PrefaceStatsRow(label: "Published:", value: ao3StatsDateFormatter.string(from: datePublished)))
+			statsRows.append(AO3PrefaceStatsRow(label: "Published:", value: ao3StatsDateFormatStyle.format(datePublished)))
 		}
 		if let dateModified = article.dateModified, dateModified != article.datePublished {
-			statsRows.append(AO3PrefaceStatsRow(label: "Updated:", value: ao3StatsDateFormatter.string(from: dateModified)))
+			statsRows.append(AO3PrefaceStatsRow(label: "Updated:", value: ao3StatsDateFormatStyle.format(dateModified)))
 		}
 		if let wordCount = article.wordCount {
 			statsRows.append(AO3PrefaceStatsRow(label: "Words:", value: String(wordCount)))
@@ -689,11 +697,12 @@ extension ArticleRenderer {
 	/// synthesized preface/notice `<p>` tags and `bodySuffix`'s synthesized
 	/// series-footer heading `<p>` tag, none of which ever start with
 	/// whitespace.
+	private nonisolated static let fakeParagraphIndentRegex = try! NSRegularExpression(
+		pattern: #"(?i)(<p(?:\s[^>]*)?>)((?:&nbsp;|&#160;|&#xA0;|\s)+)"#
+	)
+
 	nonisolated static func stripFakeParagraphIndents(_ html: String) -> String {
-		html.replacingOccurrences(
-			of: #"(<p[^>]*>)((?:&nbsp;|&#160;|&#xA0;|\s)+)"#,
-			with: "$1",
-			options: .regularExpression
-		)
+		let range = NSRange(html.startIndex..<html.endIndex, in: html)
+		return fakeParagraphIndentRegex.stringByReplacingMatches(in: html, range: range, withTemplate: "$1")
 	}
 }

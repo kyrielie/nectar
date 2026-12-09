@@ -50,6 +50,29 @@ import RSParser
 
 public enum AO3SeriesListingExtractor {
 
+	public struct SeriesOverview: Equatable, Sendable {
+		public let title: String?
+		public let firstPageWorkCount: Int
+		public let totalPages: Int?
+
+		public init(title: String?, firstPageWorkCount: Int, totalPages: Int?) {
+			self.title = title
+			self.firstPageWorkCount = firstPageWorkCount
+			self.totalPages = totalPages
+		}
+	}
+
+	/// Page-1 series overview composing `extractSeriesTitle` and `workPermalinks`.
+	/// Returns `nil` when neither a series heading nor any work row is found.
+	public static func overview(fromSeriesListingHTML html: String) -> SeriesOverview? {
+		let title = extractSeriesTitle(fromSeriesListingHTML: html)
+		let (permalinks, _, totalPages) = workPermalinks(fromSeriesListingHTML: html)
+		if title == nil && permalinks.isEmpty {
+			return nil
+		}
+		return SeriesOverview(title: title, firstPageWorkCount: permalinks.count, totalPages: totalPages)
+	}
+
 	/// Extracts the series title from `<h2 class="heading">...</h2>` on an AO3 series listing page.
 	public static func extractSeriesTitle(fromSeriesListingHTML html: String) -> String? {
 		let root = parseHTMLLiteTree(html)

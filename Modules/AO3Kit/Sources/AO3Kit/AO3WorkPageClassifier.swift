@@ -24,6 +24,52 @@ public enum AO3WorkPageClassifier {
 	/// carries AO3's 503 page), then other non-2xx, then an empty body, and
 	/// only then the extractor.
 	public static func classify(data: Data?, statusCode: Int?) -> AO3WorkPageResult {
+		switch decodedHTML(data: data, statusCode: statusCode) {
+		case .failure(let failure):
+			return .failure(failure)
+		case .success(let html):
+			let outcome = AO3ChapterHTMLExtractor.extract(fromWorkPageHTML: html)
+			if case .success(let result) = outcome {
+				return .success(result)
+			}
+			return .failure(failure(for: outcome))
+		}
+	}
+
+	/// Lightweight Page-1 classification sharing the same status, empty-body,
+	/// and failure-page ladder as `classify(data:statusCode:)`. Runs the full
+	/// extractor only on the failure path to distinguish gates and walls.
+	public static func classifyLightweight(data: Data?, statusCode: Int?) -> Result<AO3LightweightMetadata, AO3FetchFailure> {
+		switch decodedHTML(data: data, statusCode: statusCode) {
+		case .failure(let failure):
+			return .failure(failure)
+		case .success(let html):
+			if let metadata = AO3ChapterHTMLExtractor.extractLightweightMetadata(fromWorkPageHTML: html) {
+				return .success(metadata)
+			}
+			let outcome = AO3ChapterHTMLExtractor.extract(fromWorkPageHTML: html)
+			return .failure(failure(for: outcome))
+		}
+	}
+
+	/// True for a page that is an interstitial rather than AO3 content (a
+	/// Cloudflare challenge, or AO3's 503 page). Used to veto caching, so a
+	/// transient block is never replayed from `Downloader`'s cache. A real
+	/// work page that merely contains a marker phrase in its text is not an
+	/// interstitial: when a marker matches, the page is only vetoed if the
+	/// extractor does not find a real work in it.
+	public static func isInterstitial(_ html: String) -> Bool {
+		guard AO3CloudflareChallenge.isChallengePage(html)
+			|| AO3HTMLHelpers.isServiceUnavailablePage(foldedHTML: AO3HTMLHelpers.foldedForCopyMatching(html)) else {
+			return false
+		}
+		if case .success = AO3ChapterHTMLExtractor.extract(fromWorkPageHTML: html) {
+			return false
+		}
+		return true
+	}
+
+	private static func decodedHTML(data: Data?, statusCode: Int?) -> Result<String, AO3FetchFailure> {
 		if statusCode == 429 {
 			return .failure(.rateLimited(until: nil))
 		}
@@ -61,43 +107,29 @@ public enum AO3WorkPageClassifier {
 		guard let html else {
 			return .failure(.unrecognizedPage)
 		}
-
-		switch AO3ChapterHTMLExtractor.extract(fromWorkPageHTML: html) {
-		case .success(let result):
-			return .success(result)
-		case .adultContentGate:
-			return .failure(.adultGate)
-		case .registrationRequired:
-			return .failure(.registrationRequired)
-		case .cloudflareChallenge:
-			return .failure(.challenge)
-		case .serviceUnavailable:
-			return .failure(.serviceUnavailable)
-		case .hiddenUntilRevealed:
-			return .failure(.hiddenUntilRevealed)
-		case .workNotFound:
-			return .failure(.workMissing)
-		case .permissionDenied:
-			return .failure(.permissionDenied)
-		case .unrecognizedPage:
-			return .failure(.unrecognizedPage)
-		}
+		return .success(html)
 	}
 
-	/// True for a page that is an interstitial rather than AO3 content (a
-	/// Cloudflare challenge, or AO3's 503 page). Used to veto caching, so a
-	/// transient block is never replayed from `Downloader`'s cache. A real
-	/// work page that merely contains a marker phrase in its text is not an
-	/// interstitial: when a marker matches, the page is only vetoed if the
-	/// extractor does not find a real work in it.
-	public static func isInterstitial(_ html: String) -> Bool {
-		guard AO3CloudflareChallenge.isChallengePage(html)
-			|| AO3HTMLHelpers.isServiceUnavailablePage(foldedHTML: AO3HTMLHelpers.foldedForCopyMatching(html)) else {
-			return false
+	private static func failure(for outcome: AO3ChapterExtractionOutcome) -> AO3FetchFailure {
+		switch outcome {
+		case .success:
+			return .unrecognizedPage
+		case .adultContentGate:
+			return .adultGate
+		case .registrationRequired:
+			return .registrationRequired
+		case .cloudflareChallenge:
+			return .challenge
+		case .serviceUnavailable:
+			return .serviceUnavailable
+		case .hiddenUntilRevealed:
+			return .hiddenUntilRevealed
+		case .workNotFound:
+			return .workMissing
+		case .permissionDenied:
+			return .permissionDenied
+		case .unrecognizedPage:
+			return .unrecognizedPage
 		}
-		if case .success = AO3ChapterHTMLExtractor.extract(fromWorkPageHTML: html) {
-			return false
-		}
-		return true
 	}
 }

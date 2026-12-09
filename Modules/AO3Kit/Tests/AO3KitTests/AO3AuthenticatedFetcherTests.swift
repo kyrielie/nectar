@@ -1,6 +1,6 @@
 //
 //  AO3AuthenticatedFetcherTests.swift
-//  AccountTests
+//  AO3KitTests
 //
 //  AO3AuthenticatedFetcher shares Downloader's per-host cooldown. Responses
 //  come from TestingURLProtocol, which the fetcher's session installs under
@@ -11,7 +11,6 @@
 import XCTest
 import RSWeb
 import AO3Kit
-@testable import Account
 
 @MainActor final class AO3AuthenticatedFetcherTests: XCTestCase {
 
@@ -84,6 +83,21 @@ import AO3Kit
 		XCTAssertEqual(until.timeIntervalSinceNow, 30, accuracy: 5)
 		let sharedResume = try XCTUnwrap(Downloader.shared.cooldownResumeDate(forHost: Self.host))
 		XCTAssertEqual(sharedResume.timeIntervalSinceNow, 30, accuracy: 5)
+	}
+
+	func test429PostsRateLimitNotificationOnce() async throws {
+		try storeSession()
+		TestingURLProtocol.responses["/works/424242"] = TestingURLProtocol.Response(statusCode: 429, headers: ["Retry-After": "30"])
+		var notificationCount = 0
+		let token = NotificationCenter.default.addObserver(forName: .hostRateLimitDidChange, object: nil, queue: .main) { note in
+			if note.userInfo?[HostRateLimitUserInfoKey.host] as? String == Self.host {
+				notificationCount += 1
+			}
+		}
+		defer { NotificationCenter.default.removeObserver(token) }
+
+		_ = try await AO3AuthenticatedFetcher.fetch(Self.workURL)
+		XCTAssertEqual(notificationCount, 1)
 	}
 
 	func testActiveCooldownSkipsTheRequest() async throws {

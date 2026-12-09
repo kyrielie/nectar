@@ -60,4 +60,14 @@ import Articles
 		let articleB = Self.makeArticle(articleID: "b", summary: "Shared text")
 		#expect(formatter.truncatedSummary(articleA) == formatter.truncatedSummary(articleB))
 	}
+
+	@Test("summaryCache stays bounded at maxCacheEntries")
+	func summaryCacheRespectsUpperBound() {
+		let formatter = ArticleStringFormatter()
+		for i in 0...(ArticleStringFormatter.maxCacheEntries + 10) {
+			let article = Self.makeArticle(articleID: "\(i)", summary: "Unique summary text \(i)")
+			_ = formatter.truncatedSummary(article)
+		}
+		#expect(formatter.summaryCacheCountForTesting <= ArticleStringFormatter.maxCacheEntries)
+	}
 }

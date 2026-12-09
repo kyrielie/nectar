@@ -28,9 +28,35 @@ public typealias DownloadCallback = @MainActor (DownloadResponse, Error?) -> Swi
 		}
 	}
 
+	private struct CallbackEntry {
+		let id: UUID
+		let callback: DownloadCallback
+		let fromCache: Bool
+	}
+
+	private final class AsyncDownloadGate: Sendable {
+		private struct State: @unchecked Sendable {
+			var continuation: CheckedContinuation<DownloadResponse, Error>?
+		}
+
+		private let lock = OSAllocatedUnfairLock(initialState: State())
+
+		func set(_ continuation: CheckedContinuation<DownloadResponse, Error>) {
+			lock.withLock { $0.continuation = continuation }
+		}
+
+		func take() -> CheckedContinuation<DownloadResponse, Error>? {
+			lock.withLock {
+				let cont = $0.continuation
+				$0.continuation = nil
+				return cont
+			}
+		}
+	}
+
 	public static let shared = Downloader()
 	private let urlSession: URLSession
-	private var callbacks = [RequestCoalesceKey: [(callback: DownloadCallback, fromCache: Bool)]]()
+	private var callbacks = [RequestCoalesceKey: [CallbackEntry]]()
 	private var activeTasks = [RequestCoalesceKey: URLSessionDataTask]()
 	private let cache = DownloadCache.shared
 
@@ -146,22 +172,36 @@ public typealias DownloadCallback = @MainActor (DownloadResponse, Error?) -> Swi
 	}
 
 	public func download(_ urlRequest: URLRequest, shouldCache: (@Sendable (Data?, URLResponse?) -> Bool)? = nil) async throws -> DownloadResponse {
+		try Task.checkCancellation()
 		let key = urlRequest.url.map { RequestCoalesceKey(urlRequest, url: $0) }
+		let callbackID = UUID()
+		let gate = AsyncDownloadGate()
+
 		return try await withTaskCancellationHandler {
 			try await withCheckedThrowingContinuation { continuation in
-				download(urlRequest, shouldCache: shouldCache) { downloadResponse, error in
+				gate.set(continuation)
+				if Task.isCancelled {
+					if let cont = gate.take() {
+						cont.resume(throwing: CancellationError())
+					}
+					return
+				}
+				download(urlRequest, shouldCache: shouldCache, callbackID: callbackID) { downloadResponse, error in
+					guard let cont = gate.take() else { return }
 					if let error {
-						continuation.resume(throwing: error)
+						cont.resume(throwing: error)
 					} else {
-						continuation.resume(returning: downloadResponse)
+						cont.resume(returning: downloadResponse)
 					}
 				}
 			}
 		} onCancel: {
+			if let cont = gate.take() {
+				cont.resume(throwing: CancellationError())
+			}
 			guard let key else { return }
 			Task { @MainActor [weak self] in
-				guard let self, self.callbacks[key]?.count == 1, let task = self.activeTasks[key] else { return }
-				task.cancel()
+				self?.cancelCallback(forKey: key, callbackID: callbackID)
 			}
 		}
 	}
@@ -172,6 +212,10 @@ public typealias DownloadCallback = @MainActor (DownloadResponse, Error?) -> Swi
 	}
 
 	public func download(_ urlRequest: URLRequest, shouldCache: (@Sendable (Data?, URLResponse?) -> Bool)? = nil, _ callback: @escaping DownloadCallback) {
+		download(urlRequest, shouldCache: shouldCache, callbackID: UUID(), callback)
+	}
+
+	private func download(_ urlRequest: URLRequest, shouldCache: (@Sendable (Data?, URLResponse?) -> Bool)? = nil, callbackID: UUID, _ callback: @escaping DownloadCallback) {
 		assert(Thread.isMainThread)
 
 		guard let url = urlRequest.url else {
@@ -209,10 +253,10 @@ public typealias DownloadCallback = @MainActor (DownloadResponse, Error?) -> Swi
 		// Add callback. If there is already a download in progress for this key, return early.
 		if callbacks[key] == nil {
 			Self.logger.debug("Downloader: downloading \(url)")
-			callbacks[key] = [(callback, false)]
+			callbacks[key] = [CallbackEntry(id: callbackID, callback: callback, fromCache: false)]
 		} else {
-			Self.logger.debug("Downloader: download in progress for \(url) — adding callback")
-			callbacks[key]?.append((callback, true))
+			Self.logger.debug("Downloader: download in progress for \(url) -- adding callback")
+			callbacks[key]?.append(CallbackEntry(id: callbackID, callback: callback, fromCache: true))
 			return
 		}
 
@@ -268,6 +312,19 @@ extension Downloader {
 
 private extension Downloader {
 
+	func cancelCallback(forKey key: RequestCoalesceKey, callbackID: UUID) {
+		assert(Thread.isMainThread)
+		guard var entries = callbacks[key] else { return }
+		entries.removeAll { $0.id == callbackID }
+		if entries.isEmpty {
+			callbacks[key] = nil
+			let task = activeTasks.removeValue(forKey: key)
+			task?.cancel()
+		} else {
+			callbacks[key] = entries
+		}
+	}
+
 	func callAndReleaseCallbacks(_ key: RequestCoalesceKey, _ data: Data? = nil, _ response: URLResponse? = nil, _ error: Error? = nil) {
 		assert(Thread.isMainThread)
 
@@ -276,8 +333,7 @@ private extension Downloader {
 		}
 
 		guard let callbacksForKey = callbacks[key] else {
-			assertionFailure("Downloader: downloaded URL \(key.url) but no callbacks found")
-			Self.logger.fault("Downloader: downloaded URL \(key.url) but no callbacks found")
+			Self.logger.debug("Downloader: downloaded URL \(key.url) after all callbacks were cancelled")
 			return
 		}
 
