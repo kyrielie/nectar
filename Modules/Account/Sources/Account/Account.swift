@@ -1501,6 +1501,14 @@ public enum FetchType {
 		NotificationCenter.default.post(name: .ReadingProgressDidChange, object: self, userInfo: [UserInfoKey.articleIDs: changedArticleIDs])
 	}
 
+	/// Persists scroll position and optional reading progress in a single SQLite transaction.
+	public func saveScrollState(_ scrollPosition: Double, readingProgress: Double?, forArticleID articleID: String) async {
+		let changedArticleIDs = await database.saveScrollStateAsync(scrollPosition: scrollPosition, readingProgress: readingProgress, articleID: articleID)
+		if readingProgress != nil, !changedArticleIDs.isEmpty {
+			NotificationCenter.default.post(name: .ReadingProgressDidChange, object: self, userInfo: [UserInfoKey.articleIDs: changedArticleIDs])
+		}
+	}
+
 	/// Mark articleIDs as unread.
 	/// - Returns: Set of new article statuses.
 	/// Will create statuses in the database and in memory as needed. Sends a .StatusesDidChange notification.

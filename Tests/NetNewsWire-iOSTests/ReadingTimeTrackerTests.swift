@@ -528,7 +528,8 @@ import Foundation
 		ReadingTimeTracker.now = { muchLater }
 		ReadingTimeTracker.shared.tick()
 
-		#expect(AppDefaults.shared.readingTimeMinutesUsedTodaySeconds <= 5)
+		// Per-tick cap is 12s to accommodate the 5s ticker + 1s coalescing tolerance without clipping.
+		#expect(AppDefaults.shared.readingTimeMinutesUsedTodaySeconds <= 12)
 	}
 
 	@Test func lockoutPause_usageDoesNotAccrueWhileLockedOut() {
@@ -590,5 +591,37 @@ import Foundation
 		ReadingTimeTracker.shared.simulateDidBecomeActiveForTesting()
 
 		#expect(AppDefaults.shared.readingTimeSecondsSinceLastBreak == 0)
+	}
+
+	@Test func coalescedSixSecondTick_creditsFullElapsedTimeWithoutClipping() {
+		resetState()
+		defer { cleanupState() }
+
+		let calendar = testCalendar()
+		let start = calendar.date(from: DateComponents(year: 2026, month: 1, day: 1, hour: 12, minute: 0, second: 0))!
+		ReadingTimeTracker.now = { start }
+		ReadingTimeTracker.shared.start()
+		defer { ReadingTimeTracker.shared.resetForTesting() }
+
+		let sixSecondsLater = start.addingTimeInterval(6)
+		ReadingTimeTracker.now = { sixSecondsLater }
+		ReadingTimeTracker.shared.tick()
+		ReadingTimeTracker.shared.flushPendingUsage(at: sixSecondsLater)
+
+		#expect(AppDefaults.shared.readingTimeMinutesUsedTodaySeconds == 6)
+	}
+
+	@Test func tickerPolicy_pausesWhenReadingTimeDisabled_andResumesWhenReenabled() {
+		resetState()
+		defer { cleanupState() }
+
+		AppDefaults.shared.readingTimeEnabled = false
+		ReadingTimeTracker.shared.start()
+		defer { ReadingTimeTracker.shared.resetForTesting() }
+		#expect(!ReadingTimeTracker.shared.isTickerRunningForTesting)
+
+		AppDefaults.shared.readingTimeEnabled = true
+		ReadingTimeTracker.shared.refreshTickerPolicy()
+		#expect(ReadingTimeTracker.shared.isTickerRunningForTesting)
 	}
 }

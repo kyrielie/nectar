@@ -12,6 +12,7 @@
 
 import Foundation
 import Testing
+import UIKit
 @testable import Nectar
 
 @Suite struct ToolbarFunctionTests {
@@ -77,6 +78,6 @@ import Testing
 	}
 
 	@Test @MainActor func ignoreActionsAreUnavailableWithoutAnArticle() {
-		#expect(!ArticleIgnoreActions.isAvailable(for: nil))
+		#expect(ArticleIgnoreActions.actions(for: nil, presenter: UIViewController()).isEmpty)
 	}
 }

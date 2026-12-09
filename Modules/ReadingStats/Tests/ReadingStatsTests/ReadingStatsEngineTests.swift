@@ -226,4 +226,14 @@ import Testing
 
 		#expect(ReadingStatsEngine.dateKey(date) == "2026-10-28")
 	}
+
+	@Test func dateKey_zeroPadsSingleDigitMonthAndDay_andHandlesLeapDay() {
+		var calendar = Calendar(identifier: .gregorian)
+		calendar.timeZone = .current
+		let janFifth = calendar.date(from: DateComponents(year: 2026, month: 1, day: 5, hour: 0, minute: 0, second: 1))!
+		let leapDay = calendar.date(from: DateComponents(year: 2024, month: 2, day: 29, hour: 23, minute: 59, second: 59))!
+
+		#expect(ReadingStatsEngine.dateKey(janFifth) == "2026-01-05")
+		#expect(ReadingStatsEngine.dateKey(leapDay) == "2024-02-29")
+	}
 }

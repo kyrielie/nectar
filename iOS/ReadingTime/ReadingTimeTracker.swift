@@ -7,8 +7,8 @@ import Account
 	static let shared = ReadingTimeTracker()
 	static var now: () -> Date = { Date() }
 
-	private let ticker = ForegroundTicker()
-	private let activeTime = ActiveTimeAccumulator(isActive: UIApplication.shared.applicationState != .background)
+	private let ticker = ForegroundTicker(interval: 5, tolerance: 1.0)
+	private let activeTime = ActiveTimeAccumulator(isActive: UIApplication.shared.applicationState != .background, maxCreditPerTick: 12)
 	private var isLimitLockout = false
 	private var isBedtimeLockout = false
 	private var isShowingBreak = false
@@ -75,6 +75,16 @@ import Account
 					secondsSinceLastBreak = 0
 				}
 			}
+		}
+		refreshTickerPolicy()
+	}
+
+	func refreshTickerPolicy() {
+		let shouldRun = AppDefaults.shared.readingTimeEnabled
+		let wasRunning = ticker.isRunning
+		ticker.setPolicyPaused(!shouldRun)
+		if shouldRun, !wasRunning, UIApplication.shared.applicationState != .background {
+			activeTime.becomeActive(now: Self.now())
 		}
 	}
 
@@ -202,6 +212,7 @@ import Account
 		cachedSecondsSinceLastBreak = nil
 		hasPendingUsageFlush = false
 		lastUsageFlushDate = nil
+		refreshTickerPolicy()
 		guard AppDefaults.shared.readingTimeEnabled else { return }
 		let now = Self.now()
 		rolloverIfNeeded(at: now)
@@ -328,6 +339,10 @@ import Account
 	/// need to simulate a resign/suspend without a real notification.
 	func willResignActiveForTesting() {
 		willResignActive()
+	}
+
+	var isTickerRunningForTesting: Bool {
+		ticker.isRunning
 	}
 #endif
 }

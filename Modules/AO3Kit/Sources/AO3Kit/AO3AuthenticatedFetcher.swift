@@ -96,7 +96,7 @@ public enum AO3AuthenticatedFetcher {
 	/// `.registrationRequired`, not as an error. `.rateLimited` means do
 	/// not retry, and do not fall back to an anonymous request either.
 	public static func fetch(_ url: URL) async throws -> AO3AuthenticatedFetchResult {
-		guard shouldSendSession(to: url) else {
+		guard let requestURL = AO3Link.sessionURL(for: url) else {
 			logger.debug("Refusing to send AO3 session cookie: \(url.absoluteString, privacy: .public) is not a credential host")
 			return .noSession
 		}
@@ -104,12 +104,12 @@ public enum AO3AuthenticatedFetcher {
 			return .noSession
 		}
 
-		if let resumeDate = await AO3RateLimit.resumeDate(for: url) {
-			logger.info("Not requesting AO3: \(url.absoluteString, privacy: .public) is rate-limited until \(resumeDate, privacy: .public)")
+		if let resumeDate = await AO3RateLimit.resumeDate(for: requestURL) {
+			logger.info("Not requesting AO3: \(requestURL.absoluteString, privacy: .public) is rate-limited until \(resumeDate, privacy: .public)")
 			return .rateLimited(until: resumeDate)
 		}
 
-		var request = URLRequest(url: url)
+		var request = URLRequest(url: requestURL)
 		request.setValue(cookieHeaderValue, forHTTPHeaderField: "Cookie")
 		let urlRequest = request
 

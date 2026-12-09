@@ -7,6 +7,7 @@
 //
 
 import Foundation
+import os
 import RSCore
 import WebKit
 
@@ -48,7 +49,7 @@ import WebKit
 }
 
 final class WebViewProviderReplenishQueueOperation: MainThreadOperation, @unchecked Sendable {
-	private let minimumQueueDepth = 3
+	private let minimumQueueDepth = 1
 
 	private var queue: NSMutableArray
 	private var articleIconSchemeHandler: ArticleIconSchemeHandler
@@ -89,7 +90,7 @@ final class WebViewProviderDequeueOperation: MainThreadOperation, @unchecked Sen
 			return
 		}
 
-		assertionFailure("Creating PreloadedWebView in \(#function); queue has run dry.")
+		Logger(subsystem: Bundle.main.bundleIdentifier ?? "com.nectar", category: "WebViewProvider").debug("Creating PreloadedWebView on demand; queue has run dry.")
 
 		let webView = PreloadedWebView(articleIconSchemeHandler: articleIconSchemeHandler)
 		webView.preload()

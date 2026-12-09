@@ -276,4 +276,47 @@ import ReadingStats
 		ReadingStatsTracker.shared.flushPendingStats()
 		#expect(AppDefaults.shared.readingStatsAllTimeWords == 400)
 	}
+
+	@Test func timeOnlyTick_creditsCoalescedSixSecondIntervalWithoutClipping_andFlushesOnlyDirtyHistory() {
+		resetState()
+		defer { resetState() }
+
+		let start = Date(timeIntervalSince1970: 1_700_000_000)
+		ReadingStatsTracker.now = { start }
+		let article = makeArticle(bookKey: "book-coalesced", wordCount: 1_000)
+		ReadingStatsTracker.shared.setArticle(article)
+		ReadingStatsTracker.shared.becomeActiveForTesting(now: start)
+		ReadingStatsTracker.shared.recordProgress(0.1)
+		ReadingStatsTracker.shared.flushPendingStats()
+
+		// Simulate a sentinel value in readingStatsProgressByBookKey written externally;
+		// a subsequent time-only tick should not overwrite it because progress is not dirty.
+		AppDefaults.shared.readingStatsProgressByBookKey = ["external-sentinel": 0.75]
+
+		// 6 seconds later (5s timer + 1s coalescing tolerance): full 6s should be credited without clipping.
+		let afterCoalescedTick = start.addingTimeInterval(6)
+		ReadingStatsTracker.now = { afterCoalescedTick }
+		ReadingStatsTracker.shared.tickForTesting()
+		ReadingStatsTracker.shared.flushPendingStats()
+
+		let key = ReadingStatsEngine.dateKey(afterCoalescedTick)
+		#expect(AppDefaults.shared.readingStatsDailyHistory[key]?.secondsActive == 6)
+		#expect(AppDefaults.shared.readingStatsProgressByBookKey["external-sentinel"] == 0.75)
+	}
+
+	@Test func tickerPolicy_pausesWhenNoArticleIsOpen() {
+		resetState()
+		defer { resetState() }
+
+		ReadingStatsTracker.shared.start()
+		ReadingStatsTracker.shared.setArticle(nil)
+		#expect(!ReadingStatsTracker.shared.isTickerRunningForTesting)
+
+		let article = makeArticle(bookKey: "book-active", wordCount: 1_000)
+		ReadingStatsTracker.shared.setArticle(article)
+		#expect(ReadingStatsTracker.shared.isTickerRunningForTesting)
+
+		ReadingStatsTracker.shared.setArticle(nil)
+		#expect(!ReadingStatsTracker.shared.isTickerRunningForTesting)
+	}
 }

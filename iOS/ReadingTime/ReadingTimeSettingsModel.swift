@@ -24,6 +24,7 @@ import ReadingTime
 		didSet {
 			guard !isUpdating else { return }
 			AppDefaults.shared.readingTimeEnabled = enabled
+			ReadingTimeTracker.shared.refreshTickerPolicy()
 		}
 	}
 

@@ -1443,6 +1443,14 @@ public struct StalledWorkInfo: Sendable, Equatable, Hashable {
 		}
 	}
 
+	public func saveScrollStateAsync(scrollPosition: Double, readingProgress: Double?, articleID: String) async -> Set<String> {
+		await withCheckedContinuation { continuation in
+			articlesTable.saveScrollState(scrollPosition: scrollPosition, readingProgress: readingProgress, articleID: articleID) { changedArticleIDs in
+				continuation.resume(returning: changedArticleIDs)
+			}
+		}
+	}
+
 	// MARK: - Pending content update (Task 8)
 
 	public func setPendingContentUpdateAsync(_ contentHTML: String, detectedAt: Date, articleID: String) async {

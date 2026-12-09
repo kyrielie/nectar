@@ -17,20 +17,38 @@ import UIKit
 /// the owner passes `#selector`s for its own `@objc` methods, and this type
 /// hands them to `NotificationCenter` and `Timer`.
 @MainActor final class ForegroundTicker {
+	let interval: TimeInterval
+	let tolerance: TimeInterval
+
 	private var timer: Timer?
 	private var isStarted = false
+	private var isPolicyPaused = false
+	private var isBackgrounded = false
 	private weak var target: AnyObject?
 	private var tickSelector: Selector?
 	private var lifecycleTokens: [NSObjectProtocol] = []
 
-	/// True once `start(...)` has run and until `stopForTesting(target:)`.
+	init(interval: TimeInterval = 5, tolerance: TimeInterval = 1.0) {
+		self.interval = interval
+		self.tolerance = tolerance
+	}
+
+	/// True once `start(...)` has run and a timer is currently scheduled.
 	var isRunning: Bool {
 		timer != nil
 	}
 
-	/// True once `start(...)` has run (even while paused in background) until `stopForTesting(target:)`.
+	/// True once `start(...)` has run (even while paused in background or by policy) until `stopForTesting(target:)`.
 	var isActiveSession: Bool {
 		isStarted
+	}
+
+	var scheduledTimerTolerance: TimeInterval? {
+		timer?.tolerance
+	}
+
+	var scheduledTimerInterval: TimeInterval? {
+		timer?.timeInterval
 	}
 
 	func start(
@@ -50,17 +68,26 @@ import UIKit
 		NotificationCenter.default.addObserver(target, selector: didBecomeActive, name: UIApplication.didBecomeActiveNotification, object: nil)
 		let resignToken = NotificationCenter.default.addObserver(forName: UIApplication.willResignActiveNotification, object: nil, queue: .main) { [weak self] _ in
 			Task { @MainActor in
-				self?.pause()
+				self?.handleWillResignActive()
 			}
 		}
 		let activeToken = NotificationCenter.default.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
 			Task { @MainActor in
-				self?.resume()
+				self?.handleDidBecomeActive()
 			}
 		}
 		lifecycleTokens = [resignToken, activeToken]
 		prepare()
 		scheduleTimerIfNeeded()
+	}
+
+	func setPolicyPaused(_ paused: Bool) {
+		isPolicyPaused = paused
+		if paused {
+			pause()
+		} else if isStarted, !isBackgrounded {
+			scheduleTimerIfNeeded()
+		}
 	}
 
 	func pause() {
@@ -69,14 +96,27 @@ import UIKit
 	}
 
 	func resume() {
-		guard isStarted else { return }
+		guard isStarted, !isPolicyPaused, !isBackgrounded else { return }
 		scheduleTimerIfNeeded()
 	}
 
+	private func handleWillResignActive() {
+		isBackgrounded = true
+		pause()
+	}
+
+	private func handleDidBecomeActive() {
+		isBackgrounded = false
+		if !isPolicyPaused {
+			resume()
+		}
+	}
+
 	private func scheduleTimerIfNeeded() {
-		guard timer == nil, let target, let tickSelector else { return }
-		let newTimer = Timer(timeInterval: 1, target: target, selector: tickSelector, userInfo: nil, repeats: true)
-		RunLoop.current.add(newTimer, forMode: .common)
+		guard timer == nil, !isPolicyPaused, !isBackgrounded, let target, let tickSelector else { return }
+		let newTimer = Timer(timeInterval: interval, target: target, selector: tickSelector, userInfo: nil, repeats: true)
+		newTimer.tolerance = tolerance
+		RunLoop.current.add(newTimer, forMode: .default)
 		timer = newTimer
 	}
 
@@ -90,8 +130,18 @@ import UIKit
 		timer?.invalidate()
 		timer = nil
 		isStarted = false
+		isPolicyPaused = false
+		isBackgrounded = false
 		self.target = nil
 		self.tickSelector = nil
+	}
+
+	func simulateLifecycleForTesting(isBackgrounded: Bool) {
+		if isBackgrounded {
+			handleWillResignActive()
+		} else {
+			handleDidBecomeActive()
+		}
 	}
 #endif
 }

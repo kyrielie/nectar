@@ -9,6 +9,7 @@
 //  without one.
 //
 import XCTest
+import os
 import RSWeb
 import AO3Kit
 
@@ -88,16 +89,17 @@ import AO3Kit
 	func test429PostsRateLimitNotificationOnce() async throws {
 		try storeSession()
 		TestingURLProtocol.responses["/works/424242"] = TestingURLProtocol.Response(statusCode: 429, headers: ["Retry-After": "30"])
-		var notificationCount = 0
+		let expectedHost = Self.host
+		let notificationCount = OSAllocatedUnfairLock(initialState: 0)
 		let token = NotificationCenter.default.addObserver(forName: .hostRateLimitDidChange, object: nil, queue: .main) { note in
-			if note.userInfo?[HostRateLimitUserInfoKey.host] as? String == Self.host {
-				notificationCount += 1
+			if note.userInfo?[HostRateLimitUserInfoKey.host] as? String == expectedHost {
+				notificationCount.withLock { $0 += 1 }
 			}
 		}
 		defer { NotificationCenter.default.removeObserver(token) }
 
 		_ = try await AO3AuthenticatedFetcher.fetch(Self.workURL)
-		XCTAssertEqual(notificationCount, 1)
+		XCTAssertEqual(notificationCount.withLock { $0 }, 1)
 	}
 
 	func testActiveCooldownSkipsTheRequest() async throws {
@@ -123,6 +125,36 @@ import AO3Kit
 
 		guard case .rateLimited = result else {
 			XCTFail("expected .rateLimited, got \(result)")
+			return
+		}
+		XCTAssertTrue(TestingURLProtocol.requestedURLs.isEmpty)
+	}
+
+	func testHTTPCredentialHostIsUpgradedToHTTPSBeforeSendingCookie() async throws {
+		try storeSession()
+		let httpURL = URL(string: "http://archiveofourown.org/works/12345")!
+		let expectedHTTPSURL = URL(string: "https://archiveofourown.org/works/12345")!
+		TestingURLProtocol.responses["/works/12345"] = TestingURLProtocol.Response(statusCode: 200, data: Data("ok".utf8))
+
+		let result = try await AO3AuthenticatedFetcher.fetch(httpURL)
+
+		guard case .response(let data, let response) = result else {
+			XCTFail("expected .response after HTTPS upgrade, got \(result)")
+			return
+		}
+		XCTAssertEqual(response.statusCode, 200)
+		XCTAssertEqual(String(data: data, encoding: .utf8), "ok")
+		XCTAssertEqual(TestingURLProtocol.requestedURLs, [expectedHTTPSURL])
+	}
+
+	func testHTTPCredentialHostWithExplicitPortReturnsNoSessionWithoutARequest() async throws {
+		try storeSession()
+		let httpWithPort = URL(string: "http://archiveofourown.org:8080/works/12345")!
+
+		let result = try await AO3AuthenticatedFetcher.fetch(httpWithPort)
+
+		guard case .noSession = result else {
+			XCTFail("expected .noSession for explicit-port HTTP URL, got \(result)")
 			return
 		}
 		XCTAssertTrue(TestingURLProtocol.requestedURLs.isEmpty)

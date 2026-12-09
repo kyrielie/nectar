@@ -100,8 +100,6 @@ public struct BackupImportResult: Sendable {
 	public let settingsApplied: Bool
 	public let installedThemeFilenames: [String]
 	public let skippedThemeFilenames: [String]
-	/// Ignored works and authors from the backup that were not already on this device.
-	public let ignoreRulesAdded: Int
 }
 
 @MainActor
@@ -383,11 +381,6 @@ public enum BackupManager {
 			}
 		}
 
-		// IgnoreList.json: merged in, never replacing -- see
-		// BackupIgnoreListSnapshot.merged(into:). Goes by the file's presence,
-		// not the manifest's informational flag, and not by includeSettings.
-		let ignoreRulesAdded = 0
-
 		// Accounts: matched by folder name (== "<type>_<accountID>", the same
 		// naming AccountManager already uses for account.dataFolder's last
 		// path component -- see BackupManager.exportBackup's own use of this
@@ -469,8 +462,7 @@ public enum BackupManager {
 			unmatchedAccountFolderNames: unmatchedAccountFolderNames,
 			settingsApplied: shouldApplySettings,
 			installedThemeFilenames: installedThemeFilenames,
-			skippedThemeFilenames: skippedThemeFilenames,
-			ignoreRulesAdded: ignoreRulesAdded
+			skippedThemeFilenames: skippedThemeFilenames
 		)
 	}
 }

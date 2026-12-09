@@ -175,11 +175,19 @@ public enum ReadingStatsEngine {
 		return now.timeIntervalSince(lastSample) <= idleSessionThresholdSeconds
 	}
 
-	/// Standard date key for daily entries (yyyy-MM-dd).
+	/// Standard date key for daily entries (yyyy-MM-dd), using Gregorian
+	/// calendar components in the local timezone to avoid per-call DateFormatter
+	/// allocation on scroll and timer hot paths.
 	public static func dateKey(_ date: Date) -> String {
-		let formatter = DateFormatter()
-		formatter.locale = Locale(identifier: "en_US_POSIX")
-		formatter.dateFormat = "yyyy-MM-dd"
-		return formatter.string(from: date)
+		var calendar = Calendar(identifier: .gregorian)
+		calendar.timeZone = .current
+		let components = calendar.dateComponents([.year, .month, .day], from: date)
+		let year = components.year ?? 0
+		let month = components.month ?? 0
+		let day = components.day ?? 0
+		let yearString = year < 1000 ? String(format: "%04d", year) : String(year)
+		let monthString = month < 10 ? "0\(month)" : "\(month)"
+		let dayString = day < 10 ? "0\(day)" : "\(day)"
+		return "\(yearString)-\(monthString)-\(dayString)"
 	}
 }

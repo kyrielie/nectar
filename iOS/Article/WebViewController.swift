@@ -119,7 +119,7 @@ final class WebViewController: UIViewController {
 		}
 	}
 
-	let scrollPositionQueue = CoalescingQueue(name: "Article Scroll Position", interval: 0.3, maxInterval: 0.3)
+	let scrollPositionQueue = CoalescingQueue(name: "Article Scroll Position", interval: 1.5, maxInterval: 2.0)
 
 	// Last scroll position / reading progress confirmed via the JS bridge in
 	// scrollPositionDidChange(). Plain properties so viewWillDisappear can flush a
@@ -157,6 +157,8 @@ final class WebViewController: UIViewController {
 	var activeInitialScrollFetchGeneration: UInt64?
 	private var nextInitialScrollFetchGeneration: UInt64 = 0
 	var cachedPageCounterDisplayMode: PageCounterDisplayMode = AppDefaults.shared.pageCounterDisplayMode
+	var lastDisplayedPageCounterText: String?
+	var lastScrollStatsSampleDate: Date?
 
 	/// Session-only stack of pre-jump windowScrollY values, pushed before each
 	/// programmatic jump (scrollToHeading, scrollToAnnotation); see scrollBack().
@@ -421,6 +423,8 @@ final class WebViewController: UIViewController {
 				flushLastKnownScrollState()
 			}
 			lastKnownReadingProgress = nil
+			lastDisplayedPageCounterText = nil
+			lastScrollStatsSampleDate = nil
 			didMarkReadFromScroll = false
 			self.article = article
 			ReadingStatsTracker.shared.setArticle(article)

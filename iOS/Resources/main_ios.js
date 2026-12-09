@@ -12,14 +12,24 @@ class ImageViewer {
 	}
 
 	clicked() {
+		if (this.img.classList.contains("nnwLoadFailed")) {
+			cancelImageLoad();
+			return;
+		}
 		this.showLoadingIndicator();
 		if (this.isLoaded()) {
 			this.showViewer();
 		} else {
+			let attempts = 0;
+			const maxAttempts = 150; // 15 seconds cap at 100ms
 			var callback = () => {
+				attempts += 1;
 				if (this.isLoaded()) {
 					clearInterval(this.loadingInterval);
+					this.loadingInterval = null;
 					this.showViewer();
+				} else if (this.img.classList.contains("nnwLoadFailed") || attempts >= maxAttempts) {
+					cancelImageLoad();
 				}
 			}
 			this.loadingInterval = setInterval(callback, 100);
@@ -87,8 +97,15 @@ class ImageViewer {
 
 		// keep track of when an image has finished downloading for ImageViewer
 		document.querySelectorAll("img").forEach(element => {
-			element.onload = function() {
-				this.classList.add("nnwLoaded");
+			if (element.complete && element.naturalWidth > 0) {
+				element.classList.add("nnwLoaded");
+			} else {
+				element.onload = function() {
+					this.classList.add("nnwLoaded");
+				};
+				element.onerror = function() {
+					this.classList.add("nnwLoadFailed");
+				};
 			}
 		});
 

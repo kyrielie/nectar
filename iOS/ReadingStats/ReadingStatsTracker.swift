@@ -11,15 +11,21 @@ import Account
 
 	typealias ArticleSnapshot = ReadingStatsArticle
 
-	private let ticker = ForegroundTicker()
-	private let activeTime = ActiveTimeAccumulator(isActive: UIApplication.shared.applicationState != .background)
+	private let ticker = ForegroundTicker(interval: 5, tolerance: 1.0)
+	private let activeTime = ActiveTimeAccumulator(isActive: UIApplication.shared.applicationState != .background, maxCreditPerTick: 12)
 	private var session = ReadingStatsSession()
 
 	private var cachedProgressByBookKey: [String: Double]?
 	private var cachedDailyHistory: [String: ReadingStatsDailyEntry]?
 	private var cachedDailyWords: [String: Int]?
 	private var cachedAllTimeWords: Int?
-	private var hasPendingChanges = false
+	private var isProgressDirty = false
+	private var isDailyHistoryDirty = false
+	private var isDailyWordsDirty = false
+	private var isAllTimeWordsDirty = false
+	private var hasPendingChanges: Bool {
+		isProgressDirty || isDailyHistoryDirty || isDailyWordsDirty || isAllTimeWordsDirty
+	}
 	private var lastFlushDate: Date?
 	private static let flushInterval: TimeInterval = 15
 
@@ -30,6 +36,16 @@ import Account
 			if UIApplication.shared.applicationState != .background {
 				activeTime.becomeActive(now: Self.now())
 			}
+		}
+		refreshTickerPolicy()
+	}
+
+	func refreshTickerPolicy() {
+		let shouldRun = AppDefaults.shared.readingStatsTrackingEnabled && session.article != nil && session.isSessionActive
+		let wasRunning = ticker.isRunning
+		ticker.setPolicyPaused(!shouldRun)
+		if shouldRun, !wasRunning, UIApplication.shared.applicationState != .background {
+			activeTime.becomeActive(now: Self.now())
 		}
 	}
 
@@ -43,6 +59,7 @@ import Account
 			session.endSession()
 			session.article = nil
 			flushPendingStats()
+			refreshTickerPolicy()
 			return
 		}
 		let key = article.bookKey.isEmpty ? article.articleID : article.bookKey
@@ -65,6 +82,7 @@ import Account
 			session.sessionStartProgress = session.sessionBaseline
 			session.sessionCreditedWords = 0
 		}
+		refreshTickerPolicy()
 	}
 
 	func recordProgress(_ progress: Double) {
@@ -75,18 +93,23 @@ import Account
 		var progressByKey = progressByBookKeyCache()
 		let persistedHighWater = progressByKey[article.bookKey]
 
-		guard let result = ReadingStatsEngine.processSample(
+		let sampleResult = ReadingStatsEngine.processSample(
 			session: &session,
 			progress: progress,
 			now: now,
 			persistedHighWaterMark: persistedHighWater
-		) else { return }
+		)
+		if !ticker.isRunning {
+			refreshTickerPolicy()
+		}
+		guard let result = sampleResult else { return }
 
 		let words = result.words
 		let clamped = result.clampedProgress
 
 		progressByKey[article.bookKey] = max(progressByKey[article.bookKey] ?? 0, clamped)
 		cachedProgressByBookKey = progressByKey
+		isProgressDirty = true
 
 		var history = dailyHistoryCache()
 		let key = ReadingStatsEngine.dateKey(now)
@@ -102,30 +125,35 @@ import Account
 		}
 		history[key] = entry
 		cachedDailyHistory = history
+		isDailyHistoryDirty = true
 
 		var dailyWords = dailyWordsCache()
 		dailyWords[key, default: 0] += words
 		cachedDailyWords = dailyWords
+		isDailyWordsDirty = true
 
 		cachedAllTimeWords = allTimeWordsCache() + words
-		hasPendingChanges = true
+		isAllTimeWordsDirty = true
 	}
 
 	func flushPendingStats() {
 		guard hasPendingChanges else { return }
-		if let progressByKey = cachedProgressByBookKey {
+		if isProgressDirty, let progressByKey = cachedProgressByBookKey {
 			AppDefaults.shared.readingStatsProgressByBookKey = progressByKey
 		}
-		if let history = cachedDailyHistory {
+		if isDailyHistoryDirty, let history = cachedDailyHistory {
 			AppDefaults.shared.readingStatsDailyHistory = history
 		}
-		if let dailyWords = cachedDailyWords {
+		if isDailyWordsDirty, let dailyWords = cachedDailyWords {
 			AppDefaults.shared.readingStatsDailyWords = dailyWords
 		}
-		if let allTimeWords = cachedAllTimeWords {
+		if isAllTimeWordsDirty, let allTimeWords = cachedAllTimeWords {
 			AppDefaults.shared.readingStatsAllTimeWords = allTimeWords
 		}
-		hasPendingChanges = false
+		isProgressDirty = false
+		isDailyHistoryDirty = false
+		isDailyWordsDirty = false
+		isAllTimeWordsDirty = false
 		lastFlushDate = Self.now()
 		NotificationCenter.default.post(name: .readingStatsDidChange, object: self)
 	}
@@ -135,7 +163,10 @@ import Account
 		cachedDailyHistory = nil
 		cachedDailyWords = nil
 		cachedAllTimeWords = nil
-		hasPendingChanges = false
+		isProgressDirty = false
+		isDailyHistoryDirty = false
+		isDailyWordsDirty = false
+		isAllTimeWordsDirty = false
 		lastFlushDate = nil
 	}
 
@@ -180,7 +211,10 @@ import Account
 	}
 
 	@objc private func tick() {
-		guard AppDefaults.shared.readingStatsTrackingEnabled, session.article != nil else { return }
+		guard AppDefaults.shared.readingStatsTrackingEnabled, session.article != nil else {
+			refreshTickerPolicy()
+			return
+		}
 		let now = Self.now()
 
 		// Idle-session end: no scroll sample in the idle window means
@@ -188,6 +222,7 @@ import Account
 		if ReadingStatsEngine.shouldEndIdleSession(session: session, now: now) {
 			session.endSession()
 			flushPendingStats()
+			refreshTickerPolicy()
 		}
 
 		guard let elapsed = activeTime.tick(now: now) else { return }
@@ -202,7 +237,7 @@ import Account
 		entry.secondsActive += elapsed
 		history[key] = entry
 		cachedDailyHistory = history
-		hasPendingChanges = true
+		isDailyHistoryDirty = true
 
 		if let lastFlushDate, now.timeIntervalSince(lastFlushDate) < Self.flushInterval {
 			return
@@ -211,10 +246,23 @@ import Account
 	}
 
 #if DEBUG
+	var isTickerRunningForTesting: Bool {
+		ticker.isRunning
+	}
+
+	func tickForTesting() {
+		tick()
+	}
+
+	func becomeActiveForTesting(now: Date) {
+		activeTime.becomeActive(now: now)
+	}
+
 	func resetForTesting() {
 		session = ReadingStatsSession()
 		discardPendingStats()
 		activeTime.resetForTesting(isActive: UIApplication.shared.applicationState != .background)
+		refreshTickerPolicy()
 	}
 #endif
 }

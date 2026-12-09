@@ -226,13 +226,6 @@ struct StalledWorkRow: Identifiable, Sendable, Equatable {
 		}
 	}
 
-	func performRestorations(_ deletions: [DinosaurDeletion]) {
-		for deletion in deletions {
-			for container in deletion.containers {
-				deletion.account.restoreFeed(deletion.feed, container: container) { _ in }
-			}
-		}
-	}
 }
 
 private extension DinosaursViewModel {

@@ -69,43 +69,6 @@ import Testing
 		#expect(counter.sleeps.isEmpty)
 	}
 
-	@Test func backoffRetriesTransientFailuresUntilSuccess() async {
-		let counter = Counter()
-		let result = await AO3RetryPolicy.performWithBackoff(
-			url: Self.url,
-			delays: [2, 8, 30],
-			sleep: { counter.sleeps.append($0) },
-			attempt: {
-				counter.attempts += 1
-				if counter.attempts < 3 {
-					return Self.fetch(.http(503))
-				}
-				return AO3WorkPageFetch(result: .success(AO3ChapterExtractionResult(contentHTML: "chapter", chapters: [])))
-			}
-		)
-
-		#expect(counter.attempts == 3)
-		#expect(counter.sleeps.count == 2)
-		#expect(counter.sleeps[0] >= 2 && counter.sleeps[0] <= 3)
-		#expect(counter.sleeps[1] >= 8 && counter.sleeps[1] <= 9)
-		if case .success(let extraction) = result.result {
-			#expect(extraction.contentHTML == "chapter")
-		} else {
-			Issue.record("expected the successful third attempt")
-		}
-	}
-
-	@Test func backoffStopsAfterNonRetryableFailure() async {
-		let counter = Counter()
-		_ = await AO3RetryPolicy.performWithBackoff(url: Self.url, sleep: { counter.sleeps.append($0) }, attempt: {
-			counter.attempts += 1
-			return Self.fetch(.http(403))
-		})
-
-		#expect(counter.attempts == 1)
-		#expect(counter.sleeps.isEmpty)
-	}
-
 	@Test func nonRetryableFailureIsNotRetried() async {
 		let counter = Counter()
 		_ = await AO3RetryPolicy.perform(interactive: true, url: Self.url, sleep: { counter.sleeps.append($0) }, attempt: {

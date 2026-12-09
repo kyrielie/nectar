@@ -14,6 +14,7 @@ import ReadingStats
 	@Published var trackingEnabled: Bool {
 		didSet {
 			AppDefaults.shared.readingStatsTrackingEnabled = trackingEnabled
+			ReadingStatsTracker.shared.refreshTickerPolicy()
 		}
 	}
 

@@ -157,10 +157,6 @@ extension AppDefaults {
 		setToolbarConfiguration(config, for: bar)
 	}
 
-	func isToolbarFunctionOverflow(_ function: ToolbarFunction, on bar: ToolbarBar) -> Bool {
-		toolbarConfiguration(for: bar).overflow.contains(function)
-	}
-
 	func setToolbarFunctionOverflow(_ function: ToolbarFunction, on bar: ToolbarBar, _ overflow: Bool) {
 		var config = toolbarConfiguration(for: bar)
 		if overflow {

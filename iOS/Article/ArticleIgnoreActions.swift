@@ -17,15 +17,6 @@ import ArticlesDatabase
 @MainActor
 enum ArticleIgnoreActions {
 
-	/// Whether `article` is a single AO3 work, the only kind the ignore rules apply
-	/// to. Anything else gets no actions.
-	static func isAvailable(for article: Article?) -> Bool {
-		guard let article else {
-			return false
-		}
-		return AO3FetchPolicy.workID(fromBookKey: article.bookKey) != nil
-	}
-
 	/// "Ignore This Work" and "Ignore Author" for an AO3 work; empty for anything else.
 	/// Adds rules to the account's Tag & Metadata Blacklist.
 	static func actions(for article: Article?, presenter: UIViewController) -> [UIAction] {

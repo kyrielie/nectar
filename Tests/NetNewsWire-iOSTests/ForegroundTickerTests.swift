@@ -78,4 +78,35 @@ import Foundation
 		#expect(ticker.isRunning)
 		#expect(prepareCount == 1)
 	}
+
+	@Test func start_configuresCoalescingToleranceAndInterval() {
+		let ticker = ForegroundTicker(interval: 5, tolerance: 1.0)
+		let target = Target()
+		defer { ticker.stopForTesting(target: target) }
+
+		startTicker(ticker, target: target) {}
+		#expect(ticker.scheduledTimerInterval == 5)
+		#expect(ticker.scheduledTimerTolerance == 1.0)
+	}
+
+	@Test func policyPause_preventsDidBecomeActiveFromRestartingTimer() {
+		let ticker = ForegroundTicker()
+		let target = Target()
+		defer { ticker.stopForTesting(target: target) }
+
+		startTicker(ticker, target: target) {}
+		#expect(ticker.isRunning)
+
+		ticker.setPolicyPaused(true)
+		#expect(!ticker.isRunning)
+
+		// Returning from background must not restart a policy-paused ticker.
+		ticker.simulateLifecycleForTesting(isBackgrounded: true)
+		ticker.simulateLifecycleForTesting(isBackgrounded: false)
+		#expect(!ticker.isRunning)
+
+		// Clearing the policy pause restarts the timer while foregrounded.
+		ticker.setPolicyPaused(false)
+		#expect(ticker.isRunning)
+	}
 }

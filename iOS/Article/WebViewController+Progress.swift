@@ -30,7 +30,11 @@ extension WebViewController: UIScrollViewDelegate {
 
 		if let sample = ReadingProgressEvaluator.sample(scrollY: Double(scrollY), scrollHeight: scrollHeight, viewportHeight: innerHeight) {
 			lastKnownReadingProgress = sample.fraction
-			ReadingStatsTracker.shared.recordProgress(sample.rawFraction)
+			let now = Date()
+			if lastScrollStatsSampleDate == nil || now.timeIntervalSince(lastScrollStatsSampleDate!) >= 1.0 {
+				lastScrollStatsSampleDate = now
+				ReadingStatsTracker.shared.recordProgress(sample.rawFraction)
+			}
 			if sample.isComplete && !didMarkReadFromScroll {
 				didMarkReadFromScroll = true
 				coordinator.markCurrentArticleAsReadFromScrollCompletion()
@@ -39,10 +43,10 @@ extension WebViewController: UIScrollViewDelegate {
 			case .off:
 				break
 			case .percentage:
-				pageCounterLabel.text = "\(sample.percentRounded)%"
+				updatePageCounterTextIfNeeded("\(sample.percentRounded)%")
 			case .pageCount:
 				if let page = ReadingProgressEvaluator.pageCounter(for: sample) {
-					pageCounterLabel.text = "\(page.current)/\(page.total)"
+					updatePageCounterTextIfNeeded("\(page.current)/\(page.total)")
 				}
 			}
 		}
@@ -104,8 +108,8 @@ extension WebViewController: UIScrollViewDelegate {
 			if let scrollHeight = result["scrollHeight"] as? Double,
 			   let innerHeight = result["innerHeight"] as? Double,
 			   let sample = ReadingProgressEvaluator.sample(scrollY: Double(javascriptScrollY), scrollHeight: scrollHeight, viewportHeight: innerHeight) {
+				self.lastScrollStatsSampleDate = Date()
 				ReadingStatsTracker.shared.recordProgress(sample.rawFraction)
-				ReadingStatsTracker.shared.flushPendingStats()
 				if sample.isComplete && !self.didMarkReadFromScroll {
 					self.didMarkReadFromScroll = true
 					self.coordinator.markCurrentArticleAsReadFromScrollCompletion()
@@ -116,12 +120,12 @@ extension WebViewController: UIScrollViewDelegate {
 				case .off:
 					break
 				case .percentage:
-					self.pageCounterLabel.text = "\(sample.percentRounded)%"
+					self.updatePageCounterTextIfNeeded("\(sample.percentRounded)%")
 				case .pageCount:
 					// nil when the viewport reports zero height; leave the label as-is
 					// rather than converting an infinite ratio to Int.
 					if let page = ReadingProgressEvaluator.pageCounter(for: sample) {
-						self.pageCounterLabel.text = "\(page.current)/\(page.total)"
+						self.updatePageCounterTextIfNeeded("\(page.current)/\(page.total)")
 					}
 				}
 
@@ -131,14 +135,13 @@ extension WebViewController: UIScrollViewDelegate {
 					let readingProgress = sample.fraction
 					self.lastKnownReadingProgress = readingProgress
 					Task {
-						await account.saveScrollPosition(Double(javascriptScrollY), forArticleID: articleID)
-						await account.saveReadingProgress(readingProgress, forArticleID: articleID)
+						await account.saveScrollState(Double(javascriptScrollY), readingProgress: readingProgress, forArticleID: articleID)
 					}
 				}
 			} else if let article = self.article, let account = article.account {
 				let articleID = article.articleID
 				Task {
-					await account.saveScrollPosition(Double(javascriptScrollY), forArticleID: articleID)
+					await account.saveScrollState(Double(javascriptScrollY), readingProgress: nil, forArticleID: articleID)
 				}
 			}
 		}
@@ -153,11 +156,14 @@ extension WebViewController: UIScrollViewDelegate {
 		let scrollY = windowScrollY
 		let readingProgress = lastKnownReadingProgress
 		Task {
-			await account.saveScrollPosition(Double(scrollY), forArticleID: articleID)
-			if let readingProgress {
-				await account.saveReadingProgress(readingProgress, forArticleID: articleID)
-			}
+			await account.saveScrollState(Double(scrollY), readingProgress: readingProgress, forArticleID: articleID)
 		}
+	}
+
+	private func updatePageCounterTextIfNeeded(_ text: String) {
+		guard text != lastDisplayedPageCounterText else { return }
+		lastDisplayedPageCounterText = text
+		pageCounterLabel.text = text
 	}
 
 	/// Scrolls to the element a same-document fragment link points at. The origin is captured

@@ -1818,6 +1818,29 @@ final class ArticlesTable: DatabaseTable, Sendable {
 		}
 	}
 
+	/// Atomically persists scrollPosition (and optional readingProgress) in a single
+	/// SQLite transaction to avoid two back-to-back WAL commits on every scroll settle.
+	func saveScrollState(scrollPosition: Double, readingProgress: Double?, articleID: String, _ completion: @escaping @Sendable (Set<String>) -> Void) {
+		queue.runInTransaction { database in
+			var changedArticleIDs: Set<String> = readingProgress != nil ? [articleID] : []
+			if let bookKey = self.bookKeysForArticleIDs([articleID], database).first {
+				self.bookStateTable.setScrollPosition(scrollPosition, bookKey: bookKey, database)
+				if let readingProgress {
+					self.bookStateTable.setReadingProgress(readingProgress, bookKey: bookKey, database)
+					let siblingArticleIDs = self.articleIDsForBookKeys([bookKey], excluding: [articleID], database)
+					changedArticleIDs.formUnion(siblingArticleIDs)
+				}
+			}
+			self.statusesTable.saveScrollPosition(scrollPosition, articleID: articleID, database)
+			if let readingProgress {
+				self.statusesTable.saveReadingProgress(readingProgress, articleIDs: changedArticleIDs, database)
+			}
+			DispatchQueue.main.async {
+				completion(changedArticleIDs)
+			}
+		}
+	}
+
 	// MARK: - Indexing
 
 	func indexUnindexedArticles() {
