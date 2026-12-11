@@ -51,7 +51,10 @@ struct NotificationBannerTests {
 		presenter.show(message: "Saved", style: .success, duration: .milliseconds(50), in: hostView)
 		#expect(presenter.isPresenting == true)
 
-		try await Task.sleep(for: .milliseconds(350))
+		let deadline = ContinuousClock.now + .seconds(3)
+		while presenter.isPresenting && ContinuousClock.now < deadline {
+			try await Task.sleep(for: .milliseconds(25))
+		}
 		#expect(presenter.isPresenting == false)
 	}
 

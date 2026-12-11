@@ -9,7 +9,7 @@ import RSParser
 import Articles
 @testable import ArticlesDatabase
 
-@Suite("Tag Blocklist & Visibility Filtering")
+@Suite("Tag Blocklist & Visibility Filtering", .serialized)
 @MainActor
 struct TagBlocklistTests {
 
