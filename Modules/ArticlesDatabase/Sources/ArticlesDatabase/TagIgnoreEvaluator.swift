@@ -87,6 +87,21 @@ enum TagIgnoreEvaluator {
 			database.executeUpdate(insertWorkSQL, withArgumentsIn: [workFilter.parameter])
 		}
 
+		if let titleFilter = SQLiteIDList.clause(column: "works.workID", strings: articleIDs) {
+			let insertTitleSQL = """
+			INSERT OR IGNORE INTO hiddenArticles (articleID, ruleID)
+			SELECT works.workID, MIN(r.ruleID)
+			FROM works
+			INNER JOIN ignoreRules r
+				ON r.kind = 'title'
+			   AND works.title IS NOT NULL
+			   AND instr(lower(works.title), lower(r.normalizedValue)) > 0
+			WHERE \(titleFilter.sql)
+			GROUP BY works.workID;
+			"""
+			database.executeUpdate(insertTitleSQL, withArgumentsIn: [titleFilter.parameter])
+		}
+
 		removeAllowlistedFromHiddenArticles(forArticleIDs: articleIDs, in: database)
 	}
 
@@ -114,6 +129,18 @@ enum TagIgnoreEvaluator {
 		"""
 		database.executeUpdate(insertWorkSQL, withArgumentsIn: [])
 
+		let insertTitleSQL = """
+		INSERT OR IGNORE INTO hiddenArticles (articleID, ruleID)
+		SELECT works.workID, MIN(r.ruleID)
+		FROM works
+		INNER JOIN ignoreRules r
+			ON r.kind = 'title'
+		   AND works.title IS NOT NULL
+		   AND instr(lower(works.title), lower(r.normalizedValue)) > 0
+		GROUP BY works.workID;
+		"""
+		database.executeUpdate(insertTitleSQL, withArgumentsIn: [])
+
 		removeAllowlistedFromHiddenArticles(forArticleIDs: nil, in: database)
 	}
 
@@ -133,7 +160,7 @@ enum TagIgnoreEvaluator {
 		if let existing = fetchIgnoreRule(kind: kind, normalizedValue: normalized, in: database) {
 			return existing
 		}
-		if kind != .work {
+		if kind != .work && kind != .title {
 			// Repair the selected tag's cached normalized value before indexing
 			// this rule. The picker counts by the displayed tag name, so a stale
 			// normalizedName must not make the rule miss that row.
@@ -166,6 +193,16 @@ enum TagIgnoreEvaluator {
 			WHERE works.bookKey = ('ao3-work:' || ?);
 			"""
 			database.executeUpdate(insertWorkSQL, withArgumentsIn: [ruleID, normalized])
+		} else if kind == .title {
+			let insertTitleSQL = """
+			INSERT OR IGNORE INTO hiddenArticles (articleID, ruleID)
+			SELECT DISTINCT works.workID, ?
+			FROM works
+			WHERE works.title IS NOT NULL
+			  AND instr(lower(works.title), lower(?)) > 0;
+			"""
+			database.executeUpdate(insertTitleSQL, withArgumentsIn: [ruleID, normalized])
+			removeAllowlistedFromHiddenArticles(forArticleIDs: nil, in: database)
 		} else {
 			let insertHiddenSQL = """
 			INSERT OR IGNORE INTO hiddenArticles (articleID, ruleID)
@@ -270,6 +307,18 @@ enum TagIgnoreEvaluator {
 			FROM works
 			INNER JOIN workState ON workState.workID = works.workID
 			WHERE works.bookKey = ('ao3-work:' || ?)
+			  AND \(effectiveUnprotectedPredicateSQL);
+			"""
+			arguments = [normalized]
+		} else if kind == .title {
+			sql = """
+			SELECT
+				COUNT(DISTINCT works.workID),
+				COUNT(DISTINCT CASE WHEN workState.read = 0 THEN works.workID ELSE NULL END)
+			FROM works
+			INNER JOIN workState ON workState.workID = works.workID
+			WHERE works.title IS NOT NULL
+			  AND instr(lower(works.title), lower(?)) > 0
 			  AND \(effectiveUnprotectedPredicateSQL);
 			"""
 			arguments = [normalized]

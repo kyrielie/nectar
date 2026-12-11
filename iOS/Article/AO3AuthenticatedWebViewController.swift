@@ -79,6 +79,10 @@ final class AO3AuthenticatedWebViewController: UIViewController {
 
 	private var webView: WKWebView!
 	private var progressObservation: NSKeyValueObservation?
+	private var canGoBackObservation: NSKeyValueObservation?
+	private var canGoForwardObservation: NSKeyValueObservation?
+	private var backBarButtonItem: UIBarButtonItem!
+	private var forwardBarButtonItem: UIBarButtonItem!
 
 	private let initialURL: URL
 
@@ -95,13 +99,28 @@ final class AO3AuthenticatedWebViewController: UIViewController {
 		super.viewDidLoad()
 
 		navigationItem.leftBarButtonItem = UIBarButtonItem(barButtonSystemItem: .done, target: self, action: #selector(doneTapped))
-		navigationItem.rightBarButtonItem = UIBarButtonItem(image: UIImage(systemName: "safari"), style: .plain, target: self, action: #selector(openInSafariTapped))
+
+		let safariItem = UIBarButtonItem(image: UIImage(systemName: "safari"), style: .plain, target: self, action: #selector(openInSafariTapped))
+		safariItem.accessibilityLabel = NSLocalizedString("Open in Safari", comment: "AO3 in-app browser open in Safari button")
+
+		let forwardItem = UIBarButtonItem(image: UIImage(systemName: "chevron.forward"), style: .plain, target: self, action: #selector(goForwardTapped))
+		forwardItem.accessibilityLabel = NSLocalizedString("Forward", comment: "AO3 in-app browser forward button")
+		forwardItem.isEnabled = false
+		self.forwardBarButtonItem = forwardItem
+
+		let backItem = UIBarButtonItem(image: UIImage(systemName: "chevron.backward"), style: .plain, target: self, action: #selector(goBackTapped))
+		backItem.accessibilityLabel = NSLocalizedString("Back", comment: "AO3 in-app browser back button")
+		backItem.isEnabled = false
+		self.backBarButtonItem = backItem
+
+		navigationItem.rightBarButtonItems = [safariItem, forwardItem, backItem]
 
 		let configuration = WKWebViewConfiguration()
 		configuration.websiteDataStore = Self.makeDataStore()
 
 		let webView = WKWebView(frame: .zero, configuration: configuration)
 		webView.navigationDelegate = self
+		webView.uiDelegate = self
 		webView.translatesAutoresizingMaskIntoConstraints = false
 		view.addSubview(webView)
 		self.webView = webView
@@ -134,12 +153,30 @@ final class AO3AuthenticatedWebViewController: UIViewController {
 				self?.title = newTitle
 			}
 		}
+		canGoBackObservation = webView.observe(\.canGoBack, options: [.new]) { [weak self] webView, _ in
+			DispatchQueue.main.async {
+				self?.backBarButtonItem.isEnabled = webView.canGoBack
+			}
+		}
+		canGoForwardObservation = webView.observe(\.canGoForward, options: [.new]) { [weak self] webView, _ in
+			DispatchQueue.main.async {
+				self?.forwardBarButtonItem.isEnabled = webView.canGoForward
+			}
+		}
 
 		webView.load(URLRequest(url: initialURL))
 	}
 
 	@objc private func doneTapped() {
 		dismiss(animated: true)
+	}
+
+	@objc private func goBackTapped() {
+		webView.goBack()
+	}
+
+	@objc private func goForwardTapped() {
+		webView.goForward()
 	}
 
 	@objc private func openInSafariTapped() {
@@ -149,6 +186,16 @@ final class AO3AuthenticatedWebViewController: UIViewController {
 		// WKWebsiteDataStore's cookies into Safari.app).
 		let url = webView.url ?? initialURL
 		UIApplication.shared.open(url, options: [:])
+	}
+}
+
+extension AO3AuthenticatedWebViewController: WKUIDelegate {
+
+	func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration, for navigationAction: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
+		if navigationAction.targetFrame == nil {
+			webView.load(navigationAction.request)
+		}
+		return nil
 	}
 }
 

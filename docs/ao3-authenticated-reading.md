@@ -61,22 +61,26 @@ others' storage or transport:
    authenticated and anonymous responses for the same URL through one
    cache would risk silently handing back the wrong one on a later
    request.
-2. **`AO3AuthenticatedWebViewController`** (iOS app target) — a small
-   dedicated WKWebView-based in-app browser, scoped only to AO3 links
-   *tapped* in-app (`WebViewController.openURLInAppBrowser(_:)` routes to
-   it instead of `SFSafariViewController` when `AO3LinkListImporter.isAO3Host(_:)`
-   matches; every other URL still goes to Safari). Exists because
+2. **`AO3AuthenticatedWebViewController`** (iOS app target) and **`InAppLinkRouter`**
+   (`iOS/Shared/InAppLinkRouter.swift`) - a dedicated WKWebView-based in-app
+   browser scoped to AO3 links opened in-app. `InAppLinkRouter` is the single
+   routing point across `WebViewController`, `ArticleViewController` /
+   `AO3WorkInfoSheet`, `ShelfInspectorView`, `MainFeedCollectionViewController`,
+   `SceneCoordinator`, and `DinosaursView`: it honors
+   `AppDefaults.shared.useSystemBrowser` ("Open Links in Nectar") and, when
+   opening in-app, routes `AO3Link.isAO3Host(_:)` to
+   `AO3AuthenticatedWebViewController` and all other URLs to
+   `SFSafariViewController`. `AO3AuthenticatedWebViewController` exists because
    `SFSafariViewController` always uses the system's shared Safari cookie
-   jar with no API to hand it a custom store, so an `AO3SessionStore`
-   session could never follow a link tap into it. **Deliberately not
-   wired to `AO3SessionStore`** — it uses its own persistent
-   `WKWebsiteDataStore` (a fixed, non-default identifier, isolated from
-   the article-reading webview's own data store so arbitrary rendered
-   feed/article content can't reach a signed-in AO3 session's cookies by
-   sharing a store) and lets WebKit handle all Set-Cookie/session
-   persistence natively, including a "remember me" login performed
-   directly inside this browser. No cookie reading/writing code needed
-   here — genuinely a different mechanism from (1), not a refactor of it.
+   jar with no API to hand it a custom store. **Deliberately not wired to
+   `AO3SessionStore`**: it uses its own persistent `WKWebsiteDataStore`
+   (a fixed, non-default UUID identifier on iOS 17+, isolated from the
+   article-reading webview's own data store so arbitrary rendered feed/article
+   content can't reach a signed-in AO3 session's cookies by sharing a store)
+   and lets WebKit handle Set-Cookie/session persistence natively, including a
+   "remember me" login performed directly inside this browser. It also
+   implements `WKUIDelegate` so `target="_blank"` links load in place, plus
+   back/forward navigation bar buttons.
 3. **`AO3ChallengeSessionStore`** (Keychain-backed, `Modules/Account`) —
    an anonymous Cloudflare-clearance cookie, captured the same way (1) is,
    by a separate `AO3ChallengeSolverViewController`, but kept in its own

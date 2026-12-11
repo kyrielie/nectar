@@ -142,6 +142,8 @@ targets:
         embed: true
       - package: ReadingTime
         embed: true
+      - target: NectarShareExtension
+        embed: true
     attributes:
       SystemCapabilities:
         com.apple.BackgroundModes:
@@ -176,6 +178,32 @@ targets:
           #   exit 1
           #fi
         basedOnDependencyAnalysis: false
+
+  NectarShareExtension:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: ShareExtension
+        excludes:
+          - Info.plist
+      - path: Shared/ShareExtension/ShareExtensionHandoff.swift
+    configFiles:
+      Debug: xcconfig/Nectar_ShareExtension_target.xcconfig
+      Release: xcconfig/Nectar_ShareExtension_target.xcconfig
+    settings:
+      configs:
+        Debug:
+          CODE_SIGN_IDENTITY: "Apple Development"
+          CODE_SIGN_STYLE: Automatic
+          DEVELOPMENT_TEAM: S35M3D45Z9
+          PRODUCT_BUNDLE_IDENTIFIER: com.kyrielie.nectar.ShareExtension
+          PROVISIONING_PROFILE_SPECIFIER: ""
+        Release:
+          CODE_SIGN_IDENTITY: "Apple Development"
+          CODE_SIGN_STYLE: Automatic
+          DEVELOPMENT_TEAM: S35M3D45Z9
+          PRODUCT_BUNDLE_IDENTIFIER: com.kyrielie.nectar.ShareExtension
+          PROVISIONING_PROFILE_SPECIFIER: ""
 
   Nectar-iOSTests:
     type: bundle.unit-test

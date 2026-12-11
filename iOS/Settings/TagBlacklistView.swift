@@ -18,6 +18,7 @@ extension ArticleTagCategory {
 		case .warning: return "Archive Warnings"
 		case .category: return "Categories"
 		case .author: return "Authors"
+		case .title: return "Title Keywords"
 		case .work: return "Works"
 		}
 	}
@@ -318,9 +319,14 @@ private struct TagBlocklistPickerView: View {
 		filterText.trimmingCharacters(in: .whitespacesAndNewlines)
 	}
 
+	private static let commonTitleFilterPresets = ["podfic", "[art]", "(art)", "[podfic]"]
+
 	private var showAddExactRow: Bool {
 		let normalized = TagNormalizer.normalize(trimmedFilter)
 		guard !normalized.isEmpty else { return false }
+		if category == .title {
+			return normalizedRuleMap[normalized] == nil
+		}
 		return !suggestions.contains { TagNormalizer.normalize($0.name) == normalized }
 	}
 
@@ -347,12 +353,52 @@ private struct TagBlocklistPickerView: View {
 					Button {
 						requestAdd(trimmedFilter)
 					} label: {
-						Label("\(isAllowlist ? "Allowlist" : "Blacklist") exact \"\(trimmedFilter)\"", systemImage: "plus.circle")
+						Label(
+							category == .title
+								? "Blacklist title containing \"\(trimmedFilter)\""
+								: "\(isAllowlist ? "Allowlist" : "Blacklist") exact \"\(trimmedFilter)\"",
+							systemImage: "plus.circle"
+						)
 					}
 				}
 				.surfacePaletteRowBackground()
 			}
 
+			if category == .title {
+				Section {
+					ForEach(Self.commonTitleFilterPresets, id: \.self) { preset in
+						let normalized = TagNormalizer.normalize(preset)
+						let existingRule = normalizedRuleMap[normalized]
+						Button {
+							if let existingRule {
+								Task {
+									await onRemove(existingRule)
+								}
+							} else {
+								requestAdd(preset)
+							}
+						} label: {
+							HStack {
+								Text(preset)
+									.foregroundStyle(.primary)
+								Spacer()
+								if existingRule != nil {
+									Label("Blacklisted", systemImage: "minus.circle.fill")
+										.font(.caption.weight(.semibold))
+										.foregroundStyle(.red)
+								}
+							}
+							.contentShape(Rectangle())
+						}
+						.buttonStyle(.plain)
+					}
+				} header: {
+					Text("Common Title Filters")
+				} footer: {
+					Text("Matches any work whose title contains the text (case-insensitive). Use brackets like [art] to avoid broad matches.")
+				}
+				.surfacePaletteRowBackground()
+			} else {
 			Section {
 				if suggestions.isEmpty {
 					Text("No matching \(category.filterDisplayTitle.lowercased())")
@@ -400,6 +446,7 @@ private struct TagBlocklistPickerView: View {
 				Text(isAllowlist ? "Tap a tag to allowlist or un-allowlist it." : "Tap a tag to blacklist or un-blacklist it.")
 			}
 			.surfacePaletteRowBackground()
+			}
 		}
 		.surfacePaletteListBackground()
 		.navigationTitle(category.filterDisplayTitle)
@@ -409,6 +456,10 @@ private struct TagBlocklistPickerView: View {
 			suggestionLimit = 40
 		}
 		.task(id: "\(filterText)|\(suggestionLimit)") {
+			guard category != .title else {
+				suggestions = []
+				return
+			}
 			suggestions = await AccountManager.shared.fetchTagSuggestionsAsync(
 				category: category,
 				prefix: filterText,

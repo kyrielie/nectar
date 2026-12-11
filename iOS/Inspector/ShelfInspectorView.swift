@@ -9,7 +9,25 @@ import AO3Kit
 import Images
 import SafariServices
 
+final class ShelfInspectorHostingController: UIHostingController<AnyView> {}
+
 struct ShelfInspectorView: View {
+
+	static func makeHostingController(feed: Feed, coordinator: SceneCoordinator?) -> ShelfInspectorHostingController {
+		let hostingController = ShelfInspectorHostingController(rootView: AnyView(EmptyView()))
+		let observer = SurfacePaletteObserver(traitCollection: hostingController.traitCollection)
+		let rootView = NavigationStack {
+			ShelfInspectorView(feed: feed, coordinator: coordinator)
+		}
+		.surfacePaletteAware(observer: observer)
+		hostingController.rootView = AnyView(rootView)
+		hostingController.modalPresentationStyle = .formSheet
+		hostingController.observeTraits([.userInterfaceStyle]) { (vc: ShelfInspectorHostingController, previous: UITraitCollection) in
+			guard vc.traitCollection.userInterfaceStyle != previous.userInterfaceStyle else { return }
+			observer.refresh(for: vc.traitCollection)
+		}
+		return hostingController
+	}
 
 	@StateObject private var model: ShelfInspectorViewModel
 	@Environment(\.dismiss) private var dismiss
@@ -85,6 +103,7 @@ struct ShelfInspectorView: View {
 			}
 			detailsAndDeleteSection
 		}
+		.surfacePaletteListBackground()
 	}
 
 	private var iconPickerSheet: some View {
@@ -93,7 +112,8 @@ struct ShelfInspectorView: View {
 				get: { model.customIcon },
 				set: { model.updateCustomIcon($0) }
 			),
-			supportsAO3Mark: true
+			supportsAO3Mark: true,
+			fallbackIcon: model.defaultPreviewIcon
 		)
 	}
 
@@ -176,6 +196,7 @@ struct ShelfInspectorView: View {
 				.onSubmit {
 					model.commitNameIfChanged()
 				}
+				.surfacePaletteRowBackground()
 		}
 	}
 
@@ -196,6 +217,7 @@ struct ShelfInspectorView: View {
 				}
 			}
 		}
+		.surfacePaletteRowBackground()
 	}
 
 	private var containerDisplayName: String {
@@ -234,16 +256,18 @@ struct ShelfInspectorView: View {
 				}
 			}
 		}
+		.surfacePaletteRowBackground()
 	}
 
 	@ViewBuilder
 	private var sourceSection: some View {
 		if model.feed.isManualImportShelf {
 			Section("Source & Updates") {
-				Text("Manual shelf — works are added via Add Links or moved from other shelves and don't refresh automatically.")
+				Text("Manual shelf. Works are added via Add Links or moved from other shelves and don't refresh automatically.")
 					.font(.footnote)
 					.foregroundStyle(.secondary)
 			}
+			.surfacePaletteRowBackground()
 		} else {
 			Section("Source & Updates") {
 				VStack(alignment: .leading, spacing: 4) {
@@ -267,13 +291,8 @@ struct ShelfInspectorView: View {
 
 				if let browserURL = model.openInBrowserURL {
 					Button(AO3Link.isAO3Host(browserURL) ? "Open on AO3" : "Open in Browser") {
-						guard let presenter = model.coordinator?.rootSplitViewController.topmostPresentedViewController else { return }
-						if AO3Link.isAO3Host(browserURL) {
-							let nav = UINavigationController(rootViewController: AO3AuthenticatedWebViewController(url: browserURL))
-							presenter.present(nav, animated: true)
-						} else if let safari = SFSafariViewController.safeSafariViewController(browserURL) {
-							presenter.present(safari, animated: true)
-						}
+						let presenter = model.coordinator?.rootSplitViewController.topmostPresentedViewController
+						InAppLinkRouter.open(browserURL, from: presenter, mode: .respectSetting, tryUniversalLinks: true)
 					}
 				}
 
@@ -300,6 +319,7 @@ struct ShelfInspectorView: View {
 					)
 				)
 			}
+			.surfacePaletteRowBackground()
 		}
 	}
 
@@ -342,8 +362,9 @@ struct ShelfInspectorView: View {
 		} header: {
 			Text("AO3 Pages")
 		} footer: {
-			Text("Fetched pages are additive — refetching a page adds any new works, never removes any.")
+			Text("Fetched pages are additive. Refetching a page adds any new works and never removes existing ones.")
 		}
+		.surfacePaletteRowBackground()
 	}
 
 	private var detailsAndDeleteSection: some View {
@@ -363,6 +384,7 @@ struct ShelfInspectorView: View {
 				model.prepareDelete()
 			}
 		}
+		.surfacePaletteRowBackground()
 	}
 }
 

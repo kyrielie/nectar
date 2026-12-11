@@ -44,8 +44,10 @@ Export, `.troubleshooting`, `.help`) plus `.searchable` (backed by
   read-clearing toggle was confusing; when Hide Read is active, manual
   refreshes clear read rows automatically via
   `SceneCoordinator.cleanUp(conditional: true)`.
-- **`.articles`** (`ArticlesRow`, 9 cases): theme picker, "open links in
-  Nectar," disable article links, feed-name-in-reader, **Full Screen
+- **`.articles`** (`ArticlesRow`): theme picker, "open links in
+  Nectar," disable article links, **AO3 Links in Works** (`AppDefaults.Key.ao3WorkLinkTapBehavior`,
+  backed up in `backupEligibleKeys`, defaulting to `.openAddLinks` with
+  `.importToShelf` and `.openInBrowser` options), feed-name-in-reader, **Full Screen
   Reading** — a disclosure row pushing `FullScreenReadingViewController`
   (below) -- **All Highlights** (`SettingsDestination.allHighlights`, a
   top-level row in `Reading Activity` pushing `AnnotationsListView` with
@@ -527,7 +529,8 @@ It is backed by the local account's `TagIgnoreEvaluator` and
 ### Categories section
 
 Shows one `NavigationLink` per tag category (fandom, relationship, character,
-freeform, rating, warning). The `.work` kind is excluded from this section —
+freeform, rating, warning, category, author, and `.title` "Title Keywords" for
+case-insensitive title substring rules such as `podfic` or `[art]`). The `.work` kind is excluded from this section —
 individually-ignored works appear instead in the **Ignored Works** section.
 Each link pushes `TagBlocklistPickerView` in ignore mode.
 

@@ -5,11 +5,13 @@
 
 import SwiftUI
 import Account
+import Images
 
 struct ShelfIconPickerView: View {
 
 	@Binding var selectedIcon: CustomIcon?
 	let supportsAO3Mark: Bool
+	let fallbackIcon: IconImage?
 	@Environment(\.dismiss) private var dismiss
 
 	@State private var selectedTab: PickerTab = .symbols
@@ -51,9 +53,14 @@ struct ShelfIconPickerView: View {
 		("Slate", "#6C757D")
 	]
 
-	init(selectedIcon: Binding<CustomIcon?>, supportsAO3Mark: Bool = true) {
+	init(
+		selectedIcon: Binding<CustomIcon?>,
+		supportsAO3Mark: Bool = true,
+		fallbackIcon: IconImage? = nil
+	) {
 		_selectedIcon = selectedIcon
 		self.supportsAO3Mark = supportsAO3Mark
+		self.fallbackIcon = fallbackIcon
 
 		switch selectedIcon.wrappedValue {
 		case .symbol(_, let colorHex):
@@ -65,8 +72,34 @@ struct ShelfIconPickerView: View {
 			_selectedTab = State(initialValue: .emoji)
 			_emojiInput = State(initialValue: emoji)
 		case nil:
-			_selectedTab = State(initialValue: .auto)
+			_selectedTab = State(initialValue: .symbols)
 		}
+	}
+
+	/// Extracts the last emoji grapheme cluster from `text`, supporting standard
+	/// emoji presentation scalars, variation-selector emojis (U+FE0F), keycap
+	/// sequences (U+20E3), ZWJ sequences (U+200D), and skin-tone modifiers while
+	/// ignoring plain ASCII letters, digits, and punctuation.
+	nonisolated static func extractLastEmoji(from text: String) -> String? {
+		let emojiClusters = text.filter { character in
+			let scalars = character.unicodeScalars
+			if scalars.contains(where: { $0.properties.isEmojiPresentation }) {
+				return true
+			}
+			let hasEmojiScalar = scalars.contains(where: { $0.properties.isEmoji })
+			guard hasEmojiScalar else { return false }
+			let hasEmojiModifierOrCombiner = scalars.contains { scalar in
+				scalar.value == 0xFE0F || scalar.value == 0x20E3 || scalar.value == 0x200D
+			}
+			if hasEmojiModifierOrCombiner {
+				return true
+			}
+			return scalars.contains { $0.properties.isEmoji && $0.value >= 0x203C }
+		}
+		guard let last = emojiClusters.last else {
+			return nil
+		}
+		return String(last)
 	}
 
 	var body: some View {
@@ -111,6 +144,17 @@ struct ShelfIconPickerView: View {
 				Image(uiImage: image)
 					.resizable()
 					.scaledToFit()
+			} else if let fallbackIcon {
+				if fallbackIcon.isSymbol {
+					Image(uiImage: fallbackIcon.image.withRenderingMode(.alwaysTemplate))
+						.resizable()
+						.scaledToFit()
+						.foregroundStyle(Color(fallbackIcon.preferredColor ?? Assets.Colors.secondaryAccent))
+				} else {
+					Image(uiImage: fallbackIcon.image)
+						.resizable()
+						.scaledToFit()
+				}
 			} else {
 				Image(systemName: "app.dashed")
 					.resizable()
@@ -153,6 +197,7 @@ struct ShelfIconPickerView: View {
 
 				LazyVGrid(columns: [GridItem(.adaptive(minimum: 48))], spacing: 12) {
 					if supportsAO3Mark {
+						let isSelected = selectedIcon == .ao3Mark
 						Button {
 							selectedIcon = .ao3Mark
 						} label: {
@@ -161,10 +206,20 @@ struct ShelfIconPickerView: View {
 								.frame(width: 44, height: 44)
 								.background(Color(.secondarySystemBackground))
 								.clipShape(RoundedRectangle(cornerRadius: 8))
+								.overlay(
+									RoundedRectangle(cornerRadius: 8)
+										.stroke(Color.accentColor, lineWidth: isSelected ? 2 : 0)
+								)
 						}
 					}
 
 					ForEach(filteredSymbols, id: \.self) { symbol in
+						let isSelected: Bool = {
+							if case .symbol(let name, _) = selectedIcon {
+								return name == symbol
+							}
+							return false
+						}()
 						Button {
 							selectedIcon = .symbol(name: symbol, colorHex: selectedColorHex)
 						} label: {
@@ -174,6 +229,10 @@ struct ShelfIconPickerView: View {
 								.frame(width: 44, height: 44)
 								.background(Color(.secondarySystemBackground))
 								.clipShape(RoundedRectangle(cornerRadius: 8))
+								.overlay(
+									RoundedRectangle(cornerRadius: 8)
+										.stroke(Color.accentColor, lineWidth: isSelected ? 2 : 0)
+								)
 						}
 					}
 				}
@@ -191,30 +250,39 @@ struct ShelfIconPickerView: View {
 	private var emojiContent: some View {
 		ScrollView {
 			VStack(spacing: 16) {
-				TextField("Type an emoji", text: $emojiInput)
-					.textFieldStyle(.roundedBorder)
-					.padding(.horizontal)
-					.onChange(of: emojiInput) { newValue in
-						let emojiChars = newValue.filter { char in
-							char.unicodeScalars.contains { $0.properties.isEmojiPresentation || ($0.properties.isEmoji && $0.value > 0x238C) }
-						}
-						if let last = emojiChars.last {
-							let single = String(last)
-							if newValue != single {
-								DispatchQueue.main.async {
-									emojiInput = single
+				HStack(spacing: 8) {
+					TextField("Type an emoji", text: $emojiInput)
+						.textFieldStyle(.roundedBorder)
+						.onChange(of: emojiInput) { newValue in
+							if let emoji = Self.extractLastEmoji(from: newValue) {
+								selectedIcon = .emoji(emoji)
+								if newValue != emoji {
+									emojiInput = emoji
 								}
 							}
-							selectedIcon = .emoji(single)
-						} else if !newValue.isEmpty {
-							DispatchQueue.main.async {
-								emojiInput = ""
-							}
 						}
+
+					if !emojiInput.isEmpty {
+						Button {
+							emojiInput = ""
+						} label: {
+							Image(systemName: "xmark.circle.fill")
+								.foregroundStyle(.secondary)
+						}
+						.buttonStyle(.plain)
+						.accessibilityLabel("Clear emoji")
 					}
+				}
+				.padding(.horizontal)
 
 				LazyVGrid(columns: [GridItem(.adaptive(minimum: 48))], spacing: 12) {
 					ForEach(Self.quickEmojis, id: \.self) { emoji in
+						let isSelected: Bool = {
+							if case .emoji(let value) = selectedIcon {
+								return value == emoji
+							}
+							return false
+						}()
 						Button {
 							emojiInput = emoji
 							selectedIcon = .emoji(emoji)
@@ -224,6 +292,10 @@ struct ShelfIconPickerView: View {
 								.frame(width: 44, height: 44)
 								.background(Color(.secondarySystemBackground))
 								.clipShape(RoundedRectangle(cornerRadius: 8))
+								.overlay(
+									RoundedRectangle(cornerRadius: 8)
+										.stroke(Color.accentColor, lineWidth: isSelected ? 2 : 0)
+								)
 						}
 					}
 				}

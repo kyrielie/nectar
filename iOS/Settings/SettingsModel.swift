@@ -58,6 +58,13 @@ import AO3Kit
 		}
 	}
 
+	@Published var ao3WorkLinkTapBehavior: AO3WorkLinkTapBehavior {
+		didSet {
+			guard oldValue != ao3WorkLinkTapBehavior else { return }
+			AppDefaults.shared.ao3WorkLinkTapBehavior = ao3WorkLinkTapBehavior
+		}
+	}
+
 	@Published var showFeedNameInReaderView: Bool {
 		didSet {
 			guard oldValue != showFeedNameInReaderView else { return }
@@ -81,6 +88,7 @@ import AO3Kit
 		self.showLastUpdatedLabel = AppDefaults.shared.showLastUpdatedLabel
 		self.openLinksInNectar = !AppDefaults.shared.useSystemBrowser
 		self.disableArticleLinks = AppDefaults.shared.disableArticleLinks
+		self.ao3WorkLinkTapBehavior = AppDefaults.shared.ao3WorkLinkTapBehavior
 		self.showFeedNameInReaderView = AppDefaults.shared.showFeedNameInReaderView
 		self.isAO3SignedIn = AO3SessionStore.isSignedIn
 		self.ao3HasSessionEnded = !AO3SessionStore.isSignedIn && AO3SessionStore.lastEnded != nil
@@ -163,6 +171,9 @@ import AO3Kit
 		}
 		if disableArticleLinks != defaults.disableArticleLinks {
 			disableArticleLinks = defaults.disableArticleLinks
+		}
+		if ao3WorkLinkTapBehavior != defaults.ao3WorkLinkTapBehavior {
+			ao3WorkLinkTapBehavior = defaults.ao3WorkLinkTapBehavior
 		}
 		if showFeedNameInReaderView != defaults.showFeedNameInReaderView {
 			showFeedNameInReaderView = defaults.showFeedNameInReaderView

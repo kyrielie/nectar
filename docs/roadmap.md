@@ -78,12 +78,13 @@ or docs reference; it is not a claim that no partial work exists.
 - **Unverified proposals:** WIP update checker; mature-content privacy gate;
   native AO3 comments viewer, author profiles, and account hub; native fandom
   catalog; reading queues/collections; recently deleted recovery; user EPUB
-  import; custom font import; iCloud folder sync; manual theme presets;
+  import; iCloud folder sync; manual theme presets;
   on-device semantic/hybrid search; persistent library search, AO3-style filters &
   search suggestions; EPUB3 DOM sanitization & in-reader series continuity.
 - **Theme process/design proposals:** theme quality review, theme provenance
   and unification, and theme-management UI mockup. These should be handled as
   discrete design or maintenance projects, not presumed app features.
+- **Deferred / flagged for later:** Custom font import (importing user-supplied `.ttf`/`.otf` fonts for reader typography). Tracked for a future release after Share Extension and local EPUB import.
 - **Completed in current app:** backup-to-EPUB proposal. Both the desktop
   converter and native per-work EPUB export exist; see `docs/backup-restore.md`.
 

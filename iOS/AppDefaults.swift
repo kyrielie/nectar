@@ -480,6 +480,7 @@ final class AppDefaults: Sendable {
 		static let hideNotchInFullScreen = "hideNotchInFullScreen"
 		static let pageCounterDisplayMode = "pageCounterDisplayMode"
 		static let disableArticleLinks = "disableArticleLinks"
+		static let ao3WorkLinkTapBehavior = "ao3WorkLinkTapBehavior"
 		static let showArticleScrollbar = "showArticleScrollbar"
 		static let showLastUpdatedLabel = "showLastUpdatedLabel"
 		static let articleThemeOverrides = "articleThemeOverrides"
@@ -608,6 +609,7 @@ final class AppDefaults: Sendable {
 		Key.hideNotchInFullScreen,
 		Key.pageCounterDisplayMode,
 		Key.disableArticleLinks,
+		Key.ao3WorkLinkTapBehavior,
 		Key.showArticleScrollbar,
 		Key.showLastUpdatedLabel,
 		Key.articleThemeOverrides,

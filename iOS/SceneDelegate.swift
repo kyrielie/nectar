@@ -231,6 +231,12 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
 				}
 			}
 
+			// Handle Share Extension / deep-link Smart Add URLs: nectar://smart-add?text={payload}
+			if let payloadText = ShareExtensionHandoff.extractPayloadText(from: context.url) {
+				self.coordinator.presentSmartAddFromExternalURL(initialText: payloadText)
+				return
+			}
+
 			// Handle theme URLs: nectar://theme/add?url={url}
 			guard let comps = URLComponents(url: context.url, resolvingAgainstBaseURL: false),
 				  "theme" == comps.host,

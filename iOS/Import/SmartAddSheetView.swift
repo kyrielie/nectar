@@ -18,6 +18,7 @@ struct SmartAddSheetView: View {
 	static func makeHostingController(
 		account: Account,
 		initialText: String? = nil,
+		preferredManualShelf: Feed? = nil,
 		onOpenFeed: ((Feed) -> Void)? = nil
 	) -> SmartAddHostingController {
 		let hostingController = SmartAddHostingController(rootView: AnyView(EmptyView()))
@@ -25,6 +26,7 @@ struct SmartAddSheetView: View {
 		let rootView = SmartAddSheetView(
 			account: account,
 			initialText: initialText,
+			preferredManualShelf: preferredManualShelf,
 			onOpenFeed: onOpenFeed
 		)
 		.surfacePaletteAware(observer: observer)
@@ -44,8 +46,8 @@ struct SmartAddSheetView: View {
 
 	let onOpenFeed: ((Feed) -> Void)?
 
-	init(account: Account, initialText: String? = nil, onOpenFeed: ((Feed) -> Void)? = nil) {
-		_model = StateObject(wrappedValue: SmartAddViewModel(account: account, initialText: initialText))
+	init(account: Account, initialText: String? = nil, preferredManualShelf: Feed? = nil, onOpenFeed: ((Feed) -> Void)? = nil) {
+		_model = StateObject(wrappedValue: SmartAddViewModel(account: account, initialText: initialText, preferredManualShelf: preferredManualShelf))
 		self.onOpenFeed = onOpenFeed
 	}
 
@@ -105,20 +107,13 @@ struct SmartAddSheetView: View {
 					}
 				}
 			}
-			.overlay(alignment: .bottom) {
-				if let toast = model.toast {
-					Text(toast.message)
-						.font(.footnote.weight(.medium))
-						.foregroundStyle(.white)
-						.padding(.horizontal, 14)
-						.padding(.vertical, 9)
-						.background(Capsule().fill(Color.black.opacity(0.84)))
-						.padding(.bottom, 16)
-						.transition(.move(edge: .bottom).combined(with: .opacity))
-						.accessibilityAddTraits(.isStaticText)
-				}
+			.notificationBanner(
+				message: model.toast?.message,
+				style: .info,
+				alignment: .bottom
+			) {
+				model.dismissToast()
 			}
-			.animation(.easeInOut(duration: 0.2), value: model.toast)
 			.onChange(of: model.toast) { toast in
 				if let toast {
 					UIAccessibility.post(notification: .announcement, argument: toast.message)

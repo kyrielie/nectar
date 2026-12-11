@@ -258,6 +258,9 @@ final class ArticleViewController: UIViewController, SurfacePaletteNavigationBar
 	private var pageViewController: UIPageViewController!
 	private var isPageTransitionInProgress = false
 	private var pendingSetViewController: WebViewController?
+	private var leftEdgePagingBlockerGesture: UIPanGestureRecognizer?
+	private var lastKnownPrevArticleID: String?
+	private var lastKnownNextArticleID: String?
 
 	private var currentWebViewController: WebViewController? {
 		return pageViewController?.viewControllers?.first as? WebViewController
@@ -310,6 +313,7 @@ final class ArticleViewController: UIViewController, SurfacePaletteNavigationBar
 					}
 				}
 			}
+			syncLastKnownNeighborArticleIDs(for: article)
 			updateUI()
 		}
 	}
@@ -399,6 +403,7 @@ final class ArticleViewController: UIViewController, SurfacePaletteNavigationBar
 		let panGestureRecognizer = UIPanGestureRecognizer()
 		panGestureRecognizer.delegate = self
 		pageViewController.scrollViewInsidePageControl?.addGestureRecognizer(panGestureRecognizer)
+		leftEdgePagingBlockerGesture = panGestureRecognizer
 
 		pageViewController.view.translatesAutoresizingMaskIntoConstraints = false
 		view.addSubview(pageViewController.view)
@@ -413,6 +418,7 @@ final class ArticleViewController: UIViewController, SurfacePaletteNavigationBar
 		let controller = createWebViewController(article, updateView: true)
 
 		self.pageViewController.setViewControllers([controller], direction: .forward, animated: false, completion: nil)
+		syncLastKnownNeighborArticleIDs(for: article)
 		pageViewController.scrollViewInsidePageControl?.isScrollEnabled = AppDefaults.shared.articlePagingSwipeEnabled && !coordinator.isArticleGesturesLocked
 		if AppDefaults.shared.logicalArticleFullscreenEnabled {
 			controller.hideBars()
@@ -1187,13 +1193,7 @@ final class ArticleViewController: UIViewController, SurfacePaletteNavigationBar
 				onOpenURL: { [weak self] url in
 					guard let self else { return }
 					self.dismiss(animated: true) {
-						if AO3Link.isAO3Host(url) {
-							let ao3VC = AO3AuthenticatedWebViewController(url: url)
-							let nav = UINavigationController(rootViewController: ao3VC)
-							self.present(nav, animated: true)
-						} else if let safariVC = SFSafariViewController.safeSafariViewController(url) {
-							self.present(safariVC, animated: true)
-						}
+						InAppLinkRouter.open(url, from: self, mode: .respectSetting, tryUniversalLinks: true)
 					}
 				},
 				onOpenSeries: { [weak self] entry in
@@ -1248,8 +1248,7 @@ final class ArticleViewController: UIViewController, SurfacePaletteNavigationBar
 	/// article with its own fresh auto-apply matches replaces any
 	/// still-showing banner from the previous one instead of stacking a
 	/// second banner on top of it.
-	private let textReplacementSummaryBannerPresenter = TextReplacementSummaryBannerPresenter()
-	private let updateCheckBannerPresenter = UpdateCheckBannerPresenter()
+	private let notificationBannerPresenter = NotificationBannerPresenter()
 
 	/// Presents the plan's one-time "N replacements made -- review in
 	/// Edit History" summary (see WebViewController.
@@ -1264,7 +1263,17 @@ final class ArticleViewController: UIViewController, SurfacePaletteNavigationBar
 	/// promises the full, unscoped list (docs/annotations.md's
 	/// "Consolidated viewer").
 	private func presentTextReplacementSummaryBanner(replacementCount: Int) {
-		textReplacementSummaryBannerPresenter.show(replacementCount: replacementCount, in: view) { [weak self] in
+		let message = String(
+			format: NSLocalizedString("%d replacement(s) made, review in Edit History", comment: "Text replacement summary banner"),
+			replacementCount
+		)
+		notificationBannerPresenter.show(
+			message: message,
+			style: .info,
+			systemImage: "wand.and.stars",
+			accessibilityHint: NSLocalizedString("Opens Edit History.", comment: "Text replacement summary banner: accessibility hint"),
+			in: view
+		) { [weak self] in
 			self?.showAllHighlights()
 		}
 	}
@@ -1320,7 +1329,7 @@ final class ArticleViewController: UIViewController, SurfacePaletteNavigationBar
 		}
 		let startResult = AO3ChapterFetcher.shared.checkForUpdatesWithResult(for: article)
 		if let message = AO3UpdateCheckMessaging.message(for: startResult) {
-			updateCheckBannerPresenter.show(message: message, isError: true, in: view)
+			notificationBannerPresenter.show(message: message, style: .error, in: view)
 		}
 	}
 
@@ -1333,7 +1342,13 @@ final class ArticleViewController: UIViewController, SurfacePaletteNavigationBar
 			return
 		}
 		let message = AO3UpdateCheckMessaging.message(for: outcome)
-		updateCheckBannerPresenter.show(message: message, isError: AO3UpdateCheckMessaging.isError(outcome), in: view)
+		let isError = AO3UpdateCheckMessaging.isError(outcome)
+		notificationBannerPresenter.show(
+			message: message,
+			style: isError ? .error : .info,
+			systemImage: isError ? nil : "arrow.clockwise.circle.fill",
+			in: view
+		)
 	}
 
 	/// Shared by both the toolbar-button list (showAnnotationsList above)
@@ -1563,6 +1578,7 @@ extension ArticleViewController: UIPageViewControllerDelegate {
 		guard finished, completed else { return }
 		guard let article = currentWebViewController?.article else { return }
 
+		syncLastKnownNeighborArticleIDs(for: article)
 		coordinator.selectArticle(article, animations: [.select, .scroll, .navigation])
 
 		for viewController in previousViewControllers {
@@ -1575,26 +1591,88 @@ extension ArticleViewController: UIPageViewControllerDelegate {
 
 // MARK: UIGestureRecognizerDelegate
 
+extension ArticleViewController {
+
+	nonisolated static let leftEdgeBackSwipeDeadZoneWidth: CGFloat = 40
+
+	nonisolated static func shouldBlockLeftEdgePaging(touchX: CGFloat, backSwipeEnabled: Bool, gesturesLocked: Bool) -> Bool {
+		backSwipeEnabled && !gesturesLocked && touchX <= leftEdgeBackSwipeDeadZoneWidth
+	}
+
+	func refreshPageViewControllerNeighborsIfNeeded() {
+		guard isViewLoaded,
+			let coordinator,
+			let controller = currentWebViewController,
+			let currentArticle = controller.article else {
+			return
+		}
+		let prevID = coordinator.findPrevArticle(currentArticle)?.articleID
+		let nextID = coordinator.findNextArticle(currentArticle)?.articleID
+		guard prevID != lastKnownPrevArticleID || nextID != lastKnownNextArticleID else {
+			return
+		}
+		lastKnownPrevArticleID = prevID
+		lastKnownNextArticleID = nextID
+
+		if isPageTransitionInProgress {
+			pendingSetViewController = controller
+		} else {
+			DispatchQueue.main.async { [weak self] in
+				guard let self, let current = self.currentWebViewController, current === controller else {
+					return
+				}
+				if self.isPageTransitionInProgress {
+					self.pendingSetViewController = current
+				} else {
+					self.pageViewController.setViewControllers([current], direction: .forward, animated: false, completion: nil)
+				}
+			}
+		}
+		updateUI()
+	}
+
+	private func syncLastKnownNeighborArticleIDs(for article: Article?) {
+		guard let article, let coordinator else {
+			lastKnownPrevArticleID = nil
+			lastKnownNextArticleID = nil
+			return
+		}
+		lastKnownPrevArticleID = coordinator.findPrevArticle(article)?.articleID
+		lastKnownNextArticleID = coordinator.findNextArticle(article)?.articleID
+	}
+
+}
+
 extension ArticleViewController: UIGestureRecognizerDelegate {
 
-    func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+	func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
 		// This gates the extra edge-detection pan added to
 		// pageViewController.scrollViewInsidePageControl in viewDidLoad, used only
-		// to resolve conflicts with the interactive pop gesture at the left edge
-		// (see shouldRecognizeSimultaneouslyWith below). Enabling/disabling the
-		// paging swipe itself is done via isScrollEnabled in viewDidLoad/
-		// viewWillAppear; enabling/disabling the back-swipe is done via
-		// coordinator.applyArticleBackSwipeGating().
+		// to prevent simultaneous interactive back-swipe + page-back at the left edge.
+		// When back-swipe is disabled or gestures are locked, do not claim left-edge
+		// touches so swiping from the left edge can still page to the previous article.
+		if gestureRecognizer === leftEdgePagingBlockerGesture {
+			let point = gestureRecognizer.location(in: nil)
+			return Self.shouldBlockLeftEdgePaging(
+				touchX: point.x,
+				backSwipeEnabled: AppDefaults.shared.articleBackSwipeEnabled,
+				gesturesLocked: coordinator?.isArticleGesturesLocked ?? false
+			)
+		}
 		return true
-    }
+	}
 
-    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer) -> Bool {
-		guard gestureRecognizer is UIPanGestureRecognizer else {
+	func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer) -> Bool {
+		guard gestureRecognizer === leftEdgePagingBlockerGesture else {
 			return false
 		}
 		let point = gestureRecognizer.location(in: nil)
-		return point.x > 40
-    }
+		return !Self.shouldBlockLeftEdgePaging(
+			touchX: point.x,
+			backSwipeEnabled: AppDefaults.shared.articleBackSwipeEnabled,
+			gesturesLocked: coordinator?.isArticleGesturesLocked ?? false
+		)
+	}
 
 	// Tap-passthrough with an exclusion zone: the nav-bar tap gesture added in
 	// configureNavigationBarTapGestureIfNeeded(on:) covers the whole bar, so

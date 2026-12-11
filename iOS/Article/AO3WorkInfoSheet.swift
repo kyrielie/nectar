@@ -641,7 +641,7 @@ struct AO3WorkInfoSheet: View {
 			return (.purple.opacity(0.12), .purple)
 		case .author:
 			return (.indigo.opacity(0.14), .indigo)
-		case .rating, .warning, .category, .work:
+		case .rating, .warning, .category, .work, .title:
 			return (.secondary.opacity(0.14), .primary)
 		}
 	}

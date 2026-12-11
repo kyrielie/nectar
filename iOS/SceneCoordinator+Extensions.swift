@@ -1045,7 +1045,7 @@ extension SceneCoordinator {
 			return
 		}
 
-		if presentedController.isKind(of: SFSafariViewController.self) {
+		if InAppLinkRouter.isInAppBrowser(presentedController) {
 			presentedController.dismiss(animated: true, completion: nil)
 			return
 		}
@@ -1057,5 +1057,43 @@ extension SceneCoordinator {
 	func showHiddenWorksTimeline() {
 		rootSplitViewController.show(.supplementary)
 		setTimelineFeed(SmartFeed(delegate: HiddenArticlesFeedDelegate()), animated: true)
+	}
+
+	/// Presents the Add Links sheet modally from the reader without clearing the
+	/// active timeline or article selection.
+	func presentSmartAddFromReader(initialText: String, preferredManualShelf: Feed?, from presenter: UIViewController) {
+		guard let account = AccountManager.shared.sortedActiveAccounts.first else {
+			return
+		}
+		let hosting = SmartAddSheetView.makeHostingController(
+			account: account,
+			initialText: initialText,
+			preferredManualShelf: preferredManualShelf
+		) { [weak self] feed in
+			self?.selectFeed(feed)
+		}
+		presenter.topmostPresentedViewController.present(hosting, animated: true)
+	}
+
+	/// Presents the Add Links sheet from an external URL handoff (such as the
+	/// iOS Share Extension) without clearing the active timeline or article.
+	func presentSmartAddFromExternalURL(initialText: String) {
+		guard let account = AccountManager.shared.sortedActiveAccounts.first else {
+			return
+		}
+		let preferredManualShelf: Feed? = {
+			guard let feed = timelineFeed as? Feed, feed.isManualImportShelf else {
+				return nil
+			}
+			return feed
+		}()
+		let hosting = SmartAddSheetView.makeHostingController(
+			account: account,
+			initialText: initialText,
+			preferredManualShelf: preferredManualShelf
+		) { [weak self] feed in
+			self?.selectFeed(feed)
+		}
+		rootSplitViewController.topmostPresentedViewController.present(hosting, animated: true)
 	}
 }

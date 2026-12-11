@@ -1,6 +1,6 @@
 # Smart Add Sheet (`SmartAddSheetView`)
 
-`SmartAddSheetView` (`iOS/Import/SmartAddSheetView.swift`) is Nectar's unified "Add Links" modal sheet, presented from `SceneCoordinator.showAddFeed(initialFeed:initialFeedName:)` via `SmartAddHostingController`. It replaces the retired `AddFeedViewController` and `AO3LinkListImportView` screens, handling pasted AO3 works, AO3 series, AO3 live listing shelves, and RSS/Atom/JSON feeds in one triage flow.
+`SmartAddSheetView` (`iOS/Import/SmartAddSheetView.swift`) is Nectar's unified "Add Links" modal sheet, presented from `SceneCoordinator.showAddFeed(initialFeed:initialFeedName:)` or modally from the reader via `SceneCoordinator.presentSmartAddFromReader(initialText:preferredManualShelf:from:)` (which preserves the active timeline and article selection and pre-selects `preferredManualShelf` when provided) via `SmartAddHostingController`. It replaces the retired `AddFeedViewController` and `AO3LinkListImportView` screens, handling pasted AO3 works, AO3 series, AO3 live listing shelves, and RSS/Atom/JSON feeds in one triage flow.
 
 ## Core Files
 
@@ -48,6 +48,21 @@ Resolution is foreground, opt-in ("Resolve Metadata" in the Works header), and s
 - If a 429 occurs mid-series-expansion, `Account.importAO3Items` returns the remaining `unprocessedSeriesIDs` along with `firstUnprocessedSeriesStartPage` so "Retry Remaining" (`retryRemainingImport()`) resumes directly on the rate-limited page (e.g., page 2) without re-fetching earlier pages.
 - `SmartAddImportCoordinator.createLiveShelvesSerially` checks `candidate.requiresAO3SignIn && !AO3SessionStore.isSignedIn` before any network request and records `.requiresSignIn` without blocking subsequent non-AO3 candidates.
 - `resetToEmpty()` ("Import More Works") is a no-op while `isImportInFlight` is `true` (to avoid clobbering live-shelf callbacks); once idle, it clears state and re-targets `importedFeed` as the selected existing shelf.
+
+## In-Reader AO3 Work and Series Link Import
+
+`WebViewController+AO3LinkImport.swift` and `AO3ArticleLinkImportPolicy.swift` handle AO3 work links (`/works/<id>`, `/collections/<name>/works/<id>`) and series links (`/series/<id>`) inside rendered works:
+
+- **Guards:** Links to the currently open work (`AO3Link.workID(fromBookKey: article.bookKey)`) and links to a series the current work already belongs to (`article.series`) are excluded so chapter links and inline series navigation are unaffected.
+- **Single-tap behavior (`AppDefaults.shared.ao3WorkLinkTapBehavior`):** Defaults to `.openAddLinks` (presents `SmartAddSheetView` via `SceneCoordinator.presentSmartAddFromReader(...)` without clearing the active timeline). When `ao3WorkLinkTapBehavior` is `.openAddLinks` or `.importToShelf` and a tapped AO3 work already exists in the local database (`ao3-work:<id>` via `Account.fetchArticlesAsync(bookKeys:)`), Nectar skips the import flow and opens the existing work directly via `SceneCoordinator.selectArticleDirectly(_:account:)` (preferring downloaded copies and the current shelf). For new works or series, `.importToShelf` imports directly into the current manual shelf with a floating reader banner ("Imported to <Shelf>" / "Already in <Shelf>"), falling back to the Add Links sheet when the current timeline is not a manual shelf. `.openInBrowser` routes through `InAppLinkRouter`.
+- **Long-press context menu (`WKUIDelegate`):** Prepends "Open in Nectar" when an AO3 work already exists in the local database, followed by direct shelf import (when on a manual shelf), Add Links, Open on AO3, Copy Link, and Share without loading a WebKit link preview (avoiding unpaced background requests to AO3).
+
+## iOS Share Extension (`NectarShareExtension`)
+
+`NectarShareExtension` (`ShareExtension/ShareViewController.swift`, `ShareExtension/Info.plist`, and `xcconfig/Nectar_ShareExtension_target.xcconfig`) lets users share AO3 links, series URLs, RSS feeds, or text containing links from Safari and other iOS apps directly into Nectar's Add Links sheet:
+
+- **No App Group required:** Shared URLs and plain text are normalized and deduplicated by `ShareExtensionHandoff` (`Shared/ShareExtension/ShareExtensionHandoff.swift`, compiled into both the extension and the host app) and passed via `nectar://smart-add?text=<encoded>`, so sideloaded builds work without `com.apple.security.application-groups` entitlements.
+- **Host app routing:** `SceneDelegate.scene(_:openURLContexts:)` decodes `nectar://smart-add` payloads via `ShareExtensionHandoff.extractPayloadText(from:)` and calls `SceneCoordinator.presentSmartAddFromExternalURL(initialText:)`, which preserves the active timeline/article selection and pre-selects the active manual shelf when applicable.
 
 ## Surface Palette Wiring
 

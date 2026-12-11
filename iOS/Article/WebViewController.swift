@@ -171,7 +171,7 @@ final class WebViewController: UIViewController {
 
 	var windowScrollY = 0
 	var didMarkReadFromScroll = false
-	let updateCheckBannerPresenter = UpdateCheckBannerPresenter()
+	let notificationBannerPresenter = NotificationBannerPresenter()
 	deinit {
 		resumeAwaitingPageLoads()
 	}
@@ -579,11 +579,7 @@ final class WebViewController: UIViewController {
 
 	func openInAppBrowser() {
 		guard let url = article?.preferredURL else { return }
-		if AppDefaults.shared.useSystemBrowser {
-			UIApplication.shared.open(url, options: [:])
-		} else {
-			openURLInAppBrowser(url)
-		}
+		InAppLinkRouter.open(url, from: self, mode: .respectSetting, tryUniversalLinks: false)
 	}
 }
 
@@ -637,7 +633,7 @@ extension WebViewController: WKNavigationDelegate {
 				if let article {
 					let startResult = AO3ChapterFetcher.shared.checkForUpdatesWithResult(for: article)
 					if let message = AO3UpdateCheckMessaging.message(for: startResult) {
-						updateCheckBannerPresenter.show(message: message, isError: true, in: view)
+						notificationBannerPresenter.show(message: message, style: .error, in: view)
 					}
 				}
 				return
@@ -666,7 +662,7 @@ extension WebViewController: WKNavigationDelegate {
 			let components = URLComponents(url: url, resolvingAgainstBaseURL: false)
 			if components?.scheme == "http" || components?.scheme == "https" {
 				decisionHandler(.cancel)
-				openExternalLink(url)
+				handleArticleHTTPLinkTap(url)
 
 			} else if components?.scheme == "mailto" {
 				decisionHandler(.cancel)
@@ -707,6 +703,32 @@ extension WebViewController: WKNavigationDelegate {
 
 extension WebViewController: WKUIDelegate {
 
+	func webView(_ webView: WKWebView, contextMenuConfigurationForElement elementInfo: WKContextMenuElementInfo, completionHandler: @escaping @MainActor @Sendable (UIContextMenuConfiguration?) -> Void) {
+		guard let url = elementInfo.linkURL,
+			  let importableLink = AO3ArticleLinkImportPolicy.importableLink(for: url, currentArticle: article) else {
+			completionHandler(nil)
+			return
+		}
+
+		// Omit previewProvider so long-pressing an AO3 link does not trigger an
+		// unpaced background WebKit preview fetch against AO3.
+		if case .series = importableLink {
+			let configuration = UIContextMenuConfiguration(identifier: nil, previewProvider: nil) { [weak self] _ in
+				self?.makeAO3LinkContextMenu(for: importableLink)
+			}
+			completionHandler(configuration)
+			return
+		}
+
+		Task { @MainActor [weak self] in
+			let existing = await self?.existingArticle(for: importableLink)
+			let configuration = UIContextMenuConfiguration(identifier: nil, previewProvider: nil) { [weak self] _ in
+				self?.makeAO3LinkContextMenu(for: importableLink, existingArticle: existing)
+			}
+			completionHandler(configuration)
+		}
+	}
+
 	func webView(_ webView: WKWebView, contextMenuForElement elementInfo: WKContextMenuElementInfo, willCommitWithAnimator animator: UIContextMenuInteractionCommitAnimating) {
 		// An unimplemented WKUIDelegate must be assigned so tapping a link preview
 		// launches Safari. elementInfo's link is always nil, so SFSafariViewController
@@ -728,7 +750,7 @@ extension WebViewController: WKUIDelegate {
 			return nil
 		}
 
-		openURL(url)
+		handleArticleHTTPLinkTap(url)
 		return nil
 	}
 
@@ -1234,31 +1256,16 @@ private extension WebViewController {
 		webView?.evaluateJavaScript("updateNectarSeriesLink(\"\(encoded)\");")
 	}
 
-	// If the resource cannot be opened with an installed app, present the web view.
+	// Opens an http(s) link via the unified link router (honoring useSystemBrowser).
 	func openURL(_ url: URL) {
-		UIApplication.shared.open(url, options: [.universalLinksOnly: true]) { didOpen in
-			assert(Thread.isMainThread)
-			guard didOpen == false else {
-				return
-			}
-			self.openURLInAppBrowser(url)
-		}
+		InAppLinkRouter.open(url, from: self, mode: .respectSetting, tryUniversalLinks: true)
 	}
 
 	/// Routes an in-app link open to the AO3-authenticated browser for AO3 domains, or
 	/// SFSafariViewController otherwise. Every in-app "open this URL" path in this file
 	/// should call this rather than openURLInSafariViewController(_:) directly.
-	///
-	/// No AO3SessionStore.isSignedIn check: the browser's persistent WKWebsiteDataStore
-	/// remembers a sign-in made inside it, so there is no signed-out case to fall back from.
 	func openURLInAppBrowser(_ url: URL) {
-		if AO3Link.isAO3Host(url) {
-			let ao3ViewController = AO3AuthenticatedWebViewController(url: url)
-			let navigationController = UINavigationController(rootViewController: ao3ViewController)
-			present(navigationController, animated: true)
-		} else {
-			openURLInSafariViewController(url)
-		}
+		InAppLinkRouter.open(url, from: self, mode: .forceInApp, tryUniversalLinks: false)
 	}
 
 	func openURLInSafariViewController(_ url: URL) {
@@ -1352,16 +1359,7 @@ extension WebViewController {
 	/// Opens an http(s) link in the system browser, a universal-link app, or the in-app
 	/// browser, per the useSystemBrowser setting.
 	func openExternalLink(_ url: URL) {
-		if AppDefaults.shared.useSystemBrowser {
-			UIApplication.shared.open(url, options: [:])
-		} else {
-			UIApplication.shared.open(url, options: [.universalLinksOnly: true]) { didOpen in
-				guard didOpen == false else {
-					return
-				}
-				self.openURLInAppBrowser(url)
-			}
-		}
+		InAppLinkRouter.open(url, from: self, mode: .respectSetting, tryUniversalLinks: true)
 	}
 
 }

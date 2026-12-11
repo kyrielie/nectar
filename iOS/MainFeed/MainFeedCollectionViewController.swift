@@ -704,9 +704,7 @@ final class MainFeedCollectionViewController: UICollectionViewController, Undoab
 	func openInAppBrowser() {
 		if let indexPath = coordinator.currentFeedIndexPath,
 			let url = coordinator.homePageURLForFeed(indexPath) {
-			let vc = SFSafariViewController(url: url)
-			vc.modalPresentationStyle = .overFullScreen
-			present(vc, animated: true)
+			InAppLinkRouter.open(url, from: self, mode: .respectSetting, tryUniversalLinks: false)
 		}
 	}
 
@@ -1236,8 +1234,8 @@ extension MainFeedCollectionViewController {
 		let title = AO3Link.isAO3Host(url)
 			? NSLocalizedString("Open on AO3", comment: "Command")
 			: NSLocalizedString("Open in Browser", comment: "Command")
-		let action = UIAction(title: title, image: Assets.Images.safari) { _ in
-			UIApplication.shared.open(url, options: [:])
+		let action = UIAction(title: title, image: Assets.Images.safari) { [weak self] _ in
+			InAppLinkRouter.open(url, from: self, mode: .respectSetting, tryUniversalLinks: true)
 		}
 		return action
 	}
@@ -1253,8 +1251,8 @@ extension MainFeedCollectionViewController {
 		let title = AO3Link.isAO3Host(url)
 			? NSLocalizedString("Open on AO3", comment: "Command")
 			: NSLocalizedString("Open in Browser", comment: "Command")
-		let action = UIAlertAction(title: title, style: .default) { _ in
-			UIApplication.shared.open(url, options: [:])
+		let action = UIAlertAction(title: title, style: .default) { [weak self] _ in
+			InAppLinkRouter.open(url, from: self, mode: .respectSetting, tryUniversalLinks: true)
 			completion(true)
 		}
 		return action

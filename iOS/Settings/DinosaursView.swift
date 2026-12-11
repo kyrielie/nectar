@@ -64,7 +64,7 @@ struct DinosaursView: View {
 			await model.refresh()
 		}
 		.sheet(item: $homePageURL) { homePageURL in
-			SafariView(url: homePageURL.url)
+			InAppBrowserSheetView(url: homePageURL.url)
 		}
 		.alert("Delete Feed", isPresented: $showDeleteConfirmation, actions: {
 			Button(role: .destructive) {
@@ -119,7 +119,11 @@ private extension DinosaursView {
 									  let url = URL(string: homePage) else {
 									return
 								}
-								homePageURL = HomePageURL(url: url)
+								if AppDefaults.shared.useSystemBrowser {
+									UIApplication.shared.open(url, options: [:])
+								} else {
+									homePageURL = HomePageURL(url: url)
+								}
 							} label: {
 								Text("Open Home Page", comment: "Command")
 								Image(systemName: "safari")

@@ -5,6 +5,25 @@
 
 import Foundation
 
+enum AO3WorkLinkTapBehavior: String, CaseIterable, Identifiable, Sendable {
+	case openAddLinks
+	case importToShelf
+	case openInBrowser
+
+	var id: String { rawValue }
+
+	var localizedTitle: String {
+		switch self {
+		case .openAddLinks:
+			return NSLocalizedString("Open Add Links", comment: "AO3 work link tap behavior: open Add Links sheet")
+		case .importToShelf:
+			return NSLocalizedString("Import to Current Shelf", comment: "AO3 work link tap behavior: import directly into current manual shelf")
+		case .openInBrowser:
+			return NSLocalizedString("Open in Browser", comment: "AO3 work link tap behavior: open in browser")
+		}
+	}
+}
+
 extension AppDefaults {
 
 	/// Whether the notch/Dynamic Island area is masked (solid black) while in
@@ -49,6 +68,22 @@ extension AppDefaults {
 		}
 		set {
 			AppDefaults.setBool(for: Key.disableArticleLinks, newValue)
+		}
+	}
+
+	/// What happens when the reader taps an AO3 work or non-member series link
+	/// inside a work. Defaults to `.openAddLinks` so links do not accidentally
+	/// open in the browser.
+	var ao3WorkLinkTapBehavior: AO3WorkLinkTapBehavior {
+		get {
+			guard let rawValue = AppDefaults.string(for: Key.ao3WorkLinkTapBehavior),
+				  let behavior = AO3WorkLinkTapBehavior(rawValue: rawValue) else {
+				return .openAddLinks
+			}
+			return behavior
+		}
+		set {
+			AppDefaults.setString(for: Key.ao3WorkLinkTapBehavior, newValue.rawValue)
 		}
 	}
 

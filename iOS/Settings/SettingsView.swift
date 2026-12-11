@@ -759,6 +759,18 @@ struct SettingsView: View {
 				}
 			}
 
+			Picker(selection: $model.ao3WorkLinkTapBehavior) {
+				ForEach(AO3WorkLinkTapBehavior.allCases) { behavior in
+					Text(behavior.localizedTitle).tag(behavior)
+				}
+			} label: {
+				Label {
+					Text(NSLocalizedString("AO3 Links in Works", comment: "Setting label for tapping AO3 work or series links inside a work"))
+				} icon: {
+					SettingsIconBadge(systemImage: "square.and.arrow.down.fill", color: .orange)
+				}
+			}
+
 			Toggle(isOn: $model.showFeedNameInReaderView) {
 				Label {
 					Text(NSLocalizedString("Show Shelf Name in Reader View", comment: "Show Shelf Name in Reader View"))

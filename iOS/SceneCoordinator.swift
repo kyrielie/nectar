@@ -328,6 +328,7 @@ struct SidebarItemNode: Hashable, Sendable {
 		didSet {
 			timelineMiddleIndexPath = nil
 			articleDictionaryNeedsUpdate = true
+			articleViewController?.refreshPageViewControllerNeighborsIfNeeded()
 		}
 	}
 
@@ -344,7 +345,7 @@ struct SidebarItemNode: Hashable, Sendable {
 		guard let article = currentArticle else {
 			return nil
 		}
-		return articles.firstIndex(of: article)
+		return Self.articleRow(forArticleID: article.articleID, in: articles)
 	}
 
 	var isTimelineUnreadAvailable: Bool {
@@ -1451,18 +1452,25 @@ struct SidebarItemNode: Hashable, Sendable {
 
 	}
 
-	func findPrevArticle(_ article: Article) -> Article? {
-		guard let index = articles.firstIndex(of: article), index > 0 else {
-			return nil
+	nonisolated static func articleRow(forArticleID articleID: String, in articles: ArticleArray) -> Int? {
+		articles.firstIndex(where: { $0.articleID == articleID })
+	}
+
+	nonisolated static func adjacentArticles(for article: Article, in articles: ArticleArray) -> (prev: Article?, next: Article?) {
+		guard let index = articleRow(forArticleID: article.articleID, in: articles) else {
+			return (nil, nil)
 		}
-		return articles[index - 1]
+		let prev = index > 0 ? articles[index - 1] : nil
+		let next = index + 1 < articles.count ? articles[index + 1] : nil
+		return (prev, next)
+	}
+
+	func findPrevArticle(_ article: Article) -> Article? {
+		Self.adjacentArticles(for: article, in: articles).prev
 	}
 
 	func findNextArticle(_ article: Article) -> Article? {
-		guard let index = articles.firstIndex(of: article), index + 1 != articles.count else {
-			return nil
-		}
-		return articles[index + 1]
+		Self.adjacentArticles(for: article, in: articles).next
 	}
 
 	func selectPrevArticle() {
@@ -1801,10 +1809,7 @@ struct SidebarItemNode: Hashable, Sendable {
 	}
 
 	func showFeedInspector(for feed: Feed) {
-		let hostingController = UIHostingController(rootView: NavigationStack {
-			ShelfInspectorView(feed: feed, coordinator: self)
-		})
-		hostingController.modalPresentationStyle = .formSheet
+		let hostingController = ShelfInspectorView.makeHostingController(feed: feed, coordinator: self)
 		rootSplitViewController.present(hostingController, animated: true)
 	}
 
@@ -1859,7 +1864,7 @@ struct SidebarItemNode: Hashable, Sendable {
 
 	func showBrowserForCurrentFeed() {
 		if let ip = currentFeedIndexPath, let url = homePageURLForFeed(ip) {
-			UIApplication.shared.open(url, options: [:])
+			InAppLinkRouter.open(url, from: rootSplitViewController, mode: .respectSetting, tryUniversalLinks: true)
 		}
 	}
 
@@ -1867,14 +1872,14 @@ struct SidebarItemNode: Hashable, Sendable {
 		guard let url = article.preferredURL else {
 			return
 		}
-		UIApplication.shared.open(url, options: [:])
+		InAppLinkRouter.open(url, from: rootSplitViewController, mode: .respectSetting, tryUniversalLinks: true)
 	}
 
 	func showBrowserForCurrentArticle() {
 		guard let url = currentArticle?.preferredURL else {
 			return
 		}
-		UIApplication.shared.open(url, options: [:])
+		InAppLinkRouter.open(url, from: rootSplitViewController, mode: .respectSetting, tryUniversalLinks: true)
 	}
 
 	func showInAppBrowser() {

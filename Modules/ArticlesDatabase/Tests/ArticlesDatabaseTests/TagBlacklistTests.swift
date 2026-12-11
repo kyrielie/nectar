@@ -62,13 +62,13 @@ struct TagBlocklistTests {
 			return nil
 		}
 		if starred {
-			_ = try? await db.markAsync(articleIDs: [id], statusKey: .starred, flag: true)
+			_ = await db.markAsync(articleIDs: [id], statusKey: .starred, flag: true)
 		}
 		if loved {
-			_ = try? await db.markAsync(articleIDs: [id], statusKey: .loved, flag: true)
+			_ = await db.markAsync(articleIDs: [id], statusKey: .loved, flag: true)
 		}
 		if read {
-			_ = try? await db.markAsync(articleIDs: [id], statusKey: .read, flag: true)
+			_ = await db.markAsync(articleIDs: [id], statusKey: .read, flag: true)
 		}
 		return article
 	}
@@ -198,7 +198,7 @@ struct TagBlocklistTests {
 			fandoms: ["Blocked Fandom"]
 		)
 		if let progressWork {
-			await db.saveReadingProgressAsync(0.4, articleID: progressWork.articleID)
+			_ = await db.saveReadingProgressAsync(0.4, articleID: progressWork.articleID)
 		}
 		_ = await insertSampleArticle(
 			into: db,
@@ -343,5 +343,72 @@ struct TagBlocklistTests {
 		}
 		let restored = await db.fetchArticlesAsync(feedID: Self.feedID)
 		#expect(restored.count == 2)
+	}
+
+	@Test func titleSubstringRulesFilterPodficAndBracketedArtWithoutBroadMatches() async {
+		let db = TestFixtures.makeDatabase()
+		_ = await insertSampleArticle(into: db, id: "t1", title: "[Podfic] Rainy Day", read: false)
+		_ = await insertSampleArticle(into: db, id: "t2", title: "My Podfic of Starlight", read: true)
+		_ = await insertSampleArticle(into: db, id: "t3", title: "[Art] Character Sketch", read: false)
+		_ = await insertSampleArticle(into: db, id: "t4", title: "Heart of Gold (Part 1)", read: false)
+		_ = await insertSampleArticle(into: db, id: "t5", title: "Regular Story", fandoms: ["Allowed Fandom"], read: false)
+		_ = await insertSampleArticle(into: db, id: "t6", title: "[ART] Allowed Crossover", fandoms: ["Allowed Fandom"], read: false)
+
+		let podficImpact = await db.tagIgnoreImpactAsync(kind: .title, value: "podfic")
+		#expect(podficImpact.totalCount == 2)
+		#expect(podficImpact.unreadCount == 1)
+
+		let artImpact = await db.tagIgnoreImpactAsync(kind: .title, value: "[art]")
+		#expect(artImpact.totalCount == 2)
+		#expect(artImpact.unreadCount == 2)
+
+		let podficRule = await db.addTagIgnoreRuleAsync(kind: .title, value: "podfic")
+		let artRule = await db.addTagIgnoreRuleAsync(kind: .title, value: "[art]")
+		#expect(podficRule != nil)
+		#expect(artRule != nil)
+		#expect(artRule?.normalizedValue == "[art]")
+
+		let visibleAfterAdd = await db.fetchArticlesAsync(feedIDs: [Self.feedID])
+		#expect(visibleAfterAdd.map(\.articleID).sorted() == ["t4", "t5"])
+
+		// Allowlist overrides title rules just like tag rules.
+		_ = await db.addTagAllowlistRuleAsync(kind: .fandom, value: "Allowed Fandom")
+		let visibleWithAllowlist = await db.fetchArticlesAsync(feedIDs: [Self.feedID])
+		#expect(visibleWithAllowlist.map(\.articleID).sorted() == ["t4", "t5", "t6"])
+
+		// Removing the podfic rule restores podfic works while keeping [art] hidden.
+		if let podficRule {
+			await db.removeTagIgnoreRuleAsync(ruleID: podficRule.ruleID)
+		}
+		let visibleAfterRemove = await db.fetchArticlesAsync(feedIDs: [Self.feedID])
+		#expect(visibleAfterRemove.map(\.articleID).sorted() == ["t1", "t2", "t4", "t5", "t6"])
+	}
+
+	@Test func titleSubstringRulesRespectProtectedWorksAndDeduplicateNormalizedValues() async {
+		let previousProtection = ArticlesDatabase.keepProtectedWorksVisible
+		defer { ArticlesDatabase.keepProtectedWorksVisible = previousProtection }
+
+		let db = TestFixtures.makeDatabase()
+		_ = await insertSampleArticle(into: db, id: "tp1", title: "[Podfic] Starred Story", starred: true)
+		_ = await insertSampleArticle(into: db, id: "tp2", title: "[Podfic] Loved Story", loved: true)
+		let inProgress = await insertSampleArticle(into: db, id: "tp3", title: "[Podfic] In Progress Story")
+		if let inProgress {
+			_ = await db.saveReadingProgressAsync(0.35, articleID: inProgress.articleID)
+		}
+		_ = await insertSampleArticle(into: db, id: "tp4", title: "[Podfic] Unprotected Story")
+
+		let firstRule = await db.addTagIgnoreRuleAsync(kind: .title, value: "  PODFIC  ")
+		let duplicateRule = await db.addTagIgnoreRuleAsync(kind: .title, value: "podfic")
+		#expect(firstRule != nil)
+		#expect(firstRule?.normalizedValue == "podfic")
+		#expect(duplicateRule?.ruleID == firstRule?.ruleID)
+
+		ArticlesDatabase.keepProtectedWorksVisible = true
+		let visibleWhenProtected = await db.fetchArticlesAsync(feedIDs: [Self.feedID])
+		#expect(visibleWhenProtected.map(\.articleID).sorted() == ["tp1", "tp2", "tp3"])
+
+		ArticlesDatabase.keepProtectedWorksVisible = false
+		let visibleWhenUnprotected = await db.fetchArticlesAsync(feedIDs: [Self.feedID])
+		#expect(visibleWhenUnprotected.isEmpty)
 	}
 }

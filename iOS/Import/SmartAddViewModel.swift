@@ -142,6 +142,7 @@ final class SmartAddViewModel: ObservableObject {
 	init(
 		account: Account,
 		initialText: String? = nil,
+		preferredManualShelf: Feed? = nil,
 		workFetcher: @escaping WorkFetcher = { await AO3LightweightMetadataFetcher.fetchWorkMetadata(workID: $0) },
 		seriesFetcher: @escaping SeriesFetcher = { await AO3SeriesListingFetcher.fetchSeriesOverview(ao3SeriesID: $0) }
 	) {
@@ -152,7 +153,10 @@ final class SmartAddViewModel: ObservableObject {
 		self.rateLimitResumeDate = AO3RateLimit.activeResumeDate()
 
 		let manualShelves = account.manualImportShelves
-		if let lastID = AppDefaults.shared.lastImportManualShelfFeedID,
+		if let preferredManualShelf, preferredManualShelf.isManualImportShelf {
+			self.selectedExistingShelf = preferredManualShelf
+			self.useExistingShelf = true
+		} else if let lastID = AppDefaults.shared.lastImportManualShelfFeedID,
 		   let match = manualShelves.first(where: { $0.feedID == lastID }) {
 			self.selectedExistingShelf = match
 			self.useExistingShelf = true
@@ -659,6 +663,12 @@ final class SmartAddViewModel: ObservableObject {
 		} else {
 			pendingResolutionItems.removeAll { $0.id == id }
 		}
+	}
+
+	func dismissToast() {
+		toastTask?.cancel()
+		toastTask = nil
+		toast = nil
 	}
 
 	private func showToast(_ message: String) {
