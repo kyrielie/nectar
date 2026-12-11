@@ -33,6 +33,16 @@
             },
             "versions": [
                 {
+                    "version": "0.2.9",
+                    "buildVersion": "7108.72",
+                    "date": "2026-12-11T19:00:18Z",
+                    "localizedDescription": "**Full Changelog**: https://github.com/kyrielie/nectar/compare/v0.2.8...v0.2.9",
+                    "downloadURL": "https://github.com/kyrielie/nectar/releases/download/v0.2.9/Nectar-unsigned.ipa",
+                    "size": 7882472,
+                    "minOSVersion": "16.0",
+                    "marketingVersion": "0.2.9"
+                },
+                {
                     "version": "0.2.8",
                     "buildVersion": "7108.71",
                     "date": "2026-12-09T22:55:46Z",
