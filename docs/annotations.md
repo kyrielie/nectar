@@ -119,7 +119,7 @@ re-sliced against the simulated post-edit text by
 functions the ordinary re-anchor path uses) — not recomputed a second
 time on the Swift side. Once every write lands,
 `loadAndRenderAnnotations()` re-renders: the actual DOM mutation
-(`applyTextEdit`) happens there, not in `saveTextEdit` itself.
+(`applyTextEdit`) happens there, not in `saveTextEdit` itself. `openNoteEditor` awaits `saveNoteEdit`, `saveTextEdit`, and `saveHasHighlightChange` sequentially so note/color writes never race with `loadAndRenderAnnotations()`. On a second edit to an already-edited row, `WebViewController.textEditBaseParameters(for:)` preserves the canonical `annotation.originalText` and computes `liveEndOffset` from the currently-rendered `replacementText` length.
 
 Unchecking then re-checking "keep highlight" on the same row does not
 lose the row's color — `hasHighlight` toggles independently of `color`,
@@ -346,11 +346,17 @@ pass `.everything` directly, with no tab switcher shown at all, since there's
 no book in context for either tab to mean (`showsTabSwitcher` is `false`
 there — see below). Either of `This Chapter`/`Entire Book` is reachable from
 the other once the screen is open. `.everything` is not a third tab on this
-same switcher — it's a separate, second `AnnotationsListView` push, reached
-via an "All Highlights" `NavigationLink` in the toolbar (only offered when
-`showsTabSwitcher` and the screen isn't already showing `.everything` —
-pushing a second `.everything` screen on top of the first would be
-pointless). `bookKey`/`articleID` (the screen's own fixed identity, when
+same switcher and is no longer pushed from the per-work toolbar: the
+per-work toolbar screen is focused strictly on `This Chapter` / `This Work`
+(with a concise `"Highlights"` inline title, a single native Back button,
+and no multi-work sort menu or A-Z index strip), while `All Highlights`
+(`.everything`) is promoted to its own top-level row in Settings under
+`Reading Activity` (alongside `Highlights & Notes`, and indexed in
+`SettingsSearchIndex`). Both surfaces pin `.searchable` to
+`.navigationBarDrawer(displayMode: .always)` so the search bar never
+collapses into a gap above the scope switcher, and `loadRows()` hides
+annotations whose owning article no longer exists in the library (matching
+Ambrosia parity while preserving rows in SQLite and CSV export). `bookKey`/`articleID` (the screen's own fixed identity, when
 known) are retained independently of `selectedScope` so switching tabs
 doesn't lose which chapter/book they refer to.
 `resolvedBookKey(for:)`/`resolvedArticleID(for:)`/`showsTabSwitcher(bookKey:)`
@@ -373,9 +379,11 @@ relaunch, and is applied by `AnnotationsListView.resort(sections:by:)`, a
 pure, directly-testable function over the already-built `[BookSection]` —
 switching `SortOrder` re-sorts in place (`.onChange(of: sortOrderRawValue)`)
 rather than re-fetching, since the same rows/groups are already loaded and
-only their outer order changes. `.dateCreated` is the same "book most
-recently annotated first" ordering this view always had, now one of three
-choices rather than the only one; `.title`/`.author` sort alphabetically,
+only their outer order changes. `.dateCreated` orders books and intra-chapter rows by `createdAt`
+(matching its "Date Created" label rather than `updatedAt`), and
+`AnnotationsTable.markOrphaned` / `reanchor` no longer mutate `updatedAt`
+so render-time anchor housekeeping never poisons backup-restore merge
+conflict resolution; `.title`/`.author` sort alphabetically,
 with a section carrying no resolvable author sorting after every section
 that has one (never crashing to the front on an empty string).
 
@@ -657,7 +665,12 @@ Pulled into `RSCore` (rather than left as a private method on
   - `.nativeMenu` injects a "Highlight" item into `WKWebView`'s own
     native text-selection menu instead (`PreloadedWebView.buildMenu(with:)`,
     gated on `AnnotationMenuDelegate.isSelectionHighlightable`), using
-    the default color only — no popover shown.
+    the default color only (no popover shown). In `nativeMenu` mode,
+    `annotations.js` posts `textWasSelected` synchronously on `selectionchange`
+    rather than waiting for the 150ms debounce so the first double-tap sees
+    `isSelectionHighlightable == true` when iOS builds the menu. Calling
+    `initAnnotations` replaces any prior `selectionchange` listener so
+    re-initialization never registers duplicate handlers.
   - `.off` does nothing on selection; existing highlights stay fully
     viewable/editable via the annotations list and by tapping an
     existing `<mark>` (or, for an edit-only row, its `<span
@@ -849,9 +862,19 @@ Pulled into `RSCore` (rather than left as a private method on
   line-height setting on just the highlighted lines), `mark.nnw-highlight`
   instead sizes its padding to the headroom the *current* line-height
   actually leaves: `padding: min(0.1em, max(0em, (var(--nnw-line-height,
-  1.4) - 1) * 0.5em)) 0.05em`. `--nnw-line-height` is written by
-  `annotations.js`'s `updateLineHeightProperty()` (called from
-  `renderAnnotations`/`addAnnotationHighlight` before any wrapping),
+  1.4) - 1.2) * 0.5em)) 0.05em` (flooring vertical padding at zero for
+  tight line-heights <= 1.2 and keeping the 0.1em cushion at >= 1.4).
+  To eliminate alpha-composited seam darkening where wrapped line boxes
+  meet, `mark.nnw-highlight` pre-blends its palette tint against the
+  resolved opaque article background (`--nnw-article-bg` /
+  `--nnw-article-bg-dark`, injected by
+  `WebViewController.applyHighlightPaletteColors()` from
+  `ArticleResolvedColors.current(isDark:)`) instead of `transparent`.
+  `--nnw-line-height` is written by `annotations.js`'s
+  `updateLineHeightProperty()` (called from `renderAnnotations`,
+  `addAnnotationHighlight`, and `addHighlightFromSelection` before
+  wrapping), and `applyOverlapUnderlines(root)` runs on both initial
+  render and live highlight creation/removal.
   which reads the article root's actual computed `line-height`/`font-size`
   ratio — whether it came from a bundled theme's own `stylesheet.css` or
   an `ArticleThemeOverrides` line-height override — and hands it to
@@ -875,9 +898,9 @@ Pulled into `RSCore` (rather than left as a private method on
   `AppDefaults.shared.articleToolbarShowAnnotations` (default `false`,
   opt-in). `ArticleViewController.annotationsBarButtonItem` calls
   `showAnnotationsList(_:)` directly, pushing `AnnotationsListView`
-  scoped to the current article's book (`.book(bookKey:)`) — there is no
-  toolbar menu with multiple scope choices; that was an earlier design
-  this doc previously (incorrectly) described.
+  scoped to the current chapter (`.chapter(articleID:bookKey:)`) with an
+  in-screen `This Chapter` / `This Work` segmented switcher (no toolbar
+  menu before opening and no toolbar `All Highlights` push).
 - **Annotations list**: `AnnotationsListView` (SwiftUI), one implementation
   for both scopes (`Scope.book(bookKey:)`, `Scope.everything`) — only the
   underlying `Account` fetch method differs. There is no third,
@@ -924,12 +947,20 @@ Pulled into `RSCore` (rather than left as a private method on
   cross-article `SceneCoordinator.selectArticleDirectly` navigation
   followed by one. `SceneCoordinator.currentArticleViewController` exposes
   the currently-pushed `ArticleViewController` read-only, specifically so
-  the Settings entry point (which has no `ArticleViewController` of its
-  own) can delegate to `navigateToAnnotation(_:account:)` rather than
-  re-deriving the same `awaitNextPageLoad`-then-scroll sequence.
-- **Settings entry point**: `ArticlesRow.annotations` in
-  `SettingsViewController` pushes `AnnotationsSettingsView` (SwiftUI),
-  which contains a `NavigationLink` to the unscoped `AnnotationsListView`
+  the Settings entry points (`SettingsDestination.allHighlights`,
+  `AnnotationsSettingsView`, `TextReplacementSettingsView`) can delegate to
+  `navigateToAnnotation(_:account:)` and `revertAnnotationDOMIfCurrentlyOpen`
+  for live DOM sync when deleting an annotation on the currently open work.
+  `SceneCoordinator.selectArticleDirectly` returns `Bool` so callers abort
+  cleanly instead of hanging on `awaitNextPageLoad()` if an article is
+  missing, and `ArticleViewController.navigateToAnnotation` pops with
+  `popToViewController(self, animated: true)`.
+- **Settings entry points**: `SettingsDestination.allHighlights` is a
+  top-level row in Settings (`Reading Activity` section) that pushes the
+  unscoped `AnnotationsListView` (`.everything`) directly, while
+  `SettingsDestination.annotations` pushes `AnnotationsSettingsView`
+  (SwiftUI), which also keeps a `NavigationLink` to the unscoped
+  `AnnotationsListView`
   (using the first account — Nectar's usual shape is one local account,
   per `ambrosia-feed.md`), the `annotationCreationMethod` picker
   (Popup/Native Menu/Off, see "Selection → highlight" above), the default

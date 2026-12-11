@@ -235,6 +235,7 @@ struct AnnotationsTableTests {
 
 			let fetched = table.fetchAnnotations(articleID: "article-1", database).first
 			#expect(fetched?.orphanedAt?.timeIntervalSince1970 == orphanedDate.timeIntervalSince1970)
+			#expect(fetched?.updatedAt.timeIntervalSince1970 == annotation.updatedAt.timeIntervalSince1970)
 			#expect(fetched?.quoteExact == annotation.quoteExact)
 			#expect(fetched?.startOffset == annotation.startOffset)
 		}
@@ -270,6 +271,7 @@ struct AnnotationsTableTests {
 			#expect(fetched?.quoteSuffix == " new suffix")
 			#expect(fetched?.chapterTitle == "Chapter 4: Undertow")
 			#expect(fetched?.lastReanchoredAt != nil)
+			#expect(fetched?.updatedAt.timeIntervalSince1970 == annotation.updatedAt.timeIntervalSince1970)
 		}
 	}
 

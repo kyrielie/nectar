@@ -78,7 +78,8 @@ public final class EPUB3Generator {
 		}
 		var annotations: [Annotation] = []
 		if shouldIncludeAnnotations, let account {
-			annotations = await account.fetchAnnotations(forBookKey: article.bookKey)
+			let fetched = await account.fetchAnnotations(forBookKey: article.bookKey)
+			annotations = Self.exportableAnnotations(from: fetched)
 		}
 
 		// 3. Prepare Work Directory
@@ -672,6 +673,28 @@ public final class EPUB3Generator {
 		"""
 	}
 
+	/// Filters out edit-only rows that have neither a highlight nor a reader note
+	/// (e.g. automatic typo/text-replacement fixes) and orders remaining items
+	/// chronologically by createdAt for deterministic EPUB output.
+	static func exportableAnnotations(from annotations: [Annotation]) -> [Annotation] {
+		annotations
+			.filter { annotation in
+				if annotation.hasHighlight {
+					return true
+				}
+				if let note = annotation.note, !note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+					return true
+				}
+				return false
+			}
+			.sorted { lhs, rhs in
+				if lhs.createdAt != rhs.createdAt {
+					return lhs.createdAt < rhs.createdAt
+				}
+				return lhs.annotationID < rhs.annotationID
+			}
+	}
+
 	private static func buildAnnotationsHTML(annotations: [Annotation], workTitle: String, language: String) -> String {
 		var cards: [String] = []
 		let formatter = DateFormatter()
@@ -690,6 +713,12 @@ public final class EPUB3Generator {
 			case .purple: colorHex = "#a855f7"
 			}
 			let dateStr = formatter.string(from: anno.createdAt)
+			let chapterMeta: String
+			if let chapter = anno.chapterTitle?.trimmingCharacters(in: .whitespacesAndNewlines), !chapter.isEmpty {
+				chapterMeta = "\(escapeXML(chapter)) · "
+			} else {
+				chapterMeta = ""
+			}
 
 			let quoteBlock = quote.isEmpty ? "" : "<blockquote class=\"annotation-quote\">\(quote)</blockquote>"
 			let noteBlock = note.isEmpty ? "" : "<p class=\"annotation-note\"><strong>Note:</strong> \(note)</p>"
@@ -698,7 +727,7 @@ public final class EPUB3Generator {
 			<div class="annotation-card" style="border-left-color: \(colorHex);">
 			  \(quoteBlock)
 			  \(noteBlock)
-			  <span class="annotation-date">Saved on \(dateStr)</span>
+			  <span class="annotation-date">\(chapterMeta)Saved on \(dateStr)</span>
 			</div>
 			"""
 			cards.append(card)

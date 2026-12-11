@@ -143,40 +143,35 @@ struct AlphabetIndexView: View {
 	}
 
 	var body: some View {
-		if !letters.isEmpty {
-			GeometryReader { geometry in
-				VStack(spacing: 0) {
-					ForEach(letters) { letter in
-						Text(String(letter.character))
-							.font(.caption2.weight(.semibold))
-							.foregroundStyle(draggedLetter == letter.character ? Color.accentColor : .secondary)
-							.frame(maxWidth: .infinity, maxHeight: .infinity)
-					}
+		if letters.count > 1 {
+			VStack(spacing: 2) {
+				ForEach(letters) { letter in
+					Text(String(letter.character))
+						.font(.caption2.weight(.semibold))
+						.foregroundStyle(draggedLetter == letter.character ? Color.accentColor : .secondary)
+						.frame(width: 20, height: 14)
 				}
-				.contentShape(Rectangle())
-				.gesture(
-					// A single DragGesture over the whole strip, not
-					// per-letter tap targets only -- computes which
-					// letter row the touch's y falls into from the
-					// strip's own geometry (this GeometryReader's
-					// frame), and fires onSelectSection on every
-					// position change plus the final release, which is
-					// what makes this feel like the Contacts slider
-					// (continuous drag) rather than a row of small
-					// buttons. minimumDistance: 0 so a plain tap (no
-					// drag) still registers immediately, without waiting
-					// for movement first.
-					DragGesture(minimumDistance: 0)
-						.onChanged { value in
-							select(at: value.location.y, in: geometry.size, letters: letters)
-						}
-						.onEnded { value in
-							select(at: value.location.y, in: geometry.size, letters: letters)
-							draggedLetter = nil
-						}
-				)
 			}
-			.frame(width: 20)
+			.padding(.vertical, 4)
+			.overlay {
+				GeometryReader { geometry in
+					Color.clear
+						.contentShape(Rectangle())
+						.gesture(
+							// A single DragGesture over the compact strip so both
+							// taps and continuous vertical scrubbing map cleanly
+							// against the strip's rendered height.
+							DragGesture(minimumDistance: 0)
+								.onChanged { value in
+									select(at: value.location.y, in: geometry.size, letters: letters)
+								}
+								.onEnded { value in
+									select(at: value.location.y, in: geometry.size, letters: letters)
+									draggedLetter = nil
+								}
+						)
+				}
+			}
 			.padding(.trailing, 4)
 		}
 	}

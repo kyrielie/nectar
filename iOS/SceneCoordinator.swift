@@ -1936,13 +1936,15 @@ struct SidebarItemNode: Hashable, Sendable {
 	/// `queueFetchAndMergeArticles()` is still kicked off so the timeline
 	/// list reflects the new article whenever the person does return to it,
 	/// but selection itself doesn't wait on that.
-	func selectArticleDirectly(_ articleID: String, account: Account) async {
+	@discardableResult
+	func selectArticleDirectly(_ articleID: String, account: Account) async -> Bool {
 		let fetchedArticles = await account.fetchArticlesAsync(.articleIDs([articleID]))
 		guard let article = fetchedArticles.first(where: { $0.articleID == articleID }) else {
 			Self.logger.debug("SceneCoordinator: selectArticleDirectly did not find articleID=\(articleID, privacy: .public) in account after fetch")
-			return
+			return false
 		}
 		selectArticle(article)
 		queueFetchAndMergeArticles()
+		return true
 	}
 }

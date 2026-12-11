@@ -385,3 +385,96 @@ test("selectionchange posts textWasSelected (debounced) with the selection's bou
 	assert.equal(posted.length, 1);
 	assert.ok("x" in posted[0] && "y" in posted[0] && "width" in posted[0] && "height" in posted[0]);
 });
+
+test("addHighlightFromSelection updates --nnw-line-height and applies overlap underline live", () => {
+	const text = "01234567890123456789012345678901234567890123456789";
+	const { Annotations, document, window } = loadAnnotations(`<div class="articleBody"><p>${text}</p></div>`);
+	const root = document.querySelector(".articleBody");
+	root.style.lineHeight = "24px";
+	root.style.fontSize = "16px";
+
+	// Render an outer highlight first [10, 35) (length 25)
+	Annotations.renderAnnotations([{
+		annotationID: "hl-outer",
+		startOffset: 10,
+		endOffset: 35,
+		quoteExact: text.slice(10, 35),
+		color: "yellow",
+		hasHighlight: true
+	}]);
+
+	// Reset --nnw-line-height to prove addHighlightFromSelection sets it itself
+	document.documentElement.style.removeProperty("--nnw-line-height");
+
+	// Select a shorter overlapping range inside the outer mark: [15, 25) (length 10)
+	const outerMark = document.querySelector('mark[data-annotation-id="hl-outer"]');
+	selectTextInNode(window, outerMark.firstChild, 5, 15);
+
+	const result = decodeResult(Annotations.addHighlightFromSelection(encodeArgs({ annotationID: "hl-inner", color: "blue" })));
+	assert.ok(result);
+	assert.equal(document.documentElement.style.getPropertyValue("--nnw-line-height"), "1.5");
+
+	const innerMarks = document.querySelectorAll('mark.nnw-highlight[data-annotation-id="hl-inner"]');
+	assert.ok(innerMarks.length > 0);
+	for (const mark of innerMarks) {
+		assert.equal(mark.getAttribute("data-overlap"), "underline");
+	}
+	const outerMarks = document.querySelectorAll('mark.nnw-highlight[data-annotation-id="hl-outer"]');
+	for (const mark of outerMarks) {
+		assert.equal(mark.getAttribute("data-overlap"), null);
+	}
+});
+
+test("initAnnotations in nativeMenu mode posts textWasSelected synchronously without debounce", () => {
+	const { Annotations, document, window } = loadAnnotations(
+		'<div class="articleBody"><p>Once upon a time there was a fox.</p></div>'
+	);
+
+	const posted = [];
+	window.webkit = {
+		messageHandlers: {
+			textWasSelected: { postMessage: (payload) => posted.push(payload) }
+		}
+	};
+	window.Range.prototype.getBoundingClientRect = function () {
+		return { x: 1, y: 2, width: 30, height: 14, top: 2, left: 1, right: 31, bottom: 16 };
+	};
+
+	Annotations.initAnnotations({ mode: "nativeMenu" });
+
+	const textNode = document.querySelector("p").firstChild;
+	selectTextInNode(window, textNode, 0, 4);
+	document.dispatchEvent(new window.Event("selectionchange"));
+
+	assert.equal(posted.length, 1);
+	assert.equal(posted[0].x, 1);
+});
+
+test("initAnnotations is idempotent when called multiple times", () => {
+	const { Annotations, document, window } = loadAnnotations(
+		'<div class="articleBody"><p>Once upon a time there was a fox.</p></div>'
+	);
+
+	const posted = [];
+	window.webkit = {
+		messageHandlers: {
+			textWasSelected: { postMessage: (payload) => posted.push(payload) }
+		}
+	};
+	window.Range.prototype.getBoundingClientRect = function () {
+		return { x: 0, y: 0, width: 10, height: 10, top: 0, left: 0, right: 10, bottom: 10 };
+	};
+
+	Annotations.initAnnotations({ mode: "nativeMenu" });
+	Annotations.initAnnotations({ mode: "nativeMenu" });
+
+	const textNode = document.querySelector("p").firstChild;
+	selectTextInNode(window, textNode, 0, 4);
+	document.dispatchEvent(new window.Event("selectionchange"));
+
+	assert.equal(posted.length, 1, "expected only one textWasSelected event after repeated initAnnotations calls");
+
+	Annotations.initAnnotations({ mode: "off" });
+	document.dispatchEvent(new window.Event("selectionchange"));
+	assert.equal(posted.length, 1, "expected mode off to detach the previous selectionchange listener");
+});

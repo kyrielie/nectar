@@ -51,6 +51,7 @@ import AnnotationsKit
 
 struct TextReplacementSettingsView: View {
 
+	var onDeleteAnnotation: ((_ annotation: Annotation) -> Void)?
 	var onNavigateToAnnotation: (_ annotation: Annotation, _ account: Account) -> Void
 	var currentWork: (bookKey: String, title: String)?
 
@@ -114,9 +115,14 @@ struct TextReplacementSettingsView: View {
 			Section {
 				if let primaryAccount {
 					NavigationLink {
-						AnnotationsListView(account: primaryAccount, scope: .everything) { annotation in
-							onNavigateToAnnotation(annotation, primaryAccount)
-						}
+						AnnotationsListView(
+							account: primaryAccount,
+							scope: .everything,
+							onDeleteAnnotation: onDeleteAnnotation,
+							onNavigateToAnnotation: { annotation in
+								onNavigateToAnnotation(annotation, primaryAccount)
+							}
+						)
 					} label: {
 						LabeledContent {
 							if let editHistoryCount = model.editHistoryCount {

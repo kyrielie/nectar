@@ -99,8 +99,31 @@
     "%lld" : {
       "comment" : "Text replacement settings: edit history count"
     },
+    "%lld added to \"%@\"" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$lld added to \"%2$@\""
+          }
+        }
+      }
+    },
+    "%lld added to \"%@\" (%lld already in shelf)" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$lld added to \"%2$@\" (%3$lld already in shelf)"
+          }
+        }
+      }
+    },
     "%lld months" : {
       "comment" : "Dinosaur staleness threshold in months"
+    },
+    "%lld series processed" : {
+
     },
     "%lld series truncated at 3 pages to respect AO3 rate limits." : {
 
@@ -202,29 +225,20 @@
     "Add Works To" : {
 
     },
-    "Added %d ignore rule(s)." : {
-      "comment" : "Restore summary — ignore rules added"
-    },
     "Added to Read Later" : {
       "comment" : "Read Later"
     },
     "Address" : {
 
     },
-    "Adds series placeholder" : {
-
-    },
     "Affects only Ambrosia-paired shelves. Most shelves are unaffected." : {
       "comment" : "Feed transfer format picker explanation"
-    },
-    "All" : {
-
     },
     "All currently hidden works will reappear in your library." : {
 
     },
     "All Highlights" : {
-      "comment" : "Annotations list navigation title: everything\nAnnotations list toolbar: push the unscoped everything view\nAnnotations settings: link to unscoped list"
+      "comment" : "All Highlights\nAnnotations list navigation title: everything\nAnnotations settings: link to unscoped list"
     },
     "All Read" : {
       "comment" : "All Read pseudo-feed title"
@@ -246,6 +260,16 @@
     },
     "Already checking for updates." : {
       "comment" : "AO3 update check start: already in flight"
+    },
+    "Already in \"%@\" (%lld %@)" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Already in \"%1$@\" (%2$lld %3$@)"
+          }
+        }
+      }
     },
     "Also leaves kudos on AO3 as a guest. Sign in to use your account." : {
       "comment" : "AO3 kudos-on-like footer, signed out"
@@ -307,14 +331,14 @@
     "AO3 Pages" : {
       "comment" : "AO3 arbitrary-page-fetch inspector section header"
     },
-    "AO3 rate limit active until %@." : {
-
-    },
     "AO3 reports %d pages for this search." : {
       "comment" : "AO3 arbitrary-page-fetch: page out of range"
     },
     "AO3 Search Shelf" : {
       "comment" : "Shelf type: AO3 search"
+    },
+    "AO3 Series" : {
+
     },
     "AO3 Series Shelf" : {
       "comment" : "Shelf type: AO3 series"
@@ -470,9 +494,6 @@
     "Cancel" : {
       "comment" : "Cancel\nCancel button"
     },
-    "Cancel Remaining" : {
-
-    },
     "Categories" : {
 
     },
@@ -583,7 +604,7 @@
       }
     },
     "Close" : {
-      "comment" : "Annotations list: close button accessibility label\nClose\nGuide overlay: close button accessibility label"
+      "comment" : "Close\nGuide overlay: close button accessibility label"
     },
     "Close Image" : {
       "comment" : "Close Image"
@@ -627,14 +648,8 @@
     "Confirm daily limit" : {
 
     },
-    "Confirm long URL (> 4096 chars)" : {
-
-    },
     "Confirm Reading Time setting" : {
 
-    },
-    "Continue in Background" : {
-      "comment" : "Dismiss sheet while metadata fetches in background"
     },
     "Controls both the fandom breakdown and top tags below." : {
 
@@ -849,9 +864,6 @@
     "Done" : {
       "comment" : "Done\nDone button"
     },
-    "Done Editing" : {
-
-    },
     "Downloading avatar" : {
       "comment" : "Downloading avatar"
     },
@@ -960,7 +972,17 @@
     "Expanded" : {
       "comment" : "Expanded\nExpanded tag display mode"
     },
-    "Expands up to 3 pages" : {
+    "Expanding series %lld of %lld" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Expanding series %1$lld of %2$lld"
+          }
+        }
+      }
+    },
+    "Expands up to 3 pages when added" : {
 
     },
     "Export" : {
@@ -1001,9 +1023,6 @@
     },
     "Fetch New Works Immediately downloads new stubs as they arrive. AO3 limits how fast apps can request pages, so Nectar paces downloads and pauses automatically if AO3 asks it to slow down." : {
       "comment" : "AO3 prefetch-on-arrival toggle footer"
-    },
-    "Fetch titles & tags in background" : {
-
     },
     "Fetch updates for ambrosia feed works" : {
       "comment" : "Ambrosia AO3 updates toggle label"
@@ -1166,7 +1185,7 @@
       "comment" : "Annotations settings: highlight palette picker label"
     },
     "Highlights" : {
-      "comment" : "Toolbar function: annotations"
+      "comment" : "Annotations list navigation title: current work\nToolbar function: annotations"
     },
     "Highlights & Notes" : {
       "comment" : "Annotations settings navigation title\nHighlights & Notes"
@@ -1207,23 +1226,26 @@
     "Ignored Works" : {
 
     },
+    "Import" : {
+
+    },
     "Import & Export" : {
       "comment" : "Import & Export section header"
     },
     "Import Failed" : {
       "comment" : "Import Failed"
     },
+    "Import More Works" : {
+
+    },
     "Import OPML File" : {
       "comment" : "Import OPML File"
     },
-    "Import Results" : {
+    "Import paused" : {
 
     },
     "Import Theme" : {
       "comment" : "Import Theme toolbar button"
-    },
-    "Imported %lld work(s)." : {
-
     },
     "In Overflow Menu" : {
       "comment" : "Toolbars overflow section header"
@@ -1368,7 +1390,7 @@
     "Link:" : {
       "comment" : "Link"
     },
-    "Links" : {
+    "Links are sorted automatically below." : {
 
     },
     "List" : {
@@ -1378,6 +1400,9 @@
       "comment" : "Dinosaurs explainer"
     },
     "Lists incomplete works in your local library whose last AO3 update date is older than the selected threshold. Reading this list is 100% local and never hits AO3 automatically." : {
+
+    },
+    "Live Shelves" : {
 
     },
     "Load More %@" : {
@@ -1488,16 +1513,6 @@
     "Menu: Go to Feed, Open Home Page, Copy Feed URL" : {
 
     },
-    "Metadata: %lld / %lld" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "Metadata: %1$lld / %2$lld"
-          }
-        }
-      }
-    },
     "Metric" : {
 
     },
@@ -1607,6 +1622,9 @@
     "No matching %@" : {
 
     },
+    "No Matching Highlights" : {
+      "comment" : "Annotations list empty search state title"
+    },
     "No matching ignored works" : {
 
     },
@@ -1676,7 +1694,7 @@
     "Off" : {
       "comment" : "Article scrollbar: off\nHighlight creation method: off\nToolbar placement: hidden"
     },
-    "Off by default. Turning a shelf on subscribes and fetches page 1 immediately; AO3 listing shelves do not auto-refresh in the background." : {
+    "Off by default. Selecting a shelf subscribes and fetches page 1 immediately; AO3 listing shelves do not auto-refresh in the background." : {
 
     },
     "OK" : {
@@ -1798,6 +1816,16 @@
     "Paused until %@" : {
 
     },
+    "Paused, %lld of %lld resolved" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Paused, %1$lld of %2$lld resolved"
+          }
+        }
+      }
+    },
     "Pending" : {
       "comment" : "Pending"
     },
@@ -1845,9 +1873,6 @@
     },
     "Previous Work" : {
       "comment" : "Overflow menu: previous article\nPrevious Article"
-    },
-    "Processed %lld series." : {
-
     },
     "Published" : {
 
@@ -1966,6 +1991,9 @@
     "Replaces placeholder tokens like (Y/N) with a name you choose. Leave Replace With empty to leave a placeholder untouched." : {
       "comment" : "Text replacement settings: reader-insert section footer"
     },
+    "Requires AO3 sign-in" : {
+
+    },
     "Reserves 1 bar slot for the ⌘ menu when enabled. Placing Overflow actions requires this menu." : {
       "comment" : "Toolbars overflow toggle footer"
     },
@@ -1986,6 +2014,22 @@
     },
     "Reset Toolbar?" : {
       "comment" : "Reset toolbar confirmation"
+    },
+    "Resolve Metadata" : {
+
+    },
+    "Resolved" : {
+
+    },
+    "Resolving metadata (%lld of %lld)" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Resolving metadata (%1$lld of %2$lld)"
+          }
+        }
+      }
     },
     "Restore" : {
       "comment" : "Restore"
@@ -2048,6 +2092,9 @@
       "comment" : "Saved Searches shelf section title"
     },
     "Saved searches appear in the Saved Searches shelf on the main menu." : {
+
+    },
+    "Saving works" : {
 
     },
     "Scope" : {
@@ -2161,6 +2208,9 @@
     "Shelf Name" : {
 
     },
+    "Shelf Title" : {
+
+    },
     "Shelves" : {
       "comment" : "Feeds"
     },
@@ -2266,7 +2316,7 @@
     "Style Corrections" : {
       "comment" : "Text replacement settings: style corrections section header"
     },
-    "Subscribable Shelves (%lld)" : {
+    "Subscribed" : {
 
     },
     "Summary" : {
@@ -2361,7 +2411,7 @@
       "comment" : "Settings restore note"
     },
     "This Chapter" : {
-      "comment" : "Annotations list navigation title: single chapter, title unavailable\nAnnotations list tab: current chapter/article only"
+      "comment" : "Annotations list tab: current chapter/article only"
     },
     "This device cannot send emails." : {
       "comment" : "This device cannot send emails."
@@ -2407,7 +2457,7 @@
       "comment" : "Reset toolbar confirmation message"
     },
     "This Work" : {
-      "comment" : "Annotations list navigation title: whole book, title unavailable\nAnnotations list tab: current book, every chapter"
+      "comment" : "Annotations list tab: current book, every chapter"
     },
     "This work has no AO3 link to check." : {
       "comment" : "AO3 update check start: no AO3 work ID"
@@ -2499,6 +2549,9 @@
     "Troubleshooting" : {
       "comment" : "AO3 settings: troubleshooting section header\nTroubleshooting section header"
     },
+    "Try a different search term." : {
+      "comment" : "Annotations list empty search state message"
+    },
     "Type" : {
 
     },
@@ -2528,6 +2581,9 @@
     },
     "Unread" : {
       "comment" : "Accent color preview: unread indicator label\nUnread"
+    },
+    "Unrecognized links are skipped by default. Select any to try subscribing as a feed." : {
+
     },
     "Untitled" : {
       "comment" : "Article title\nFallback article title\nFeed name"
@@ -2560,6 +2616,9 @@
       "comment" : "Updating…"
     },
     "URL" : {
+
+    },
+    "URL too long (%@ characters). AO3 drops the filters on listing URLs over 4,096 characters and shows unfiltered recent works. Remove some filters and try again." : {
 
     },
     "Use New Version" : {
@@ -2601,6 +2660,9 @@
     "When off, no new reading activity is recorded. Existing history is kept." : {
 
     },
+    "Will look for an RSS or Atom feed on this site" : {
+
+    },
     "WIP" : {
       "comment" : "Completion status"
     },
@@ -2639,9 +2701,6 @@
     },
     "Works" : {
       "comment" : "Articles"
-    },
-    "Works & Series (%lld)" : {
-
     },
     "Works by this author will be hidden in your library (unless starred, loved, started, or annotated). You can undo this in Settings under Tag & Metadata Blacklist." : {
       "comment" : "Ignore author confirmation message (protected works visible)"

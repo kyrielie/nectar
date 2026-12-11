@@ -1272,9 +1272,7 @@ final class ArticleViewController: UIViewController, SurfacePaletteNavigationBar
 	private func showAllHighlights() {
 		guard let article, let account = article.account else { return }
 
-		let listView = AnnotationsListView(account: account, scope: .everything, onClose: { [weak self] in
-			self?.navigationController?.popViewController(animated: true)
-		}, onDeleteAnnotation: { [weak self] annotation in
+		let listView = AnnotationsListView(account: account, scope: .everything, onDeleteAnnotation: { [weak self] annotation in
 			self?.revertAnnotationDOMIfCurrentlyOpen(annotation)
 		}, onNavigateToAnnotation: { [weak self] annotation in
 			self?.navigateToAnnotation(annotation, account: account)
@@ -1286,9 +1284,7 @@ final class ArticleViewController: UIViewController, SurfacePaletteNavigationBar
 	@objc private func showAnnotationsList(_ sender: Any) {
 		guard let article, let account = article.account else { return }
 
-		let listView = AnnotationsListView(account: account, scope: .chapter(articleID: article.articleID, bookKey: article.bookKey), title: article.title, onClose: { [weak self] in
-			self?.navigationController?.popViewController(animated: true)
-		}, onDeleteAnnotation: { [weak self] annotation in
+		let listView = AnnotationsListView(account: account, scope: .chapter(articleID: article.articleID, bookKey: article.bookKey), title: article.title, onDeleteAnnotation: { [weak self] annotation in
 			self?.revertAnnotationDOMIfCurrentlyOpen(annotation)
 		}, onNavigateToAnnotation: { [weak self] annotation in
 			self?.navigateToAnnotation(annotation, account: account)
@@ -1369,7 +1365,7 @@ final class ArticleViewController: UIViewController, SurfacePaletteNavigationBar
 			currentWebViewController?.scrollToAnnotation(annotationID: annotation.annotationID)
 			updateUI()
 			if popAfterNavigating {
-				navigationController?.popViewController(animated: true)
+				navigationController?.popToViewController(self, animated: true)
 			}
 			return
 		}
@@ -1377,7 +1373,8 @@ final class ArticleViewController: UIViewController, SurfacePaletteNavigationBar
 		Task { [weak self] in
 			guard let self else { return }
 			if self.article?.articleID != annotation.articleID {
-				await self.coordinator.selectArticleDirectly(annotation.articleID, account: account)
+				let selected = await self.coordinator.selectArticleDirectly(annotation.articleID, account: account)
+				guard selected else { return }
 			}
 			// selectArticleDirectly resolves once the Article model is
 			// selected, not once the new WebViewController has actually
@@ -1390,7 +1387,7 @@ final class ArticleViewController: UIViewController, SurfacePaletteNavigationBar
 			await self.currentWebViewController?.awaitNextPageLoad()
 			self.currentWebViewController?.scrollToAnnotation(annotationID: annotation.annotationID)
 			if popAfterNavigating {
-				self.navigationController?.popViewController(animated: true)
+				self.navigationController?.popToViewController(self, animated: true)
 			}
 		}
 	}

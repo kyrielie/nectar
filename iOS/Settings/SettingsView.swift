@@ -20,6 +20,7 @@ enum SettingsDestination: Hashable {
 	case articleTheme
 	case toolbars
 	case fullScreenReading
+	case allHighlights
 	case annotations
 	case textReplacement
 	case readingTime
@@ -222,7 +223,8 @@ final class SettingsHostingController: UIHostingController<AnyView> {}
 			Task {
 				let alreadyOpen = coordinator?.currentArticleViewController?.article?.articleID == annotation.articleID
 				if !alreadyOpen {
-					await coordinator?.selectArticleDirectly(annotation.articleID, account: account)
+					let selected = await coordinator?.selectArticleDirectly(annotation.articleID, account: account) ?? false
+					guard selected else { return }
 				}
 				coordinator?.currentArticleViewController?.navigateToAnnotation(
 					annotation,
@@ -232,6 +234,11 @@ final class SettingsHostingController: UIHostingController<AnyView> {}
 				)
 			}
 		}
+	}
+
+	func revertAnnotationDOMIfCurrentlyOpen(_ annotation: Annotation) {
+		guard let rootSplit = presentingParentController as? RootSplitViewController else { return }
+		rootSplit.coordinator?.currentArticleViewController?.revertAnnotationDOMIfCurrentlyOpen(annotation)
 	}
 
 	private func exportOPMLDocumentPicker(for account: Account) {
@@ -680,6 +687,13 @@ struct SettingsView: View {
 					SettingsIconBadge(systemImage: "chart.bar.fill", color: .indigo)
 				}
 			}
+			NavigationLink(value: SettingsDestination.allHighlights) {
+				Label {
+					Text("All Highlights", comment: "All Highlights")
+				} icon: {
+					SettingsIconBadge(systemImage: "text.quote", color: .yellow)
+				}
+			}
 			NavigationLink(value: SettingsDestination.annotations) {
 				Label {
 					Text("Highlights & Notes", comment: "Highlights & Notes")
@@ -930,16 +944,41 @@ struct SettingsView: View {
 			ToolbarsSettingsView()
 		case .fullScreenReading:
 			FullScreenReadingView()
+		case .allHighlights:
+			if let primaryAccount = AccountManager.shared.sortedAccounts.first {
+				AnnotationsListView(
+					account: primaryAccount,
+					scope: .everything,
+					onDeleteAnnotation: { annotation in
+						actions.revertAnnotationDOMIfCurrentlyOpen(annotation)
+					},
+					onNavigateToAnnotation: { annotation in
+						actions.navigateToAnnotationFromSettings(annotation, account: primaryAccount)
+					}
+				)
+			} else {
+				EmptyStateView(
+					title: Text(verbatim: NSLocalizedString("No Highlights", comment: "Annotations list empty state title")),
+					systemImage: "highlighter",
+					description: Text("Select text in a work to highlight it.", comment: "Annotations list empty state message")
+				)
+			}
 		case .annotations:
 			AnnotationsSettingsView(
 				onExportCSV: { _, _ in actions.beginExportAnnotationsCSV() },
 				onExportSQLite: { _, _ in actions.beginExportAnnotationsSQLite() },
+				onDeleteAnnotation: { annotation in
+					actions.revertAnnotationDOMIfCurrentlyOpen(annotation)
+				},
 				onNavigateToAnnotation: { annotation, account in
 					actions.navigateToAnnotationFromSettings(annotation, account: account)
 				}
 			)
 		case .textReplacement:
 			TextReplacementSettingsView(
+				onDeleteAnnotation: { annotation in
+					actions.revertAnnotationDOMIfCurrentlyOpen(annotation)
+				},
 				onNavigateToAnnotation: { annotation, account in
 					actions.navigateToAnnotationFromSettings(annotation, account: account)
 				},

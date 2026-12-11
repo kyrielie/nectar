@@ -12,6 +12,8 @@ import Articles
 import Account
 import AnnotationsKit
 import AO3Kit
+import ArticleTheming
+import HexColor
 import os
 
 // MARK: - Annotation Bridge Types
@@ -117,11 +119,22 @@ extension WebViewController {
 		let light = palette.lightHexSet
 		let dark = palette.darkHexSet
 
+		let lightBg = ArticleResolvedColors.current(isDark: false)
+			.background
+			.resolvedColor(with: UITraitCollection(userInterfaceStyle: .light))
+			.cssHexString
+		let darkBg = ArticleResolvedColors.current(isDark: true)
+			.background
+			.resolvedColor(with: UITraitCollection(userInterfaceStyle: .dark))
+			.cssHexString
+
 		var declarations = ""
 		for color in Annotation.Color.allCases {
 			declarations += "document.documentElement.style.setProperty('--nnw-highlight-\(color.rawValue)', '\(light[color])');"
 			declarations += "document.documentElement.style.setProperty('--nnw-highlight-\(color.rawValue)-dark', '\(dark[color])');"
 		}
+		declarations += "document.documentElement.style.setProperty('--nnw-article-bg', '\(lightBg)');"
+		declarations += "document.documentElement.style.setProperty('--nnw-article-bg-dark', '\(darkBg)');"
 
 		webView?.evaluateJavaScript(declarations) { _, error in
 			if let error {
@@ -338,6 +351,20 @@ extension WebViewController {
 	}
 
 	private func presentHighlightColorPopover(sourceRect: CGRect) {
+		if let existing = presentedViewController {
+			// If the user drags selection handles while the color popover is already
+			// visible, replace it at the updated rect; do not clobber unrelated modals
+			// such as AnnotationEditorView.
+			guard existing is UIHostingController<HighlightColorPopover> else { return }
+			dismiss(animated: false) { [weak self] in
+				self?.performPresentHighlightColorPopover(sourceRect: sourceRect, animated: false)
+			}
+			return
+		}
+		performPresentHighlightColorPopover(sourceRect: sourceRect, animated: true)
+	}
+
+	private func performPresentHighlightColorPopover(sourceRect: CGRect, animated: Bool) {
 		let popover = HighlightColorPopover(
 			onSelectColor: { [weak self] color in
 				self?.dismiss(animated: true)
@@ -362,7 +389,7 @@ extension WebViewController {
 			presentationController.permittedArrowDirections = [.up, .down]
 			presentationController.delegate = self
 		}
-		present(hostingController, animated: true)
+		present(hostingController, animated: animated)
 	}
 
 	/// Calls annotations.js's addHighlightFromSelection to resolve the live selection
@@ -453,9 +480,9 @@ extension WebViewController {
 			onSave: { [weak self] note, color, editedText, keepHighlight in
 				Task { @MainActor [weak self] in
 					guard let self else { return }
-					self.saveNoteEdit(annotation: annotation, note: note, color: color, account: account)
+					await self.saveNoteEdit(annotation: annotation, note: note, color: color, account: account)
 					if let editedText {
-						self.saveTextEdit(annotation: annotation, replacementText: editedText, keepHighlight: keepHighlight, account: account)
+						await self.saveTextEdit(annotation: annotation, replacementText: editedText, keepHighlight: keepHighlight, account: account)
 					} else if keepHighlight != annotation.hasHighlight, annotation.originalText != nil {
 						// Text unchanged but "keep highlight" moved on a row that already has an edit.
 						// No offset shift or overlap is possible, so skip saveTextEdit's pipeline and
@@ -463,7 +490,7 @@ extension WebViewController {
 						// unchecking on a never-edited row would write hasHighlight == false with
 						// originalText == nil, violating the Validity rule (docs/annotations.md, "Storage
 						// shape"). That case is a no-op here rather than a silent delete or invalid row.
-						self.saveHasHighlightChange(annotation: annotation, hasHighlight: keepHighlight, account: account)
+						await self.saveHasHighlightChange(annotation: annotation, hasHighlight: keepHighlight, account: account)
 					}
 				}
 			},
@@ -480,26 +507,37 @@ extension WebViewController {
 		present(hostingController, animated: true)
 	}
 
-	private func saveNoteEdit(annotation: Annotation, note: String?, color: Annotation.Color, account: Account) {
+	/// Computes the canonical originalText and the live DOM endOffset for a text
+	/// edit on `annotation`. On a second edit to an already-edited row, preserves
+	/// `annotation.originalText` rather than overwriting it with the previous
+	/// replacement, and computes `liveEndOffset` from the currently-rendered
+	/// replacement length so `computeTextEditPlan` computes the exact delta against
+	/// the live DOM.
+	nonisolated static func textEditBaseParameters(for annotation: Annotation) -> (originalText: String, liveEndOffset: Int) {
+		let originalText = annotation.originalText ?? annotation.quoteExact
+		let currentRenderedText = annotation.replacementText ?? annotation.quoteExact
+		let liveEndOffset = annotation.startOffset + currentRenderedText.utf16.count
+		return (originalText: originalText, liveEndOffset: liveEndOffset)
+	}
+
+	private func saveNoteEdit(annotation: Annotation, note: String?, color: Annotation.Color, account: Account) async {
 		let colorChanged = color != annotation.color
 		let noteChanged = note != annotation.note
 
 		if colorChanged {
 			let escaped = annotation.annotationID.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"")
-			webView?.evaluateJavaScript("Annotations.updateAnnotationColor(\"\(escaped)\", \"\(color.rawValue)\")") { _, error in
-				if let error {
-					Self.logger.error("saveNoteEdit: Annotations.updateAnnotationColor() JS call failed: \(error.localizedDescription, privacy: .public)")
-				}
+			do {
+				_ = try await webView?.evaluateJavaScript("Annotations.updateAnnotationColor(\"\(escaped)\", \"\(color.rawValue)\")")
+			} catch {
+				Self.logger.error("saveNoteEdit: Annotations.updateAnnotationColor() JS call failed: \(error.localizedDescription, privacy: .public)")
 			}
 		}
 
-		Task {
-			if colorChanged {
-				await account.updateAnnotationColor(annotationID: annotation.annotationID, color: color)
-			}
-			if noteChanged {
-				await account.updateAnnotationNote(annotationID: annotation.annotationID, note: note)
-			}
+		if colorChanged {
+			await account.updateAnnotationColor(annotationID: annotation.annotationID, color: color)
+		}
+		if noteChanged {
+			await account.updateAnnotationNote(annotationID: annotation.annotationID, note: note)
 		}
 	}
 
@@ -516,87 +554,87 @@ extension WebViewController {
 	/// DOM mutation (applyTextEdit) happens there, not here.
 	///
 	/// An overlap shows a blocking alert and writes nothing.
-	private func saveTextEdit(annotation: Annotation, replacementText: String, keepHighlight: Bool, account: Account) {
+	private func saveTextEdit(annotation: Annotation, replacementText: String, keepHighlight: Bool, account: Account) async {
 		guard let article else { return }
 		let articleID = article.articleID
-		let originalText = annotation.replacementText ?? annotation.quoteExact
+		let base = Self.textEditBaseParameters(for: annotation)
+		let originalText = base.originalText
+		let liveEndOffset = base.liveEndOffset
 		let replacementLength = replacementText.utf16.count
 
 		// Validity rule (docs/annotations.md, "Storage shape"): hasHighlight == true OR
 		// originalText != nil. AnnotationEditorView only calls this for a real text
 		// change, so no extra guard is needed here.
 
-		Task {
-			let allAnnotations = await account.fetchAnnotations(forArticleID: articleID)
-			let others = allAnnotations.filter { $0.annotationID != annotation.annotationID }
+		let allAnnotations = await account.fetchAnnotations(forArticleID: articleID)
+		let others = allAnnotations.filter { $0.annotationID != annotation.annotationID }
 
-			let otherPayload = others.map { [
-				"annotationID": $0.annotationID,
-				"startOffset": $0.startOffset,
-				"endOffset": $0.endOffset
-			] as [String: Any] }
+		let otherPayload = others.map { [
+			"annotationID": $0.annotationID,
+			"startOffset": $0.startOffset,
+			"endOffset": $0.endOffset
+		] as [String: Any] }
 
-			let args: [String: Any] = [
-				"annotationToEditID": annotation.annotationID,
-				"startOffset": annotation.startOffset,
-				"endOffset": annotation.endOffset,
-				"replacementLength": replacementLength,
-				"replacementText": replacementText,
-				"otherAnnotations": otherPayload,
-				"rootSelector": annotation.rootSelector
-			]
-			guard let argsJSON = try? JSONSerialization.data(withJSONObject: args) else {
-				Self.logger.error("saveTextEdit: failed to serialize computeTextEditPlan args")
-				return
-			}
-			let encodedArgs = argsJSON.base64EncodedString()
-
-			let plan: TextEditPlan
-			do {
-				let result = try await self.webView?.evaluateJavaScript("Annotations.computeTextEditPlanEncoded(\"\(encodedArgs)\")")
-				guard let b64 = result as? String, let data = Data(base64Encoded: b64) else {
-					Self.logger.error("saveTextEdit: computeTextEditPlanEncoded() returned an unexpected result type or invalid base64")
-					return
-				}
-				guard let decoded = try? JSONDecoder().decode(TextEditPlan.self, from: data) else {
-					Self.logger.error("saveTextEdit: failed to decode TextEditPlan from computeTextEditPlanEncoded() result")
-					return
-				}
-				plan = decoded
-			} catch {
-				Self.logger.error("saveTextEdit: computeTextEditPlanEncoded() JS call failed: \(error.localizedDescription, privacy: .public)")
-				return
-			}
-
-			if plan.status == "overlap" {
-				self.presentTextEditOverlapAlert()
-				return
-			}
-
-			// Write this row's edit fields first; its offsets don't change.
-			await account.setAnnotationEditFields(
-				annotationID: annotation.annotationID,
-				hasHighlight: keepHighlight,
-				originalText: originalText,
-				replacementText: replacementText
-			)
-
-			// Persist shifted rows in descending offset order (see TextReplacementOffsetShift).
-			let shiftedDescending = plan.shifted.sorted { $0.startOffset > $1.startOffset }
-			for shifted in shiftedDescending {
-				await account.reanchorAnnotation(
-					annotationID: shifted.annotationID,
-					startOffset: shifted.startOffset,
-					endOffset: shifted.endOffset,
-					quoteExact: shifted.quoteExact,
-					quotePrefix: shifted.quotePrefix,
-					quoteSuffix: shifted.quoteSuffix,
-					chapterTitle: shifted.chapterTitle
-				)
-			}
-
-			await self.loadAndRenderAnnotations()
+		let args: [String: Any] = [
+			"annotationToEditID": annotation.annotationID,
+			"startOffset": annotation.startOffset,
+			"endOffset": liveEndOffset,
+			"replacementLength": replacementLength,
+			"replacementText": replacementText,
+			"otherAnnotations": otherPayload,
+			"rootSelector": annotation.rootSelector
+		]
+		guard let argsJSON = try? JSONSerialization.data(withJSONObject: args) else {
+			Self.logger.error("saveTextEdit: failed to serialize computeTextEditPlan args")
+			return
 		}
+		let encodedArgs = argsJSON.base64EncodedString()
+
+		let plan: TextEditPlan
+		do {
+			let result = try await self.webView?.evaluateJavaScript("Annotations.computeTextEditPlanEncoded(\"\(encodedArgs)\")")
+			guard let b64 = result as? String, let data = Data(base64Encoded: b64) else {
+				Self.logger.error("saveTextEdit: computeTextEditPlanEncoded() returned an unexpected result type or invalid base64")
+				return
+			}
+			guard let decoded = try? JSONDecoder().decode(TextEditPlan.self, from: data) else {
+				Self.logger.error("saveTextEdit: failed to decode TextEditPlan from computeTextEditPlanEncoded() result")
+				return
+			}
+			plan = decoded
+		} catch {
+			Self.logger.error("saveTextEdit: computeTextEditPlanEncoded() JS call failed: \(error.localizedDescription, privacy: .public)")
+			return
+		}
+
+		if plan.status == "overlap" {
+			self.presentTextEditOverlapAlert()
+			return
+		}
+
+		// Write this row's edit fields first; its offsets don't change.
+		await account.setAnnotationEditFields(
+			annotationID: annotation.annotationID,
+			hasHighlight: keepHighlight,
+			originalText: originalText,
+			replacementText: replacementText
+		)
+
+		// Persist shifted rows in descending offset order (see TextReplacementOffsetShift).
+		let shiftedDescending = plan.shifted.sorted { $0.startOffset > $1.startOffset }
+		for shifted in shiftedDescending {
+			await account.reanchorAnnotation(
+				annotationID: shifted.annotationID,
+				startOffset: shifted.startOffset,
+				endOffset: shifted.endOffset,
+				quoteExact: shifted.quoteExact,
+				quotePrefix: shifted.quotePrefix,
+				quoteSuffix: shifted.quoteSuffix,
+				chapterTitle: shifted.chapterTitle
+			)
+		}
+
+		await self.loadAndRenderAnnotations()
 	}
 
 	/// Persists a `hasHighlight`-only change (checkbox flipped, text untouched).
@@ -604,16 +642,14 @@ extension WebViewController {
 	/// is no overlap to check and nothing to reanchor. originalText/replacementText
 	/// carry through. The re-render wraps/unwraps the <mark> since renderAnnotations
 	/// re-evaluates hasHighlight per row (docs/annotations.md, "Storage shape").
-	private func saveHasHighlightChange(annotation: Annotation, hasHighlight: Bool, account: Account) {
-		Task {
-			await account.setAnnotationEditFields(
-				annotationID: annotation.annotationID,
-				hasHighlight: hasHighlight,
-				originalText: annotation.originalText,
-				replacementText: annotation.replacementText
-			)
-			await self.loadAndRenderAnnotations()
-		}
+	private func saveHasHighlightChange(annotation: Annotation, hasHighlight: Bool, account: Account) async {
+		await account.setAnnotationEditFields(
+			annotationID: annotation.annotationID,
+			hasHighlight: hasHighlight,
+			originalText: annotation.originalText,
+			replacementText: annotation.replacementText
+		)
+		await self.loadAndRenderAnnotations()
 	}
 
 	/// Blocking alert for the overlap case (docs/annotations.md, "Applying edits").

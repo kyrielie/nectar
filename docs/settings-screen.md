@@ -47,7 +47,10 @@ Export, `.troubleshooting`, `.help`) plus `.searchable` (backed by
 - **`.articles`** (`ArticlesRow`, 9 cases): theme picker, "open links in
   Nectar," disable article links, feed-name-in-reader, **Full Screen
   Reading** — a disclosure row pushing `FullScreenReadingViewController`
-  (below) — **Annotations**, a disclosure row pushing
+  (below) -- **All Highlights** (`SettingsDestination.allHighlights`, a
+  top-level row in `Reading Activity` pushing `AnnotationsListView` with
+  `.everything` scope and indexed in `SettingsSearchIndex`), **Highlights &
+  Notes** (`SettingsDestination.annotations`), a disclosure row pushing
   `AnnotationsSettingsView` (see `annotations.md`), and **Text
   Replacement**, a disclosure row pushing `TextReplacementSettingsView`,
   **Reading Time**, a disclosure row pushing `ReadingTimeSettingsView`, and

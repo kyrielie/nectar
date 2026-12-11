@@ -363,8 +363,11 @@ mark.nnw-highlight {
 	/* Not a native <mark>'s default yellow-on-transparent; every highlight
 	   always carries an explicit data-annotation-color, so the bare
 	   selector below only matters as a safety net if that attribute is
-	   ever missing. */
-	background-color: color-mix(in srgb, var(--nnw-highlight-yellow, #FFCC00) 72%, transparent);
+	   ever missing. Pre-blended against the resolved opaque page background
+	   (--nnw-article-bg / --nnw-article-bg-dark) instead of transparent so
+	   adjacent visual line boxes on wrapped highlights paint identical opaque
+	   RGB without source-over seam darkening. */
+	background-color: color-mix(in srgb, var(--nnw-highlight-yellow, #FFCC00) 72%, var(--nnw-article-bg, #FFFFFF));
 	color: inherit;
 	border-radius: 0.15em;
 	/* Without box-decoration-break: clone (below), a <mark> that wraps
@@ -387,8 +390,8 @@ mark.nnw-highlight {
 	   instead of a fixed value. A line box's height is
 	   `line-height` * font-size, split roughly evenly above and below
 	   the glyphs (the "half-leading"), so the most padding this rule
-	   can ever safely add without growing past that half-leading is
-	   `(line-height - 1) / 2` em. --nnw-line-height is set by
+	   can ever safely add without growing past that half-leading (with a
+	   1.2 floor matching Ambrosia) is `(line-height - 1.2) / 2` em. --nnw-line-height is set by
 	   annotations.js's updateLineHeightProperty(), which reads the
 	   *actual* computed line-height/font-size ratio of the current
 	   article (whether that came from a bundled theme's own
@@ -397,7 +400,7 @@ mark.nnw-highlight {
 	   sets a custom property, this file consumes it" layering the
 	   --nnw-highlight-* colors above already use. `min(0.1em, ...)`
 	   caps it at this rule's original 0.1em cushion once there's at
-	   least that much headroom (line-height 1.2 and up), so nothing
+	   least that much headroom (line-height 1.4 and up), so nothing
 	   changes at any line-height this rule already looked right at;
 	   `max(0em, ...)` floors it at zero rather than going negative if
 	   --nnw-line-height is ever unset (falls back to 1.4) or below 1.
@@ -409,26 +412,26 @@ mark.nnw-highlight {
 	   forward-compatibility but currently has no effect in this
 	   environment.
 	   Test coverage: multi-line-highlight-clipping.test.js */
-	padding: min(0.1em, max(0em, (var(--nnw-line-height, 1.4) - 1) * 0.5em)) 0.05em;
+	padding: min(0.1em, max(0em, (var(--nnw-line-height, 1.4) - 1.2) * 0.5em)) 0.05em;
 	-webkit-box-decoration-break: clone;
 	box-decoration-break: clone;
 	line-height: inherit;
 	cursor: pointer;
 }
 mark.nnw-highlight[data-annotation-color="yellow"] {
-	background-color: color-mix(in srgb, var(--nnw-highlight-yellow, #FFCC00) 72%, transparent);
+	background-color: color-mix(in srgb, var(--nnw-highlight-yellow, #FFCC00) 72%, var(--nnw-article-bg, #FFFFFF));
 }
 mark.nnw-highlight[data-annotation-color="red"] {
-	background-color: color-mix(in srgb, var(--nnw-highlight-red, #FF3B30) 72%, transparent);
+	background-color: color-mix(in srgb, var(--nnw-highlight-red, #FF3B30) 72%, var(--nnw-article-bg, #FFFFFF));
 }
 mark.nnw-highlight[data-annotation-color="green"] {
-	background-color: color-mix(in srgb, var(--nnw-highlight-green, #34C759) 72%, transparent);
+	background-color: color-mix(in srgb, var(--nnw-highlight-green, #34C759) 72%, var(--nnw-article-bg, #FFFFFF));
 }
 mark.nnw-highlight[data-annotation-color="blue"] {
-	background-color: color-mix(in srgb, var(--nnw-highlight-blue, #007AFF) 72%, transparent);
+	background-color: color-mix(in srgb, var(--nnw-highlight-blue, #007AFF) 72%, var(--nnw-article-bg, #FFFFFF));
 }
 mark.nnw-highlight[data-annotation-color="purple"] {
-	background-color: color-mix(in srgb, var(--nnw-highlight-purple, #AF52DE) 72%, transparent);
+	background-color: color-mix(in srgb, var(--nnw-highlight-purple, #AF52DE) 72%, var(--nnw-article-bg, #FFFFFF));
 }
 mark.nnw-highlight[data-overlap="underline"] {
 	background-color: transparent;
@@ -460,22 +463,22 @@ mark.nnw-highlight[data-overlap="underline"][data-annotation-color="purple"] {
    of which @media block references it, not two. */
 @media (prefers-color-scheme: dark) {
 	mark.nnw-highlight {
-		background-color: color-mix(in srgb, var(--nnw-highlight-yellow-dark, #FFD60A) 82%, transparent);
+		background-color: color-mix(in srgb, var(--nnw-highlight-yellow-dark, #FFD60A) 82%, var(--nnw-article-bg-dark, #000000));
 	}
 	mark.nnw-highlight[data-annotation-color="yellow"] {
-		background-color: color-mix(in srgb, var(--nnw-highlight-yellow-dark, #FFD60A) 82%, transparent);
+		background-color: color-mix(in srgb, var(--nnw-highlight-yellow-dark, #FFD60A) 82%, var(--nnw-article-bg-dark, #000000));
 	}
 	mark.nnw-highlight[data-annotation-color="red"] {
-		background-color: color-mix(in srgb, var(--nnw-highlight-red-dark, #FF453A) 82%, transparent);
+		background-color: color-mix(in srgb, var(--nnw-highlight-red-dark, #FF453A) 82%, var(--nnw-article-bg-dark, #000000));
 	}
 	mark.nnw-highlight[data-annotation-color="green"] {
-		background-color: color-mix(in srgb, var(--nnw-highlight-green-dark, #30D158) 82%, transparent);
+		background-color: color-mix(in srgb, var(--nnw-highlight-green-dark, #30D158) 82%, var(--nnw-article-bg-dark, #000000));
 	}
 	mark.nnw-highlight[data-annotation-color="blue"] {
-		background-color: color-mix(in srgb, var(--nnw-highlight-blue-dark, #0A84FF) 82%, transparent);
+		background-color: color-mix(in srgb, var(--nnw-highlight-blue-dark, #0A84FF) 82%, var(--nnw-article-bg-dark, #000000));
 	}
 	mark.nnw-highlight[data-annotation-color="purple"] {
-		background-color: color-mix(in srgb, var(--nnw-highlight-purple-dark, #BF5AF2) 82%, transparent);
+		background-color: color-mix(in srgb, var(--nnw-highlight-purple-dark, #BF5AF2) 82%, var(--nnw-article-bg-dark, #000000));
 	}
 	mark.nnw-highlight[data-overlap="underline"] {
 		background-color: transparent;

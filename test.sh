@@ -5,9 +5,11 @@
 # Mirrors the local testing workflow used across the suite (same as Ambrosia).
 #
 # Usage:
-#   ./test.sh                     Run SwiftLint + full unit test suite (Nectar-CI)
-#   ./test.sh --no-lint           Skip SwiftLint, run unit tests only
+#   ./test.sh                     Run SwiftLint + JS tests + unit test suite (Nectar-CI)
+#   ./test.sh --no-lint           Skip SwiftLint, run JS and unit tests only
 #   ./test.sh --lint-only         Run SwiftLint only, skip tests
+#   ./test.sh --no-js             Skip JS unit tests (Tests/JS)
+#   ./test.sh --js-only           Run JS unit tests (Tests/JS) only
 #   ./test.sh --filter PATTERN    Run only tests matching PATTERN
 #                                  (e.g. AO3KitTests/AO3LinkTests)
 #   ./test.sh -q | --quiet        Suppress verbose output; print pass/fail summary
@@ -27,8 +29,10 @@ XCCONFIG=".github/ios-ci-no-signing.xcconfig"
 TEST_PLAN="Nectar-CI"
 
 RUN_LINT=1
+RUN_JS_TESTS=1
 RUN_TESTS=1
 RUN_THEME_SUITES=0
+JS_ONLY=0
 QUIET=0
 FILTER=""
 MODE="ci"
@@ -54,6 +58,18 @@ while [[ $# -gt 0 ]]; do
       shift
       ;;
     --lint-only)
+      RUN_JS_TESTS=0
+      RUN_TESTS=0
+      shift
+      ;;
+    --no-js)
+      RUN_JS_TESTS=0
+      shift
+      ;;
+    --js-only)
+      JS_ONLY=1
+      RUN_LINT=0
+      RUN_JS_TESTS=1
       RUN_TESTS=0
       shift
       ;;
@@ -72,20 +88,23 @@ while [[ $# -gt 0 ]]; do
     performance)
       MODE="performance"
       TEST_PLAN="Nectar-Performance"
+      RUN_JS_TESTS=0
       shift
       ;;
     screenshots)
       MODE="screenshots"
       RUN_LINT=0
+      RUN_JS_TESTS=0
       shift
       ;;
     screenshots-debug)
       MODE="screenshots-debug"
       RUN_LINT=0
+      RUN_JS_TESTS=0
       shift
       ;;
     -h|--help)
-      sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//'
+      sed -n '2,19p' "$0" | sed 's/^# \{0,1\}//'
       exit 0
       ;;
     *)
@@ -95,6 +114,11 @@ while [[ $# -gt 0 ]]; do
       ;;
   esac
 done
+
+# Skip JS tests when filtering to a specific XCTest identifier unless --js-only was requested
+if [[ -n "$FILTER" && "$JS_ONLY" -eq 0 ]]; then
+  RUN_JS_TESTS=0
+fi
 
 status=0
 
@@ -118,7 +142,39 @@ if [[ "$status" -ne 0 ]]; then
   exit "$status"
 fi
 
-# Step 2: Tests
+# Step 2: JS unit tests (Tests/JS)
+if [[ "$RUN_JS_TESTS" -eq 1 ]]; then
+  if ! command -v npm >/dev/null 2>&1; then
+    echo "==> npm not installed, cannot run Tests/JS (install Node.js or pass --no-js)" >&2
+    status=1
+  elif [[ ! -d "Tests/JS/node_modules" ]]; then
+    echo "==> Tests/JS/node_modules missing; run 'npm --prefix Tests/JS ci' first (or pass --no-js)" >&2
+    status=1
+  else
+    echo "==> Running JS tests (Tests/JS)..."
+    set +e
+    if [[ "$QUIET" -eq 1 ]]; then
+      npm --prefix Tests/JS test >/tmp/nectar-js-test-output.log 2>&1
+      js_status=$?
+    else
+      npm --prefix Tests/JS test
+      js_status=$?
+    fi
+    set -e
+
+    if [[ "$js_status" -ne 0 ]]; then
+      status=1
+      echo "==> JS tests failed (exit $js_status)" >&2
+      if [[ "$QUIET" -eq 1 ]]; then
+        echo "    Full output: /tmp/nectar-js-test-output.log" >&2
+      fi
+    else
+      echo "==> JS tests passed"
+    fi
+  fi
+fi
+
+# Step 3: Xcode tests
 if [[ "$RUN_TESTS" -eq 1 ]]; then
   if [[ "$MODE" == "screenshots" ]]; then
     echo "==> Running screenshot UI tests (resetting container first)..."

@@ -7,9 +7,9 @@
 //  chapter) and from Settings (unscoped, "everything I've ever
 //  highlighted"). Per the text-replacement feature's plan (Part 2, "the
 //  combined viewer... needs a chapter scope back"), this is one screen
-//  with a This Chapter/Entire Book tab switcher (see selectedScope/
-//  showsTabSwitcher below) plus a separate "All Highlights" push for
-//  the unscoped case, not two (or three) separately-launched views that
+//  with a This Chapter/This Work tab switcher (see selectedScope/
+//  showsTabSwitcher below) for the per-work surface, while the unscoped
+//  All Highlights surface lives as a top-level Settings row rather than
 //  happen to render similar content. Either of the two tabs is
 //  reachable from either entry point once the screen is open; only
 //  which tab it *opens* on differs, seeded from the `scope` the caller
@@ -161,21 +161,6 @@ struct AnnotationsListView: View {
 	/// revertAnnotationDOMIfCurrentlyOpen's own doc comment).
 	var onDeleteAnnotation: ((Annotation) -> Void)?
 
-	/// Explicit close handler for callers that present this view
-	/// imperatively via UIKit (ArticleViewController.showAnnotationsList
-	/// wraps this in a UIHostingController and pushes it directly onto its
-	/// own UINavigationController, entirely outside SwiftUI's own
-	/// navigation machinery) -- @Environment(\.dismiss) only gets a
-	/// working handler wired up when SwiftUI itself performed the
-	/// presentation/push, so it's a silent no-op there. nil (the default)
-	/// falls back to dismiss(), which is correct for the Settings entry
-	/// point below: that one reaches this view through a real SwiftUI
-	/// NavigationLink push, so dismiss() (pop, in that context) already
-	/// works.
-	var onClose: (() -> Void)?
-
-	@Environment(\.dismiss) private var dismiss
-
 	/// scope's initial value seeds `selectedScope` (below) -- the tab the
 	/// screen opens on. ArticleViewController.showAnnotationsList passes
 	/// `.chapter(articleID:bookKey:)` (opens on "This Chapter"); the
@@ -188,10 +173,9 @@ struct AnnotationsListView: View {
 	/// exercise them without constructing a whole view (which would
 	/// otherwise require a real Account -- see that test file's own
 	/// header comment for why that's not available in this test target).
-	init(account: Account, scope: Scope, title: String? = nil, onClose: (() -> Void)? = nil, onDeleteAnnotation: ((Annotation) -> Void)? = nil, onNavigateToAnnotation: @escaping (Annotation) -> Void) {
+	init(account: Account, scope: Scope, title: String? = nil, onDeleteAnnotation: ((Annotation) -> Void)? = nil, onNavigateToAnnotation: @escaping (Annotation) -> Void) {
 		self.account = account
 		self.title = title
-		self.onClose = onClose
 		self.onDeleteAnnotation = onDeleteAnnotation
 		self.onNavigateToAnnotation = onNavigateToAnnotation
 		self.bookKey = Self.resolvedBookKey(for: scope)
@@ -246,6 +230,12 @@ struct AnnotationsListView: View {
 	/// this decision without constructing a view instance.
 	static func showsTabSwitcher(bookKey: String?) -> Bool { bookKey != nil }
 	private var showsTabSwitcher: Bool { Self.showsTabSwitcher(bookKey: bookKey) }
+
+	/// Hides annotations whose owning article no longer exists in the library
+	/// (matching Ambrosia parity) while leaving SQLite rows and CSV export untouched.
+	nonisolated static func filterExistingArticles(_ annotations: [Annotation], existingArticleIDs: Set<String>) -> [Annotation] {
+		annotations.filter { existingArticleIDs.contains($0.articleID) }
+	}
 
 	/// Outer (book) tier -- see BookSection's own doc comment. Replaces
 	/// the old flat `[AnnotationGroup]` per Part 11's two-tier
@@ -371,16 +361,8 @@ struct AnnotationsListView: View {
 
 	private var navigationTitleText: String {
 		switch selectedScope {
-		case .chapter:
-			if let title, !title.isEmpty {
-				return title
-			}
-			return NSLocalizedString("This Chapter", comment: "Annotations list navigation title: single chapter, title unavailable")
-		case .book:
-			if let title, !title.isEmpty {
-				return title
-			}
-			return NSLocalizedString("This Work", comment: "Annotations list navigation title: whole book, title unavailable")
+		case .chapter, .book:
+			return NSLocalizedString("Highlights", comment: "Annotations list navigation title: current work")
 		case .everything:
 			return NSLocalizedString("All Highlights", comment: "Annotations list navigation title: everything")
 		}
@@ -389,13 +371,11 @@ struct AnnotationsListView: View {
 	var body: some View {
 		VStack(spacing: 0) {
 			if showsTabSwitcher {
-				// "This Chapter" / "Entire Book", per Part 2 of the plan --
-				// .everything is no longer a tab here; it's reached via the
-				// "All Highlights" toolbar button below, which pushes a
-				// second AnnotationsListView instance (same pattern
-				// TextReplacementSettingsView's Edit History row uses).
-				// Hidden entirely when there's no book in context to make
-				// either tab meaningful (see showsTabSwitcher).
+				// "This Chapter" / "This Work" scope switcher for the
+				// per-work reader surface. All Highlights (.everything) is
+				// opened from Settings -> Reading Activity -> All Highlights.
+				// Hidden entirely when there's no book in context (see
+				// showsTabSwitcher).
 				Picker(selection: $selectedScope) {
 					Text("This Chapter", comment: "Annotations list tab: current chapter/article only")
 						.tag(Scope.chapter(articleID: articleID ?? "", bookKey: bookKey))
@@ -415,6 +395,8 @@ struct AnnotationsListView: View {
 						.frame(maxWidth: .infinity, maxHeight: .infinity)
 				} else if bookSections.isEmpty {
 					emptyState
+				} else if filteredBookSections.isEmpty {
+					emptySearchState
 				} else {
 					list
 				}
@@ -422,75 +404,32 @@ struct AnnotationsListView: View {
 		}
 		.navigationTitle(Text(navigationTitleText))
 		.navigationBarTitleDisplayMode(.inline)
-		// Default .automatic placement renders under the nav bar and
-		// scrolls with the list -- same scroll-to-reveal behavior as
-		// MainTimelineModernViewController's UISearchController, no extra
-		// configuration needed to match it.
-		.searchable(text: $searchText, prompt: Text("Search Highlights", comment: "Annotations list: search field prompt"))
+		// Keep the search field persistently docked in the navigation bar
+		// drawer so scrolling or switching tabs never collapses it into a
+		// phantom layout gap above the segmented scope picker.
+		.searchable(
+			text: $searchText,
+			placement: .navigationBarDrawer(displayMode: .always),
+			prompt: Text("Search Highlights", comment: "Annotations list: search field prompt")
+		)
 		.toolbar {
-			// From the toolbar-button entry point this screen is presented
-			// modally, full-screen, with no system back chevron (see
-			// ArticleViewController.showAnnotationsList) -- same close
-			// affordance TableOfContentsViewController uses for the same
-			// reason (system .close item, trailing placement: an "×"
-			// glyph, not text -- xmark here matches that rather than
-			// spelling out "Close"), and from Settings' NavigationLink
-			// entry point a back chevron is already present, but showing
-			// this too is harmless and keeps one behavior for both entry
-			// points.
-			ToolbarItem(placement: .confirmationAction) {
-				Button {
-					if let onClose {
-						onClose()
-					} else {
-						dismiss()
-					}
-				} label: {
-					Image(systemName: "xmark")
-				}
-				.accessibilityLabel(Text("Close", comment: "Annotations list: close button accessibility label"))
-			}
-			// "All Highlights" -- only offered when there's a book in
-			// context to switch *out* of (showsTabSwitcher) and the
-			// screen isn't already showing .everything (pushing a second
-			// .everything screen on top of the first would be pointless).
-			// A plain NavigationLink, same pattern
-			// TextReplacementSettingsView's Edit History row already uses
-			// -- this view is never wrapped in its own NavigationStack
-			// (see this file's header comment), so the link pushes onto
-			// whichever real UINavigationController is hosting this
-			// screen, UIKit's own or a SwiftUI one, without needing a
-			// manual UIHostingController push here. Not a scope change on
-			// this screen, so "This Chapter"/"Entire Book" stay exactly
-			// where the person left them if they come back.
-			if showsTabSwitcher && selectedScope != .everything {
-				ToolbarItem(placement: .topBarLeading) {
-					NavigationLink {
-						AnnotationsListView(account: account, scope: .everything, onClose: onClose, onDeleteAnnotation: onDeleteAnnotation, onNavigateToAnnotation: onNavigateToAnnotation)
-					} label: {
-						Text("All Highlights", comment: "Annotations list toolbar: push the unscoped everything view")
-					}
-				}
-			}
-			// Part 11's sort-order control -- a Menu (not a segmented
-			// Picker, unlike the scope switcher above) since it's a
-			// toolbar-hosted, three-way, infrequently-changed choice,
-			// matching how this app surfaces other toolbar sort/filter
-			// menus elsewhere rather than spending permanent screen
-			// width on a segmented control for it.
-			ToolbarItem(placement: .topBarTrailing) {
-				Menu {
-					Picker(selection: $sortOrderRawValue) {
-						ForEach(SortOrder.allCases) { order in
-							Text(order.label).tag(order.rawValue)
+			// Sort order only applies to the multi-work All Highlights list
+			// (per-work views contain a single book section).
+			if !showsTabSwitcher {
+				ToolbarItem(placement: .topBarTrailing) {
+					Menu {
+						Picker(selection: $sortOrderRawValue) {
+							ForEach(SortOrder.allCases) { order in
+								Text(order.label).tag(order.rawValue)
+							}
+						} label: {
+							Text("Sort By", comment: "Annotations list: sort order menu label")
 						}
 					} label: {
-						Text("Sort By", comment: "Annotations list: sort order menu label")
+						Image(systemName: "arrow.up.arrow.down")
 					}
-				} label: {
-					Image(systemName: "arrow.up.arrow.down")
+					.accessibilityLabel(Text("Sort By", comment: "Annotations list: sort order menu label"))
 				}
-				.accessibilityLabel(Text("Sort By", comment: "Annotations list: sort order menu label"))
 			}
 		}
 		.task {
@@ -517,6 +456,14 @@ struct AnnotationsListView: View {
 			title: Text(verbatim: NSLocalizedString("No Highlights", comment: "Annotations list empty state title")),
 			systemImage: "highlighter",
 			description: Text("Select text in a work to highlight it.", comment: "Annotations list empty state message")
+		)
+	}
+
+	private var emptySearchState: some View {
+		EmptyStateView(
+			title: Text(verbatim: NSLocalizedString("No Matching Highlights", comment: "Annotations list empty search state title")),
+			systemImage: "magnifyingglass",
+			description: Text("Try a different search term.", comment: "Annotations list empty search state message")
 		)
 	}
 
@@ -572,7 +519,7 @@ struct AnnotationsListView: View {
 			// date-sorted screen doesn't reserve trailing-edge width for
 			// a control that can never do anything there.
 			.overlay(alignment: .trailing) {
-				if sortOrder != .dateCreated {
+				if !showsTabSwitcher && sortOrder != .dateCreated {
 					AlphabetIndexView(sections: filteredBookSections, sortOrder: sortOrder) { section in
 						withAnimation(.default) {
 							proxy.scrollTo(section.id, anchor: .top)
@@ -616,7 +563,9 @@ struct AnnotationsListView: View {
 				let rows = group.rows.filter { row in
 					row.annotation.quoteExact.localizedStandardContains(searchText)
 					|| (row.annotation.note?.localizedStandardContains(searchText) ?? false)
+					|| (row.annotation.replacementText?.localizedStandardContains(searchText) ?? false)
 					|| row.articleTitle.localizedStandardContains(searchText)
+					|| (row.articleAuthors?.localizedStandardContains(searchText) ?? false)
 				}
 				guard !rows.isEmpty else { return nil }
 				return AnnotationGroup(key: group.key, heading: group.heading, rows: rows)
@@ -685,6 +634,13 @@ struct AnnotationsListView: View {
 		// fetch the same Article repeatedly.
 		let articleIDs = Set(annotations.map(\.articleID))
 		let articles = await account.fetchArticlesAsync(.articleIDs(articleIDs))
+		let existingArticleIDs = Set(articles.map(\.articleID))
+		let visibleAnnotations = Self.filterExistingArticles(annotations, existingArticleIDs: existingArticleIDs)
+		guard !visibleAnnotations.isEmpty else {
+			bookSections = []
+			isLoading = false
+			return
+		}
 		let titlesByArticleID = Dictionary(uniqueKeysWithValues: articles.map { ($0.articleID, $0.title ?? NSLocalizedString("Untitled", comment: "Fallback article title")) })
 		// Set<Author> iteration order isn't guaranteed stable between
 		// renders -- sort names before joining so a row's byline doesn't
@@ -736,7 +692,7 @@ struct AnnotationsListView: View {
 			return leadingInteger(in: chapterTitle) ?? Int.max
 		}
 
-		let rowsByGroupKey = Dictionary(grouping: annotations) { annotation in
+		let rowsByGroupKey = Dictionary(grouping: visibleAnnotations) { annotation in
 			GroupKey(
 				bookOrArticleID: annotation.bookKey ?? annotation.articleID,
 				chapterTitle: normalizedChapterTitle(annotation.chapterTitle)
@@ -744,7 +700,7 @@ struct AnnotationsListView: View {
 		}
 		let chapterGroups = rowsByGroupKey
 			.map { key, groupAnnotations -> AnnotationGroup in
-				let sortedAnnotations = groupAnnotations.sorted { $0.updatedAt > $1.updatedAt }
+				let sortedAnnotations = groupAnnotations.sorted { $0.createdAt > $1.createdAt }
 				// Fallback heading when this group has no chapterTitle of
 				// its own: the owning article's title (the cross-book case
 				// in .everything, or a plain non-chaptered book). Any
@@ -811,15 +767,15 @@ struct AnnotationsListView: View {
 	static func resort(sections: [BookSection], by sortOrder: SortOrder) -> [BookSection] {
 		switch sortOrder {
 		case .dateCreated:
-			// Most-recently-annotated book first -- the max updatedAt
+			// Most-recently-created annotation per book first -- the max createdAt
 			// across every row in every chapter group belonging to that
 			// book. This is the same "which book did I highlight in most
 			// recently" ordering the pre-Part-11 fixed behavior gave,
 			// now reachable as one SortOrder choice among three rather
 			// than the only option.
 			return sections.sorted { lhs, rhs in
-				let lhsRecency = lhs.chapterGroups.lazy.flatMap(\.rows).map(\.annotation.updatedAt).max() ?? .distantPast
-				let rhsRecency = rhs.chapterGroups.lazy.flatMap(\.rows).map(\.annotation.updatedAt).max() ?? .distantPast
+				let lhsRecency = lhs.chapterGroups.lazy.flatMap(\.rows).map(\.annotation.createdAt).max() ?? .distantPast
+				let rhsRecency = rhs.chapterGroups.lazy.flatMap(\.rows).map(\.annotation.createdAt).max() ?? .distantPast
 				if lhsRecency != rhsRecency {
 					return lhsRecency > rhsRecency
 				}

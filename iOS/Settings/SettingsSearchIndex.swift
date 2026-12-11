@@ -127,6 +127,15 @@ enum SettingsSearchIndex {
 			destination: .readingStats
 		),
 		SettingsSearchItem(
+			id: "works-all-highlights",
+			title: NSLocalizedString("All Highlights", comment: "All Highlights"),
+			breadcrumb: ["Reading Activity"],
+			keywords: ["annotations", "highlights", "notes", "quotes", "bookmarks"],
+			systemImage: "text.quote",
+			badgeColor: .yellow,
+			destination: .allHighlights
+		),
+		SettingsSearchItem(
 			id: "works-annotations",
 			title: NSLocalizedString("Highlights & Notes", comment: "Highlights & Notes"),
 			breadcrumb: ["Reading Activity"],

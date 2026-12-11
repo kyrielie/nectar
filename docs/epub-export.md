@@ -12,7 +12,7 @@ For full-backup-to-EPUB conversion (`scripts/nectar_backup_to_epub.py`), see `ba
 ## Generation Pipeline (`EPUB3Generator.generateEPUB(for:account:includeAnnotations:)`)
 
 1. **Decompress story HTML:** Calls `ContentHTMLCompression.decompress(_:)` on `article.contentHTML` and validates body text via `hasStoryContent(_:)` (`String.strippingHTML()`).
-2. **Fetch annotations (opt-in):** Off by default (`AppDefaults.shared.includeAnnotationsInEPUBExport`, toggled in **Settings → Highlights & Notes**). When enabled, queries `account.fetchAnnotations(forBookKey:)` to include `text/reader-notes.xhtml` and `css/annotations.css`.
+2. **Fetch annotations (opt-in):** Off by default (`AppDefaults.shared.includeAnnotationsInEPUBExport`, toggled in **Settings → Highlights & Notes**). When enabled, queries `account.fetchAnnotations(forBookKey:)`, filters out un-noted edit-only rows via `EPUB3Generator.exportableAnnotations(from:)`, sorts chronologically by `createdAt`, and includes `text/reader-notes.xhtml` (with chapter titles when available) and `css/annotations.css`.
 3. **DOM extraction (`SwiftSoup`):** `extractWorkskinAndChapters(from:workTitle:)` parses the HTML once with `SwiftSoup.parse(_:)`:
    * Extracts `#ao3Preface, #ao3SyntheticPreface` for `<dl class="tags tags-dl">` preservation.
    * Collects and removes `<style>` blocks into `css/workskin.css` (with dark-mode contrast guards).

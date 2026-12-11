@@ -130,11 +130,13 @@ final class AnnotationsTable: DatabaseTable, Sendable {
 
 	/// Marks anchor resolution as having failed to relocate this
 	/// annotation's quote (see docs/annotations.md) -- the annotation stays
-	/// in the table, surfaced rather than dropped.
+	/// in the table, surfaced rather than dropped. Deliberately leaves
+	/// updatedAt untouched so render-time housekeeping never beats a real
+	/// user edit during backup merge.
 	func markOrphaned(annotationID: String, at date: Date, _ database: FMDatabase) {
 		database.executeUpdate(
-			"UPDATE \(name) SET \(DatabaseKey.orphanedAt) = ?, \(DatabaseKey.updatedAt) = ? WHERE \(DatabaseKey.annotationID) = ?",
-			withArgumentsIn: [date, date, annotationID]
+			"UPDATE \(name) SET \(DatabaseKey.orphanedAt) = ? WHERE \(DatabaseKey.annotationID) = ?",
+			withArgumentsIn: [date, annotationID]
 		)
 	}
 
@@ -168,11 +170,10 @@ final class AnnotationsTable: DatabaseTable, Sendable {
 				\(DatabaseKey.quoteSuffix) = ?,
 				\(DatabaseKey.chapterTitle) = ?,
 				\(DatabaseKey.lastReanchoredAt) = ?,
-				\(DatabaseKey.orphanedAt) = NULL,
-				\(DatabaseKey.updatedAt) = ?
+				\(DatabaseKey.orphanedAt) = NULL
 			WHERE \(DatabaseKey.annotationID) = ?
 			""",
-			withArgumentsIn: [startOffset, endOffset, quoteExact, quotePrefix, quoteSuffix, chapterTitle as Any, date, date, annotationID]
+			withArgumentsIn: [startOffset, endOffset, quoteExact, quotePrefix, quoteSuffix, chapterTitle as Any, date, annotationID]
 		)
 	}
 

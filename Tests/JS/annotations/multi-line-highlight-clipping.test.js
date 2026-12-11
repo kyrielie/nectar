@@ -89,3 +89,17 @@ test("updateLineHeightProperty leaves the property unset for an unparsed line-he
 	Annotations._internal.updateLineHeightProperty(root);
 	assert.equal(document.documentElement.style.getPropertyValue("--nnw-line-height"), "");
 });
+
+test("mark.nnw-highlight pre-blends against --nnw-article-bg instead of transparent to avoid seam darkening", () => {
+	const body = ruleBodyFor("mark.nnw-highlight");
+	assert.match(body, /var\(--nnw-article-bg,\s*#FFFFFF\)/, "expected light-mode highlight background to mix against --nnw-article-bg");
+	assert.doesNotMatch(body, /color-mix\([^;]*transparent/, "expected light-mode highlight background not to mix with transparent");
+	assert.match(CSS, /var\(--nnw-article-bg-dark,\s*#000000\)/, "expected dark-mode highlight background to mix against --nnw-article-bg-dark");
+});
+
+test("mark.nnw-highlight floors vertical padding at line-height 1.2", () => {
+	const body = ruleBodyFor("mark.nnw-highlight");
+	const paddingMatch = body.match(/padding:\s*([^;]+);/);
+	assert.ok(paddingMatch, "expected a padding declaration on mark.nnw-highlight");
+	assert.match(paddingMatch[1], /var\(--nnw-line-height,\s*1\.4\)\s*-\s*1\.2/, "expected padding floor at line-height 1.2");
+});

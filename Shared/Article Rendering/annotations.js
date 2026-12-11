@@ -721,27 +721,66 @@
 			}
 		});
 
-		// Longest-first overlap detection (matches Ambrosia's HighlightBridge):
-		// inner overlapping highlights render as a 2px colored underline instead
-		// of masking the outer highlight's background fill.
+		applyOverlapUnderlines(root);
+
+		return report;
+	}
+
+	// Longest-first overlap detection (matches Ambrosia's HighlightBridge):
+	// inner/shorter overlapping highlights render as a 2px colored underline
+	// instead of masking the outer highlight's background fill. Computed from
+	// the live DOM so both initial renderAnnotations and live highlight
+	// creation/removal stay consistent without waiting for a reload.
+	function applyOverlapUnderlines(root) {
+		if (!root) return;
+		var allMarks = root.querySelectorAll("mark." + HIGHLIGHT_CLASS);
+		for (var i = 0; i < allMarks.length; i++) {
+			allMarks[i].removeAttribute("data-overlap");
+		}
+		if (!allMarks.length) return;
+
+		var index = buildTextIndex(root);
+		var spansByID = Object.create(null);
+		for (var ei = 0; ei < index.entries.length; ei++) {
+			var entry = index.entries[ei];
+			var el = entry.node.parentElement;
+			while (el && el !== root) {
+				if (el.tagName && el.tagName.toLowerCase() === "mark" && el.classList && el.classList.contains(HIGHLIGHT_CLASS)) {
+					var id = el.getAttribute("data-annotation-id");
+					if (id) {
+						var existing = spansByID[id];
+						if (!existing) {
+							spansByID[id] = { id: id, start: entry.start, end: entry.end };
+						} else {
+							if (entry.start < existing.start) existing.start = entry.start;
+							if (entry.end > existing.end) existing.end = entry.end;
+						}
+					}
+				}
+				el = el.parentElement;
+			}
+		}
+
+		var renderedHighlights = Object.keys(spansByID).map(function (id) {
+			return spansByID[id];
+		});
 		renderedHighlights.sort(function (a, b) {
 			return (b.end - b.start) - (a.end - a.start);
 		});
+
 		var placedRanges = [];
 		renderedHighlights.forEach(function (item) {
 			var overlaps = placedRanges.some(function (r) {
 				return item.start < r.end && item.end > r.start;
 			});
 			if (overlaps) {
-				var marks = root.querySelectorAll('mark.nnw-highlight[data-annotation-id="' + item.id + '"]');
+				var marks = root.querySelectorAll('mark.' + HIGHLIGHT_CLASS + '[data-annotation-id="' + cssEscape(item.id) + '"]');
 				for (var mi = 0; mi < marks.length; mi++) {
 					marks[mi].setAttribute("data-overlap", "underline");
 				}
 			}
 			placedRanges.push(item);
 		});
-
-		return report;
 	}
 
 	// Draws a single new highlight immediately (the "no round trip needed
@@ -757,7 +796,9 @@
 
 		updateLineHeightProperty(root);
 		var index = buildTextIndex(root);
-		return wrapRange(index.entries, annotation.startOffset, annotation.endOffset, annotation.annotationID, annotation.color);
+		var marks = wrapRange(index.entries, annotation.startOffset, annotation.endOffset, annotation.annotationID, annotation.color);
+		applyOverlapUnderlines(root);
+		return marks;
 	}
 
 	function removeAnnotationHighlight(annotationID, options) {
@@ -765,6 +806,9 @@
 		var rootSelector = options.rootSelector || DEFAULT_ROOT_SELECTOR;
 		var root = document.querySelector(rootSelector) || document;
 		unwrapAnnotation(root, annotationID);
+		if (root !== document) {
+			applyOverlapUnderlines(root);
+		}
 	}
 
 	// Deleting a row that also carries a text edit (hasHighlight and/or
@@ -955,8 +999,10 @@
 
 		selection.removeAllRanges();
 
+		updateLineHeightProperty(root);
 		var index = buildTextIndex(root);
 		wrapRange(index.entries, selector.startOffset, selector.endOffset, args.annotationID, args.color);
+		applyOverlapUnderlines(root);
 
 		return toBase64(
 			JSON.stringify({
@@ -982,6 +1028,7 @@
 	// selectionchange events a single drag emits.
 	var SELECTION_DEBOUNCE_MS = 150;
 	var selectionDebounceTimer = null;
+	var currentSelectionChangeListener = null;
 
 	function postMessage(name, payload) {
 		try {
@@ -996,51 +1043,65 @@
 		}
 	}
 
+	function reportSelectionState(rootSelector) {
+		var root = document.querySelector(rootSelector);
+		var selection = global.getSelection ? global.getSelection() : null;
+
+		// Posting {cleared: true} here (rather than just returning
+		// silently, as before) lets the native side reset its cached
+		// "is there currently a highlightable selection" flag --
+		// needed by PreloadedWebView.buildMenu(with:) in native-menu
+		// mode, which has no other way to know a selection was
+		// dismissed/collapsed since its last build. The popup path
+		// (WebViewController.textWasSelected) simply ignores
+		// {cleared: true} payloads, since it has nothing to dismiss
+		// that wasn't already dismissed when a swatch was tapped.
+		if (!root || !selection || selection.rangeCount === 0 || selection.isCollapsed) {
+			postMessage("textWasSelected", { cleared: true });
+			return;
+		}
+
+		var range = selection.getRangeAt(0);
+		if (!root.contains(range.commonAncestorContainer)) {
+			postMessage("textWasSelected", { cleared: true });
+			return;
+		}
+
+		var text = range.toString();
+		if (!text || !text.trim().length) {
+			postMessage("textWasSelected", { cleared: true });
+			return;
+		}
+
+		var rect = range.getBoundingClientRect();
+		postMessage("textWasSelected", {
+			x: rect.x,
+			y: rect.y,
+			width: rect.width,
+			height: rect.height
+		});
+	}
+
 	function handleSelectionChange(options) {
 		options = options || {};
 		var rootSelector = options.rootSelector || DEFAULT_ROOT_SELECTOR;
 
 		if (selectionDebounceTimer) {
 			clearTimeout(selectionDebounceTimer);
+			selectionDebounceTimer = null;
+		}
+
+		// In nativeMenu mode, iOS invokes buildMenu(with:) almost immediately
+		// on double-tap and only reads a boolean flag in Swift (no popover is
+		// presented), so report synchronously without the 150ms debounce.
+		if (options.mode === "nativeMenu") {
+			reportSelectionState(rootSelector);
+			return;
 		}
 
 		selectionDebounceTimer = setTimeout(function () {
-			var root = document.querySelector(rootSelector);
-			var selection = global.getSelection ? global.getSelection() : null;
-
-			// Posting {cleared: true} here (rather than just returning
-			// silently, as before) lets the native side reset its cached
-			// "is there currently a highlightable selection" flag --
-			// needed by PreloadedWebView.buildMenu(with:) in native-menu
-			// mode, which has no other way to know a selection was
-			// dismissed/collapsed since its last build. The popup path
-			// (WebViewController.textWasSelected) simply ignores
-			// {cleared: true} payloads, since it has nothing to dismiss
-			// that wasn't already dismissed when a swatch was tapped.
-			if (!root || !selection || selection.rangeCount === 0 || selection.isCollapsed) {
-				postMessage("textWasSelected", { cleared: true });
-				return;
-			}
-
-			var range = selection.getRangeAt(0);
-			if (!root.contains(range.commonAncestorContainer)) {
-				postMessage("textWasSelected", { cleared: true });
-				return;
-			}
-
-			var text = range.toString();
-			if (!text || !text.trim().length) {
-				postMessage("textWasSelected", { cleared: true });
-				return;
-			}
-
-			var rect = range.getBoundingClientRect();
-			postMessage("textWasSelected", {
-				x: rect.x,
-				y: rect.y,
-				width: rect.width,
-				height: rect.height
-			});
+			selectionDebounceTimer = null;
+			reportSelectionState(rootSelector);
 		}, SELECTION_DEBOUNCE_MS);
 	}
 
@@ -1084,10 +1145,19 @@
 		// listener below is unaffected by mode: tapping an *existing*
 		// highlight to view/edit it must always work regardless of how
 		// (or whether) new highlights can currently be created.
+		if (currentSelectionChangeListener) {
+			document.removeEventListener("selectionchange", currentSelectionChangeListener);
+			currentSelectionChangeListener = null;
+		}
+		if (selectionDebounceTimer) {
+			clearTimeout(selectionDebounceTimer);
+			selectionDebounceTimer = null;
+		}
 		if (options.mode !== "off") {
-			document.addEventListener("selectionchange", function () {
+			currentSelectionChangeListener = function () {
 				handleSelectionChange(options);
-			});
+			};
+			document.addEventListener("selectionchange", currentSelectionChangeListener);
 		}
 		document.addEventListener("click", handleAnnotationTap);
 	}

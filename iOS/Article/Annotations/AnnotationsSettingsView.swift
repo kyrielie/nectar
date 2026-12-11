@@ -41,6 +41,10 @@ struct AnnotationsSettingsView: View {
 	/// automatically -- see ArticleSQLiteExportTable).
 	var onExportSQLite: (_ sourceView: UIView, _ sourceRect: CGRect) -> Void
 
+	/// Reverts/unwraps a deleted annotation in the live article DOM if its
+	/// owning article is currently open behind Settings.
+	var onDeleteAnnotation: ((_ annotation: Annotation) -> Void)?
+
 	/// Navigates to the article/chapter containing this annotation and
 	/// scrolls to/flashes its highlight -- see
 	/// SettingsViewController.navigateToAnnotationFromSettings.
@@ -83,9 +87,14 @@ struct AnnotationsSettingsView: View {
 			if let primaryAccount {
 				Section {
 					NavigationLink {
-						AnnotationsListView(account: primaryAccount, scope: .everything) { annotation in
-							onNavigateToAnnotation(annotation, primaryAccount)
-						}
+						AnnotationsListView(
+							account: primaryAccount,
+							scope: .everything,
+							onDeleteAnnotation: onDeleteAnnotation,
+							onNavigateToAnnotation: { annotation in
+								onNavigateToAnnotation(annotation, primaryAccount)
+							}
+						)
 					} label: {
 						Text("All Highlights", comment: "Annotations settings: link to unscoped list")
 					}
