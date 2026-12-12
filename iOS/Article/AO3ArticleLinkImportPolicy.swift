@@ -85,8 +85,8 @@ enum AO3ArticleLinkImportPolicy {
 		preferredFeedID: String?
 	) -> Article? {
 		candidates.min { lhs, rhs in
-			let lhsHasContent = !(lhs.contentHTML?.isEmpty ?? true)
-			let rhsHasContent = !(rhs.contentHTML?.isEmpty ?? true)
+			let lhsHasContent = lhs.hasContent
+			let rhsHasContent = rhs.hasContent
 			if lhsHasContent != rhsHasContent {
 				return lhsHasContent
 			}

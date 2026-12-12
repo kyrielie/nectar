@@ -136,7 +136,8 @@ final class ShareViewController: UIViewController {
 	/// discovered through the responder chain, which compiles cleanly under
 	/// `APPLICATION_EXTENSION_API_ONLY = YES` and works on iOS 16 through iOS 18+.
 	private func openContainingApp(url: URL) {
-		typealias OpenURLIMP = @convention(c) (AnyObject, Selector, URL, NSDictionary, ((Bool) -> Void)?) -> Void
+		typealias OpenURLCompletion = @convention(block) (Bool) -> Void
+		typealias OpenURLIMP = @convention(c) (AnyObject, Selector, NSURL, NSDictionary, OpenURLCompletion?) -> Void
 		let selector = NSSelectorFromString("openURL:options:completionHandler:")
 
 		var responder: UIResponder? = self
@@ -144,11 +145,12 @@ final class ShareViewController: UIViewController {
 			if current.responds(to: selector),
 			   let method = class_getMethodImplementation(type(of: current), selector) {
 				let openFunc = unsafeBitCast(method, to: OpenURLIMP.self)
-				openFunc(current, selector, url, NSDictionary()) { [weak self] _ in
+				let completion: OpenURLCompletion = { [weak self] _ in
 					DispatchQueue.main.async {
 						self?.extensionContext?.completeRequest(returningItems: nil)
 					}
 				}
+				openFunc(current, selector, url as NSURL, NSDictionary(), completion)
 				return
 			}
 			responder = current.next

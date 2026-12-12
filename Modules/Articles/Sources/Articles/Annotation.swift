@@ -156,3 +156,31 @@ public struct Annotation: Codable, Sendable, Hashable, Identifiable {
 		return .highlight
 	}
 }
+
+public struct AnnotationReanchorUpdate: Equatable, Sendable {
+	public let annotationID: String
+	public let startOffset: Int
+	public let endOffset: Int
+	public let quoteExact: String
+	public let quotePrefix: String
+	public let quoteSuffix: String
+	public let chapterTitle: String?
+
+	public init(
+		annotationID: String,
+		startOffset: Int,
+		endOffset: Int,
+		quoteExact: String,
+		quotePrefix: String,
+		quoteSuffix: String,
+		chapterTitle: String?
+	) {
+		self.annotationID = annotationID
+		self.startOffset = startOffset
+		self.endOffset = endOffset
+		self.quoteExact = quoteExact
+		self.quotePrefix = quotePrefix
+		self.quoteSuffix = quoteSuffix
+		self.chapterTitle = chapterTitle
+	}
+}

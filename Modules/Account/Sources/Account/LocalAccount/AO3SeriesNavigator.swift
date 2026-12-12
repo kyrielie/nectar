@@ -248,7 +248,7 @@ public enum AO3SeriesNavigator {
 		   let firstEntry = existingByWorkID.values.first(where: { article in
 			   article.series?.contains(where: { $0.ao3ID == ao3SeriesID && $0.index == 1 }) ?? false
 		   }) {
-			if firstEntry.contentHTML != nil {
+			if firstEntry.hasContent {
 				return .success(firstEntry.articleID)
 			}
 			ao3SeriesNavigatorLogger.debug("AO3SeriesNavigator: openSeriesWork .first satisfied from recent walk, workID=\(firstEntry.bookKey, privacy: .public)")
@@ -269,7 +269,7 @@ public enum AO3SeriesNavigator {
 		// or import work, so do a one-page backfill before fetching the
 		// target's content.
 		if let knownTargetWorkID, let existing = existingByWorkID[knownTargetWorkID] {
-			if existing.contentHTML != nil {
+			if existing.hasContent {
 				ao3SeriesNavigatorLogger.debug("AO3SeriesNavigator: openSeriesWork cache hit with content, workID=\(knownTargetWorkID, privacy: .public) articleID=\(existing.articleID, privacy: .public)")
 				return .success(existing.articleID)
 			}
@@ -314,7 +314,7 @@ public enum AO3SeriesNavigator {
 			// Prefer whichever cross-feed copy actually has content, same
 			// self-healing precedent existingArticlesByWorkID's own dedup
 			// already uses for an in-feed duplicate.
-			if let sourceArticle = crossFeedMatches.first(where: { $0.contentHTML != nil }) {
+			if let sourceArticle = crossFeedMatches.first(where: { $0.hasContent }) {
 				ao3SeriesNavigatorLogger.debug("AO3SeriesNavigator: openSeriesWork cross-feed cache hit, workID=\(knownTargetWorkID, privacy: .public) sourceArticleID=\(sourceArticle.articleID, privacy: .public), copying into feedID=\(existingArticle.feedID, privacy: .public)")
 				let copiedItem = copiedParsedItem(from: sourceArticle, feedID: existingArticle.feedID)
 				_ = await account.updateAsync(feedID: existingArticle.feedID, parsedItems: [copiedItem], deleteOlder: false)
@@ -501,7 +501,7 @@ private extension AO3SeriesNavigator {
 			// If a pre-fix duplicate already exists for this workID,
 			// prefer whichever copy actually has content, self-healing
 			// old dupes rather than picking one arbitrarily.
-			if let existing = result[workID], existing.contentHTML != nil { continue }
+			if let existing = result[workID], existing.hasContent { continue }
 			result[workID] = article
 		}
 		return result

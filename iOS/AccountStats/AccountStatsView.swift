@@ -23,6 +23,8 @@ struct AccountStatsView: View {
 	@State private var storageRows = [ManageStorageRowData]()
 	@State private var totalStoredTextSize = 0
 	@State private var breakdown = StorageBreakdown.empty
+	@State private var reclaimableBytes = 0
+	@State private var didClearBulkSinceVacuum = false
 	@State private var isVacuuming = false
 	@State private var isClearingBulk = false
 	@State private var pendingBulkAction: BulkClearAction?
@@ -225,6 +227,15 @@ private extension AccountStatsView {
 
 	var vacuumSection: some View {
 		Section {
+			if reclaimableBytes >= 1_048_576 || (didClearBulkSinceVacuum && reclaimableBytes > 0) {
+				HStack {
+					Text(NSLocalizedString("Reclaimable Space", comment: "Reclaimable SQLite freelist space row label"))
+					Spacer()
+					Text(Self.formattedSize(reclaimableBytes))
+						.foregroundStyle(.secondary)
+						.monospacedDigit()
+				}
+			}
 			Button(NSLocalizedString("Vacuum Databases", comment: "Vacuum databases button")) {
 				vacuum()
 			}
@@ -335,9 +346,12 @@ private extension AccountStatsView {
 		var orphanCount = 0
 		var orphanWithTextCount = 0
 		var orphanBytes = 0
+		var totalReclaimableBytes = 0
 
 		for account in AccountManager.shared.sortedAccounts {
 			let b = await account.fetchStorageBreakdownAsync()
+			let freelist = await account.fetchDatabaseFreelistInfoAsync()
+			totalReclaimableBytes += freelist.reclaimableBytes
 			totalText += b.totalStoredTextBytes
 			largeCount += b.largeWorksOver1MBCount
 			largeBytes += b.largeWorksOver1MBBytes
@@ -358,6 +372,7 @@ private extension AccountStatsView {
 			orphanedWorksWithTextCount: orphanWithTextCount,
 			orphanedWorksWithTextBytes: orphanBytes
 		)
+		reclaimableBytes = totalReclaimableBytes
 	}
 
 	private func runBulkClear(_ action: BulkClearAction) {
@@ -375,6 +390,7 @@ private extension AccountStatsView {
 				}
 			}
 			isClearingBulk = false
+			didClearBulkSinceVacuum = true
 			await refresh()
 		}
 	}
@@ -386,6 +402,7 @@ private extension AccountStatsView {
 		isVacuuming = true
 		Task {
 			await (UIApplication.shared.delegate as? AppDelegate)?.vacuumAllDatabases()
+			didClearBulkSinceVacuum = false
 			isVacuuming = false
 			await refresh()
 		}

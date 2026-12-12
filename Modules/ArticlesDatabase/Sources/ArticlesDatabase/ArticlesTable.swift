@@ -35,7 +35,7 @@ final class ArticlesTable: DatabaseTable, Sendable {
 		let feedID: String
 	}
 
-	let articlesCache = OSAllocatedUnfairLock(initialState: [ArticleCacheKey: Article]())
+	let articlesCache = OSAllocatedUnfairLock(initialState: BoundedArticleCache())
 
 	// Not private (see the accountID comment above for why): callers outside
 	// this file that write articles via raw SQL rather than this table's own
@@ -46,11 +46,7 @@ final class ArticlesTable: DatabaseTable, Sendable {
 	// own direct write.
 	func removeArticleIDsFromCache(_ articleIDs: Set<String>) {
 		guard !articleIDs.isEmpty else { return }
-		articlesCache.withLock { articlesCache in
-			for key in articlesCache.keys where articleIDs.contains(key.workID) {
-				articlesCache[key] = nil
-			}
-		}
+		articlesCache.withLock { $0.removeValues(matchingWorkIDs: articleIDs) }
 	}
 
 	// Not private -- used from every MARK region in this file (23 call
@@ -259,7 +255,7 @@ final class ArticlesTable: DatabaseTable, Sendable {
 	}
 
 	func fetchArticleStorageInfo(limit: Int, _ database: FMDatabase) -> [ArticleStorageInfo] {
-		let query = "select workID as articleID, title, bookKey, (coalesce(length(contentHTML), 0) + coalesce(length(pendingUpdateContentHTML), 0)) as storedSize from works where (contentHTML is not null or pendingUpdateContentHTML is not null) order by storedSize desc limit ?;"
+		let query = "select w.workID as articleID, w.title, w.bookKey, (wc.contentBytes + wc.pendingUpdateBytes) as storedSize from workContent wc inner join works w on w.workID = wc.workID where (wc.contentHTML is not null or wc.pendingUpdateContentHTML is not null) order by storedSize desc limit ?;"
 		guard let resultSet = database.executeQuery(query, withArgumentsIn: [limit]) else {
 			return []
 		}
@@ -296,11 +292,12 @@ final class ArticlesTable: DatabaseTable, Sendable {
 		// so a large pending body is not read into memory for the list.
 		let query = """
 		select works.workID as articleID, works.title, works.bookKey, works.pendingUpdateDetectedAt, works.wordCountRegressionFlaggedAt, works.ao3ConfirmedMissingAt, works.isAmbrosiaItem, \
-		(works.pendingUpdateContentHTML is not null) as hasPending \
+		(wc.pendingUpdateContentHTML is not null) as hasPending \
 		from works \
 		inner join workState on workState.workID = works.workID \
+		left join workContent wc on wc.workID = works.workID \
 		where \(TagIgnoreEvaluator.visibleArticlePredicateSQL) \
-		and (works.pendingUpdateContentHTML is not null or works.wordCountRegressionFlaggedAt is not null or works.ao3ConfirmedMissingAt is not null) \
+		and (wc.pendingUpdateContentHTML is not null or works.wordCountRegressionFlaggedAt is not null or works.ao3ConfirmedMissingAt is not null) \
 		order by coalesce(works.pendingUpdateDetectedAt, works.wordCountRegressionFlaggedAt, works.ao3ConfirmedMissingAt) desc \
 		limit ?;
 		"""
@@ -380,8 +377,9 @@ final class ArticlesTable: DatabaseTable, Sendable {
 		var orphanedWorkCount = 0
 		var orphanedStoredContentBytes = 0
 		let orphanSQL = """
-		select count(*), coalesce(sum(coalesce(length(contentHTML), 0) + coalesce(length(pendingUpdateContentHTML), 0)), 0)
+		select count(*), coalesce(sum(coalesce(wc.contentBytes, 0) + coalesce(wc.pendingUpdateBytes, 0)), 0)
 		from works
+		left join workContent wc on wc.workID = works.workID
 		where not exists (select 1 from shelfMemberships m where m.workID = works.workID);
 		"""
 		if let orphanRS = database.executeQuery(orphanSQL, withArgumentsIn: []) {
@@ -495,7 +493,7 @@ final class ArticlesTable: DatabaseTable, Sendable {
 	func fetchTotalContentHTMLSize(_ database: FMDatabase) -> Int {
 		// Same LENGTH() the per-row query above reads -- the compressed,
 		// base64-encoded size actually stored, not a decompressed estimate.
-		guard let resultSet = database.executeQuery("select sum(coalesce(length(contentHTML), 0) + coalesce(length(pendingUpdateContentHTML), 0)) as totalSize from works;", withArgumentsIn: []) else {
+		guard let resultSet = database.executeQuery("select coalesce(sum(contentBytes + pendingUpdateBytes), 0) as totalSize from workContent;", withArgumentsIn: []) else {
 			return 0
 		}
 		defer {
@@ -544,16 +542,17 @@ final class ArticlesTable: DatabaseTable, Sendable {
 		queue.runInDatabase { database in
 			let sql = """
 			select
-				coalesce(sum(coalesce(length(w.contentHTML), 0) + coalesce(length(w.pendingUpdateContentHTML), 0)), 0) as totalTextBytes,
-				coalesce(sum(case when (coalesce(length(w.contentHTML), 0) + coalesce(length(w.pendingUpdateContentHTML), 0)) >= 1048576 then 1 else 0 end), 0) as largeWorksCount,
-				coalesce(sum(case when (coalesce(length(w.contentHTML), 0) + coalesce(length(w.pendingUpdateContentHTML), 0)) >= 1048576 then (coalesce(length(w.contentHTML), 0) + coalesce(length(w.pendingUpdateContentHTML), 0)) else 0 end), 0) as largeWorksBytes,
-				coalesce(sum(case when ws.read = 1 and ws.starred = 0 and ws.loved = 0 and not exists (select 1 from annotations a where a.articleID = w.workID) and (w.contentHTML is not null or w.pendingUpdateContentHTML is not null) then 1 else 0 end), 0) as readWorksCount,
-				coalesce(sum(case when ws.read = 1 and ws.starred = 0 and ws.loved = 0 and not exists (select 1 from annotations a where a.articleID = w.workID) then (coalesce(length(w.contentHTML), 0) + coalesce(length(w.pendingUpdateContentHTML), 0)) else 0 end), 0) as readWorksBytes,
+				coalesce(sum(coalesce(wc.contentBytes, 0) + coalesce(wc.pendingUpdateBytes, 0)), 0) as totalTextBytes,
+				coalesce(sum(case when (coalesce(wc.contentBytes, 0) + coalesce(wc.pendingUpdateBytes, 0)) >= 1048576 then 1 else 0 end), 0) as largeWorksCount,
+				coalesce(sum(case when (coalesce(wc.contentBytes, 0) + coalesce(wc.pendingUpdateBytes, 0)) >= 1048576 then (coalesce(wc.contentBytes, 0) + coalesce(wc.pendingUpdateBytes, 0)) else 0 end), 0) as largeWorksBytes,
+				coalesce(sum(case when ws.read = 1 and ws.starred = 0 and ws.loved = 0 and not exists (select 1 from annotations a where a.articleID = w.workID) and (wc.contentHTML is not null or wc.pendingUpdateContentHTML is not null) then 1 else 0 end), 0) as readWorksCount,
+				coalesce(sum(case when ws.read = 1 and ws.starred = 0 and ws.loved = 0 and not exists (select 1 from annotations a where a.articleID = w.workID) then (coalesce(wc.contentBytes, 0) + coalesce(wc.pendingUpdateBytes, 0)) else 0 end), 0) as readWorksBytes,
 				coalesce(sum(case when not exists (select 1 from shelfMemberships m where m.workID = w.workID) then 1 else 0 end), 0) as orphanedWorksCount,
-				coalesce(sum(case when not exists (select 1 from shelfMemberships m where m.workID = w.workID) and (w.contentHTML is not null or w.pendingUpdateContentHTML is not null) then 1 else 0 end), 0) as orphanedWorksWithTextCount,
-				coalesce(sum(case when not exists (select 1 from shelfMemberships m where m.workID = w.workID) and (w.contentHTML is not null or w.pendingUpdateContentHTML is not null) then (coalesce(length(w.contentHTML), 0) + coalesce(length(w.pendingUpdateContentHTML), 0)) else 0 end), 0) as orphanedWorksBytes
+				coalesce(sum(case when not exists (select 1 from shelfMemberships m where m.workID = w.workID) and (wc.contentHTML is not null or wc.pendingUpdateContentHTML is not null) then 1 else 0 end), 0) as orphanedWorksWithTextCount,
+				coalesce(sum(case when not exists (select 1 from shelfMemberships m where m.workID = w.workID) and (wc.contentHTML is not null or wc.pendingUpdateContentHTML is not null) then (coalesce(wc.contentBytes, 0) + coalesce(wc.pendingUpdateBytes, 0)) else 0 end), 0) as orphanedWorksBytes
 			from works w
-			left join workState ws on ws.workID = w.workID;
+			left join workState ws on ws.workID = w.workID
+			left join workContent wc on wc.workID = w.workID;
 			"""
 			var breakdown = StorageBreakdown.empty
 			if let rs = database.executeQuery(sql, withArgumentsIn: []) {
@@ -579,7 +578,7 @@ final class ArticlesTable: DatabaseTable, Sendable {
 
 	func clearContentForWorksAboveSize(_ minimumBytes: Int, completion: @escaping @Sendable (Int) -> Void) {
 		clearContentMatching(
-			whereClause: "(coalesce(length(contentHTML), 0) + coalesce(length(pendingUpdateContentHTML), 0)) >= ?",
+			whereClause: "exists (select 1 from workContent wc where wc.workID = works.workID and (wc.contentBytes + wc.pendingUpdateBytes) >= ?)",
 			arguments: [minimumBytes],
 			completion: completion
 		)
@@ -587,7 +586,7 @@ final class ArticlesTable: DatabaseTable, Sendable {
 
 	func clearContentForReadUnprotectedWorks(completion: @escaping @Sendable (Int) -> Void) {
 		clearContentMatching(
-			whereClause: "(contentHTML is not null or pendingUpdateContentHTML is not null) and workID in (select workID from workState where read = 1 and starred = 0 and loved = 0) and not exists (select 1 from annotations where articleID = works.workID)",
+			whereClause: "exists (select 1 from workContent wc where wc.workID = works.workID and (wc.contentHTML is not null or wc.pendingUpdateContentHTML is not null)) and workID in (select workID from workState where read = 1 and starred = 0 and loved = 0) and not exists (select 1 from annotations where articleID = works.workID)",
 			arguments: [],
 			completion: completion
 		)
@@ -595,7 +594,7 @@ final class ArticlesTable: DatabaseTable, Sendable {
 
 	func clearContentForOrphanedWorks(completion: @escaping @Sendable (Int) -> Void) {
 		clearContentMatching(
-			whereClause: "(contentHTML is not null or pendingUpdateContentHTML is not null) and not exists (select 1 from shelfMemberships m where m.workID = works.workID)",
+			whereClause: "exists (select 1 from workContent wc where wc.workID = works.workID and (wc.contentHTML is not null or wc.pendingUpdateContentHTML is not null)) and not exists (select 1 from shelfMemberships m where m.workID = works.workID)",
 			arguments: [],
 			completion: completion
 		)
@@ -614,10 +613,13 @@ final class ArticlesTable: DatabaseTable, Sendable {
 			}
 			if !clearedIDs.isEmpty {
 				self.invalidateSearchIndex(whereClause: whereClause, arguments: arguments, database: database)
-				database.executeUpdate(
-					"update works set contentHTML = null, contentText = null, pendingUpdateContentHTML = null, pendingUpdateDetectedAt = null, wordCountRegressionFlaggedAt = null, ao3ConfirmedMissingAt = null where \(whereClause);",
-					withArgumentsIn: arguments
-				)
+				self.deleteWorkContent(forWorkIDs: clearedIDs, in: database)
+				if let idFilter = SQLiteIDList.clause(column: DatabaseKey.workID, strings: clearedIDs) {
+					database.executeUpdate(
+						"update works set contentText = null, pendingUpdateDetectedAt = null, wordCountRegressionFlaggedAt = null, ao3ConfirmedMissingAt = null where \(idFilter.sql);",
+						withArgumentsIn: [idFilter.parameter]
+					)
+				}
 				self.removeArticleIDsFromCache(clearedIDs)
 			}
 			let count = clearedIDs.count
@@ -713,10 +715,10 @@ final class ArticlesTable: DatabaseTable, Sendable {
 	// MARK: - Fetching Articles for Indexer
 
 	func fetchArticleSearchInfos(_ articleIDs: Set<String>, in database: FMDatabase) -> Set<ArticleSearchInfo>? {
-		guard let filter = SQLiteIDList.clause(column: "workID", strings: articleIDs) else {
+		guard let filter = SQLiteIDList.clause(column: "works.workID", strings: articleIDs) else {
 			return Set<ArticleSearchInfo>()
 		}
-		let query = "select workID as articleID, title, contentHTML, contentText, summary, searchRowID, authors from works where \(filter.sql);"
+		let query = "select works.workID as articleID, works.title, workContent.contentHTML, works.contentText, works.summary, works.searchRowID, works.authors from works left join workContent on workContent.workID = works.workID where \(filter.sql);"
 
 		if let resultSet = database.executeQuery(query, withArgumentsIn: [filter.parameter]) {
 			return resultSet.mapToSet { (row) -> ArticleSearchInfo? in
@@ -1055,10 +1057,9 @@ final class ArticlesTable: DatabaseTable, Sendable {
 			if !articleIDs.isEmpty, let filter = SQLiteIDList.clause(column: DatabaseKey.workID, strings: articleIDs) {
 				self.invalidateSearchIndex(whereClause: filter.sql, arguments: [filter.parameter], database: database)
 			}
+			self.deleteWorkContent(forWorkIDs: articleIDs, in: database)
 			let clearedColumns: DatabaseDictionary = [
-				DatabaseKey.contentHTML: NSNull(),
 				DatabaseKey.contentText: NSNull(),
-				DatabaseKey.pendingUpdateContentHTML: NSNull(),
 				DatabaseKey.pendingUpdateDetectedAt: NSNull(),
 				DatabaseKey.wordCountRegressionFlaggedAt: NSNull(),
 				DatabaseKey.ao3ConfirmedMissingAt: NSNull()
@@ -1484,13 +1485,13 @@ final class ArticlesTable: DatabaseTable, Sendable {
 
 	func setPendingContentUpdate(_ contentHTML: String, detectedAt: Date, articleID: String, _ completion: @escaping DatabaseCompletionBlock) {
 		queue.runInTransaction { database in
-			var d: DatabaseDictionary = [
+			let d: DatabaseDictionary = [
 				DatabaseKey.pendingUpdateDetectedAt: detectedAt
 			]
-			if let compressed = ContentHTMLCompression.compress(contentHTML) {
-				d[DatabaseKey.pendingUpdateContentHTML] = compressed
-			}
 			self.updateRowsWithDictionary(d, whereKey: DatabaseKey.workID, matches: articleID, database: database)
+			if let compressed = ContentHTMLCompression.compress(contentHTML) {
+				self.upsertPendingUpdateContentHTML(compressed, forWorkID: articleID, in: database)
+			}
 			self.removeArticleIDsFromCache(Set([articleID]))
 			DispatchQueue.main.async {
 				completion()
@@ -1509,11 +1510,11 @@ final class ArticlesTable: DatabaseTable, Sendable {
 			var didAcceptContent = false
 			if accept, let pendingHTML = self.fetchPendingUpdateContentHTML(articleID: articleID, database) {
 				self.invalidateSearchIndex(whereClause: "workID = ?", arguments: [articleID], database: database)
-				let d: DatabaseDictionary = [DatabaseKey.contentHTML: pendingHTML]
-				self.updateRowsWithDictionary(d, whereKey: DatabaseKey.workID, matches: articleID, database: database)
+				self.upsertWorkContentHTML(pendingHTML, forWorkID: articleID, preserveExisting: false, in: database)
 				didAcceptContent = true
 			}
-			if !database.executeUpdate("update works set pendingUpdateContentHTML = NULL, pendingUpdateDetectedAt = NULL, wordCountRegressionFlaggedAt = NULL where workID = ?", withArgumentsIn: [articleID]) {
+			self.clearPendingUpdateContentHTML(forWorkID: articleID, in: database)
+			if !database.executeUpdate("update works set pendingUpdateDetectedAt = NULL, wordCountRegressionFlaggedAt = NULL where workID = ?", withArgumentsIn: [articleID]) {
 				Self.logger.error("ArticlesTable: resolvePendingContentUpdate failed for articleID \(articleID, privacy: .public) -- \(database.lastErrorMessage(), privacy: .public)")
 			}
 			self.removeArticleIDsFromCache(Set([articleID]))
@@ -1570,7 +1571,7 @@ final class ArticlesTable: DatabaseTable, Sendable {
 	}
 
 	private func fetchPendingUpdateContentHTML(articleID: String, _ database: FMDatabase) -> Any? {
-		guard let resultSet = database.executeQuery("select pendingUpdateContentHTML from works where workID = ?", withArgumentsIn: [articleID]) else {
+		guard let resultSet = database.executeQuery("select pendingUpdateContentHTML from workContent where workID = ?", withArgumentsIn: [articleID]) else {
 			return nil
 		}
 		defer { resultSet.close() }
@@ -1845,7 +1846,7 @@ final class ArticlesTable: DatabaseTable, Sendable {
 
 	func indexUnindexedArticles() {
 		queue.runInDatabase { database in
-			let sql = "select workID as articleID from works where searchRowID is null limit 500;"
+			let sql = "select workID as articleID from works where searchRowID is null limit 40;"
 			guard let resultSet = database.executeQuery(sql, withArgumentsIn: nil) else {
 				return
 			}
@@ -1895,7 +1896,7 @@ final class ArticlesTable: DatabaseTable, Sendable {
 	/// default `true`.
 	func emptyCaches(clearStatusesCache: Bool = true) {
 		queue.runInDatabase { _ in
-			self.articlesCache.withLock { $0 = [ArticleCacheKey: Article]() }
+			self.articlesCache.withLock { $0.removeAll() }
 			// Same queue as this closure itself runs on, so this preserves
 			// FIFO ordering relative to any runInDatabaseSync fetch a caller
 			// issues right after calling emptyCaches() -- see

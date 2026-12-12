@@ -139,7 +139,9 @@ import Account
 	func flushPendingStats() {
 		guard hasPendingChanges else { return }
 		if isProgressDirty, let progressByKey = cachedProgressByBookKey {
-			AppDefaults.shared.readingStatsProgressByBookKey = progressByKey
+			let trimmed = AppDefaults.trimmedProgressByBookKey(progressByKey)
+			cachedProgressByBookKey = trimmed
+			AppDefaults.shared.readingStatsProgressByBookKey = trimmed
 		}
 		if isDailyHistoryDirty, let history = cachedDailyHistory {
 			AppDefaults.shared.readingStatsDailyHistory = history

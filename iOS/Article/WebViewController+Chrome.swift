@@ -177,7 +177,7 @@ extension WebViewController {
 	func checkForUpdatesAction() -> UIAction? {
 		// A pending update blocks re-checking, which would leave the menu empty for the
 		// state that most needs action; offer the review alert instead.
-		if let article, article.pendingUpdateContentHTML != nil, article.account != nil {
+		if let article, article.hasPendingUpdate, article.account != nil {
 			let title = NSLocalizedString("Review Pending Update", comment: "Command: a fetched AO3 update is waiting for the person to accept or keep")
 			return UIAction(title: title, image: Assets.Images.checkForUpdates) { [weak self] _ in
 				self?.presentPendingContentUpdateAlertIfNeeded()

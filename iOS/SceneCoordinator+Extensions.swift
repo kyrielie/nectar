@@ -614,7 +614,7 @@ extension SceneCoordinator {
 	}
 
 	static func unexpandedSeriesID(for article: Article) -> String? {
-		guard article.contentHTML == nil,
+		guard !article.hasContent,
 		      article.uniqueID.hasPrefix("series-placeholder-"),
 		      let rawLink = article.rawLink,
 		      let url = URL(string: rawLink),

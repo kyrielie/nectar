@@ -20,7 +20,7 @@ enum SectionHeaderType {
 }
 
 final class MainFeedCollectionHeaderReusableView: UICollectionReusableView {
-	var delegate: MainFeedCollectionHeaderReusableViewDelegate?
+	weak var delegate: MainFeedCollectionHeaderReusableViewDelegate?
 	var sectionHeaderType: SectionHeaderType?
 
 	@IBOutlet var headerTitle: UILabel!

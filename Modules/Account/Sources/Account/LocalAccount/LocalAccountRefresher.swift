@@ -17,12 +17,12 @@ import ArticlesDatabase
 import ActivityLog
 import os
 
-@MainActor protocol LocalAccountRefresherDelegate {
+@MainActor protocol LocalAccountRefresherDelegate: AnyObject {
 	func localAccountRefresher(_ refresher: LocalAccountRefresher, articleChanges: ArticleChanges)
 }
 
 @MainActor final class LocalAccountRefresher: ProgressInfoReporter {
-	var delegate: LocalAccountRefresherDelegate?
+	weak var delegate: LocalAccountRefresherDelegate?
 
 	var progressInfo = ProgressInfo() {
 		didSet {

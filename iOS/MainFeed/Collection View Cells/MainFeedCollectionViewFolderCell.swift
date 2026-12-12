@@ -19,7 +19,7 @@ class MainFeedCollectionViewFolderCell: UICollectionViewCell {
 	@IBOutlet var unreadCountLabel: UILabel!
 	@IBOutlet var disclosureButton: UIButton!
 
-	var delegate: MainFeedCollectionViewFolderCellDelegate?
+	weak var delegate: MainFeedCollectionViewFolderCellDelegate?
 
 	private var faviconLeadingConstraint: NSLayoutConstraint?
 

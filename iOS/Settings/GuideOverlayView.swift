@@ -22,6 +22,7 @@
 //
 
 import SwiftUI
+import HexColor
 
 // MARK: - Theme
 
@@ -54,25 +55,10 @@ private extension Color {
 	init(light: String, dark: String, opacity: Double = 1) {
 		let uiColor = UIColor { traitCollection in
 			let hex = traitCollection.userInterfaceStyle == .dark ? dark : light
-			return guideHexColor(hex: hex)?.withAlphaComponent(opacity) ?? .clear
+			return UIColor(cssHex: hex)?.withAlphaComponent(opacity) ?? .clear
 		}
 		self.init(uiColor: uiColor)
 	}
-}
-
-/// Minimal #RRGGBB parser -- this file's palette is always specified that
-/// way, so no #RGB/#RRGGBBAA handling is needed. Named distinctly from a
-/// plain `UIColor(hex:)` initializer to avoid any ambiguity with
-/// ArticleThemeListView.swift's unrelated `Color(hex:)` parser elsewhere
-/// in the app, even though both are file-private.
-private func guideHexColor(hex: String) -> UIColor? {
-	var sanitized = hex
-	if sanitized.hasPrefix("#") { sanitized.removeFirst() }
-	guard sanitized.count == 6, let value = UInt32(sanitized, radix: 16) else { return nil }
-	let r = CGFloat((value >> 16) & 0xFF) / 255
-	let g = CGFloat((value >> 8) & 0xFF) / 255
-	let b = CGFloat(value & 0xFF) / 255
-	return UIColor(red: r, green: g, blue: b, alpha: 1)
 }
 
 // MARK: - GuideOverlayView
@@ -80,6 +66,7 @@ private func guideHexColor(hex: String) -> UIColor? {
 struct GuideOverlayView: View {
 
 	@Environment(\.dismiss) private var dismiss
+	@Environment(\.accessibilityReduceMotion) private var reduceMotion
 
 	@State private var pageIndex = 0
 	@State private var revealedCharacterCount = 0
@@ -121,7 +108,7 @@ struct GuideOverlayView: View {
 				.foregroundStyle(GuideTheme.textBrown)
 
 			revealedBody
-				.font(.system(size: 14.5))
+				.font(.subheadline)
 				.foregroundStyle(GuideTheme.textBrown)
 				.frame(minHeight: 66, alignment: .topLeading)
 				.fixedSize(horizontal: false, vertical: true)
@@ -164,7 +151,7 @@ struct GuideOverlayView: View {
 
 	private var speakerTag: some View {
 		Text("Nectar")
-			.font(.system(size: 13, weight: .heavy))
+			.font(.caption.weight(.heavy))
 			.foregroundStyle(.white)
 			.padding(.horizontal, 14)
 			.padding(.vertical, 4)
@@ -195,7 +182,7 @@ struct GuideOverlayView: View {
 				Capsule()
 					.fill(index == pageIndex ? GuideTheme.accentDark : GuideTheme.dotInactive)
 					.frame(width: index == pageIndex ? 16 : 6, height: 6)
-					.animation(.easeOut(duration: 0.2), value: pageIndex)
+					.animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: pageIndex)
 			}
 		}
 	}
@@ -208,9 +195,9 @@ struct GuideOverlayView: View {
 				Text("tap", comment: "Guide overlay: advance hint, more pages remain")
 			}
 			Image(systemName: "chevron.right")
-				.font(.system(size: 9, weight: .bold))
+				.font(.caption2.weight(.bold))
 		}
-		.font(.system(size: 12, weight: .bold))
+		.font(.caption.weight(.bold))
 		.foregroundStyle(GuideTheme.accentDark)
 	}
 
@@ -219,10 +206,16 @@ struct GuideOverlayView: View {
 			dismiss()
 		} label: {
 			Image(systemName: "xmark")
-				.font(.system(size: 14, weight: .semibold))
+				.font(.footnote.weight(.semibold))
 				.foregroundStyle(GuideTheme.textBrown)
 				.frame(width: 32, height: 32)
-				.background(Circle().fill(.white.opacity(0.65)))
+				.background(
+					Circle()
+						.fill(GuideTheme.boxCream.opacity(0.9))
+						.overlay(Circle().strokeBorder(GuideTheme.boxBorder.opacity(0.6), lineWidth: 1))
+				)
+				.frame(minWidth: 44, minHeight: 44)
+				.contentShape(Circle())
 		}
 		.accessibilityLabel(Text("Close", comment: "Guide overlay: close button accessibility label"))
 	}
@@ -249,8 +242,12 @@ struct GuideOverlayView: View {
 
 	private func startPage() {
 		typewriterTask?.cancel()
-		revealedCharacterCount = 0
 		let targetCount = currentPage.body.count
+		if reduceMotion {
+			revealedCharacterCount = targetCount
+			return
+		}
+		revealedCharacterCount = 0
 		typewriterTask = Task {
 			// 22ms per character, matching the reference's setInterval
 			// cadence exactly.

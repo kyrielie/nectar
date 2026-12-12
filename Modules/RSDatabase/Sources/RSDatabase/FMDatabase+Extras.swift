@@ -58,6 +58,7 @@ public extension FMDatabase {
 		database.executeStatements("PRAGMA journal_mode = DELETE;")
 		database.executeStatements("PRAGMA synchronous = 1;")
 		database.executeStatements("PRAGMA busy_timeout = 5000;")
+		database.executeStatements("PRAGMA foreign_keys = ON;")
 		database.setShouldCacheStatements(true)
 
 		return database

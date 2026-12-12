@@ -392,3 +392,13 @@ python3 scripts/nectar_backup_to_epub.py /path/to/NectarBackup.zip -o ~/Document
 
 - `BackupManifest.currentSchemaVersion` is `2`.
 - Both `peekSettingsIncluded(zipURL:)` and `importBackup(from:includeSettings:)` reject v1 backups with `BackupManagerError.unsupportedSchemaVersion(found:expected:)`.
+
+## Schema v7 Backup & Restore Compatibility
+
+- `BackupSQLiteImportTable` restores both Schema v7 backups (merging `workContent` directly) and Schema v6 backups (extracting legacy inline `works.contentHTML` / `works.pendingUpdateContentHTML` into `workContent` and computing `contentBytes` / `pendingUpdateBytes` via `length(...)`).
+- Restoring a v6 backup into a fresh v7 install is the supported upgrade path:
+  - Tick **Include Settings** when creating the v6 backup so `savedLibrarySearches` (`AppDefaults.swift:574, 628`) and other preferences are preserved.
+  - AO3 login credentials are not included in backups and must be re-entered after restore.
+  - Full-text search and tag indexes rebuild in the background after restore.
+- A Schema v7 backup cannot be restored onto an older v6 build.
+- `scripts/nectar_backup_to_epub.py` detects whether `workContent` exists in the backup database and supports both v7 (`LEFT JOIN workContent`) and v6 (`works.contentHTML`) layouts.

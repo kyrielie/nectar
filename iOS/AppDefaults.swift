@@ -331,7 +331,7 @@ final class AppDefaults: Sendable {
 
 	private init() {}
 
-	nonisolated(unsafe) static let store: UserDefaults = .standard
+	nonisolated(unsafe) static var store: UserDefaults = .standard
 
 	struct Key {
 		// MARK: - Appearance, timeline layout, and reader behavior
@@ -706,10 +706,10 @@ final class AppDefaults: Sendable {
 
 	var addFeedFolderPath: [String]? {
 		get {
-			return UserDefaults.standard.array(forKey: Key.addFeedFolderPath) as? [String]
+			return AppDefaults.store.array(forKey: Key.addFeedFolderPath) as? [String]
 		}
 		set {
-			UserDefaults.standard.set(newValue, forKey: Key.addFeedFolderPath)
+			AppDefaults.store.set(newValue, forKey: Key.addFeedFolderPath)
 		}
 	}
 
@@ -724,10 +724,10 @@ final class AppDefaults: Sendable {
 
 	var useSystemBrowser: Bool {
 		get {
-			return UserDefaults.standard.bool(forKey: Key.useSystemBrowser)
+			return AppDefaults.store.bool(forKey: Key.useSystemBrowser)
 		}
 		set {
-			UserDefaults.standard.setValue(newValue, forKey: Key.useSystemBrowser)
+			AppDefaults.store.setValue(newValue, forKey: Key.useSystemBrowser)
 		}
 	}
 
@@ -1066,16 +1066,16 @@ final class AppDefaults: Sendable {
 
 	var hideReadFeeds: Bool {
 		get {
-			UserDefaults.standard.bool(forKey: Key.hideReadFeeds)
+			AppDefaults.store.bool(forKey: Key.hideReadFeeds)
 		}
 		set {
-			UserDefaults.standard.set(newValue, forKey: Key.hideReadFeeds)
+			AppDefaults.store.set(newValue, forKey: Key.hideReadFeeds)
 		}
 	}
 
 	var expandedContainers: Set<ContainerIdentifier> {
 		get {
-			guard let rawIdentifiers = UserDefaults.standard.array(forKey: Key.expandedContainers) as? [[String: String]] else {
+			guard let rawIdentifiers = AppDefaults.store.array(forKey: Key.expandedContainers) as? [[String: String]] else {
 				return Set<ContainerIdentifier>()
 			}
 			let containerIdentifiers = rawIdentifiers.compactMap { ContainerIdentifier(userInfo: $0) }
@@ -1084,76 +1084,76 @@ final class AppDefaults: Sendable {
 		set {
 			Self.logger.debug("AppDefaults: set expandedContainers: \(newValue)")
 			let containerIdentifierUserInfos = newValue.compactMap { $0.userInfo }
-			UserDefaults.standard.set(containerIdentifierUserInfos, forKey: Key.expandedContainers)
+			AppDefaults.store.set(containerIdentifierUserInfos, forKey: Key.expandedContainers)
 		}
 	}
 
 	var smartFeedsHidingReadArticles: Set<String> {
 		get {
-			let smartFeedIDs = UserDefaults.standard.array(forKey: Key.smartFeedsHidingReadArticles) as? [String] ?? []
+			let smartFeedIDs = AppDefaults.store.array(forKey: Key.smartFeedsHidingReadArticles) as? [String] ?? []
 			return Set(smartFeedIDs)
 		}
 		set {
 			let array = Array(newValue)
-			UserDefaults.standard.set(array, forKey: Key.smartFeedsHidingReadArticles)
+			AppDefaults.store.set(array, forKey: Key.smartFeedsHidingReadArticles)
 		}
 	}
 
 	var feedsHidingReadArticles: [String: Set<String>] { // Account id: Set<feed.feedID>
 		get {
-			guard let d = UserDefaults.standard.dictionary(forKey: Key.feedsHidingReadArticles) as? [String: [String]] else {
+			guard let d = AppDefaults.store.dictionary(forKey: Key.feedsHidingReadArticles) as? [String: [String]] else {
 				return [String: Set<String>]()
 			}
 			return d.mapValues { Set($0) }
 		}
 		set {
 			let d = newValue.mapValues { Array($0) }
-			UserDefaults.standard.set(d, forKey: Key.feedsHidingReadArticles)
+			AppDefaults.store.set(d, forKey: Key.feedsHidingReadArticles)
 		}
 	}
 
 	var foldersShowingReadArticles: [String: Set<[String]>] { // Account id: Set<folder.pathNames>
 		get {
-			guard let d = UserDefaults.standard.dictionary(forKey: Key.foldersShowingReadArticles) as? [String: [String]] else {
+			guard let d = AppDefaults.store.dictionary(forKey: Key.foldersShowingReadArticles) as? [String: [String]] else {
 				return [String: Set<[String]>]()
 			}
 			return d.mapValues { Set($0.map { $0.components(separatedBy: AppDefaults.folderPathSeparator) }) }
 		}
 		set {
 			let d = newValue.mapValues { $0.map { $0.joined(separator: AppDefaults.folderPathSeparator) } }
-			UserDefaults.standard.set(d, forKey: Key.foldersShowingReadArticles)
+			AppDefaults.store.set(d, forKey: Key.foldersShowingReadArticles)
 		}
 	}
 
 	var selectedSidebarItem: SidebarItemIdentifier? {
 		get {
-			guard let userInfo = UserDefaults.standard.dictionary(forKey: Key.selectedSidebarItem) as? [String: String] else {
+			guard let userInfo = AppDefaults.store.dictionary(forKey: Key.selectedSidebarItem) as? [String: String] else {
 				return nil
 			}
 			return SidebarItemIdentifier(userInfo: userInfo)
 		}
 		set {
 			guard let newValue else {
-				UserDefaults.standard.removeObject(forKey: Key.selectedSidebarItem)
+				AppDefaults.store.removeObject(forKey: Key.selectedSidebarItem)
 				return
 			}
-			UserDefaults.standard.set(newValue.userInfo, forKey: Key.selectedSidebarItem)
+			AppDefaults.store.set(newValue.userInfo, forKey: Key.selectedSidebarItem)
 		}
 	}
 
 	var selectedArticle: ArticleSpecifier? {
 		get {
-			guard let d = UserDefaults.standard.dictionary(forKey: Key.selectedArticle) as? [String: String] else {
+			guard let d = AppDefaults.store.dictionary(forKey: Key.selectedArticle) as? [String: String] else {
 				return nil
 			}
 			return ArticleSpecifier(dictionary: d)
 		}
 		set {
 			guard let newValue else {
-				UserDefaults.standard.removeObject(forKey: Key.selectedArticle)
+				AppDefaults.store.removeObject(forKey: Key.selectedArticle)
 				return
 			}
-			UserDefaults.standard.set(newValue.dictionary, forKey: Key.selectedArticle)
+			AppDefaults.store.set(newValue.dictionary, forKey: Key.selectedArticle)
 		}
 	}
 
@@ -1282,11 +1282,11 @@ extension AppDefaults {
 	}
 
 	static func string(for key: String) -> String? {
-		return UserDefaults.standard.string(forKey: key)
+		return AppDefaults.store.string(forKey: key)
 	}
 
 	static func setString(for key: String, _ value: String?) {
-		UserDefaults.standard.set(value, forKey: key)
+		AppDefaults.store.set(value, forKey: key)
 	}
 
 	static func stringArray(for key: String) -> [String]? {

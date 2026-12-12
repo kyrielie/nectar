@@ -17,20 +17,29 @@ import WebKit
 	private let articleIconSchemeHandler: ArticleIconSchemeHandler
 	private let operationQueue = MainThreadOperationQueue()
 	private var queue = NSMutableArray()
+	nonisolated(unsafe) private var observers = [NSObjectProtocol]()
 
 	init(coordinator: SceneCoordinator) {
 		articleIconSchemeHandler = ArticleIconSchemeHandler(coordinator: coordinator)
 		super.init()
 		replenishQueueIfNeeded()
-		NotificationCenter.default.addObserver(forName: UIApplication.didReceiveMemoryWarningNotification, object: nil, queue: .main) { [weak self] _ in
-			Task { @MainActor in
-				self?.evictPool()
+		observers = [
+			NotificationCenter.default.addObserver(forName: UIApplication.didReceiveMemoryWarningNotification, object: nil, queue: .main) { [weak self] _ in
+				Task { @MainActor in
+					self?.evictPool()
+				}
+			},
+			NotificationCenter.default.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] _ in
+				Task { @MainActor in
+					self?.evictPool()
+				}
 			}
-		}
-		NotificationCenter.default.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] _ in
-			Task { @MainActor in
-				self?.evictPool()
-			}
+		]
+	}
+
+	deinit {
+		for observer in observers {
+			NotificationCenter.default.removeObserver(observer)
 		}
 	}
 

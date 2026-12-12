@@ -310,7 +310,7 @@ extension ArticlesTable {
 		}
 
 		if let language = state.language?.trimmingCharacters(in: .whitespacesAndNewlines), !language.isEmpty {
-			whereClauses.append("lower(works.language) = lower(?)")
+			whereClauses.append("works.language = ? COLLATE NOCASE")
 			parameters.append(language as AnyObject)
 		}
 

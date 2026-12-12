@@ -50,6 +50,7 @@ public final class EPUB3Generator {
 
 	// MARK: - Public Export API
 
+	@concurrent
 	public static func generateEPUB(
 		for article: Article,
 		account: Account?,

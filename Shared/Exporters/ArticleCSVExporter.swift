@@ -17,7 +17,7 @@
 import Foundation
 import Articles
 
-@MainActor struct ArticleCSVExporter {
+struct ArticleCSVExporter {
 
 	private static let columnHeaders = [
 		"title", "author", "author_url", "summary", "fandoms", "warnings",
@@ -26,16 +26,17 @@ import Articles
 	]
 
 	static func CSVString(with articles: [Article]) -> String {
+		let dateFormatter = makeDateFormatter()
 		var rows = [rowString(for: columnHeaders)]
 		for article in articles {
-			rows.append(rowString(for: columns(for: article)))
+			rows.append(rowString(for: columns(for: article, dateFormatter: dateFormatter)))
 		}
 		return rows.joined(separator: "\r\n") + "\r\n"
 	}
 
 	// MARK: - Private
 
-	private static func columns(for article: Article) -> [String] {
+	private static func columns(for article: Article, dateFormatter: ISO8601DateFormatter) -> [String] {
 		return [
 			article.title ?? "",
 			joinedAuthorNames(article),
@@ -51,7 +52,7 @@ import Articles
 			joined(article.categories),
 			completeString(article),
 			seriesString(article),
-			updatedString(article),
+			updatedString(article, dateFormatter: dateFormatter),
 			(article.preferredURL ?? article.url)?.absoluteString ?? ""
 		]
 	}
@@ -95,13 +96,13 @@ import Articles
 	// ISO 8601 rather than ArticleStringFormatter's locale-dependent
 	// .medium display style: this is exported data meant to be read back
 	// or sorted by a spreadsheet, not UI text.
-	private static let dateFormatter: ISO8601DateFormatter = {
+	private static func makeDateFormatter() -> ISO8601DateFormatter {
 		let formatter = ISO8601DateFormatter()
 		formatter.formatOptions = [.withInternetDateTime]
 		return formatter
-	}()
+	}
 
-	private static func updatedString(_ article: Article) -> String {
+	private static func updatedString(_ article: Article, dateFormatter: ISO8601DateFormatter) -> String {
 		guard let dateModified = article.dateModified else { return "" }
 		return dateFormatter.string(from: dateModified)
 	}

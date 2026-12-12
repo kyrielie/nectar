@@ -77,6 +77,7 @@ final class MainFeedCollectionViewController: UICollectionViewController, Undoab
 	// Serialized snapshot updates -- see enqueueSidebarUpdate below.
 	private var isApplyingSnapshot = false
 	private var queuedSidebarUpdates = [QueuedSidebarUpdate]()
+	private var pendingExportCleanupURL: URL?
 
 	// Write via applySnapshot/reconfigureItems. Read via currentSidebarSnapshot
 	// and the lookup methods below -- in an apply completion if you need post-update state.
@@ -1420,8 +1421,10 @@ extension MainFeedCollectionViewController {
 		let title = NSString.localizedStringWithFormat(localizedMenuText as NSString, sidebarItem.nameForDisplay) as String
 		let action = UIAction(title: title, image: Assets.Images.markAllAsRead) { [weak self] _ in
 			MarkAsReadAlertController.confirm(self, coordinator: self?.coordinator, confirmTitle: title, sourceType: contentView) { [weak self] in
-				let articles = sidebarItem.fetchUnreadArticles()
-				self?.coordinator.markAllAsRead(Array(articles))
+				Task { @MainActor [weak self] in
+					let articles = await sidebarItem.fetchUnreadArticlesAsync()
+					self?.coordinator.markAllAsRead(Array(articles))
+				}
 			}
 		}
 
@@ -1437,9 +1440,10 @@ extension MainFeedCollectionViewController {
 		let title = NSString.localizedStringWithFormat(localizedMenuText as NSString, account.nameForDisplay) as String
 		let action = UIAction(title: title, image: Assets.Images.markAllAsRead) { [weak self] _ in
 			MarkAsReadAlertController.confirm(self, coordinator: self?.coordinator, confirmTitle: title, sourceType: contentView) { [weak self] in
-				// If you don't have this delay the screen flashes when it executes this code
-				DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
-					let articles = account.fetchArticles(.unread())
+				Task { @MainActor [weak self] in
+					// If you don't have this delay the screen flashes when it executes this code
+					try? await Task.sleep(nanoseconds: 500_000_000)
+					let articles = await account.fetchArticlesAsync(.unread())
 					self?.coordinator.markAllAsRead(Array(articles))
 				}
 			}
@@ -1548,17 +1552,19 @@ extension MainFeedCollectionViewController {
 		let name = nameForDisplay.replacingOccurrences(of: " ", with: "").trimmingCharacters(in: .whitespaces)
 		let filename = "Articles-\(name).csv"
 		let tempFile = FileManager.default.temporaryDirectory.appendingPathComponent(filename)
-		do {
-			let csvString = ArticleCSVExporter.CSVString(with: articles)
-			try csvString.write(to: tempFile, atomically: true, encoding: String.Encoding.utf8)
-		} catch {
-			self.presentError(title: "CSV Export Error", message: error.localizedDescription)
-			return
+		Task { @MainActor [weak self] in
+			guard let self else { return }
+			do {
+				try await Task.detached(priority: .userInitiated) {
+					let csvString = ArticleCSVExporter.CSVString(with: articles)
+					try csvString.write(to: tempFile, atomically: true, encoding: String.Encoding.utf8)
+				}.value
+				self.presentExportDocumentPicker(for: tempFile)
+			} catch {
+				try? FileManager.default.removeItem(at: tempFile)
+				self.presentError(title: "CSV Export Error", message: error.localizedDescription)
+			}
 		}
-
-		let docPicker = UIDocumentPickerViewController(forExporting: [tempFile])
-		docPicker.modalPresentationStyle = .formSheet
-		self.present(docPicker, animated: true)
 	}
 
 	func exportArticlesSQLite(account: Account, feedIDs: Set<String>?, nameForDisplay: String) {
@@ -1568,16 +1574,32 @@ extension MainFeedCollectionViewController {
 		// exportArticlesSQLite (ArticlesDatabase.ArticleSQLiteExportTable) ATTACHes
 		// destinationPath as a new database and requires it not already exist.
 		try? FileManager.default.removeItem(at: tempFile)
-		do {
-			try account.exportArticlesSQLite(feedIDs: feedIDs, toPath: tempFile.path)
-		} catch {
-			self.presentError(title: "SQLite Export Error", message: error.localizedDescription)
-			return
+		Task { @MainActor [weak self] in
+			guard let self else { return }
+			do {
+				try await account.exportArticlesSQLiteAsync(feedIDs: feedIDs, toPath: tempFile.path)
+				self.presentExportDocumentPicker(for: tempFile)
+			} catch {
+				try? FileManager.default.removeItem(at: tempFile)
+				self.presentError(title: "SQLite Export Error", message: error.localizedDescription)
+			}
 		}
+	}
 
+	private func presentExportDocumentPicker(for tempFile: URL) {
+		cleanupPendingExportURL()
+		pendingExportCleanupURL = tempFile
 		let docPicker = UIDocumentPickerViewController(forExporting: [tempFile])
+		docPicker.delegate = self
 		docPicker.modalPresentationStyle = .formSheet
 		self.present(docPicker, animated: true)
+	}
+
+	private func cleanupPendingExportURL() {
+		if let url = pendingExportCleanupURL {
+			try? FileManager.default.removeItem(at: url)
+			pendingExportCleanupURL = nil
+		}
 	}
 
 	func rename(indexPath: IndexPath) {
@@ -1712,6 +1734,19 @@ extension MainFeedCollectionViewController {
 
 		pushUndoableCommand(deleteCommand)
 		deleteCommand.perform()
+	}
+}
+
+// MARK: - UIDocumentPickerDelegate
+
+extension MainFeedCollectionViewController: UIDocumentPickerDelegate {
+
+	func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
+		cleanupPendingExportURL()
+	}
+
+	func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
+		cleanupPendingExportURL()
 	}
 }
 

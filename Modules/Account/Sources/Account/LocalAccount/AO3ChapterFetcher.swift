@@ -175,7 +175,7 @@ nonisolated public final class AO3ChapterFetcher: Sendable {
 			return
 		}
 		guard AO3FetchPolicy.isStale(article) else {
-			Self.logger.debug("fetchIfNeeded: skipped articleID=\(article.articleID, privacy: .public) workID=\(workID, privacy: .public) -- not stale (hasContent=\(article.contentHTML != nil), pendingUpdate=\(article.pendingUpdateContentHTML != nil), regressionFlagged=\(article.wordCountRegressionFlaggedAt != nil), confirmedMissing=\(article.ao3ConfirmedMissingAt != nil), lastPrefaceFetch=\(article.lastPrefaceFetchDate?.description ?? "nil", privacy: .public))")
+			Self.logger.debug("fetchIfNeeded: skipped articleID=\(article.articleID, privacy: .public) workID=\(workID, privacy: .public) -- not stale (hasContent=\(article.hasContent), pendingUpdate=\(article.hasPendingUpdate), regressionFlagged=\(article.wordCountRegressionFlaggedAt != nil), confirmedMissing=\(article.ao3ConfirmedMissingAt != nil), lastPrefaceFetch=\(article.lastPrefaceFetchDate?.description ?? "nil", privacy: .public))")
 			return
 		}
 		guard AO3FetchPolicy.isNetworkRequestAllowed(for: article) else {
@@ -222,7 +222,7 @@ nonisolated public final class AO3ChapterFetcher: Sendable {
 			}
 			return .noWorkID
 		}
-		guard article.pendingUpdateContentHTML == nil else {
+		guard !article.hasPendingUpdate else {
 			return .pendingUpdate
 		}
 		guard AO3FetchPolicy.isNetworkRequestAllowed(for: article) else {
@@ -355,7 +355,7 @@ nonisolated extension AO3ChapterFetcher {
 			}
 
 			// If the work has no stored content yet, skip the gate and do full fetch directly
-			guard article.contentHTML != nil else {
+			guard article.hasContent else {
 				await self.performDownload(workID: workID, articleID: articleID, accountID: accountID, feedID: feedID, priority: priority, activityLog: activityLog, activityID: activityID)
 				return
 			}
@@ -424,8 +424,7 @@ nonisolated extension AO3ChapterFetcher {
 			}
 
 			guard let data = effectiveFetchResult.data,
-			      let html = String(data: data, encoding: .utf8),
-			      let metadata = AO3ChapterHTMLExtractor.extractLightweightMetadata(fromWorkPageHTML: html) else {
+			      let metadata = await Self.extractLightweightMetadata(from: data) else {
 				// Fall through to full work download only when lightweight metadata extraction is inconclusive on a 200 page
 				await self.performDownload(workID: workID, articleID: articleID, accountID: accountID, feedID: feedID, priority: priority, activityLog: activityLog, activityID: activityID)
 				return
@@ -516,7 +515,7 @@ nonisolated extension AO3ChapterFetcher {
 				)
 				_ = await account.updateAsync(feedID: article.feedID, parsedItems: [updatedItem], deleteOlder: false)
 				await account.clearAO3ConfirmedMissingAsync(forArticleID: articleID)
-				if article.pendingUpdateContentHTML == nil {
+				if !article.hasPendingUpdate {
 					await account.clearWordCountRegressionFlagAsync(forArticleID: articleID)
 				}
 				let currentChapterStr = article.chapterCurrent.map(String.init) ?? "1"
@@ -641,6 +640,15 @@ nonisolated extension AO3ChapterFetcher {
 		}
 	}
 
+	@concurrent
+	private static func extractLightweightMetadata(from data: Data) async -> AO3LightweightMetadata? {
+		guard let html = String(data: data, encoding: .utf8) else {
+			return nil
+		}
+		return AO3ChapterHTMLExtractor.extractLightweightMetadata(fromWorkPageHTML: html)
+	}
+
+	@concurrent
 	private static func authenticatedFetch(url: URL) async throws -> AO3WorkPageFetch {
 		switch try await AO3AuthenticatedFetcher.fetch(url) {
 		case .noSession:
@@ -655,6 +663,7 @@ nonisolated extension AO3ChapterFetcher {
 	/// Goes through `Downloader`, which holds the shared per-host cooldown. An
 	/// interstitial body (Cloudflare challenge, AO3's 503 page) is vetoed from
 	/// its cache so a transient block is never replayed.
+	@concurrent
 	private static func anonymousFetch(url: URL) async throws -> AO3WorkPageFetch {
 		let downloadResponse = try await AO3RequestCoordinator.shared.execute(
 			key: AO3RequestKey(url: url, method: .get, sessionScope: .guest),

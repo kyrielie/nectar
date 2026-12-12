@@ -251,21 +251,20 @@ extension WebViewController {
 	}
 
 	private func reconcile(_ report: ReanchorReport, account: Account) {
+		guard !report.moved.isEmpty || !report.orphanedIDs.isEmpty else { return }
+		let updates = report.moved.map { moved in
+			AnnotationReanchorUpdate(
+				annotationID: moved.annotationID,
+				startOffset: moved.startOffset,
+				endOffset: moved.endOffset,
+				quoteExact: moved.quoteExact,
+				quotePrefix: moved.quotePrefix,
+				quoteSuffix: moved.quoteSuffix,
+				chapterTitle: moved.chapterTitle
+			)
+		}
 		Task {
-			for moved in report.moved {
-				await account.reanchorAnnotation(
-					annotationID: moved.annotationID,
-					startOffset: moved.startOffset,
-					endOffset: moved.endOffset,
-					quoteExact: moved.quoteExact,
-					quotePrefix: moved.quotePrefix,
-					quoteSuffix: moved.quoteSuffix,
-					chapterTitle: moved.chapterTitle
-				)
-			}
-			for orphanedID in report.orphanedIDs {
-				await account.markAnnotationOrphaned(annotationID: orphanedID, at: Date())
-			}
+			await account.reanchorAnnotations(updates, orphanedIDs: report.orphanedIDs, orphanedAt: Date())
 		}
 	}
 
@@ -620,19 +619,21 @@ extension WebViewController {
 			replacementText: replacementText
 		)
 
-		// Persist shifted rows in descending offset order (see TextReplacementOffsetShift).
-		let shiftedDescending = plan.shifted.sorted { $0.startOffset > $1.startOffset }
-		for shifted in shiftedDescending {
-			await account.reanchorAnnotation(
-				annotationID: shifted.annotationID,
-				startOffset: shifted.startOffset,
-				endOffset: shifted.endOffset,
-				quoteExact: shifted.quoteExact,
-				quotePrefix: shifted.quotePrefix,
-				quoteSuffix: shifted.quoteSuffix,
-				chapterTitle: shifted.chapterTitle
-			)
-		}
+		// Persist shifted rows in descending offset order in a single transaction (see TextReplacementOffsetShift).
+		let shiftedUpdates = plan.shifted
+			.sorted { $0.startOffset > $1.startOffset }
+			.map { shifted in
+				AnnotationReanchorUpdate(
+					annotationID: shifted.annotationID,
+					startOffset: shifted.startOffset,
+					endOffset: shifted.endOffset,
+					quoteExact: shifted.quoteExact,
+					quotePrefix: shifted.quotePrefix,
+					quoteSuffix: shifted.quoteSuffix,
+					chapterTitle: shifted.chapterTitle
+				)
+			}
+		await account.reanchorAnnotations(shiftedUpdates)
 
 		await self.loadAndRenderAnnotations()
 	}
@@ -745,18 +746,21 @@ extension WebViewController {
 			return
 		}
 
-		// Same descending order as saveTextEdit.
-		for shifted in plan.shifted.sorted(by: { $0.startOffset > $1.startOffset }) {
-			await account.reanchorAnnotation(
-				annotationID: shifted.annotationID,
-				startOffset: shifted.startOffset,
-				endOffset: shifted.endOffset,
-				quoteExact: shifted.quoteExact,
-				quotePrefix: shifted.quotePrefix,
-				quoteSuffix: shifted.quoteSuffix,
-				chapterTitle: shifted.chapterTitle
-			)
-		}
+		// Same descending order as saveTextEdit, batched into one transaction.
+		let shiftedUpdates = plan.shifted
+			.sorted { $0.startOffset > $1.startOffset }
+			.map { shifted in
+				AnnotationReanchorUpdate(
+					annotationID: shifted.annotationID,
+					startOffset: shifted.startOffset,
+					endOffset: shifted.endOffset,
+					quoteExact: shifted.quoteExact,
+					quotePrefix: shifted.quotePrefix,
+					quoteSuffix: shifted.quoteSuffix,
+					chapterTitle: shifted.chapterTitle
+				)
+			}
+		await account.reanchorAnnotations(shiftedUpdates)
 	}
 
 }

@@ -262,9 +262,10 @@ import AO3Kit
 
 			respond(statusCode: statusCode, body: body, headers: statusCode == 429 ? ["Retry-After": "1"] : [:])
 
+			let expectedArticleID = self.articleID
 			let finished = expectation(forNotification: .ao3UpdateCheckDidFinish, object: nil) { note in
 				guard let id = note.userInfo?[AO3ChapterFetchUserInfoKey.articleID] as? String,
-				      id == self.articleID,
+				      id == expectedArticleID,
 				      let outcome = note.userInfo?[AO3ChapterFetchUserInfoKey.outcome] as? AO3UpdateCheckOutcome else {
 					return false
 				}

@@ -269,7 +269,7 @@ public struct StalledWorkInfo: Sendable, Equatable, Hashable {
 	/// Version 6 (current) normalizes per-feed articles into `works`, `workState`, and
 	/// `shelfMemberships`. Databases with `0 < user_version < 6` are rejected fail-fast
 	/// before creating any v6 tables so legacy data is left untouched.
-	nonisolated private static let currentSchemaVersion: UInt32 = 6
+	nonisolated private static let currentSchemaVersion: UInt32 = 7
 
 	public init(databaseFilePath: String, accountID: String, retentionStyle: RetentionStyle) {
 		Self.logger.debug("Articles Database init \(accountID, privacy: .public)")
@@ -281,16 +281,17 @@ public struct StalledWorkInfo: Sendable, Equatable, Hashable {
 		self.retentionStyle = retentionStyle
 		self.accountID = accountID
 
-		nonisolated(unsafe) var unsupportedLegacyVersion: UInt32?
+		nonisolated(unsafe) var unsupportedSchemaVersion: UInt32?
 		queue.runInDatabaseSync { database in
 			let existingVersion = database.userVersion()
-			if existingVersion > 0 && existingVersion < Self.currentSchemaVersion {
-				unsupportedLegacyVersion = existingVersion
+			if existingVersion > 0 && existingVersion != Self.currentSchemaVersion {
+				unsupportedSchemaVersion = existingVersion
 			}
 		}
-		if let unsupportedLegacyVersion {
-			self.unsupportedLegacySchemaVersion = unsupportedLegacyVersion
-			Self.logger.fault("ArticlesDatabase: unsupported legacy schema version \(unsupportedLegacyVersion, privacy: .public) for account \(accountID, privacy: .public); leaving database untouched.")
+		if let unsupportedSchemaVersion {
+			self.unsupportedLegacySchemaVersion = unsupportedSchemaVersion
+			let relation = unsupportedSchemaVersion > Self.currentSchemaVersion ? "newer" : "legacy"
+			Self.logger.fault("ArticlesDatabase: unsupported \(relation, privacy: .public) schema version \(unsupportedSchemaVersion, privacy: .public) (expected \(Self.currentSchemaVersion, privacy: .public)) for account \(accountID, privacy: .public); leaving database untouched.")
 			return
 		}
 		self.unsupportedLegacySchemaVersion = nil
@@ -401,6 +402,16 @@ public struct StalledWorkInfo: Sendable, Equatable, Hashable {
 	public func exportArticlesSQLite(feedIDs: Set<String>? = nil, toPath destinationPath: String) throws {
 		Self.logger.debug("ArticlesDatabase: exportArticlesSQLite \(self.accountID, privacy: .public)")
 		try ArticleSQLiteExportTable.exportArticles(feedIDs: feedIDs, toPath: destinationPath, queue: queue)
+	}
+
+	/// Async off-MainActor counterpart to `exportArticlesSQLite(feedIDs:toPath:)` so
+	/// bulk SQLite export never blocks the UI thread.
+	public func exportArticlesSQLiteAsync(feedIDs: Set<String>? = nil, toPath destinationPath: String) async throws {
+		Self.logger.debug("ArticlesDatabase: exportArticlesSQLiteAsync \(self.accountID, privacy: .public)")
+		let databaseQueue = queue
+		try await Task.detached(priority: .userInitiated) {
+			try ArticleSQLiteExportTable.exportArticles(feedIDs: feedIDs, toPath: destinationPath, queue: databaseQueue)
+		}.value
 	}
 
 	/// Backup/restore: an atomic, consistent copy of the *entire* database
@@ -761,6 +772,16 @@ public struct StalledWorkInfo: Sendable, Equatable, Hashable {
 				quoteSuffix: quoteSuffix,
 				chapterTitle: chapterTitle
 			) {
+				continuation.resume()
+			}
+		}
+	}
+
+	/// Batches multiple annotation re-anchor updates and orphan marks into one SQLite transaction.
+	public func reanchorAnnotations(_ updates: [AnnotationReanchorUpdate], orphanedIDs: [String] = [], orphanedAt: Date = Date()) async {
+		Self.logger.debug("ArticlesDatabase: \(#function, privacy: .public) \(self.accountID, privacy: .public)")
+		await withCheckedContinuation { continuation in
+			articlesTable.reanchorAnnotationsBatchAsync(updates, orphanedIDs: orphanedIDs, orphanedAt: orphanedAt) {
 				continuation.resume()
 			}
 		}
@@ -1534,7 +1555,7 @@ private extension ArticlesDatabase {
 
 	nonisolated static func ensureAllColumns(in database: FMDatabase) {
 		ensureColumns([
-			("title", "TEXT"), ("contentHTML", "BLOB"), ("contentText", "TEXT"), ("markdown", "TEXT"),
+			("title", "TEXT"), ("contentText", "TEXT"), ("markdown", "TEXT"),
 			("url", "TEXT"), ("externalURL", "TEXT"), ("summary", "TEXT"), ("imageURL", "TEXT"),
 			("bannerImageURL", "TEXT"), ("datePublished", "DATE"), ("dateModified", "DATE"),
 			("searchRowID", "INTEGER"), ("authors", "TEXT"), ("wordCount", "INTEGER"),
@@ -1546,9 +1567,14 @@ private extension ArticlesDatabase {
 			("isRestricted", "BOOL"), ("language", "TEXT"), ("collections", "TEXT"),
 			("dateBookmarked", "DATE"), ("lastPrefaceFetchDate", "DATE"), ("isAmbrosiaItem", "BOOL"),
 			("bookKey", "TEXT"), ("firstAddedAt", "DATE NOT NULL DEFAULT 0"),
-			("pendingUpdateContentHTML", "BLOB"), ("pendingUpdateDetectedAt", "DATE"),
+			("pendingUpdateDetectedAt", "DATE"),
 			("wordCountRegressionFlaggedAt", "DATE"), ("ao3ConfirmedMissingAt", "DATE")
 		], in: "works", database: database)
+
+		ensureColumns([
+			("contentBytes", "INTEGER NOT NULL DEFAULT 0"), ("pendingUpdateBytes", "INTEGER NOT NULL DEFAULT 0"),
+			("contentHTML", "BLOB"), ("pendingUpdateContentHTML", "BLOB")
+		], in: "workContent", database: database)
 
 		ensureColumns([
 			("read", "BOOL NOT NULL DEFAULT 0"), ("starred", "BOOL NOT NULL DEFAULT 0"),
@@ -1579,6 +1605,12 @@ private extension ArticlesDatabase {
 		database.executeStatements("""
 			CREATE INDEX if not EXISTS works_bookKey_index on works(bookKey);
 			CREATE INDEX if not EXISTS works_searchRowID on works(searchRowID);
+			CREATE INDEX if not EXISTS works_language_nocase_index on works(language COLLATE NOCASE);
+			CREATE INDEX if not EXISTS works_isComplete_index on works(isComplete);
+			CREATE INDEX if not EXISTS works_wordCount_index on works(wordCount);
+			CREATE INDEX if not EXISTS works_dateModified_index on works(dateModified);
+			CREATE INDEX if not EXISTS works_datePublished_index on works(datePublished);
+			CREATE INDEX if not EXISTS works_kudosCount_index on works(kudosCount);
 			CREATE INDEX if not EXISTS annotations_bookKey_index on annotations(bookKey);
 			""")
 		database.executeStatements(ArticleTagIndexer.tableCreationStatements)
@@ -1615,7 +1647,9 @@ private extension ArticlesDatabase {
 	}
 
 	static let tableCreationStatements = """
-	CREATE TABLE IF NOT EXISTS works (workID TEXT NOT NULL PRIMARY KEY, uniqueID TEXT NOT NULL, title TEXT, contentHTML BLOB, contentText TEXT, markdown TEXT, url TEXT, externalURL TEXT, summary TEXT, imageURL TEXT, bannerImageURL TEXT, datePublished DATE, dateModified DATE, searchRowID INTEGER, authors TEXT, wordCount INTEGER, chapterCurrent INTEGER, chapterTotal INTEGER, isComplete BOOL, fandoms TEXT, relationships TEXT, characters TEXT, ratings TEXT, warnings TEXT, categories TEXT, additionalTags TEXT, series TEXT, commentCount INTEGER, kudosCount INTEGER, bookmarkCount INTEGER, hitCount INTEGER, isRestricted BOOL, language TEXT, collections TEXT, dateBookmarked DATE, lastPrefaceFetchDate DATE, isAmbrosiaItem BOOL NOT NULL DEFAULT 0, bookKey TEXT NOT NULL, firstAddedAt DATE NOT NULL DEFAULT 0, pendingUpdateContentHTML BLOB, pendingUpdateDetectedAt DATE, wordCountRegressionFlaggedAt DATE, ao3ConfirmedMissingAt DATE);
+	CREATE TABLE IF NOT EXISTS works (workID TEXT NOT NULL PRIMARY KEY, uniqueID TEXT NOT NULL, title TEXT, contentText TEXT, markdown TEXT, url TEXT, externalURL TEXT, summary TEXT, imageURL TEXT, bannerImageURL TEXT, datePublished DATE, dateModified DATE, searchRowID INTEGER, authors TEXT, wordCount INTEGER, chapterCurrent INTEGER, chapterTotal INTEGER, isComplete BOOL, fandoms TEXT, relationships TEXT, characters TEXT, ratings TEXT, warnings TEXT, categories TEXT, additionalTags TEXT, series TEXT, commentCount INTEGER, kudosCount INTEGER, bookmarkCount INTEGER, hitCount INTEGER, isRestricted BOOL, language TEXT, collections TEXT, dateBookmarked DATE, lastPrefaceFetchDate DATE, isAmbrosiaItem BOOL NOT NULL DEFAULT 0, bookKey TEXT NOT NULL, firstAddedAt DATE NOT NULL DEFAULT 0, pendingUpdateDetectedAt DATE, wordCountRegressionFlaggedAt DATE, ao3ConfirmedMissingAt DATE);
+
+	CREATE TABLE IF NOT EXISTS workContent (workID TEXT NOT NULL PRIMARY KEY REFERENCES works(workID) ON DELETE CASCADE, contentBytes INTEGER NOT NULL DEFAULT 0, pendingUpdateBytes INTEGER NOT NULL DEFAULT 0, contentHTML BLOB, pendingUpdateContentHTML BLOB);
 
 	CREATE TABLE IF NOT EXISTS workState (workID TEXT NOT NULL PRIMARY KEY, read BOOL NOT NULL DEFAULT 0, starred BOOL NOT NULL DEFAULT 0, loved BOOL NOT NULL DEFAULT 0, scrollPosition REAL NOT NULL DEFAULT 0, readingProgress REAL, lastOpenedAt DATE, updatedAt DATE NOT NULL DEFAULT 0, kudosAttemptedAt DATE, kudosAttemptedAuthenticated BOOL NOT NULL DEFAULT 0);
 
@@ -1625,6 +1659,12 @@ private extension ArticlesDatabase {
 
 	CREATE INDEX IF NOT EXISTS works_bookKey_index ON works(bookKey);
 	CREATE INDEX IF NOT EXISTS works_searchRowID ON works(searchRowID);
+	CREATE INDEX IF NOT EXISTS works_language_nocase_index ON works(language COLLATE NOCASE);
+	CREATE INDEX IF NOT EXISTS works_isComplete_index ON works(isComplete);
+	CREATE INDEX IF NOT EXISTS works_wordCount_index ON works(wordCount);
+	CREATE INDEX IF NOT EXISTS works_dateModified_index ON works(dateModified);
+	CREATE INDEX IF NOT EXISTS works_datePublished_index ON works(datePublished);
+	CREATE INDEX IF NOT EXISTS works_kudosCount_index ON works(kudosCount);
 	CREATE INDEX IF NOT EXISTS workState_read_index ON workState(read);
 	CREATE INDEX IF NOT EXISTS workState_starred_index ON workState(starred);
 	CREATE INDEX IF NOT EXISTS workState_loved_index ON workState(loved);
@@ -1638,7 +1678,21 @@ private extension ArticlesDatabase {
 	\(searchTableCreationStatement)
 
 	CREATE TRIGGER IF NOT EXISTS works_after_delete_trigger_delete_search_text AFTER DELETE ON works BEGIN DELETE FROM search WHERE rowid = OLD.searchRowID; END;
+
+	CREATE TRIGGER IF NOT EXISTS works_after_delete_trigger_delete_work_content AFTER DELETE ON works BEGIN DELETE FROM workContent WHERE workID = OLD.workID; END;
 	"""
+
+	// MARK: - Operations
+
+	func cancelOperations() {
+		Self.logger.debug("ArticlesDatabase: \(#function, privacy: .public) \(self.accountID, privacy: .public)")
+		Task { @MainActor in
+			operationQueue.cancelAll()
+		}
+	}
+}
+
+extension ArticlesDatabase {
 
 	func todayCutoffDate() -> Date {
 		// 24 hours previous. Function/property names in this call chain
@@ -1648,15 +1702,6 @@ private extension ArticlesDatabase {
 		// 24-hour window of dateArrived (when something entered the library),
 		// not datePublished. Should not actually empty out at midnight.
 		return Date(timeIntervalSinceNow: -(60 * 60 * 24)) // This does not need to be more precise.
-	}
-
-	// MARK: - Operations
-
-	func cancelOperations() {
-		Self.logger.debug("ArticlesDatabase: \(#function, privacy: .public) \(self.accountID, privacy: .public)")
-		Task { @MainActor in
-			operationQueue.cancelAll()
-		}
 	}
 }
 

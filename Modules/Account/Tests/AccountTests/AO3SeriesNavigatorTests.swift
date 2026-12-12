@@ -151,7 +151,9 @@ import AO3Kit
 
 		let articles = await account.fetchArticlesAsync(.feed(account.existingFeed(withFeedID: existingArticle.feedID)!))
 		let fetched = articles.first { $0.articleID == articleID }
-		XCTAssertNotNil(fetched?.contentHTML)
+		XCTAssertEqual(fetched?.hasContent, true)
+		let fullFetched = await account.fetchArticlesAsync(.articleIDs([articleID])).first
+		XCTAssertNotNil(fullFetched?.contentHTML)
 	}
 
 	func testNextBackfillsPageOneWhenExistingStubHasNoRecentWalk() async throws {
@@ -257,7 +259,9 @@ import AO3Kit
 
 		let articles = await account.fetchArticlesAsync(.feed(account.existingFeed(withFeedID: existingArticle.feedID)!))
 		let copied = articles.first { $0.articleID == expectedArticleID }
-		XCTAssertEqual(copied?.contentHTML, "<p>already fetched, different feed</p>")
+		XCTAssertEqual(copied?.hasContent, true)
+		let fullCopied = await account.fetchArticlesAsync(.articleIDs([expectedArticleID])).first
+		XCTAssertEqual(fullCopied?.contentHTML, "<p>already fetched, different feed</p>")
 		XCTAssertEqual(copied?.summary, "a summary")
 		XCTAssertEqual(copied?.wordCount, 4200)
 		XCTAssertEqual(copied?.fandoms, ["Some Fandom"])

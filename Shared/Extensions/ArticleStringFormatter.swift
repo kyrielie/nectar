@@ -140,8 +140,10 @@ import RSParser
 		let source: String
 		if let summary = article.summary, !summary.isEmpty {
 			source = summary
-		} else if let body = article.body {
-			source = body
+		} else if let contentText = article.contentText, !contentText.isEmpty {
+			source = contentText
+		} else if let contentHTML = article.contentHTML, !contentHTML.isEmpty {
+			source = contentHTML
 		} else {
 			return ""
 		}

@@ -168,7 +168,7 @@ struct SearchTableAndDatabaseTests {
 		try #require(rawDB.open())
 		defer { rawDB.close() }
 
-		let resultSet = try #require(rawDB.executeQuery("SELECT typeof(contentHTML) AS colType FROM works WHERE uniqueID = ?;", withArgumentsIn: ["blob-1"]))
+		let resultSet = try #require(rawDB.executeQuery("SELECT typeof(wc.contentHTML) AS colType FROM works w INNER JOIN workContent wc ON wc.workID = w.workID WHERE w.uniqueID = ?;", withArgumentsIn: ["blob-1"]))
 		defer { resultSet.close() }
 
 		#expect(resultSet.next())

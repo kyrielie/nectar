@@ -503,6 +503,7 @@ struct BackupSchemaParityTests {
 
 		let liveWorks = try liveColumns("works").subtracting(["searchRowID"])
 		#expect(Set(BackupSQLiteImportTable.workColumns) == liveWorks)
+		#expect(Set(BackupSQLiteImportTable.workContentColumns) == (try liveColumns("workContent")))
 		#expect(Set(BackupSQLiteImportTable.workStateColumns) == (try liveColumns("workState")))
 		#expect(Set(BackupSQLiteImportTable.shelfMembershipColumns) == (try liveColumns("shelfMemberships")))
 		#expect(Set(BackupSQLiteImportTable.annotationColumns) == (try liveColumns("annotations")))

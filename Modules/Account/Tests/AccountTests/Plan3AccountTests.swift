@@ -91,7 +91,7 @@ struct Plan3AccountTests {
 		)
 		#expect(second.feed === shelf1)
 
-		let articles = try await account.fetchArticlesAsync(.feed(shelf1))
+		let articles = await account.fetchArticlesAsync(.feed(shelf1))
 		#expect(articles.contains(where: { $0.uniqueID == "series-placeholder-22222" && $0.contentHTML == nil }))
 	}
 

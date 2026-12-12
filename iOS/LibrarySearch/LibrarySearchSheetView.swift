@@ -220,17 +220,13 @@ struct LibrarySearchSheetView: View {
 				Text("Saved searches appear in the Saved Searches shelf on the main menu.")
 			}
 			.task {
-				async let languages = AccountManager.shared.fetchAvailableLanguagesAsync(includeOrphanedWorks: state.includeOrphanedWorks)
 				async let ratings = AccountManager.shared.fetchTagSuggestionsAsync(category: .rating, prefix: "", limit: 20)
 				async let warnings = AccountManager.shared.fetchTagSuggestionsAsync(category: .warning, prefix: "", limit: 20)
-				availableLanguages = await languages
 				availableRatings = await ratings
 				availableWarnings = await warnings
 			}
-			.onChange(of: state.includeOrphanedWorks) { includeOrphaned in
-				Task {
-					availableLanguages = await AccountManager.shared.fetchAvailableLanguagesAsync(includeOrphanedWorks: includeOrphaned)
-				}
+			.task(id: state.includeOrphanedWorks) {
+				availableLanguages = await AccountManager.shared.fetchAvailableLanguagesAsync(includeOrphanedWorks: state.includeOrphanedWorks)
 			}
 		}
 	}

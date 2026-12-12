@@ -65,9 +65,27 @@ extension AppDefaults {
 		return merged
 	}
 
+	static let maxTrackedProgressBooks = 500
+
+	/// Caps the persisted high-water progress map so UserDefaults stays bounded
+	/// even in libraries with thousands of works. Incomplete works (< 1.0) are
+	/// retained ahead of completed works when trimming.
+	static func trimmedProgressByBookKey(_ progress: [String: Double], limit: Int = maxTrackedProgressBooks) -> [String: Double] {
+		guard progress.count > limit else { return progress }
+		let prioritized = progress.sorted { lhs, rhs in
+			let lhsIncomplete = lhs.value < 1.0
+			let rhsIncomplete = rhs.value < 1.0
+			if lhsIncomplete != rhsIncomplete {
+				return lhsIncomplete
+			}
+			return lhs.key > rhs.key
+		}
+		return Dictionary(uniqueKeysWithValues: prioritized.prefix(limit).map { ($0.key, $0.value) })
+	}
+
 	var readingStatsProgressByBookKey: [String: Double] {
 		get { AppDefaults.decode([String: Double].self, key: Key.readingStatsProgressByBookKey, default: [:]) }
-		set { AppDefaults.encode(newValue, key: Key.readingStatsProgressByBookKey) }
+		set { AppDefaults.encode(Self.trimmedProgressByBookKey(newValue), key: Key.readingStatsProgressByBookKey) }
 	}
 
 	var readingStatsAllTimeWords: Int {

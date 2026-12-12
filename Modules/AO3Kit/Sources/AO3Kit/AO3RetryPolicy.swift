@@ -69,6 +69,7 @@ public enum AO3RetryPolicy {
 	/// retry when a shared cooldown became active in the meantime, or when
 	/// the task was cancelled. A thrown error that is not retryable becomes
 	/// `.network`, so callers handle one result type.
+	@concurrent
 	public static func perform(
 		interactive: Bool,
 		url: URL,

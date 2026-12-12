@@ -62,7 +62,7 @@ public enum AO3FetchPolicy {
 		guard workID(fromBookKey: article.bookKey) != nil else {
 			return false
 		}
-		return article.pendingUpdateContentHTML == nil
+		return !article.hasPendingUpdate
 	}
 
 	/// Whether a lightweight page-1 `dateModified` says AO3 changed the work
@@ -111,7 +111,7 @@ public enum AO3FetchPolicy {
 		// either state. The explicit per-article "Check for updates"
 		// action bypasses this function for the flag case, but still
 		// separately blocks on pendingUpdateContentHTML itself.
-		guard article.pendingUpdateContentHTML == nil else {
+		guard !article.hasPendingUpdate else {
 			return false
 		}
 		guard article.wordCountRegressionFlaggedAt == nil else {
@@ -125,7 +125,7 @@ public enum AO3FetchPolicy {
 		guard article.ao3ConfirmedMissingAt == nil else {
 			return false
 		}
-		guard let contentHTML = article.contentHTML, !contentHTML.isEmpty else {
+		guard article.hasContent else {
 			return true
 		}
 		guard let lastPrefaceFetchDate = article.lastPrefaceFetchDate else {

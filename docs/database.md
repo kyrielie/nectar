@@ -429,3 +429,16 @@ they describe account/feed configuration rather than article content.
   - `workState` (keyed by `workID`, single source of truth for `read`, `starred`, `loved`, `scrollPosition`, `readingProgress`, `lastOpenedAt`, `updatedAt`, `kudosAttemptedAt`, `kudosAttemptedAuthenticated`)
   - `shelfMemberships` (keyed by `(feedID, workID)`)
 - Legacy v5 → v6 migration code has been removed; databases with `0 < user_version < 6` are rejected fail-fast before creating v6 tables.
+
+## Schema v7 (Out-of-Line `workContent` & Lazy Body Loading)
+
+- `ArticlesDatabase` uses `currentSchemaVersion = 7`. Databases with `0 < user_version < 7` or `user_version > 7` are rejected fail-fast before creating v7 tables (migrate-by-restore from a v6 backup replaces in-app table rebuild code).
+- `contentHTML` and `pendingUpdateContentHTML` are moved out of `works` into a dedicated `workContent` table:
+  - Column order: `workID TEXT NOT NULL PRIMARY KEY REFERENCES works(workID) ON DELETE CASCADE, contentBytes INTEGER NOT NULL DEFAULT 0, pendingUpdateBytes INTEGER NOT NULL DEFAULT 0, contentHTML BLOB, pendingUpdateContentHTML BLOB`
+  - Fixed-width byte counters (`contentBytes`, `pendingUpdateBytes`) precede the large BLOB columns so storage and presence queries avoid scanning BLOB overflow pages.
+  - Row invariant (enforced by `ArticlesTable+WorkContent.swift`): a `workContent` row exists if and only if `contentHTML IS NOT NULL OR pendingUpdateContentHTML IS NOT NULL`; clearing both deletes the row.
+  - Both `CREATE TABLE IF NOT EXISTS workContent (...)` and `CREATE TRIGGER IF NOT EXISTS works_after_delete_trigger_delete_work_content ...` are kept on single lines to satisfy `DatabaseQueue.runCreateStatements`'s line-based splitter.
+- Timeline, smart-feed, saved-search, library-search, and FTS5 fetches use explicit `works` column lists (`worksMetadataColumns` / `worksSelectColumnsSQL`, no `SELECT works.*`) and default to `includeContent: false`, projecting `EXISTS(...)` into `Article.hasContent` and `Article.hasPendingUpdate` with `Article.isBodyLoaded == false`.
+- Single-work, book-key, and series fetches (`articleIDs`, `bookKeys`, `ao3SeriesID`) pass `includeContent: true` and `LEFT JOIN workContent`.
+- `BoundedArticleCache` enforces body isolation: `value(for:requireBody:)` skips metadata-only entries when a caller requires a loaded body, and `insert` never downgrades an existing full-body cache entry to a metadata-only entry.
+- `WebViewController.setArticle` and `ShareEPUBActivity` hydrate bodies on demand via `account.fetchArticlesAsync(.articleIDs([articleID]))` when `!article.isBodyLoaded`.

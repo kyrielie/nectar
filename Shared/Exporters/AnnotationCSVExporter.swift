@@ -12,7 +12,7 @@
 import Foundation
 import Articles
 
-@MainActor struct AnnotationCSVExporter {
+struct AnnotationCSVExporter {
 
 	private static let columnHeaders = [
 		"book", "chapter", "quote", "note", "color", "created", "link",
@@ -20,16 +20,17 @@ import Articles
 	]
 
 	static func CSVString(with rows: [(Annotation, Article?)]) -> String {
+		let dateFormatter = makeDateFormatter()
 		var lines = [CSVFormatting.rowString(for: columnHeaders)]
 		for (annotation, article) in rows {
-			lines.append(CSVFormatting.rowString(for: columns(for: annotation, article: article)))
+			lines.append(CSVFormatting.rowString(for: columns(for: annotation, article: article, dateFormatter: dateFormatter)))
 		}
 		return lines.joined(separator: "\r\n") + "\r\n"
 	}
 
 	// MARK: - Private
 
-	private static func columns(for annotation: Annotation, article: Article?) -> [String] {
+	private static func columns(for annotation: Annotation, article: Article?, dateFormatter: ISO8601DateFormatter) -> [String] {
 		return [
 			bookString(article),
 			chapterString(annotation, article),
@@ -70,9 +71,9 @@ import Articles
 	// ISO 8601, same reasoning as ArticleCSVExporter.updatedString: this is
 	// exported data meant to be read back or sorted by a spreadsheet, not
 	// UI text.
-	private static let dateFormatter: ISO8601DateFormatter = {
+	private static func makeDateFormatter() -> ISO8601DateFormatter {
 		let formatter = ISO8601DateFormatter()
 		formatter.formatOptions = [.withInternetDateTime]
 		return formatter
-	}()
+	}
 }

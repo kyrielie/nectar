@@ -94,7 +94,7 @@ enum ArticleSQLiteExportTable {
 
 		let createWorksSQL = """
 		CREATE TABLE \(attachedSchemaName).works AS
-		SELECT works.* FROM works
+		SELECT \(ArticlesTable.worksMetadataSelectColumnsSQL) FROM works
 		INNER JOIN workState ON workState.workID = works.workID
 		\(worksWhereClause);
 		"""
@@ -104,6 +104,16 @@ enum ArticleSQLiteExportTable {
 
 		guard database.executeUpdate("UPDATE \(attachedSchemaName).works SET searchRowID = NULL;", withArgumentsIn: []) else {
 			throw ArticleSQLiteExportError.exportFailed("works searchRowID clear: \(database.lastErrorMessage() ?? "unknown error")")
+		}
+
+		let createWorkContentSQL = """
+		CREATE TABLE \(attachedSchemaName).workContent AS
+		SELECT wc.workID, wc.contentBytes, wc.pendingUpdateBytes, wc.contentHTML, wc.pendingUpdateContentHTML
+		FROM workContent AS wc
+		INNER JOIN \(attachedSchemaName).works AS w ON w.workID = wc.workID;
+		"""
+		guard database.executeUpdate(createWorkContentSQL, withArgumentsIn: []) else {
+			throw ArticleSQLiteExportError.exportFailed("workContent export: \(database.lastErrorMessage() ?? "unknown error")")
 		}
 
 		// Scoped by a join against the just-created export.works rather

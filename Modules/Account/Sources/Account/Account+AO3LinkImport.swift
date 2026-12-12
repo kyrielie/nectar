@@ -210,7 +210,7 @@ extension Account {
 				let placeholderTitle = String(format: NSLocalizedString("AO3 Work %@", comment: "Imported-link placeholder title, before the work is opened and its real title fetched"), link.ao3WorkID)
 				let existing = existingByBookKey[bookKey]
 				let canApplyResolvedMetadata = existing == nil
-					|| (existing?.contentHTML == nil && (existing?.title == nil || existing?.title == placeholderTitle))
+					|| (existing?.hasContent != true && (existing?.title == nil || existing?.title == placeholderTitle))
 				if canApplyResolvedMetadata, let metadata = resolvedWorkMetadata[link.ao3WorkID] {
 					return AO3ImportedWorkParsedItem.build(
 						workID: link.ao3WorkID,

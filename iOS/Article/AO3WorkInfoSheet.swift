@@ -274,7 +274,7 @@ struct AO3WorkInfoSheet: View {
 				}
 				.padding(.top, 2)
 
-				if article.pendingUpdateContentHTML != nil {
+				if article.hasPendingUpdate {
 					Label("Pending content update awaiting review", systemImage: "exclamationmark.triangle.fill")
 						.font(.caption)
 						.foregroundStyle(.orange)

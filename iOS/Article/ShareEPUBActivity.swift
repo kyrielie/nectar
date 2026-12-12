@@ -60,22 +60,24 @@ final class ShareEPUBActivity: UIActivity, @unchecked Sendable {
 			return
 		}
 
-		Task {
-			let presenter = self.presentingViewController ?? UIApplication.shared.topMostViewController
+		Task { @MainActor in
 			do {
-				let epubURL = try await EPUB3Generator.generateEPUB(for: article, account: account)
+				let targetArticle: Article
+				if !article.isBodyLoaded, let account, let full = await account.fetchArticlesAsync(.articleIDs([article.articleID])).first {
+					targetArticle = full
+				} else {
+					targetArticle = article
+				}
+				let epubURL = try await EPUB3Generator.generateEPUB(for: targetArticle, account: account)
 				self.activityDidFinish(true)
 
 				let shareVC = UIActivityViewController(activityItems: [epubURL], applicationActivities: nil)
 				shareVC.completionWithItemsHandler = { _, _, _, _ in
 					try? FileManager.default.removeItem(at: epubURL)
 				}
-				if let popover = shareVC.popoverPresentationController, let presenter {
-					popover.sourceView = presenter.view
-					popover.sourceRect = CGRect(x: presenter.view.bounds.midX, y: presenter.view.bounds.midY, width: 0, height: 0)
-					popover.permittedArrowDirections = []
+				self.presentAfterActivityDismissal(shareVC) {
+					try? FileManager.default.removeItem(at: epubURL)
 				}
-				presenter?.present(shareVC, animated: true)
 			} catch {
 				self.activityDidFinish(false)
 				let alert = UIAlertController(
@@ -84,23 +86,48 @@ final class ShareEPUBActivity: UIActivity, @unchecked Sendable {
 					preferredStyle: .alert
 				)
 				alert.addAction(UIAlertAction(title: NSLocalizedString("OK", comment: "Dismiss button"), style: .default))
-				presenter?.present(alert, animated: true)
+				self.presentAfterActivityDismissal(alert)
 			}
 		}
 	}
-}
 
-private extension UIApplication {
-	var topMostViewController: UIViewController? {
-		let keyWindow = connectedScenes
-			.compactMap { $0 as? UIWindowScene }
-			.flatMap { $0.windows }
-			.first { $0.isKeyWindow }
-
-		var top = keyWindow?.rootViewController
-		while let presented = top?.presentedViewController {
-			top = presented
+	@MainActor
+	private func presentAfterActivityDismissal(
+		_ viewController: UIViewController,
+		onNotPresented: (@MainActor () -> Void)? = nil
+	) {
+		let presentOnReadyPresenter: @MainActor () -> Void = {
+			guard let presenter = self.presentingViewController ?? UIApplication.shared.topMostViewController else {
+				onNotPresented?()
+				return
+			}
+			if let popover = viewController.popoverPresentationController {
+				popover.sourceView = presenter.view
+				popover.sourceRect = CGRect(x: presenter.view.bounds.midX, y: presenter.view.bounds.midY, width: 0, height: 0)
+				popover.permittedArrowDirections = []
+			}
+			presenter.present(viewController, animated: true)
 		}
-		return top
+
+		if let coordinator = presentingViewController?.presentedViewController?.transitionCoordinator
+			?? presentingViewController?.transitionCoordinator {
+			coordinator.animate(alongsideTransition: nil) { _ in
+				Task { @MainActor in
+					presentOnReadyPresenter()
+				}
+			}
+			return
+		}
+
+		if let presenter = presentingViewController, presenter.presentedViewController != nil {
+			presenter.dismiss(animated: true) {
+				Task { @MainActor in
+					presentOnReadyPresenter()
+				}
+			}
+			return
+		}
+
+		presentOnReadyPresenter()
 	}
 }

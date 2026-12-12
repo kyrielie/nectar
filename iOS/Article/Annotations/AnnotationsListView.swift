@@ -432,13 +432,8 @@ struct AnnotationsListView: View {
 				}
 			}
 		}
-		.task {
+		.task(id: selectedScope) {
 			await loadRows()
-		}
-		.onChange(of: selectedScope) { _ in
-			Task {
-				await loadRows()
-			}
 		}
 		// Re-sorting doesn't need a new fetch -- resort(sections:by:) is a
 		// pure reordering of the already-loaded bookSections/chapterGroups,

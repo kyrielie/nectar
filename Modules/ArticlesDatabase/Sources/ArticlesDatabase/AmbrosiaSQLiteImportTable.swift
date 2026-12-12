@@ -397,11 +397,24 @@ enum AmbrosiaSQLiteImportTable {
 				}
 			}
 			guard database.executeUpdate(
-				"UPDATE works SET contentHTML = COALESCE(contentHTML, ?), datePublished = COALESCE(?, datePublished), dateModified = COALESCE(?, dateModified), collections = COALESCE(?, collections) WHERE workID = ?;",
-				withArgumentsIn: [compressed as Any, datePublished as Any, dateModified as Any, normalizedJSON as Any, workID]
+				"UPDATE works SET datePublished = COALESCE(?, datePublished), dateModified = COALESCE(?, dateModified), collections = COALESCE(?, collections) WHERE workID = ?;",
+				withArgumentsIn: [datePublished as Any, dateModified as Any, normalizedJSON as Any, workID]
 			) else {
 				resultSet.close()
 				throw AmbrosiaSQLiteImportError.importFailed("item payloads update: \(database.lastErrorMessage() ?? "unknown error")")
+			}
+			if let compressed {
+				let upsertContentSQL = """
+				INSERT INTO workContent (workID, contentBytes, pendingUpdateBytes, contentHTML, pendingUpdateContentHTML)
+				VALUES (?, length(?), 0, ?, NULL)
+				ON CONFLICT(workID) DO UPDATE SET
+					contentHTML = COALESCE(workContent.contentHTML, excluded.contentHTML),
+					contentBytes = CASE WHEN workContent.contentHTML IS NOT NULL THEN workContent.contentBytes ELSE length(excluded.contentHTML) END;
+				"""
+				guard database.executeUpdate(upsertContentSQL, withArgumentsIn: [workID, compressed, compressed]) else {
+					resultSet.close()
+					throw AmbrosiaSQLiteImportError.importFailed("item contentHTML upsert: \(database.lastErrorMessage() ?? "unknown error")")
+				}
 			}
 		}
 		resultSet.close()

@@ -42,7 +42,6 @@ import RSCore
 	}
 
 	func fetchUnreadArticlesAsync() async -> Set<Article> {
-		let articles = await fetchArticlesAsync()
-		return articles.unreadArticles()
+		await AccountManager.shared.fetchUnreadArticlesAsync(fetchType)
 	}
 }

@@ -26,7 +26,7 @@ struct StartupCleanupTests {
 
 		let queue = DatabaseQueue(databasePath: dbPath)
 		queue.runInDatabaseSync { database in
-			#expect(database.userVersion() == 6)
+			#expect(database.userVersion() == 7)
 		}
 	}
 

@@ -4,6 +4,7 @@
 //
 
 import SwiftUI
+import HexColor
 import Account
 import Images
 
@@ -323,16 +324,9 @@ struct ShelfIconPickerView: View {
 
 private extension Color {
 	init?(hex: String) {
-		var cleaned = hex.trimmingCharacters(in: .whitespacesAndNewlines)
-		if cleaned.hasPrefix("#") {
-			cleaned.removeFirst()
-		}
-		guard cleaned.count == 6, let value = UInt64(cleaned, radix: 16) else {
+		guard let uiColor = UIColor(cssHex: hex) else {
 			return nil
 		}
-		let r = Double((value & 0xFF0000) >> 16) / 255.0
-		let g = Double((value & 0x00FF00) >> 8) / 255.0
-		let b = Double(value & 0x0000FF) / 255.0
-		self.init(red: r, green: g, blue: b)
+		self.init(uiColor: uiColor)
 	}
 }

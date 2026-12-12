@@ -219,6 +219,10 @@ struct HiddenArticlesFeedDelegate: SmartFeedDelegate {
 		return result
 	}
 
+	func fetchUnreadArticlesAsync() async -> Set<Article> {
+		(await fetchArticlesAsync()).unreadArticles()
+	}
+
 	func fetchUnreadCount(account: Account) async -> Int {
 		await account.hiddenArticleCountAsync()
 	}

@@ -29,9 +29,10 @@ extension Article {
 		let membershipDateAdded = hasDateAdded ? row.date(forColumn: "dateAdded") : nil
 
 		let title = row.swiftString(forColumn: DatabaseKey.title)
+		let isBodyLoaded = row.columnIndex(forName: DatabaseKey.contentHTML) >= 0
 		// contentHTML is stored as raw LZFSE-compressed binary Data (BLOB)
 		// with backward-compatible fallback for legacy Base64 rows.
-		let contentHTML = ContentHTMLCompression.decompressAny(row.object(forColumnName: DatabaseKey.contentHTML))
+		let contentHTML = isBodyLoaded ? ContentHTMLCompression.decompressAny(row.object(forColumnName: DatabaseKey.contentHTML)) : nil
 		let contentText = row.swiftString(forColumn: DatabaseKey.contentText)
 		let markdown = row.swiftString(forColumn: DatabaseKey.markdown)
 		let url = row.swiftString(forColumn: DatabaseKey.url)
@@ -78,12 +79,28 @@ extension Article {
 
 		// Task 8: pendingUpdateContentHTML gets the same compression
 		// treatment as contentHTML above (see ContentHTMLCompression).
-		let pendingUpdateContentHTML = ContentHTMLCompression.decompressAny(row.object(forColumnName: DatabaseKey.pendingUpdateContentHTML))
+		let pendingUpdateContentHTML = isBodyLoaded ? ContentHTMLCompression.decompressAny(row.object(forColumnName: DatabaseKey.pendingUpdateContentHTML)) : nil
+		let hasContent: Bool
+		if isBodyLoaded {
+			hasContent = !(contentHTML?.isEmpty ?? true)
+		} else if row.columnIndex(forName: "hasContent") >= 0 {
+			hasContent = row.bool(forColumn: "hasContent")
+		} else {
+			hasContent = false
+		}
+		let hasPendingUpdate: Bool
+		if isBodyLoaded {
+			hasPendingUpdate = pendingUpdateContentHTML != nil
+		} else if row.columnIndex(forName: "hasPendingUpdate") >= 0 {
+			hasPendingUpdate = row.bool(forColumn: "hasPendingUpdate")
+		} else {
+			hasPendingUpdate = false
+		}
 		let pendingUpdateDetectedAt = row.date(forColumn: DatabaseKey.pendingUpdateDetectedAt)
 		let wordCountRegressionFlaggedAt = row.date(forColumn: DatabaseKey.wordCountRegressionFlaggedAt)
 		let ao3ConfirmedMissingAt = row.date(forColumn: DatabaseKey.ao3ConfirmedMissingAt)
 
-		self.init(accountID: accountID, articleID: articleID, feedID: feedID, uniqueID: uniqueID, title: title, contentHTML: contentHTML, contentText: contentText, markdown: markdown, url: url, externalURL: externalURL, summary: summary, imageURL: imageURL, datePublished: datePublished, dateModified: dateModified, authors: authors, wordCount: wordCount, chapterCurrent: chapterCurrent, chapterTotal: chapterTotal, isComplete: isComplete, fandoms: fandoms, relationships: relationships, characters: characters, ratings: ratings, warnings: warnings, categories: categories, additionalTags: additionalTags, series: series, commentCount: commentCount, kudosCount: kudosCount, bookmarkCount: bookmarkCount, hitCount: hitCount, isRestricted: isRestricted, language: language, collections: collections, dateBookmarked: dateBookmarked, lastPrefaceFetchDate: lastPrefaceFetchDate, pendingUpdateContentHTML: pendingUpdateContentHTML, pendingUpdateDetectedAt: pendingUpdateDetectedAt, wordCountRegressionFlaggedAt: wordCountRegressionFlaggedAt, ao3ConfirmedMissingAt: ao3ConfirmedMissingAt, isAmbrosiaItem: isAmbrosiaItem, bookKey: bookKey, membershipDateAdded: membershipDateAdded, status: status)
+		self.init(accountID: accountID, articleID: articleID, feedID: feedID, uniqueID: uniqueID, title: title, contentHTML: contentHTML, contentText: contentText, markdown: markdown, url: url, externalURL: externalURL, summary: summary, imageURL: imageURL, datePublished: datePublished, dateModified: dateModified, authors: authors, wordCount: wordCount, chapterCurrent: chapterCurrent, chapterTotal: chapterTotal, isComplete: isComplete, fandoms: fandoms, relationships: relationships, characters: characters, ratings: ratings, warnings: warnings, categories: categories, additionalTags: additionalTags, series: series, commentCount: commentCount, kudosCount: kudosCount, bookmarkCount: bookmarkCount, hitCount: hitCount, isRestricted: isRestricted, language: language, collections: collections, dateBookmarked: dateBookmarked, lastPrefaceFetchDate: lastPrefaceFetchDate, pendingUpdateContentHTML: pendingUpdateContentHTML, pendingUpdateDetectedAt: pendingUpdateDetectedAt, wordCountRegressionFlaggedAt: wordCountRegressionFlaggedAt, ao3ConfirmedMissingAt: ao3ConfirmedMissingAt, isAmbrosiaItem: isAmbrosiaItem, bookKey: bookKey, membershipDateAdded: membershipDateAdded, hasContent: hasContent, hasPendingUpdate: hasPendingUpdate, isBodyLoaded: isBodyLoaded, status: status)
 	}
 
 	private static func authorsFromRow(_ row: FMResultSet) -> Set<Author>? {
@@ -388,9 +405,6 @@ extension Article {
 
 		if let title = title {
 			d[DatabaseKey.title] = title
-		}
-		if let contentHTML = ContentHTMLCompression.compress(contentHTML) {
-			d[DatabaseKey.contentHTML] = contentHTML
 		}
 		if let contentText = contentText {
 			d[DatabaseKey.contentText] = contentText

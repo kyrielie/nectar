@@ -366,7 +366,9 @@ struct AmbrosiaSQLiteImportTableTests {
 		let onFeedB = try #require(await db.fetchArticlesAsync(feedID: "feed-b").first)
 		#expect(onFeedA.articleID == workID)
 		#expect(onFeedB.articleID == workID)
-		#expect(onFeedB.contentHTML == "<p>Live AO3 chapter HTML</p>")
+		#expect(onFeedB.hasContent == true)
+		let hydrated = try #require(await db.fetchArticlesAsync(articleIDs: [workID]).first)
+		#expect(hydrated.contentHTML == "<p>Live AO3 chapter HTML</p>")
 		#expect(onFeedB.kudosCount == 999)
 		// workState OR: local starred=true and wire isFinished=true both survive.
 		#expect(onFeedB.status.starred == true)

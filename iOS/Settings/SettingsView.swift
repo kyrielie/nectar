@@ -254,7 +254,7 @@ final class SettingsHostingController: UIHostingController<AnyView> {}
 			errorAlert = (title: "OPML Export Error", message: error.localizedDescription)
 			return
 		}
-		presentDocumentPicker(for: tempFile)
+		presentDocumentPicker(for: tempFile, cleanupURL: tempFile)
 	}
 
 	private func exportArticlesCSVDocumentPicker(for account: Account) {
@@ -263,14 +263,13 @@ final class SettingsHostingController: UIHostingController<AnyView> {}
 		let tempFile = FileManager.default.temporaryDirectory.appendingPathComponent(filename)
 		Task {
 			do {
-				let articles = account.flattenedFeeds().reduce(into: Set<Article>()) { result, feed in
-					result.formUnion(feed.fetchArticles())
+				var articles = Set<Article>()
+				for feed in account.flattenedFeeds() {
+					articles.formUnion(await account.fetchArticlesAsync(.feed(feed)))
 				}
 				let articleArray = Array(articles)
 				try await Task.detached(priority: .userInitiated) {
-					let csvString = await MainActor.run {
-						ArticleCSVExporter.CSVString(with: articleArray)
-					}
+					let csvString = ArticleCSVExporter.CSVString(with: articleArray)
 					try csvString.write(to: tempFile, atomically: true, encoding: .utf8)
 				}.value
 				presentDocumentPicker(for: tempFile, cleanupURL: tempFile)
@@ -285,13 +284,15 @@ final class SettingsHostingController: UIHostingController<AnyView> {}
 		let filename = "Articles-\(accountName).sqlite"
 		let tempFile = FileManager.default.temporaryDirectory.appendingPathComponent(filename)
 		try? FileManager.default.removeItem(at: tempFile)
-		do {
-			try account.exportArticlesSQLite(feedIDs: nil, toPath: tempFile.path)
-		} catch {
-			errorAlert = (title: "SQLite Export Error", message: error.localizedDescription)
-			return
+		Task {
+			do {
+				try await account.exportArticlesSQLiteAsync(feedIDs: nil, toPath: tempFile.path)
+				presentDocumentPicker(for: tempFile, cleanupURL: tempFile)
+			} catch {
+				try? FileManager.default.removeItem(at: tempFile)
+				errorAlert = (title: "SQLite Export Error", message: error.localizedDescription)
+			}
 		}
-		presentDocumentPicker(for: tempFile, cleanupURL: tempFile)
 	}
 
 	private func exportAnnotationsCSVDocumentPicker(for account: Account) {
@@ -307,13 +308,16 @@ final class SettingsHostingController: UIHostingController<AnyView> {}
 			let rows = annotations.map { ($0, articlesByID[$0.articleID]) }
 
 			do {
-				let csvString = AnnotationCSVExporter.CSVString(with: rows)
-				try csvString.write(to: tempFile, atomically: true, encoding: .utf8)
+				try await Task.detached(priority: .userInitiated) {
+					let csvString = AnnotationCSVExporter.CSVString(with: rows)
+					try csvString.write(to: tempFile, atomically: true, encoding: .utf8)
+				}.value
 			} catch {
+				try? FileManager.default.removeItem(at: tempFile)
 				errorAlert = (title: "CSV Export Error", message: error.localizedDescription)
 				return
 			}
-			presentDocumentPicker(for: tempFile)
+			presentDocumentPicker(for: tempFile, cleanupURL: tempFile)
 		}
 	}
 

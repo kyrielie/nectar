@@ -113,9 +113,9 @@ final class ShelfInspectorViewModel: ObservableObject {
 	func onAppear() {
 		refreshNotificationStatus()
 		let task = Task { [weak self] in
-			guard let self, let articles = await self.feed.account?.fetchArticlesAsync(.feed(self.feed)) else { return }
+			guard let self, let count = await self.feed.account?.fetchWorkCountAsync(for: self.feed) else { return }
 			guard !Task.isCancelled else { return }
-			self.workCount = articles.count
+			self.workCount = count
 		}
 		activeTasks.append(task)
 	}
@@ -212,8 +212,7 @@ final class ShelfInspectorViewModel: ObservableObject {
 		guard !isRefreshing, let account = feed.account else { return }
 		isRefreshing = true
 		await account.refreshFeed(feed)
-		let articles = await account.fetchArticlesAsync(.feed(feed))
-		workCount = articles.count
+		workCount = await account.fetchWorkCountAsync(for: feed)
 		isRefreshing = false
 	}
 
@@ -292,10 +291,8 @@ final class ShelfInspectorViewModel: ObservableObject {
 
 	func prepareDelete() {
 		Task { @MainActor in
-			if let articles = await feed.account?.fetchArticlesAsync(.feed(feed)) {
-				hasTouchedWorks = articles.contains { article in
-					article.status.read || article.status.starred || article.status.loved || (article.status.readingProgress ?? 0) > 0
-				}
+			if let hasTouched = await feed.account?.hasTouchedWorksAsync(for: feed) {
+				hasTouchedWorks = hasTouched
 			}
 			isShowingDeleteConfirm = true
 		}

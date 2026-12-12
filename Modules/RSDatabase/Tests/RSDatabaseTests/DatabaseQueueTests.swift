@@ -1,0 +1,166 @@
+//
+//  DatabaseQueueTests.swift
+//  RSDatabaseTests
+//
+//  Baseline unit tests for RSDatabase's DatabaseQueue, SQLiteIDList,
+//  and SQLiteCancellationToken.
+//
+
+import Foundation
+import Testing
+import RSDatabaseObjC
+@testable import RSDatabase
+
+@Suite struct DatabaseQueueTests {
+
+	private func makeTemporaryDatabasePath() -> String {
+		let filename = "rsdatabase-test-\(UUID().uuidString).sqlite3"
+		return FileManager.default.temporaryDirectory.appendingPathComponent(filename).path
+	}
+
+	@Test func createStatementsAndSyncReadWriteRoundTrip() {
+		let path = makeTemporaryDatabasePath()
+		defer { try? FileManager.default.removeItem(atPath: path) }
+
+		let queue = DatabaseQueue(databasePath: path)
+		queue.runCreateStatements("""
+		CREATE TABLE IF NOT EXISTS items (id TEXT PRIMARY KEY, value INTEGER NOT NULL);
+		CREATE INDEX IF NOT EXISTS items_value_idx ON items (value);
+		""")
+
+		queue.runInTransactionSync { database in
+			#expect(database.executeUpdate("INSERT INTO items (id, value) VALUES (?, ?);", withArgumentsIn: ["a", 10]))
+			#expect(database.executeUpdate("INSERT INTO items (id, value) VALUES (?, ?);", withArgumentsIn: ["b", 25]))
+		}
+
+		let sum: Int = queue.runInDatabaseSyncResult { database in
+			guard let rs = database.executeQuery("SELECT SUM(value) FROM items;", withArgumentsIn: []),
+				  rs.next() else {
+				return 0
+			}
+			defer { rs.close() }
+			return Int(rs.longLongInt(forColumnIndex: 0))
+		}
+
+		#expect(sum == 35)
+	}
+
+	@Test func asyncTransactionsSerializeWrites() async {
+		let path = makeTemporaryDatabasePath()
+		defer { try? FileManager.default.removeItem(atPath: path) }
+
+		let queue = DatabaseQueue(databasePath: path)
+		queue.runCreateStatements("CREATE TABLE IF NOT EXISTS counters (id INTEGER PRIMARY KEY);")
+
+		await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+			for index in 1...20 {
+				queue.runInTransaction { database in
+					#expect(database.executeUpdate("INSERT INTO counters (id) VALUES (?);", withArgumentsIn: [index]))
+				}
+			}
+			queue.runInDatabase { _ in
+				continuation.resume()
+			}
+		}
+
+		let count: Int = queue.runInDatabaseSyncResult { database in
+			guard let rs = database.executeQuery("SELECT COUNT(*) FROM counters;", withArgumentsIn: []),
+				  rs.next() else {
+				return 0
+			}
+			defer { rs.close() }
+			return Int(rs.longLongInt(forColumnIndex: 0))
+		}
+
+		#expect(count == 20)
+		await queue.vacuum()
+	}
+
+	@Test func sqliteIDListClauseFiltersStringsAndIntegers() {
+		#expect(SQLiteIDList.clause(column: "id", strings: [String]()) == nil)
+		#expect(SQLiteIDList.clause(column: "id", integers: [Int64]()) == nil)
+
+		let path = makeTemporaryDatabasePath()
+		defer { try? FileManager.default.removeItem(atPath: path) }
+
+		let queue = DatabaseQueue(databasePath: path)
+		queue.runCreateStatements("CREATE TABLE IF NOT EXISTS works (id TEXT PRIMARY KEY, num INTEGER NOT NULL);")
+		queue.runInTransactionSync { database in
+			#expect(database.executeUpdate("INSERT INTO works (id, num) VALUES (?, ?);", withArgumentsIn: ["w1", 1]))
+			#expect(database.executeUpdate("INSERT INTO works (id, num) VALUES (?, ?);", withArgumentsIn: ["w2", 2]))
+			#expect(database.executeUpdate("INSERT INTO works (id, num) VALUES (?, ?);", withArgumentsIn: ["w3", 3]))
+		}
+
+		let stringClause = SQLiteIDList.clause(column: "id", strings: ["w1", "w3"])
+		#expect(stringClause != nil)
+		if let stringClause {
+			let matched: Int = queue.runInDatabaseSyncResult { database in
+				guard let rs = database.executeQuery("SELECT COUNT(*) FROM works WHERE \(stringClause.sql);", withArgumentsIn: [stringClause.parameter]),
+					  rs.next() else {
+					return 0
+				}
+				defer { rs.close() }
+				return Int(rs.longLongInt(forColumnIndex: 0))
+			}
+			#expect(matched == 2)
+		}
+
+		let intClause = SQLiteIDList.clause(column: "num", integers: [Int64(2), Int64(3)])
+		#expect(intClause != nil)
+		if let intClause {
+			let matched: Int = queue.runInDatabaseSyncResult { database in
+				guard let rs = database.executeQuery("SELECT COUNT(*) FROM works WHERE \(intClause.sql);", withArgumentsIn: [intClause.parameter]),
+					  rs.next() else {
+					return 0
+				}
+				defer { rs.close() }
+				return Int(rs.longLongInt(forColumnIndex: 0))
+			}
+			#expect(matched == 2)
+		}
+	}
+
+	@Test func foreignKeysPragmaEnablesCascadeDeletes() {
+		let path = makeTemporaryDatabasePath()
+		defer { try? FileManager.default.removeItem(atPath: path) }
+
+		let queue = DatabaseQueue(databasePath: path)
+		let fkEnabled: Int = queue.runInDatabaseSyncResult { database in
+			guard let rs = database.executeQuery("PRAGMA foreign_keys;", withArgumentsIn: []),
+			      rs.next() else {
+				return 0
+			}
+			defer { rs.close() }
+			return Int(rs.longLongInt(forColumnIndex: 0))
+		}
+		#expect(fkEnabled == 1)
+
+		queue.runCreateStatements("""
+		CREATE TABLE parents (id TEXT PRIMARY KEY);
+		CREATE TABLE children (id TEXT PRIMARY KEY, parentID TEXT NOT NULL, FOREIGN KEY (parentID) REFERENCES parents(id) ON DELETE CASCADE);
+		""")
+
+		queue.runInTransactionSync { database in
+			#expect(database.executeUpdate("INSERT INTO parents (id) VALUES (?);", withArgumentsIn: ["p1"]))
+			#expect(database.executeUpdate("INSERT INTO children (id, parentID) VALUES (?, ?);", withArgumentsIn: ["c1", "p1"]))
+			#expect(database.executeUpdate("DELETE FROM parents WHERE id = ?;", withArgumentsIn: ["p1"]))
+		}
+
+		let remainingChildren: Int = queue.runInDatabaseSyncResult { database in
+			guard let rs = database.executeQuery("SELECT COUNT(*) FROM children;", withArgumentsIn: []),
+			      rs.next() else {
+				return -1
+			}
+			defer { rs.close() }
+			return Int(rs.longLongInt(forColumnIndex: 0))
+		}
+		#expect(remainingChildren == 0)
+	}
+
+	@Test func cancellationTokenTransitionsToCancelled() {
+		let token = SQLiteCancellationToken()
+		#expect(!token.isCancelled)
+		token.cancel()
+		#expect(token.isCancelled)
+	}
+}

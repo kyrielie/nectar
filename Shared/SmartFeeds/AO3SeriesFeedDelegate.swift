@@ -49,6 +49,10 @@ struct AO3SeriesFeedDelegate: SmartFeedDelegate {
 		return await account.fetchArticlesAsync(ao3SeriesID: ao3SeriesID)
 	}
 
+	func fetchUnreadArticlesAsync() async -> Set<Article> {
+		(await fetchArticlesAsync()).unreadArticles()
+	}
+
 	func fetchArticlesOrderedAsync() async -> [Article]? {
 		let articles = await fetchArticlesAsync()
 		return Self.orderedArticles(from: articles, ao3SeriesID: ao3SeriesID, preferredFeedID: preferredFeedID)
@@ -68,8 +72,8 @@ struct AO3SeriesFeedDelegate: SmartFeedDelegate {
 		var byBookKey = [String: Article]()
 		for article in articles {
 			if let existing = byBookKey[article.bookKey] {
-				let existingHasContent = !(existing.contentHTML?.isEmpty ?? true)
-				let incomingHasContent = !(article.contentHTML?.isEmpty ?? true)
+				let existingHasContent = existing.hasContent
+				let incomingHasContent = article.hasContent
 				if !existingHasContent && incomingHasContent {
 					byBookKey[article.bookKey] = article
 				} else if existingHasContent == incomingHasContent,

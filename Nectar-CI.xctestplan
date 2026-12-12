@@ -120,6 +120,9 @@
       }
     },
     {
+      "skippedTests" : [
+        "ArticlesDatabasePerformanceTests"
+      ],
       "target" : {
         "containerPath" : "container:Modules/ArticlesDatabase",
         "identifier" : "ArticlesDatabaseTests",

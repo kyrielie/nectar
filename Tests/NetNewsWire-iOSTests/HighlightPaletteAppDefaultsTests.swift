@@ -17,7 +17,8 @@ import Articles
 @testable import HexColor
 import AppChrome
 
-@Suite struct HighlightPaletteAppDefaultsTests {
+@Suite(.serialized)
+struct HighlightPaletteAppDefaultsTests {
 
 	// MARK: - Annotation.Color.uiColor(palette:isDark:) resolves against the given palette
 
@@ -36,23 +37,18 @@ import AppChrome
 
 	@MainActor
 	@Test func highlightPaletteDefaultsToDefaultAndPostsNotificationOnChange() async {
-		// AppDefaults.store is the real, shared UserDefaults.standard, which
-		// persists across test runs (and even CI invocations on the same
-		// simulator) -- don't assume it's still at its registered default
-		// just because nothing *in this test* has touched it yet.
-		AppDefaults.shared.highlightPalette = .default
-		defer { AppDefaults.shared.highlightPalette = .default }
+		await withIsolatedAppDefaults {
+			#expect(AppDefaults.shared.highlightPalette == .default)
 
-		#expect(AppDefaults.shared.highlightPalette == .default)
-
-		await confirmation { confirmed in
-			let observer = NotificationCenter.default.addObserver(forName: .highlightPaletteDidChange, object: nil, queue: nil) { _ in
-				confirmed()
+			await confirmation { confirmed in
+				let observer = NotificationCenter.default.addObserver(forName: .highlightPaletteDidChange, object: nil, queue: nil) { _ in
+					confirmed()
+				}
+				defer { NotificationCenter.default.removeObserver(observer) }
+				AppDefaults.shared.highlightPalette = .vivid
 			}
-			defer { NotificationCenter.default.removeObserver(observer) }
-			AppDefaults.shared.highlightPalette = .vivid
-		}
 
-		#expect(AppDefaults.shared.highlightPalette == .vivid)
+			#expect(AppDefaults.shared.highlightPalette == .vivid)
+		}
 	}
 }

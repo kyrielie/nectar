@@ -55,7 +55,7 @@ struct AO3ConfirmedMissingMigrationTests {
 		defer { try? FileManager.default.removeItem(atPath: path) }
 
 		let db = open(path)
-		#expect(try readUserVersion(path: path) == 6)
+		#expect(try readUserVersion(path: path) == 7)
 
 		let articleID = TestFixtures.workID(feedID: Self.feedID, uniqueID: "u1")
 		let item = TestFixtures.makeParsedItem(
@@ -91,7 +91,7 @@ struct AO3ConfirmedMissingMigrationTests {
 		let reopened = open(path)
 		let article = try #require(await reopened.fetchArticlesAsync(articleIDs: [articleID]).first)
 		#expect(article.ao3ConfirmedMissingAt != nil)
-		#expect(try readUserVersion(path: path) == 6)
+		#expect(try readUserVersion(path: path) == 7)
 	}
 
 	@Test("a version 3 database opens without being stamped 6 and keeps its legacy tables")
@@ -107,7 +107,7 @@ struct AO3ConfirmedMissingMigrationTests {
 			database.close()
 		}
 
-		let repaired = open(path)
+		_ = open(path)
 		#expect(try readUserVersion(path: path) == 3)
 		#expect(try tableExists("articles", path: path))
 		#expect(try !tableExists("works", path: path))
@@ -120,7 +120,7 @@ struct AO3ConfirmedMissingMigrationTests {
 		defer { try? FileManager.default.removeItem(atPath: path) }
 
 		do {
-			let repaired = open(path)
+			_ = open(path)
 		}
 
 		do {
@@ -128,6 +128,7 @@ struct AO3ConfirmedMissingMigrationTests {
 			try #require(database.open())
 			defer { database.close() }
 			try #require(database.executeStatements("ALTER TABLE works DROP COLUMN isRestricted;"), "drop isRestricted failed")
+			try #require(database.executeStatements("DROP INDEX IF EXISTS works_language_nocase_index;"), "drop language index failed")
 			try #require(database.executeStatements("ALTER TABLE works DROP COLUMN language;"), "drop language failed")
 			try #require(database.executeStatements("ALTER TABLE works DROP COLUMN collections;"), "drop collections failed")
 		}

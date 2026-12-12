@@ -818,6 +818,10 @@ public enum FetchType {
 		try database.exportArticlesSQLite(feedIDs: feedIDs, toPath: destinationPath)
 	}
 
+	public func exportArticlesSQLiteAsync(feedIDs: Set<String>? = nil, toPath destinationPath: String) async throws {
+		try await database.exportArticlesSQLiteAsync(feedIDs: feedIDs, toPath: destinationPath)
+	}
+
 	/// Backup/restore: pass-through to ArticlesDatabase.exportFullSnapshot,
 	/// needed because `database` itself is internal to this module.
 	/// Unlike `exportArticlesSQLite` above, this is the *entire* database
@@ -938,6 +942,35 @@ public enum FetchType {
 		case .searchWithArticleIDs(let searchString, let articleIDs):
 			return await _fetchArticlesMatchingWithArticleIDsAsync(searchString: searchString, articleIDs: articleIDs)
 		}
+	}
+
+	public func fetchUnreadArticlesAsync(_ fetchType: FetchType) async -> Set<Article> {
+		switch fetchType {
+		case .starred(let limit):
+			return await database.fetchUnreadStarredArticlesAsync(feedIDs: flattenedFeedsIDs, limit: limit)
+		case .loved(let limit):
+			return await database.fetchUnreadLovedArticlesAsync(feedIDs: flattenedFeedsIDs, limit: limit)
+		case .unread(let limit):
+			return await _fetchUnreadArticlesAsync(limit: limit)
+		case .read:
+			return Set<Article>()
+		case .orphaned(let limit):
+			return await database.fetchUnreadOrphanedArticlesAsync(limit: limit)
+		case .today(let limit):
+			return await database.fetchUnreadTodayArticlesAsync(feedIDs: flattenedFeedsIDs, limit: limit)
+		case .lastOpened(let limit):
+			return await database.fetchUnreadLastOpenedArticlesAsync(feedIDs: flattenedFeedsIDs, limit: limit)
+		case .folder(let folder, _):
+			return await _fetchUnreadArticlesAsync(container: folder)
+		case .feed(let feed):
+			return await database.fetchUnreadArticlesAsync(feedIDs: [feed.feedID])
+		case .articleIDs, .search, .searchWithArticleIDs:
+			return (await fetchArticlesAsync(fetchType)).unreadArticles()
+		}
+	}
+
+	public func fetchDatabaseFreelistInfoAsync() async -> DatabaseFreelistInfo {
+		await database.fetchFreelistInfoAsync()
 	}
 
 	public func fetchArticlesOrderedAsync(_ fetchType: FetchType) async -> [Article]? {
@@ -1114,6 +1147,14 @@ public enum FetchType {
 
 	public func fetchArticleCountsAsync() async -> ArticleCounts {
 		await database.fetchArticleCountsAsync(feedIDs: flattenedFeedsIDs)
+	}
+
+	public func fetchWorkCountAsync(for feed: Feed) async -> Int {
+		await database.fetchWorkCountAsync(feedID: feed.feedID)
+	}
+
+	public func hasTouchedWorksAsync(for feed: Feed) async -> Bool {
+		await database.hasTouchedWorksAsync(feedID: feed.feedID)
 	}
 
 	/// Largest-N articles by stored `contentHTML` size, for the Manage
@@ -1404,6 +1445,10 @@ public enum FetchType {
 
 	public func reanchorAnnotation(annotationID: String, startOffset: Int, endOffset: Int, quoteExact: String, quotePrefix: String, quoteSuffix: String, chapterTitle: String?) async {
 		await database.reanchorAnnotation(annotationID: annotationID, startOffset: startOffset, endOffset: endOffset, quoteExact: quoteExact, quotePrefix: quotePrefix, quoteSuffix: quoteSuffix, chapterTitle: chapterTitle)
+	}
+
+	public func reanchorAnnotations(_ updates: [AnnotationReanchorUpdate], orphanedIDs: [String] = [], orphanedAt: Date = Date()) async {
+		await database.reanchorAnnotations(updates, orphanedIDs: orphanedIDs, orphanedAt: orphanedAt)
 	}
 
 	/// Sets hasHighlight/originalText/replacementText directly -- see

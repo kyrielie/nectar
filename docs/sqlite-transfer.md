@@ -80,3 +80,7 @@ wire type doesn't already match the local column's storage type.
 
 ## Schema v6 Upsert (Plan 2)
 - `AmbrosiaSQLiteImportTable` uses `DatabaseQueue.withAttachedDatabase` and upserts into `works` (`ON CONFLICT(workID) DO UPDATE` preserving live AO3 stats, pending-update/regression columns, existing `contentHTML`, and `searchRowID`), `workState`, and `shelfMemberships` (`INSERT OR IGNORE`), then evicts updated `workID`s from in-memory caches.
+
+## Schema v7 `workContent` Handling
+- `ArticleSQLiteExportTable` exports explicit `works` metadata columns (no `SELECT *`) and mirrors `workContent` rows (`workID`, `contentBytes`, `pendingUpdateBytes`, `contentHTML`, `pendingUpdateContentHTML`).
+- `AmbrosiaSQLiteImportTable` splits `copyItemPayloads` into two steps: updating `works` metadata (`summary`, `authorsJSON`, `markdown`, `contentText`) and upserting `workContent` (`INSERT INTO workContent ... ON CONFLICT(workID) DO UPDATE SET contentHTML = COALESCE(workContent.contentHTML, excluded.contentHTML), contentBytes = CASE WHEN workContent.contentHTML IS NOT NULL THEN workContent.contentBytes ELSE length(excluded.contentHTML) END`), preserving existing AO3 bodies and pending updates.

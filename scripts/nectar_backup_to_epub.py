@@ -1374,10 +1374,17 @@ def process_backup(
             continue
 
         work_cols = get_table_columns(conn, "works")
+        has_work_content = "workContent" in tables
         state_cols = get_table_columns(conn, "workState") if "workState" in tables else set()
         has_annotations = include_annotations and ("annotations" in tables)
 
-        select_fields = ["a.workID AS articleID", "a.uniqueID", "a.title", "a.contentHTML", "a.summary", "a.url"]
+        if has_work_content:
+            content_expr = "wc.contentHTML AS contentHTML"
+        elif "contentHTML" in work_cols:
+            content_expr = "a.contentHTML"
+        else:
+            content_expr = "NULL AS contentHTML"
+        select_fields = ["a.workID AS articleID", "a.uniqueID", "a.title", content_expr, "a.summary", "a.url"]
         for col in [
             "datePublished", "dateModified", "authors", "wordCount", "chapterCurrent",
             "chapterTotal", "isComplete", "fandoms", "relationships", "characters",
@@ -1396,17 +1403,21 @@ def process_backup(
                     select_fields.append(f"s.{col}")
                 else:
                     select_fields.append(f"NULL AS {col}")
+            work_content_join = "LEFT JOIN workContent wc ON a.workID = wc.workID" if has_work_content else ""
             query = f"""
                 SELECT {', '.join(select_fields)}
                 FROM works a
+                {work_content_join}
                 LEFT JOIN workState s ON a.workID = s.workID
             """
         else:
+            work_content_join = "LEFT JOIN workContent wc ON a.workID = wc.workID" if has_work_content else ""
             query = f"""
                 SELECT {', '.join(select_fields)},
                        NULL AS read, NULL AS starred, NULL AS loved,
                        NULL AS readingProgress, NULL AS lastOpenedAt
                 FROM works a
+                {work_content_join}
             """
 
         try:

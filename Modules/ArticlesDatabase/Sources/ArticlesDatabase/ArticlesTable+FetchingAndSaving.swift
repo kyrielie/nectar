@@ -44,7 +44,7 @@ nonisolated extension ArticlesTable {
 		}
 	}
 
-	func articlesWithResultSet(_ resultSet: FMResultSet, _ database: FMDatabase) -> Set<Article> {
+	func articlesWithResultSet(_ resultSet: FMResultSet, _ database: FMDatabase, requireBody: Bool = false) -> Set<Article> {
 		var articles = Set<Article>()
 
 		// Diagnostic: previously this loop discarded a row with a bare
@@ -79,7 +79,7 @@ nonisolated extension ArticlesTable {
 			let feedID = resultSet.swiftString(forColumn: DatabaseKey.feedID) ?? ""
 			let cacheKey = ArticleCacheKey(workID: articleID, feedID: feedID)
 
-			if let cachedArticle = articlesCache.withLock({ $0[cacheKey] }) {
+			if let cachedArticle = articlesCache.withLock({ $0.value(for: cacheKey, requireBody: requireBody) }) {
 				cacheHits += 1
 				articles.insert(cachedArticle)
 				continue
@@ -97,7 +97,7 @@ nonisolated extension ArticlesTable {
 				droppedInitFailed.append(articleID)
 				continue
 			}
-			articlesCache.withLock { $0[cacheKey] = article }
+			articlesCache.withLock { $0.insert(article, for: cacheKey) }
 			articles.insert(article)
 		}
 
@@ -119,15 +119,38 @@ nonisolated extension ArticlesTable {
 		return articles
 	}
 
-	func fetchArticlesWithWhereClause(_ database: FMDatabase, whereClause: String, parameters: [AnyObject], includeHidden: Bool = false) -> Set<Article> {
-		let baseSelect = "select works.*, workState.*, coalesce((select min(sm.feedID) from shelfMemberships sm where sm.workID = works.workID), '') as feedID, case when exists (select 1 from shelfMemberships sm where sm.workID = works.workID) then coalesce((select min(sm.isAmbrosiaSource) from shelfMemberships sm where sm.workID = works.workID), 0) else works.isAmbrosiaItem end as effectiveIsAmbrosiaItem from works inner join workState on workState.workID = works.workID"
+	nonisolated static let worksMetadataColumns: [String] = [
+		"workID", "uniqueID", "title", "contentText", "markdown",
+		"url", "externalURL", "summary", "imageURL", "bannerImageURL",
+		"datePublished", "dateModified", "searchRowID", "authors",
+		"wordCount", "chapterCurrent", "chapterTotal", "isComplete",
+		"fandoms", "relationships", "characters", "ratings", "warnings",
+		"categories", "additionalTags", "series", "commentCount", "kudosCount",
+		"bookmarkCount", "hitCount", "isRestricted", "language", "collections",
+		"dateBookmarked", "lastPrefaceFetchDate", "isAmbrosiaItem", "bookKey",
+		"firstAddedAt", "pendingUpdateDetectedAt", "wordCountRegressionFlaggedAt",
+		"ao3ConfirmedMissingAt"
+	]
+
+	nonisolated static let worksMetadataSelectColumnsSQL: String = worksMetadataColumns
+		.map { "works.\($0)" }
+		.joined(separator: ", ")
+
+	nonisolated static let worksWithContentSelectColumnsSQL: String = worksMetadataSelectColumnsSQL + ", workContent.contentHTML, workContent.pendingUpdateContentHTML"
+
+	nonisolated static let worksMetadataPresenceColumnsSQL: String = worksMetadataSelectColumnsSQL + ", exists (select 1 from workContent wc where wc.workID = works.workID and wc.contentHTML is not null) as hasContent, exists (select 1 from workContent wc where wc.workID = works.workID and wc.pendingUpdateContentHTML is not null) as hasPendingUpdate"
+
+	func fetchArticlesWithWhereClause(_ database: FMDatabase, whereClause: String, parameters: [AnyObject], includeHidden: Bool = false, includeContent: Bool = false) -> Set<Article> {
+		let selectColumns = includeContent ? Self.worksWithContentSelectColumnsSQL : Self.worksMetadataPresenceColumnsSQL
+		let contentJoin = includeContent ? " left join workContent on workContent.workID = works.workID" : ""
+		let baseSelect = "select \(selectColumns), workState.*, coalesce((select min(sm.feedID) from shelfMemberships sm where sm.workID = works.workID), '') as feedID, case when exists (select 1 from shelfMemberships sm where sm.workID = works.workID) then coalesce((select min(sm.isAmbrosiaSource) from shelfMemberships sm where sm.workID = works.workID), 0) else works.isAmbrosiaItem end as effectiveIsAmbrosiaItem from works inner join workState on workState.workID = works.workID\(contentJoin)"
 		let sql: String
 		if includeHidden {
 			sql = "\(baseSelect) where \(whereClause);"
 		} else {
 			sql = "\(baseSelect) where \(TagIgnoreEvaluator.visibleArticlePredicateSQL) and \(whereClause);"
 		}
-		return articlesWithSQL(sql, parameters, database)
+		return articlesWithSQL(sql, parameters, database, requireBody: includeContent)
 	}
 
 	/// `whereClause` must scope feeds with `shelfMembershipFeedFilter(feedIDs:)`: `works` has no
@@ -285,7 +308,7 @@ nonisolated extension ArticlesTable {
 		return tokens.joined(separator: " ")
 	}
 
-	func articlesWithSQL(_ sql: String, _ parameters: [AnyObject], _ database: FMDatabase) -> Set<Article> {
+	func articlesWithSQL(_ sql: String, _ parameters: [AnyObject], _ database: FMDatabase, requireBody: Bool = false) -> Set<Article> {
 		let signpostState = Self.signposter.beginInterval("Fetch articles")
 		let startTime = Date()
 
@@ -293,7 +316,7 @@ nonisolated extension ArticlesTable {
 			Self.signposter.endInterval("Fetch articles", signpostState, "no result set")
 			return Set<Article>()
 		}
-		let articles = articlesWithResultSet(resultSet, database)
+		let articles = articlesWithResultSet(resultSet, database, requireBody: requireBody)
 
 		let elapsed = Date().timeIntervalSince(startTime)
 		Self.signposter.endInterval("Fetch articles", signpostState, "\(articles.count) articles")
@@ -340,8 +363,8 @@ nonisolated extension ArticlesTable {
 	}
 
 	func fetchArticlesForFeedID(_ feedID: String, _ database: FMDatabase) -> Set<Article> {
-		let sql = "select works.*, workState.*, shelfMemberships.feedID as feedID, shelfMemberships.dateAdded as dateAdded, case when exists (select 1 from shelfMemberships sm where sm.workID = works.workID) then coalesce((select min(sm.isAmbrosiaSource) from shelfMemberships sm where sm.workID = works.workID), 0) else works.isAmbrosiaItem end as effectiveIsAmbrosiaItem from shelfMemberships inner join works on works.workID = shelfMemberships.workID inner join workState on workState.workID = works.workID where \(TagIgnoreEvaluator.visibleArticlePredicateSQL) and shelfMemberships.feedID = ?;"
-		return articlesWithSQL(sql, [feedID as AnyObject], database)
+		let sql = "select \(Self.worksMetadataPresenceColumnsSQL), workState.*, shelfMemberships.feedID as feedID, shelfMemberships.dateAdded as dateAdded, case when exists (select 1 from shelfMemberships sm where sm.workID = works.workID) then coalesce((select min(sm.isAmbrosiaSource) from shelfMemberships sm where sm.workID = works.workID), 0) else works.isAmbrosiaItem end as effectiveIsAmbrosiaItem from shelfMemberships inner join works on works.workID = shelfMemberships.workID inner join workState on workState.workID = works.workID where \(TagIgnoreEvaluator.visibleArticlePredicateSQL) and shelfMemberships.feedID = ?;"
+		return articlesWithSQL(sql, [feedID as AnyObject], database, requireBody: false)
 	}
 
 	func fetchReadArticles(_ feedIDs: Set<String>, _ limit: Int?, _ database: FMDatabase) -> Set<Article> {
@@ -370,7 +393,7 @@ nonisolated extension ArticlesTable {
 		guard let filter = SQLiteIDList.clause(column: "works.workID", strings: articleIDs) else {
 			return Set<Article>()
 		}
-		return fetchArticlesWithWhereClause(database, whereClause: filter.sql, parameters: [filter.parameter as AnyObject], includeHidden: true)
+		return fetchArticlesWithWhereClause(database, whereClause: filter.sql, parameters: [filter.parameter as AnyObject], includeHidden: true, includeContent: true)
 	}
 
 	/// Direct `bookKey in (...)` match only -- no pre-migration
@@ -387,7 +410,7 @@ nonisolated extension ArticlesTable {
 		guard let filter = SQLiteIDList.clause(column: DatabaseKey.bookKey, strings: bookKeys) else {
 			return Set<Article>()
 		}
-		return fetchArticlesWithWhereClause(database, whereClause: filter.sql, parameters: [filter.parameter as AnyObject], includeHidden: true)
+		return fetchArticlesWithWhereClause(database, whereClause: filter.sql, parameters: [filter.parameter as AnyObject], includeHidden: true, includeContent: true)
 	}
 
 	func fetchArticles(ao3SeriesID: String, _ database: FMDatabase) -> Set<Article> {
@@ -400,13 +423,13 @@ nonisolated extension ArticlesTable {
 			.replacingOccurrences(of: "%", with: "\\%")
 			.replacingOccurrences(of: "_", with: "\\_")
 		let pattern = "%\"ao3ID\":\"\(escaped)\"%"
-		let candidates = fetchArticlesWithWhereClause(database, whereClause: "\(DatabaseKey.series) LIKE ? ESCAPE '\\'", parameters: [pattern as AnyObject], includeHidden: true)
+		let candidates = fetchArticlesWithWhereClause(database, whereClause: "\(DatabaseKey.series) LIKE ? ESCAPE '\\'", parameters: [pattern as AnyObject], includeHidden: true, includeContent: true)
 		return candidates.filter { article in
 			article.series?.contains(where: { $0.ao3ID == trimmed }) == true
 		}
 	}
 
-	func fetchArticlesSince(_ feedIDs: Set<String>, _ cutoffDate: Date, _ limit: Int?, _ database: FMDatabase) -> Set<Article> {
+	func fetchArticlesSince(_ feedIDs: Set<String>, _ cutoffDate: Date, _ limit: Int?, unreadOnly: Bool = false, _ database: FMDatabase) -> Set<Article> {
 		// Used by the Recently Added smart feed: `shelfMemberships.dateAdded`
 		// is when the work entered one of the requested shelves, which is what
 		// "recently added" means (and what the unread-count queries already
@@ -418,6 +441,9 @@ nonisolated extension ArticlesTable {
 			return Set<Article>()
 		}
 		var whereClause = "exists (select 1 from shelfMemberships sm where sm.workID = works.workID and \(filter.sql) and sm.dateAdded > ?)"
+		if unreadOnly {
+			whereClause.append(" and read=0")
+		}
 		var parameters: [AnyObject] = [filter.parameter as AnyObject, cutoffDate as AnyObject]
 		if let limit = limit {
 			// Parameters bind in order of appearance, so the ordering subquery's feed list is appended last.
@@ -427,11 +453,14 @@ nonisolated extension ArticlesTable {
 		return fetchArticlesWithWhereClause(database, whereClause: whereClause, parameters: parameters)
 	}
 
-	func fetchStarredArticles(_ feedIDs: Set<String>, _ limit: Int?, _ database: FMDatabase) -> Set<Article> {
+	func fetchStarredArticles(_ feedIDs: Set<String>, _ limit: Int?, unreadOnly: Bool = false, _ database: FMDatabase) -> Set<Article> {
 		guard let filter = Self.shelfMembershipFeedFilter(feedIDs: feedIDs) else {
 			return Set<Article>()
 		}
 		var whereClause = "\(filter.sql) and starred=1"
+		if unreadOnly {
+			whereClause.append(" and read=0")
+		}
 		if let limit = limit {
 			whereClause.append(" order by \(Self.logicalDatePublishedSQL) desc limit \(limit)")
 		}
@@ -446,11 +475,14 @@ nonisolated extension ArticlesTable {
 		return fetchArticleCountsWithWhereClause(database, whereClause: whereClause, parameters: [filter.parameter as AnyObject])
 	}
 
-	func fetchLovedArticles(_ feedIDs: Set<String>, _ limit: Int?, _ database: FMDatabase) -> Set<Article> {
+	func fetchLovedArticles(_ feedIDs: Set<String>, _ limit: Int?, unreadOnly: Bool = false, _ database: FMDatabase) -> Set<Article> {
 		guard let filter = Self.shelfMembershipFeedFilter(feedIDs: feedIDs) else {
 			return Set<Article>()
 		}
 		var whereClause = "\(filter.sql) and loved=1"
+		if unreadOnly {
+			whereClause.append(" and read=0")
+		}
 		if let limit = limit {
 			whereClause.append(" order by \(Self.logicalDatePublishedSQL) desc limit \(limit)")
 		}
@@ -465,11 +497,14 @@ nonisolated extension ArticlesTable {
 		return fetchArticleCountsWithWhereClause(database, whereClause: whereClause, parameters: [filter.parameter as AnyObject])
 	}
 
-	func fetchLastOpenedArticles(_ feedIDs: Set<String>, _ limit: Int?, _ database: FMDatabase) -> Set<Article> {
+	func fetchLastOpenedArticles(_ feedIDs: Set<String>, _ limit: Int?, unreadOnly: Bool = false, _ database: FMDatabase) -> Set<Article> {
 		guard let filter = Self.shelfMembershipFeedFilter(feedIDs: feedIDs) else {
 			return Set<Article>()
 		}
 		var whereClause = "\(filter.sql) and lastOpenedAt is not null"
+		if unreadOnly {
+			whereClause.append(" and read=0")
+		}
 		whereClause.append(" order by lastOpenedAt desc")
 		if let limit = limit {
 			whereClause.append(" limit \(limit)")
@@ -617,7 +652,6 @@ nonisolated extension ArticlesTable {
 		// On conflict, preserve existing contentHTML/contentText/markdown, live AO3 stats,
 		// preface fetch date, pending-update/regression columns, firstAddedAt, and searchRowID.
 		let preserveExistingOnConflict: Set<String> = [
-			DatabaseKey.contentHTML,
 			DatabaseKey.contentText,
 			DatabaseKey.markdown
 		]
@@ -631,7 +665,6 @@ nonisolated extension ArticlesTable {
 			DatabaseKey.bookmarkCount,
 			DatabaseKey.hitCount,
 			DatabaseKey.lastPrefaceFetchDate,
-			DatabaseKey.pendingUpdateContentHTML,
 			DatabaseKey.pendingUpdateDetectedAt,
 			DatabaseKey.wordCountRegressionFlaggedAt,
 			DatabaseKey.ao3ConfirmedMissingAt
@@ -654,7 +687,11 @@ nonisolated extension ArticlesTable {
 		VALUES (\(placeholders))
 		ON CONFLICT(\(DatabaseKey.workID)) DO UPDATE SET \(assignments.joined(separator: ", "));
 		"""
-		return database.executeUpdate(sql, withArgumentsIn: values)
+		let didUpsertWork = database.executeUpdate(sql, withArgumentsIn: values)
+		if didUpsertWork, let compressed = ContentHTMLCompression.compress(article.contentHTML) {
+			upsertWorkContentHTML(compressed, forWorkID: article.articleID, preserveExisting: true, in: database)
+		}
+		return didUpsertWork
 	}
 
 	// MARK: - Updating Existing Articles
@@ -695,12 +732,18 @@ nonisolated extension ArticlesTable {
 			saveNewArticles(Set([updatedArticle]), database)
 			return
 		}
-		guard let changesDictionary = updatedArticle.changesFrom(fetchedArticle), changesDictionary.count > 0 else {
+		guard var changesDictionary = updatedArticle.changesFrom(fetchedArticle), !changesDictionary.isEmpty else {
 			// Not unexpected. There may be no changes.
 			return
 		}
 
-		updateRowsWithDictionary(changesDictionary, whereKey: DatabaseKey.workID, matches: updatedArticle.articleID, database: database)
+		let compressedContentHTML = changesDictionary.removeValue(forKey: DatabaseKey.contentHTML)
+		if !changesDictionary.isEmpty {
+			updateRowsWithDictionary(changesDictionary, whereKey: DatabaseKey.workID, matches: updatedArticle.articleID, database: database)
+		}
+		if let compressedContentHTML {
+			upsertWorkContentHTML(compressedContentHTML, forWorkID: updatedArticle.articleID, preserveExisting: false, in: database)
+		}
 		if database.hadError() {
 			Self.logger.error("ArticlesTable: saveUpdatedArticle failed for articleID \(updatedArticle.articleID, privacy: .public) -- \(database.lastErrorMessage(), privacy: .public)")
 		} else {
@@ -727,9 +770,9 @@ nonisolated extension ArticlesTable {
 		guard let articles else {
 			return
 		}
-		articlesCache.withLock { articlesCache in
+		articlesCache.withLock { cache in
 			for article in articles {
-				articlesCache[ArticleCacheKey(workID: article.articleID, feedID: article.feedID)] = article
+				cache.insert(article, for: ArticleCacheKey(workID: article.articleID, feedID: article.feedID))
 			}
 		}
 	}

@@ -188,7 +188,7 @@ public actor RequestCoalescer<Key: Hashable & Sendable, Value: Sendable> {
 					}
 					if waiterGate.releaseOnce() {
 						Task {
-							await self.releaseWaiter(key: key, entryID: entryID, cancelled: true)
+							self.releaseWaiter(key: key, entryID: entryID, cancelled: true)
 						}
 					}
 					return
@@ -196,7 +196,7 @@ public actor RequestCoalescer<Key: Hashable & Sendable, Value: Sendable> {
 				Task {
 					defer {
 						Task {
-							await self.releaseWaiter(key: key, entryID: entryID, cancelled: false)
+							self.releaseWaiter(key: key, entryID: entryID, cancelled: false)
 						}
 					}
 					do {

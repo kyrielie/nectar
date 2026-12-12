@@ -18,7 +18,7 @@ public enum NectarAppGroupUserDefaults {
 	// UserDefaults is internally thread-safe but isn't marked Sendable, so a
 	// global `let` of it still trips the concurrency checker; nonisolated(unsafe)
 	// reflects the actual (safe) runtime behavior here.
-	public nonisolated(unsafe) static let store: UserDefaults = {
+	public nonisolated(unsafe) static var store: UserDefaults = {
 		// Nectar ships as a single-target sideloaded app without an App Group
 		// entitlement (`com.apple.security.application-groups`), so both app
 		// preferences and AO3Kit/Account preferences read/write `.standard`

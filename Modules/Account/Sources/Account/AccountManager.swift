@@ -376,6 +376,22 @@ import ActivityLog
 		return allFetchedArticles
 	}
 
+	public func fetchUnreadArticlesAsync(_ fetchType: FetchType) async -> Set<Article> {
+		precondition(Thread.isMainThread)
+
+		guard activeAccounts.count > 0 else {
+			return Set<Article>()
+		}
+
+		var allFetchedArticles = Set<Article>()
+		for account in activeAccounts {
+			let articles = await account.fetchUnreadArticlesAsync(fetchType)
+			allFetchedArticles.formUnion(articles)
+		}
+
+		return allFetchedArticles
+	}
+
 	public func fetchShelfMembershipsByWorkID(workIDs: Set<String>) -> [String: Set<String>] {
 		precondition(Thread.isMainThread)
 		var result = [String: Set<String>]()

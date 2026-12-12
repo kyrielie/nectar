@@ -24,23 +24,86 @@ extension ArticleTagCategory {
 	}
 }
 
+@MainActor
+final class TagBlocklistViewModel: ObservableObject {
+
+	@Published private(set) var rules = [TagIgnoreRule]()
+	@Published private(set) var allowlistRules = [TagIgnoreRule]()
+	@Published private(set) var hiddenCount = 0
+	@Published var keepProtectedWorksVisible = Account.keepProtectedWorksVisible
+
+	private let accountProvider: () -> Account
+
+	init(accountProvider: @escaping () -> Account = { AccountManager.shared.defaultAccount }) {
+		self.accountProvider = accountProvider
+	}
+
+	var workRules: [TagIgnoreRule] {
+		rules.filter { $0.kind == .work }
+	}
+
+	var hasAnyRules: Bool {
+		!rules.isEmpty || !allowlistRules.isEmpty
+	}
+
+	func rules(for category: ArticleTagCategory) -> [TagIgnoreRule] {
+		rules.filter { $0.kind == category }
+	}
+
+	func allowlistRules(for category: ArticleTagCategory) -> [TagIgnoreRule] {
+		allowlistRules.filter { $0.kind == category }
+	}
+
+	func reload() async {
+		let account = accountProvider()
+		async let loadedRules = account.fetchTagIgnoreRulesAsync()
+		async let loadedAllowlist = account.fetchTagAllowlistRulesAsync()
+		async let loadedCount = account.hiddenArticleCountAsync()
+		rules = await loadedRules
+		allowlistRules = await loadedAllowlist
+		hiddenCount = await loadedCount
+		keepProtectedWorksVisible = Account.keepProtectedWorksVisible
+	}
+
+	func setKeepProtectedWorksVisible(_ newValue: Bool) async {
+		Account.keepProtectedWorksVisible = newValue
+		await reload()
+	}
+
+	func addIgnoreRule(kind: ArticleTagCategory, value: String) async {
+		await accountProvider().addTagIgnoreRuleAsync(kind: kind, value: value)
+		await reload()
+	}
+
+	func removeIgnoreRule(_ rule: TagIgnoreRule) async {
+		await accountProvider().removeTagIgnoreRuleAsync(ruleID: rule.ruleID)
+		await reload()
+	}
+
+	func addAllowlistRule(kind: ArticleTagCategory, value: String) async {
+		await accountProvider().addTagAllowlistRuleAsync(kind: kind, value: value)
+		await reload()
+	}
+
+	func removeAllowlistRule(_ rule: TagIgnoreRule) async {
+		await accountProvider().removeTagAllowlistRuleAsync(ruleID: rule.ruleID)
+		await reload()
+	}
+
+	func clearAllRules() async {
+		let account = accountProvider()
+		await account.clearAllTagIgnoreRulesAsync()
+		await account.clearAllTagAllowlistRulesAsync()
+		await reload()
+	}
+}
+
 struct TagBlocklistView: View {
 
 	var onShowHiddenWorks: (() -> Void)?
 
-	@State private var rules = [TagIgnoreRule]()
-	@State private var allowlistRules = [TagIgnoreRule]()
-	@State private var hiddenCount = 0
-	@State private var keepProtectedWorksVisible = Account.keepProtectedWorksVisible
+	@StateObject private var viewModel = TagBlocklistViewModel()
 	@State private var showClearConfirmation = false
-
-	private var account: Account {
-		AccountManager.shared.defaultAccount
-	}
-
-	private var workRules: [TagIgnoreRule] {
-		rules.filter { $0.kind == .work }
-	}
 
 	var body: some View {
 		List {
@@ -53,11 +116,11 @@ struct TagBlocklistView: View {
 		.navigationTitle("Tag & Metadata Blacklist")
 		.navigationBarTitleDisplayMode(.inline)
 		.task {
-			await reload()
+			await viewModel.reload()
 		}
 		.onReceive(NotificationCenter.default.publisher(for: .TagIgnoreRulesDidChange)) { _ in
 			Task {
-				await reload()
+				await viewModel.reload()
 			}
 		}
 		.confirmationDialog(
@@ -67,9 +130,7 @@ struct TagBlocklistView: View {
 		) {
 			Button("Clear All Rules", role: .destructive) {
 				Task {
-					await account.clearAllTagIgnoreRulesAsync()
-					await account.clearAllTagAllowlistRulesAsync()
-					await reload()
+					await viewModel.clearAllRules()
 				}
 			}
 			Button("Cancel", role: .cancel) {}
@@ -85,7 +146,7 @@ struct TagBlocklistView: View {
 			} label: {
 				LabeledContent("Hidden Works") {
 					HStack(spacing: 6) {
-						Text("\(hiddenCount)")
+						Text("\(viewModel.hiddenCount)")
 							.foregroundStyle(.secondary)
 						if onShowHiddenWorks != nil {
 							Image(systemName: "chevron.right")
@@ -98,15 +159,14 @@ struct TagBlocklistView: View {
 			.buttonStyle(.plain)
 			.disabled(onShowHiddenWorks == nil)
 
-			Toggle("Keep Works You’ve Interacted with Visible", isOn: $keepProtectedWorksVisible)
-				.onChange(of: keepProtectedWorksVisible) { newValue in
-					Account.keepProtectedWorksVisible = newValue
+			Toggle("Keep Works You’ve Interacted with Visible", isOn: $viewModel.keepProtectedWorksVisible)
+				.onChange(of: viewModel.keepProtectedWorksVisible) { newValue in
 					Task {
-						await reload()
+						await viewModel.setKeepProtectedWorksVisible(newValue)
 					}
 				}
 
-			if !rules.isEmpty || !allowlistRules.isEmpty {
+			if viewModel.hasAnyRules {
 				Button("Clear All Rules", role: .destructive) {
 					showClearConfirmation = true
 				}
@@ -120,19 +180,17 @@ struct TagBlocklistView: View {
 	private var categoriesSection: some View {
 		Section("Categories") {
 			ForEach(ArticleTagCategory.allCases.filter { $0 != .work }, id: \.self) { category in
-				let categoryRules = rules.filter { $0.kind == category }
+				let categoryRules = viewModel.rules(for: category)
 				VStack(alignment: .leading, spacing: 8) {
 					NavigationLink {
 						TagBlocklistPickerView(
 							category: category,
 							rules: categoryRules,
 							onAdd: { value in
-								await account.addTagIgnoreRuleAsync(kind: category, value: value)
-								await reload()
+								await viewModel.addIgnoreRule(kind: category, value: value)
 							},
 							onRemove: { rule in
-								await account.removeTagIgnoreRuleAsync(ruleID: rule.ruleID)
-								await reload()
+								await viewModel.removeIgnoreRule(rule)
 							}
 						)
 					} label: {
@@ -147,8 +205,7 @@ struct TagBlocklistView: View {
 							ForEach(categoryRules) { rule in
 								LibraryFilterTagChip(name: rule.label ?? rule.value, selectionState: .excluded) {
 									Task {
-										await account.removeTagIgnoreRuleAsync(ruleID: rule.ruleID)
-										await reload()
+										await viewModel.removeIgnoreRule(rule)
 									}
 								}
 							}
@@ -165,7 +222,7 @@ struct TagBlocklistView: View {
 	private var allowlistSection: some View {
 		Section {
 			ForEach([ArticleTagCategory.fandom, .relationship, .character, .freeform, .author], id: \.self) { category in
-				let categoryRules = allowlistRules.filter { $0.kind == category }
+				let categoryRules = viewModel.allowlistRules(for: category)
 				VStack(alignment: .leading, spacing: 8) {
 					NavigationLink {
 						TagBlocklistPickerView(
@@ -173,12 +230,10 @@ struct TagBlocklistView: View {
 							rules: categoryRules,
 							isAllowlist: true,
 							onAdd: { value in
-								await account.addTagAllowlistRuleAsync(kind: category, value: value)
-								await reload()
+								await viewModel.addAllowlistRule(kind: category, value: value)
 							},
 							onRemove: { rule in
-								await account.removeTagAllowlistRuleAsync(ruleID: rule.ruleID)
-								await reload()
+								await viewModel.removeAllowlistRule(rule)
 							}
 						)
 					} label: {
@@ -193,8 +248,7 @@ struct TagBlocklistView: View {
 							ForEach(categoryRules) { rule in
 								LibraryFilterTagChip(name: rule.label ?? rule.value, selectionState: .included) {
 									Task {
-										await account.removeTagAllowlistRuleAsync(ruleID: rule.ruleID)
-										await reload()
+										await viewModel.removeAllowlistRule(rule)
 									}
 								}
 							}
@@ -216,30 +270,19 @@ struct TagBlocklistView: View {
 		Section("Ignored Works") {
 			NavigationLink {
 				IgnoredWorksListView(
-					rules: workRules,
+					rules: viewModel.workRules,
 					onRemove: { rule in
-						await account.removeTagIgnoreRuleAsync(ruleID: rule.ruleID)
-						await reload()
+						await viewModel.removeIgnoreRule(rule)
 					}
 				)
 			} label: {
 				LabeledContent("Ignored / Skipped Works") {
-					Text(workRules.isEmpty ? "None" : "\(workRules.count)")
+					Text(viewModel.workRules.isEmpty ? "None" : "\(viewModel.workRules.count)")
 						.foregroundStyle(.secondary)
 				}
 			}
 		}
 		.surfacePaletteRowBackground()
-	}
-
-	private func reload() async {
-		async let loadedRules = account.fetchTagIgnoreRulesAsync()
-		async let loadedAllowlist = account.fetchTagAllowlistRulesAsync()
-		async let loadedCount = account.hiddenArticleCountAsync()
-		rules = await loadedRules
-		allowlistRules = await loadedAllowlist
-		hiddenCount = await loadedCount
-		keepProtectedWorksVisible = Account.keepProtectedWorksVisible
 	}
 }
 

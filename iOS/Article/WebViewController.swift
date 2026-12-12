@@ -390,7 +390,7 @@ final class WebViewController: UIViewController {
 
 	@objc func ao3ChapterFetchDidStart(_ note: Notification) {
 		guard let fetchedArticleID = note.userInfo?[AO3ChapterFetchUserInfoKey.articleID] as? String,
-		      let article, article.articleID == fetchedArticleID, article.contentHTML == nil else {
+		      let article, article.articleID == fetchedArticleID, !article.hasContent else {
 			return
 		}
 		loadWebView(reason: "ao3ChapterFetchDidStart(\(fetchedArticleID))")
@@ -414,7 +414,7 @@ final class WebViewController: UIViewController {
 	/// WebViewControllerAppearanceToggleTests.swift.
 	static func isProvisionalAO3Stub(_ article: Article?) -> Bool {
 		guard let article, AO3Link.workID(fromBookKey: article.bookKey) != nil else { return false }
-		return (article.contentHTML?.isEmpty ?? true)
+		return !article.hasContent
 	}
 
 	func setArticle(_ article: Article?, updateView: Bool = true) {
@@ -443,6 +443,12 @@ final class WebViewController: UIViewController {
 				activeInitialScrollFetchGeneration = fetchGeneration
 				Task {
 					let scrollPosition = await account.fetchScrollPosition(forArticleID: articleID)
+					let hydratedArticle: Article
+					if !article.isBodyLoaded, let full = await account.fetchArticlesAsync(.articleIDs([articleID])).first {
+						hydratedArticle = full
+					} else {
+						hydratedArticle = article
+					}
 					Self.logger.debug("setArticle: fetched scrollPosition=\(scrollPosition, privacy: .public) for articleID=\(articleID, privacy: .public)")
 					// The user may have already navigated elsewhere by the time this
 					// resolves; only apply it if we're still the active fetch for the same article.
@@ -453,11 +459,13 @@ final class WebViewController: UIViewController {
 						}
 						return
 					}
+					self.article = hydratedArticle
+					self.isContentProvisional = Self.isProvisionalAO3Stub(hydratedArticle)
 					self.windowScrollY = Int(scrollPosition)
 					self.activeInitialScrollFetchGeneration = nil
 					self.loadWebView(reason: "setArticle(\(articleID)) after scroll fetch")
 					// Fire-and-forget; no-op unless this is an AO3 article with stale content.
-					AO3ChapterFetcher.shared.fetchIfNeeded(for: article)
+					AO3ChapterFetcher.shared.fetchIfNeeded(for: hydratedArticle)
 					// Also offer the pending-update prompt on open, not just after a fresh fetch.
 					self.presentPendingContentUpdateAlertIfNeeded()
 				}
@@ -530,7 +538,7 @@ final class WebViewController: UIViewController {
 	/// it, both via Account.resolvePendingContentUpdateAsync, which also re-enables the
 	/// AO3FetchPolicy.isStale auto-fetch gate.
 	func presentPendingContentUpdateAlertIfNeeded() {
-		guard let article, article.pendingUpdateContentHTML != nil, let account = article.account else {
+		guard let article, article.hasPendingUpdate, let account = article.account else {
 			return
 		}
 		let articleID = article.articleID

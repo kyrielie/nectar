@@ -41,6 +41,16 @@
         "identifier": "RSParserTests",
         "name": "RSParserTests"
       }
+    },
+    {
+      "selectedTests": [
+        "ArticlesDatabasePerformanceTests"
+      ],
+      "target": {
+        "containerPath": "container:Modules/ArticlesDatabase",
+        "identifier": "ArticlesDatabaseTests",
+        "name": "ArticlesDatabaseTests"
+      }
     }
   ],
   "version": 1

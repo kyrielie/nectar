@@ -48,11 +48,11 @@ enum BackupSQLiteImportTable {
 
 	static let requiredSnapshotTables = ["works", "workState", "shelfMemberships"]
 
-	/// Static Schema v6 column lists (verified by `BackupSchemaParityTests`).
+	/// Static Schema v7 column lists (verified by `BackupSchemaParityTests`).
 	/// `searchRowID` is deliberately excluded from `works` so newly merged works
 	/// re-index cleanly via `indexUnindexedArticles()`.
 	static let workColumns = [
-		"workID", "uniqueID", "title", "contentHTML", "contentText", "markdown",
+		"workID", "uniqueID", "title", "contentText", "markdown",
 		"url", "externalURL", "summary", "imageURL", "bannerImageURL",
 		"datePublished", "dateModified", "authors", "wordCount",
 		"chapterCurrent", "chapterTotal", "isComplete",
@@ -60,7 +60,11 @@ enum BackupSQLiteImportTable {
 		"commentCount", "kudosCount", "bookmarkCount", "hitCount",
 		"isRestricted", "language", "collections",
 		"dateBookmarked", "lastPrefaceFetchDate", "isAmbrosiaItem", "bookKey", "firstAddedAt",
-		"pendingUpdateContentHTML", "pendingUpdateDetectedAt", "wordCountRegressionFlaggedAt", "ao3ConfirmedMissingAt"
+		"pendingUpdateDetectedAt", "wordCountRegressionFlaggedAt", "ao3ConfirmedMissingAt"
+	]
+
+	static let workContentColumns = [
+		"workID", "contentBytes", "pendingUpdateBytes", "contentHTML", "pendingUpdateContentHTML"
 	]
 
 	static let workStateColumns = [
@@ -82,6 +86,7 @@ enum BackupSQLiteImportTable {
 	static func importBackup(backupDatabasePath: String, queue: DatabaseQueue) throws {
 		do {
 			try queue.withAttachedDatabase(atPath: backupDatabasePath, alias: attachedSchemaName) { database in
+				try Self.validateDestinationSchema(database: database)
 				try Self.validateSnapshotSchema(database: database)
 				guard database.beginTransaction() else {
 					throw BackupSQLiteImportError.importFailed("begin transaction: \(database.lastErrorMessage() ?? "unknown error")")
@@ -116,6 +121,17 @@ enum BackupSQLiteImportTable {
 		} catch {
 			Self.logger.error("BackupSQLiteImportTable: import failed: \(String(describing: error), privacy: .public)")
 			throw error
+		}
+	}
+
+	private static func validateDestinationSchema(database: FMDatabase) throws {
+		guard let rs = database.executeQuery("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'workContent';", withArgumentsIn: []) else {
+			throw BackupSQLiteImportError.importFailed("could not inspect destination schema")
+		}
+		let hasWorkContent = rs.next()
+		rs.close()
+		guard hasWorkContent else {
+			throw BackupSQLiteImportError.unsupportedSnapshot("destination database is missing Schema v7 workContent table; reinstall or clear the legacy v6 database before restoring")
 		}
 	}
 
@@ -159,35 +175,128 @@ enum BackupSQLiteImportTable {
 			throw BackupSQLiteImportError.importFailed("works merge: \(database.lastErrorMessage() ?? "unknown error")")
 		}
 
-		// Backfill stored work text onto existing local stubs that lack contentHTML.
-		if snapshotWorkColumns.isEmpty || snapshotWorkColumns.contains("contentHTML") {
-			let deleteStaleSearchSQL = """
-			DELETE FROM search
-			WHERE rowid IN (
-				SELECT works.searchRowID
-				FROM works
-				WHERE works.contentHTML IS NULL
-				  AND works.searchRowID IS NOT NULL
-				  AND EXISTS (SELECT 1 FROM \(attachedSchemaName).works AS b WHERE b.workID = works.workID AND b.contentHTML IS NOT NULL)
-			);
-			"""
-			guard database.executeUpdate(deleteStaleSearchSQL, withArgumentsIn: []) else {
-				throw BackupSQLiteImportError.importFailed("works search delete before backfill: \(database.lastErrorMessage() ?? "unknown error")")
+		var snapshotTables = Set<String>()
+		if let rs = database.executeQuery("SELECT name FROM \(attachedSchemaName).sqlite_master WHERE type = 'table';", withArgumentsIn: []) {
+			while rs.next() {
+				if let name = rs.string(forColumn: "name") {
+					snapshotTables.insert(name)
+				}
 			}
+			rs.close()
+		}
 
-			let backfillSQL = """
-			UPDATE works
-			SET
-				contentHTML = (SELECT b.contentHTML FROM \(attachedSchemaName).works AS b WHERE b.workID = works.workID),
-				contentText = COALESCE(works.contentText, (SELECT b.contentText FROM \(attachedSchemaName).works AS b WHERE b.workID = works.workID)),
-				markdown = COALESCE(works.markdown, (SELECT b.markdown FROM \(attachedSchemaName).works AS b WHERE b.workID = works.workID)),
-				searchRowID = NULL
-			WHERE works.contentHTML IS NULL
-			  AND EXISTS (SELECT 1 FROM \(attachedSchemaName).works AS b WHERE b.workID = works.workID AND b.contentHTML IS NOT NULL);
-			"""
-			guard database.executeUpdate(backfillSQL, withArgumentsIn: []) else {
-				throw BackupSQLiteImportError.importFailed("works contentHTML backfill: \(database.lastErrorMessage() ?? "unknown error")")
-			}
+		if snapshotTables.contains("workContent") {
+			try Self.mergeWorkContentFromV7(database: database)
+		} else if snapshotWorkColumns.contains("contentHTML") {
+			try Self.mergeWorkContentFromV6(snapshotWorkColumns: snapshotWorkColumns, database: database)
+		}
+	}
+
+	private static func mergeWorkContentFromV7(database: FMDatabase) throws {
+		// Delete stale FTS5 rows for local stubs that are about to receive contentHTML.
+		let deleteStaleSearchSQL = """
+		DELETE FROM search
+		WHERE rowid IN (
+			SELECT works.searchRowID
+			FROM works
+			WHERE works.searchRowID IS NOT NULL
+			  AND NOT EXISTS (SELECT 1 FROM workContent wc WHERE wc.workID = works.workID AND wc.contentHTML IS NOT NULL)
+			  AND EXISTS (SELECT 1 FROM \(attachedSchemaName).workContent AS b WHERE b.workID = works.workID AND b.contentHTML IS NOT NULL)
+		);
+		"""
+		guard database.executeUpdate(deleteStaleSearchSQL, withArgumentsIn: []) else {
+			throw BackupSQLiteImportError.importFailed("workContent v7 search delete before backfill: \(database.lastErrorMessage() ?? "unknown error")")
+		}
+
+		// Preserve contentText/markdown backfill coupling and clear searchRowID on backfilled stubs.
+		let backfillWorksMetaSQL = """
+		UPDATE works
+		SET
+			contentText = COALESCE(works.contentText, (SELECT b.contentText FROM \(attachedSchemaName).works AS b WHERE b.workID = works.workID)),
+			markdown = COALESCE(works.markdown, (SELECT b.markdown FROM \(attachedSchemaName).works AS b WHERE b.workID = works.workID)),
+			searchRowID = NULL
+		WHERE NOT EXISTS (SELECT 1 FROM workContent wc WHERE wc.workID = works.workID AND wc.contentHTML IS NOT NULL)
+		  AND EXISTS (SELECT 1 FROM \(attachedSchemaName).workContent AS b WHERE b.workID = works.workID AND b.contentHTML IS NOT NULL);
+		"""
+		guard database.executeUpdate(backfillWorksMetaSQL, withArgumentsIn: []) else {
+			throw BackupSQLiteImportError.importFailed("workContent v7 works metadata backfill: \(database.lastErrorMessage() ?? "unknown error")")
+		}
+
+		// Merge new and backfilled workContent rows without overwriting existing local contentHTML.
+		let upsertContentSQL = """
+		INSERT INTO workContent (workID, contentBytes, pendingUpdateBytes, contentHTML, pendingUpdateContentHTML)
+		SELECT
+			b.workID,
+			COALESCE(length(b.contentHTML), 0),
+			COALESCE(length(b.pendingUpdateContentHTML), 0),
+			b.contentHTML,
+			b.pendingUpdateContentHTML
+		FROM \(attachedSchemaName).workContent AS b
+		INNER JOIN works AS w ON w.workID = b.workID
+		WHERE b.contentHTML IS NOT NULL OR b.pendingUpdateContentHTML IS NOT NULL
+		ON CONFLICT(workID) DO UPDATE SET
+			contentHTML = COALESCE(workContent.contentHTML, excluded.contentHTML),
+			contentBytes = CASE WHEN workContent.contentHTML IS NOT NULL THEN workContent.contentBytes ELSE excluded.contentBytes END,
+			pendingUpdateContentHTML = COALESCE(workContent.pendingUpdateContentHTML, excluded.pendingUpdateContentHTML),
+			pendingUpdateBytes = CASE WHEN workContent.pendingUpdateContentHTML IS NOT NULL THEN workContent.pendingUpdateBytes ELSE excluded.pendingUpdateBytes END;
+		"""
+		guard database.executeUpdate(upsertContentSQL, withArgumentsIn: []) else {
+			throw BackupSQLiteImportError.importFailed("workContent v7 merge: \(database.lastErrorMessage() ?? "unknown error")")
+		}
+	}
+
+	private static func mergeWorkContentFromV6(snapshotWorkColumns: Set<String>, database: FMDatabase) throws {
+		let hasPendingCol = snapshotWorkColumns.contains("pendingUpdateContentHTML")
+		let pendingExpr = hasPendingCol ? "b.pendingUpdateContentHTML" : "NULL"
+		let pendingBytesExpr = hasPendingCol ? "COALESCE(length(b.pendingUpdateContentHTML), 0)" : "0"
+		let nonNullFilter = hasPendingCol ? "(b.contentHTML IS NOT NULL OR b.pendingUpdateContentHTML IS NOT NULL)" : "b.contentHTML IS NOT NULL"
+
+		let deleteStaleSearchSQL = """
+		DELETE FROM search
+		WHERE rowid IN (
+			SELECT works.searchRowID
+			FROM works
+			WHERE works.searchRowID IS NOT NULL
+			  AND NOT EXISTS (SELECT 1 FROM workContent wc WHERE wc.workID = works.workID AND wc.contentHTML IS NOT NULL)
+			  AND EXISTS (SELECT 1 FROM \(attachedSchemaName).works AS b WHERE b.workID = works.workID AND b.contentHTML IS NOT NULL)
+		);
+		"""
+		guard database.executeUpdate(deleteStaleSearchSQL, withArgumentsIn: []) else {
+			throw BackupSQLiteImportError.importFailed("workContent v6 search delete before backfill: \(database.lastErrorMessage() ?? "unknown error")")
+		}
+
+		let backfillWorksMetaSQL = """
+		UPDATE works
+		SET
+			contentText = COALESCE(works.contentText, (SELECT b.contentText FROM \(attachedSchemaName).works AS b WHERE b.workID = works.workID)),
+			markdown = COALESCE(works.markdown, (SELECT b.markdown FROM \(attachedSchemaName).works AS b WHERE b.workID = works.workID)),
+			searchRowID = NULL
+		WHERE NOT EXISTS (SELECT 1 FROM workContent wc WHERE wc.workID = works.workID AND wc.contentHTML IS NOT NULL)
+		  AND EXISTS (SELECT 1 FROM \(attachedSchemaName).works AS b WHERE b.workID = works.workID AND b.contentHTML IS NOT NULL);
+		"""
+		guard database.executeUpdate(backfillWorksMetaSQL, withArgumentsIn: []) else {
+			throw BackupSQLiteImportError.importFailed("workContent v6 works metadata backfill: \(database.lastErrorMessage() ?? "unknown error")")
+		}
+
+		let upsertContentSQL = """
+		INSERT INTO workContent (workID, contentBytes, pendingUpdateBytes, contentHTML, pendingUpdateContentHTML)
+		SELECT
+			b.workID,
+			COALESCE(length(b.contentHTML), 0),
+			\(pendingBytesExpr),
+			b.contentHTML,
+			\(pendingExpr)
+		FROM \(attachedSchemaName).works AS b
+		INNER JOIN works AS w ON w.workID = b.workID
+		WHERE \(nonNullFilter)
+		ON CONFLICT(workID) DO UPDATE SET
+			contentHTML = COALESCE(workContent.contentHTML, excluded.contentHTML),
+			contentBytes = CASE WHEN workContent.contentHTML IS NOT NULL THEN workContent.contentBytes ELSE excluded.contentBytes END,
+			pendingUpdateContentHTML = COALESCE(workContent.pendingUpdateContentHTML, excluded.pendingUpdateContentHTML),
+			pendingUpdateBytes = CASE WHEN workContent.pendingUpdateContentHTML IS NOT NULL THEN workContent.pendingUpdateBytes ELSE excluded.pendingUpdateBytes END;
+		"""
+		guard database.executeUpdate(upsertContentSQL, withArgumentsIn: []) else {
+			throw BackupSQLiteImportError.importFailed("workContent v6 merge: \(database.lastErrorMessage() ?? "unknown error")")
 		}
 	}
 

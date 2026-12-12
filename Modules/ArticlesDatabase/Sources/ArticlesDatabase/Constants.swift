@@ -18,6 +18,7 @@ struct DatabaseTableName {
 	static let bookState = "workState"
 	static let shelfMemberships = "shelfMemberships"
 	static let annotations = "annotations"
+	static let workContent = "workContent"
 }
 
 struct DatabaseKey {
@@ -90,6 +91,8 @@ struct DatabaseKey {
 
 	// Task 8 (content archival & destructive-update protection)
 	static let pendingUpdateContentHTML = "pendingUpdateContentHTML"
+	static let contentBytes = "contentBytes"
+	static let pendingUpdateBytes = "pendingUpdateBytes"
 	static let pendingUpdateDetectedAt = "pendingUpdateDetectedAt"
 	static let wordCountRegressionFlaggedAt = "wordCountRegressionFlaggedAt"
 	static let ao3ConfirmedMissingAt = "ao3ConfirmedMissingAt"

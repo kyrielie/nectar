@@ -79,3 +79,10 @@ animation on a single `Bool`.
 No mascot is shown in this pass. The reference mockup includes one; the
 space above the dialogue box is intentionally left empty rather than
 filled with placeholder art.
+
+Typography uses semantic SwiftUI text styles so the dialogue box scales with
+Dynamic Type. When Reduce Motion is enabled, each page reveals its full body
+immediately without the typewriter timer or dot-width animation. The close
+button uses the adaptive `GuideTheme.boxCream` surface with a `GuideTheme.boxBorder`
+stroke and a 44pt minimum hit target so icon contrast holds in both Light and
+Dark Mode.

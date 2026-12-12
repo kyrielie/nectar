@@ -34,3 +34,8 @@
 ## Schema v6 Health Queries (Plan 2)
 - `fetchStalledWorks` applies `TagIgnoreEvaluator.visibleArticlePredicateSQL` so hidden/ignored works are excluded.
 - `fetchLibraryCleanupReport` excludes `workID LIKE 'series-placeholder-%'` from `unfetchableRows`.
+
+## Schema v7 Storage & Shelf Inspector Queries
+- Storage accounting (`fetchArticleStorageInfo`, `fetchTotalStoredContentSize`, `fetchStorageBreakdown`, `fetchAO3WorksNeedingAttention`, `fetchLibraryCleanupReport`) reads `workContent.contentBytes` and `workContent.pendingUpdateBytes` instead of scanning `works` BLOB payloads.
+- `clearContentHTML` (single-work and bulk) updates or deletes `workContent` rows while keeping pending-update payloads intact and invalidating FTS5 entries.
+- `ShelfInspectorViewModel` uses lightweight SQL `fetchWorkCountAsync(feedID:)` (`COUNT(*)`) and `hasTouchedWorksAsync(feedID:)` (`EXISTS(...)`) instead of hydrating all articles in a shelf.

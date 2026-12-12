@@ -12,7 +12,7 @@
 
 import Foundation
 
-@MainActor enum CSVFormatting {
+enum CSVFormatting {
 
 	static func rowString(for columns: [String]) -> String {
 		return columns.map(escapedField).joined(separator: ",")

@@ -8,6 +8,7 @@ import Account
 import AO3Kit
 import RSCore
 import Images
+import HexColor
 
 enum CustomIconRenderer {
 
@@ -18,7 +19,7 @@ enum CustomIconRenderer {
 			guard let base = UIImage(systemName: name, withConfiguration: config) else {
 				return nil
 			}
-			let tintColor = colorHex.flatMap { UIColor(hexString: $0) } ?? Assets.Colors.primaryAccent
+			let tintColor = colorHex.flatMap { UIColor(cssHex: $0) } ?? Assets.Colors.primaryAccent
 			let tinted = base.withTintColor(tintColor, renderingMode: .alwaysOriginal)
 			return IconImage(tinted, isSymbol: true, isBackgroundSuppressed: true, preferredColor: tintColor)
 
@@ -71,22 +72,5 @@ enum CustomIconRenderer {
 		case .nativeFeed:
 			return Feed.archiveOfOurOwnIcon
 		}
-	}
-}
-
-private extension UIColor {
-
-	convenience init?(hexString: String) {
-		var hex = hexString.trimmingCharacters(in: .whitespacesAndNewlines)
-		if hex.hasPrefix("#") {
-			hex.removeFirst()
-		}
-		guard hex.count == 6, let value = UInt64(hex, radix: 16) else {
-			return nil
-		}
-		let r = CGFloat((value & 0xFF0000) >> 16) / 255.0
-		let g = CGFloat((value & 0x00FF00) >> 8) / 255.0
-		let b = CGFloat(value & 0x0000FF) / 255.0
-		self.init(red: r, green: g, blue: b, alpha: 1.0)
 	}
 }
