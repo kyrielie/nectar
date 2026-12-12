@@ -107,7 +107,7 @@ Export, `.troubleshooting`, `.help`) plus `.searchable` (backed by
 
 ## Settings living entirely outside this screen
 
-Two storage tiers exist beyond `Settings.storyboard`'s rows:
+Two storage tiers exist beyond `SettingsView`'s top-level rows:
 
 - **`AppDefaults`** (`iOS/AppDefaults.swift`) backs everything listed
   above, plus some flags with no UI row at all (state like

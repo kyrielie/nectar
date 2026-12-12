@@ -27,6 +27,7 @@ enum SettingsDestination: Hashable {
 	case readingStats
 	case colorPalette
 	case accentColor
+	case widgets
 	case errorLog
 	case currentActivity
 	case activityLog
@@ -813,6 +814,13 @@ struct SettingsView: View {
 					}
 				}
 			}
+			NavigationLink(value: SettingsDestination.widgets) {
+				Label {
+					Text(NSLocalizedString("Widgets", comment: "Widgets"))
+				} icon: {
+					SettingsIconBadge(systemImage: "square.grid.2x2.fill", color: .teal)
+				}
+			}
 		} header: {
 			Text("Appearance", comment: "Appearance section header")
 		}
@@ -1008,6 +1016,8 @@ struct SettingsView: View {
 			ColorPaletteSettingsView()
 		case .accentColor:
 			AccentColorSettingsView()
+		case .widgets:
+			WidgetSettingsView()
 		case .errorLog:
 			ErrorLogView()
 		case .currentActivity:

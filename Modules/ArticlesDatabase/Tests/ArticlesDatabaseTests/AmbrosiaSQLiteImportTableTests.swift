@@ -379,4 +379,49 @@ struct AmbrosiaSQLiteImportTableTests {
 		#expect(onFeedA.isAmbrosiaItem == false)
 		#expect(onFeedB.isAmbrosiaItem == false)
 	}
+
+	@Test("importAmbrosiaSQLiteTransferAsync returns metadata-only ArticleChanges and invalidates FTS5 on stub backfill")
+	func asyncImportReturnsMetadataOnlyAndInvalidatesStubSearchRow() async throws {
+		let db = TestFixtures.makeDatabase()
+		let workID = "ao3-work:65432"
+
+		// Seed a title-only stub and assign a synthetic searchRowID to verify FTS5 invalidation.
+		let stub = TestFixtures.makeParsedItem(
+			uniqueID: "65432",
+			feedURL: "https://archiveofourown.org/works/65432",
+			title: "Stub Work",
+			contentHTML: nil,
+			isAmbrosiaItem: false,
+			ao3WorkID: "65432"
+		)
+		_ = await db.updateAsync(parsedItems: [stub], feedID: "feed-a", deleteOlder: false)
+		db.queue.runInDatabaseSync { database in
+			_ = database.executeUpdate("INSERT INTO search (title, body) VALUES ('Stub Work', '');", withArgumentsIn: [])
+			let rowID = database.lastInsertRowId()
+			_ = database.executeUpdate("UPDATE works SET searchRowID = ? WHERE workID = ?;", withArgumentsIn: [rowID, workID])
+		}
+
+		let path = try makeTransferFile(rows: [
+			ItemRow(id: "calibre-202", title: "Stub Work", ao3WorkID: "65432", contentHTML: "<p>Backfilled chapter body</p>")
+		])
+		defer { try? FileManager.default.removeItem(atPath: path) }
+
+		let changes = try await db.importAmbrosiaSQLiteTransferAsync(temporaryFilePath: path, feedID: "feed-b", wireFormatVersion: Self.wireFormatVersion)
+		let updated = try #require(changes.updated?.first(where: { $0.articleID == workID }))
+		#expect(updated.isBodyLoaded == false)
+		#expect(updated.contentHTML == nil)
+		#expect(updated.hasContent == true)
+
+		let searchRowIDIsNull: Bool = db.queue.runInDatabaseSyncResult { database in
+			guard let rs = database.executeQuery("SELECT searchRowID FROM works WHERE workID = ?;", withArgumentsIn: [workID]), rs.next() else {
+				return false
+			}
+			defer { rs.close() }
+			return rs.columnIsNull("searchRowID")
+		}
+		#expect(searchRowIDIsNull == true)
+
+		let hydrated = try #require(await db.fetchArticlesAsync(articleIDs: [workID]).first)
+		#expect(hydrated.contentHTML == "<p>Backfilled chapter body</p>")
+	}
 }

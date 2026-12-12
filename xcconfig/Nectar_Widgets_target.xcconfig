@@ -1,0 +1,19 @@
+#include? "../../SharedXcodeSettings/ProjectSettings.xcconfig"
+#include "./common/NetNewsWire_codesigning_common.xcconfig"
+#include "./common/NetNewsWire_ios_target_common.xcconfig"
+
+IPHONEOS_DEPLOYMENT_TARGET = 17.0
+
+LD_RUNPATH_SEARCH_PATHS = $(inherited) @executable_path/Frameworks @executable_path/../../Frameworks
+INFOPLIST_FILE = NectarWidgets/Info.plist
+CODE_SIGN_ENTITLEMENTS = NectarWidgets/NectarWidgets.entitlements
+PRODUCT_BUNDLE_IDENTIFIER = $(ORGANIZATION_IDENTIFIER).Nectar$(BUNDLE_ID_SUFFIX).Widgets
+PRODUCT_NAME = NectarWidgets
+PRODUCT_MODULE_NAME = NectarWidgets
+APPLICATION_EXTENSION_API_ONLY = YES
+SKIP_INSTALL = YES
+CLANG_ENABLE_MODULES = YES
+SUPPORTED_PLATFORMS = iphoneos iphonesimulator
+SUPPORTS_MACCATALYST = NO
+SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO
+SUPPORTS_XR_DESIGNED_FOR_IPHONE_IPAD = NO

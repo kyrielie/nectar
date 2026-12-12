@@ -121,25 +121,33 @@ if [[ -n "$FILTER" && "$JS_ONLY" -eq 0 ]]; then
 fi
 
 status=0
+results_file="$(pwd)/testresults.txt"
+{
+  echo "Nectar test run: $(date -u +"%Y-%m-%dT%H:%M:%SZ")"
+  echo "Command: $0 $*"
+  echo ""
+} > "$results_file"
 
 # Step 1: SwiftLint
 if [[ "$RUN_LINT" -eq 1 ]]; then
   if command -v swiftlint >/dev/null 2>&1; then
     echo "==> Running SwiftLint (swiftlint lint --strict)"
-    if ! swiftlint lint --strict; then
+    echo "=== SwiftLint ===" >> "$results_file"
+    set +e
+    swiftlint lint --strict >> "$results_file"
+    lint_status=$?
+    set -e
+    if [[ "$lint_status" -ne 0 ]]; then
       echo "==> SwiftLint failed" >&2
       status=1
     else
       echo "==> SwiftLint passed"
+      echo "SwiftLint passed" >> "$results_file"
     fi
+    echo "" >> "$results_file"
   else
     echo "==> SwiftLint not installed, skipping (install with: brew install swiftlint)" >&2
   fi
-fi
-
-if [[ "$status" -ne 0 ]]; then
-  echo "==> Lint failed. Aborting tests." >&2
-  exit "$status"
 fi
 
 # Step 2: JS unit tests (Tests/JS)
@@ -157,8 +165,8 @@ if [[ "$RUN_JS_TESTS" -eq 1 ]]; then
       npm --prefix Tests/JS test >/tmp/nectar-js-test-output.log 2>&1
       js_status=$?
     else
-      npm --prefix Tests/JS test
-      js_status=$?
+      npm --prefix Tests/JS test 2>&1 | tee /tmp/nectar-js-test-output.log
+      js_status=${PIPESTATUS[0]}
     fi
     set -e
 
@@ -168,6 +176,11 @@ if [[ "$RUN_JS_TESTS" -eq 1 ]]; then
       if [[ "$QUIET" -eq 1 ]]; then
         echo "    Full output: /tmp/nectar-js-test-output.log" >&2
       fi
+      {
+        echo "=== JS Tests ==="
+        tail -n 80 /tmp/nectar-js-test-output.log || true
+        echo ""
+      } >> "$results_file"
     else
       echo "==> JS tests passed"
     fi
@@ -208,12 +221,19 @@ if [[ "$RUN_TESTS" -eq 1 ]]; then
     exit "$test_status"
   else
     echo "==> Running tests ($TEST_PLAN on $DESTINATION)..."
+    derived_data_dir="$(pwd)/DerivedData/Tests"
+    result_bundle="${derived_data_dir}/Nectar-latest.xcresult"
+    log_file="/tmp/nectar-test-output.log"
+    mkdir -p "$derived_data_dir"
+    rm -rf "$result_bundle"
+
     xcodebuild_args=(
       -project "$PROJECT"
       -scheme "$SCHEME"
       -testPlan "$TEST_PLAN"
       -xcconfig "$XCCONFIG"
       -destination "$DESTINATION"
+      -resultBundlePath "$result_bundle"
       test
     )
     if [[ -n "$FILTER" ]]; then
@@ -225,14 +245,14 @@ if [[ "$RUN_TESTS" -eq 1 ]]; then
 
   set +e
   if [[ "$QUIET" -eq 1 ]]; then
-    xcodebuild "${xcodebuild_args[@]}" >/tmp/nectar-test-output.log 2>&1
+    xcodebuild "${xcodebuild_args[@]}" >"$log_file" 2>&1
     test_status=$?
   elif command -v xcbeautify >/dev/null 2>&1; then
-    xcodebuild "${xcodebuild_args[@]}" 2>&1 | xcbeautify
+    xcodebuild "${xcodebuild_args[@]}" 2>&1 | tee "$log_file" | xcbeautify
     test_status=${PIPESTATUS[0]}
   else
-    xcodebuild "${xcodebuild_args[@]}"
-    test_status=$?
+    xcodebuild "${xcodebuild_args[@]}" 2>&1 | tee "$log_file"
+    test_status=${PIPESTATUS[0]}
   fi
   set -e
 
@@ -240,12 +260,25 @@ if [[ "$RUN_TESTS" -eq 1 ]]; then
     status=1
     echo "==> Tests failed (exit $test_status)" >&2
     if [[ "$QUIET" -eq 1 ]]; then
-      echo "    Full output: /tmp/nectar-test-output.log" >&2
+      echo "    Full output: $log_file" >&2
     fi
   else
     echo "==> Tests passed"
   fi
+
+  {
+    echo "=== Xcode Tests ($TEST_PLAN) ==="
+    if [[ "$test_status" -ne 0 && -f "$log_file" ]]; then
+      grep -E "error:|Test Case .* failed" "$log_file" | head -n 80 || true
+    fi
+    if [[ -n "${result_bundle:-}" && -d "$result_bundle" ]]; then
+      xcrun xcresulttool get test-results summary --path "$result_bundle" 2>&1 || true
+    fi
+    echo ""
+  } >> "$results_file"
 fi
+
+echo "==> Results written to $results_file"
 
 if [[ "$status" -eq 0 ]]; then
   echo "==> All checks passed"

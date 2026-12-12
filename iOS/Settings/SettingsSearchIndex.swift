@@ -164,6 +164,15 @@ enum SettingsSearchIndex {
 			badgeColor: .blue,
 			destination: .accentColor
 		),
+		SettingsSearchItem(
+			id: "appearance-widgets",
+			title: NSLocalizedString("Widgets", comment: "Widgets"),
+			breadcrumb: ["Appearance"],
+			keywords: ["widget", "home screen", "lock screen", "plain sentence", "random book", "rating ceiling", "rotation", "on this day"],
+			systemImage: "square.grid.2x2.fill",
+			badgeColor: .teal,
+			destination: .widgets
+		),
 
 		// Troubleshooting
 		SettingsSearchItem(

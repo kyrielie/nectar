@@ -138,9 +138,8 @@ the same reason: the code that actually reads them (`AO3ChapterFetcher`)
 shouldn't need to depend on the iOS app target, and the Settings UI reads/
 writes the same underlying key through these types rather than a second,
 possibly-drifting `UserDefaults` suite. All three are exposed from the
-same **Settings → Archive of Our Own** screen (`AO3AccountSettingsView`,
-pushed from a new row in `SettingsViewController`, following the same
-`UIHostingController`-push pattern as `AboutView`/`AccountStatsView`):
+same **Settings -> Archive of Our Own** screen (`AO3AccountSettingsView`,
+navigated to from `SettingsView` via `SettingsDestination.ao3Account`):
 
 - **`AmbrosiaAO3NetworkPreference.updatesEnabled`** — "Fetch AO3 Updates
   for Library Works." The one on/off switch for keeping Nectar off AO3
@@ -165,10 +164,9 @@ independent preferences.
 
 ## Settings-screen inventory note
 
-This entire screen (and everything it exposes) is invisible to
-`docs/settings-screen.md`'s coverage of the main `SettingsViewController`
-storyboard list, since it's a SwiftUI screen pushed from one row there
-rather than a row itself. Anyone auditing "what settings exist" needs to
+This screen's internal toggles live inside `AO3AccountSettingsView` rather
+than inline on the top-level `SettingsView` form, so anyone auditing
+"what settings exist" needs to check both docs. Anyone auditing "what settings exist" needs to
 check both places.
 The reusable AO3 session, challenge, request, and preference utilities live
 in `Modules/AO3Kit`; Account-owned chapter-fetcher orchestration remains in

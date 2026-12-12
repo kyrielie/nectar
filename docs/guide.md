@@ -1,7 +1,7 @@
 # Guide
 
-An in-app, static walkthrough reachable from Settings → Help → Guide
-(`SettingsViewController`'s `HelpRow.guide`). Not onboarding — it doesn't
+An in-app, static walkthrough reachable from Settings -> Help -> Guide
+(`SettingsView` / `SettingsModel`). Not onboarding: it doesn't
 run automatically and isn't gated on first launch or an empty account;
 it's a reference the person opens deliberately, any number of times.
 
@@ -19,7 +19,7 @@ Two choices were weighed for how the guide sits over the app:
 box floating over a visible, real backdrop like a visual-novel
 overlay — depends on that backdrop actually being there, not a
 placeholder screenshot. `GuideOverlayView` is presented
-`.overFullScreen` from `SettingsViewController` (see
+`.overFullScreen` from `SettingsHostingController` / `SettingsView` (see
 `settings-screen.md`), matching the existing
 `MainFeedCollectionViewController.openInAppBrowser()` precedent for
 that presentation style over the default `.pageSheet`. `.overFullScreen`

@@ -108,6 +108,32 @@ struct ReadingStatsView: View {
 				}
 			}
 
+			Section("Annual Goal") {
+				Stepper(value: $model.goalTargetWorks, in: 0...1_000) {
+					LabeledContent(
+						"Works goal",
+						value: model.goalTargetWorks > 0 ? "\(model.goalTargetWorks) works" : "Off"
+					)
+				}
+				Stepper(value: $model.goalTargetWords, in: 0...10_000_000, step: 25_000) {
+					LabeledContent(
+						"Words goal",
+						value: model.goalTargetWords > 0 ? "\(model.goalTargetWords.formatted()) words" : "Off"
+					)
+				}
+				if model.goalTargetWords > 0 {
+					let progress = ReadingGoalMath.progress(completed: model.currentYearWordsRead, target: model.goalTargetWords)
+					let pct = ReadingGoalMath.percentage(completed: model.currentYearWordsRead, target: model.goalTargetWords)
+					VStack(alignment: .leading, spacing: 6) {
+						ProgressView(value: progress)
+						Text("\(model.currentYearWordsRead.formatted()) / \(model.goalTargetWords.formatted()) words (\(pct)%)")
+							.font(.caption)
+							.foregroundStyle(.secondary)
+					}
+					.padding(.vertical, 2)
+				}
+			}
+
 			Section("All time") {
 				LabeledContent("Total words read", value: "\(model.allTimeWords)")
 			}

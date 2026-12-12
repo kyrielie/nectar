@@ -29,6 +29,7 @@ import RSDatabaseObjC
 	private var homePagesWithNoFavicon = Set<String>()
 	private var feedURLToIconURL = [String: String]()
 	private var failureDates = [String: Date]()
+	private var cachesLoaded = false
 
 	private static let tableCreationStatements = """
 	CREATE TABLE IF NOT EXISTS downloadFailure (url TEXT PRIMARY KEY NOT NULL, statusCode INTEGER, lastChecked REAL NOT NULL);
@@ -50,6 +51,9 @@ import RSDatabaseObjC
 
 		loadCachesFromDatabase()
 
+		NotificationCenter.default.addObserver(self, selector: #selector(handleMemoryOrBackground(_:)), name: .lowMemory, object: nil)
+		NotificationCenter.default.addObserver(self, selector: #selector(handleMemoryOrBackground(_:)), name: .appDidGoToBackground, object: nil)
+
 		let cutoff = Date().timeIntervalSince1970 - TimeInterval(days: Self.failureRetentionDays)
 		queue.runInDatabase { database in
 			DownloadFailureTable.removeExpired(olderThan: cutoff, database: database)
@@ -65,15 +69,36 @@ import RSDatabaseObjC
 
 	// MARK: - HomePageFavicon
 
+	@objc private func handleMemoryOrBackground(_ notification: Notification) {
+		clearInMemoryCaches()
+	}
+
+	public func clearInMemoryCaches() {
+		homePageToFaviconURL.removeAll(keepingCapacity: false)
+		homePagesWithNoFavicon.removeAll(keepingCapacity: false)
+		feedURLToIconURL.removeAll(keepingCapacity: false)
+		failureDates.removeAll(keepingCapacity: false)
+		cachesLoaded = false
+	}
+
+	private func ensureCachesLoaded() {
+		if !cachesLoaded {
+			loadCachesFromDatabase()
+		}
+	}
+
 	public func faviconURL(forHomePageURL homePageURL: String) -> String? {
-		homePageToFaviconURL[homePageURL]
+		ensureCachesLoaded()
+		return homePageToFaviconURL[homePageURL]
 	}
 
 	public func homePageHasNoFavicon(_ homePageURL: String) -> Bool {
-		homePagesWithNoFavicon.contains(homePageURL)
+		ensureCachesLoaded()
+		return homePagesWithNoFavicon.contains(homePageURL)
 	}
 
 	public func saveHomePageFavicon(homePageURL: String, faviconURL: String?) {
+		ensureCachesLoaded()
 		if let faviconURL {
 			homePageToFaviconURL[homePageURL] = faviconURL
 			homePagesWithNoFavicon.remove(homePageURL)
@@ -89,10 +114,12 @@ import RSDatabaseObjC
 	// MARK: - FeedIconURL
 
 	public func iconURL(forFeedURL feedURL: String) -> String? {
-		feedURLToIconURL[feedURL]
+		ensureCachesLoaded()
+		return feedURLToIconURL[feedURL]
 	}
 
 	public func saveFeedIconURL(feedURL: String, iconURL: String) {
+		ensureCachesLoaded()
 		feedURLToIconURL[feedURL] = iconURL
 		queue.runInDatabase { database in
 			FeedIconURLTable.save(feedURL: feedURL, iconURL: iconURL, database: database)
@@ -102,6 +129,7 @@ import RSDatabaseObjC
 	// MARK: - DownloadFailure
 
 	public func recentlyFailed(url: String) -> Bool {
+		ensureCachesLoaded()
 		guard let lastFailure = failureDates[url] else {
 			return false
 		}
@@ -109,6 +137,7 @@ import RSDatabaseObjC
 	}
 
 	public func recordFailure(url: String, statusCode: Int?) {
+		ensureCachesLoaded()
 		failureDates[url] = Date()
 		queue.runInDatabase { database in
 			DownloadFailureTable.save(url: url, statusCode: statusCode, database: database)
@@ -116,6 +145,7 @@ import RSDatabaseObjC
 	}
 
 	public func clearFailure(url: String) {
+		ensureCachesLoaded()
 		guard failureDates.removeValue(forKey: url) != nil else {
 			return
 		}
@@ -160,6 +190,7 @@ private extension ImageMetadataDatabase {
 		}
 		feedURLToIconURL = feedIcons
 		failureDates = failures
+		cachesLoaded = true
 
 		Self.logger.info("Initial fetches: homePageFavicon \(homePageRecords.count) rows in \(homePageDuration) seconds, feedIconURL \(feedIcons.count) rows in \(feedIconDuration) seconds, downloadFailure \(failures.count) rows in \(failureDuration) seconds, total \(totalDuration) seconds")
 	}

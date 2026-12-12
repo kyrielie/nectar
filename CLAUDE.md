@@ -46,7 +46,8 @@ task**, not this whole index cover-to-cover.
 - **Database schema / SQLite storage layer** → `database.md`
 - **Settings screen, any toggle, or "does setting X exist"** → `settings-screen.md` (main screen) **and** `ao3-authenticated-reading.md` (the separate AO3 account screen — easy to miss)
 - **Reading Time limits / bedtime lockout / enforcement overlay** → `reading-time.md`
-- **Reading Stats (words/time tracking, streaks)** → `reading-stats.md`
+- **Reading Stats (words/time tracking, streaks, annual goals)** → `reading-stats.md`
+- **Home Screen & Lock Screen Widgets (`NectarWidgets`, App Group snapshots, pending actions, `nectar://widget/...` deep links)** → `widgets.md`
 - **UI vocabulary (Shelf/Chapter/Work/Library) vs. the underlying Feed/Article code vocabulary, or wording for a new user-facing string** → `terminology.md`
 - **Full device backup / restore, the Backup settings section, and backup size optimization** → `backup-restore.md`, `backup-size-optimization-plan.md`
 - **The in-app Guide (Settings → Help → Guide), its overlay presentation, or its static page content** → `guide.md`
@@ -59,7 +60,8 @@ task**, not this whole index cover-to-cover.
 - **Project roadmap, proposal inventory, and active/unverified initiatives** → `roadmap.md`
 - **AltStore / IPA sideloading instructions for users** → `sideloading-guide.md`
 - **Whether iPad is supported, and how far** (supported at functional parity, not layout polish) → `module-layout.md` ("Platform scope")
-- **Minimum OS / iOS 16 support / trait change & empty state shims** → `module-layout.md` ("Minimum OS and compatibility shims"), `upstream-drift.md`
+- **Minimum OS / iOS 16 support / trait change & empty state shims** -> `module-layout.md` ("Minimum OS and compatibility shims"), `upstream-drift.md`
+- **Local development references / `CLAUDE.local.md` conventions** -> `local-dev-references.md`
 
 If nothing above fits, grep the codebase before assuming it's
 undocumented — this split is complete as of the date below, but the
@@ -132,7 +134,7 @@ it's trusted by default. Specifically:
 | If your change touches... | Update... |
 | --- | --- |
 | `RSParser`/`JSONFeedParser`, the `_ambrosia` extension fields, `ParsedItem` | `module-layout.md`, `ambrosia-feed.md` |
-| `bookKey` computation (Swift or the SQL `CASE` mirror), `BookStateTable` | `book-identity.md` |
+| `bookKey` / `WorkIdentity` computation (Swift or the SQL `CASE` mirror), `workState` | `book-identity.md` |
 | `AmbrosiaSQLiteImportTable`, `AmbrosiaSQLiteTransferFetcher`, the `.sqlite` route | `sqlite-transfer.md` |
 | `OrderedSet<Feed>`, `Container.topLevelFeeds`, `addFeedToTreeAtTopLevel(_:at:)`, `AccountDelegate.moveFeed`'s `targetIndex` parameter | `feed-reordering.md` |
 | `OrderedSet<Folder>`, `Container.folders`, `Folder.parent`/`.pathNames`, `addFolderToTree(_:at:)`, `AccountDelegate.moveFolder`, `ContainerIdentifier.folder`/`SidebarItemIdentifier.folder`'s path encoding, `OPMLNormalizer`'s nesting behavior, the depth-3 cap | `nested-folders.md` |
@@ -162,10 +164,11 @@ it's trusted by default. Specifically:
 | `landing/` (`build.py`, `template.html`, `site.json`), the optional-section rules, `gallery.yml` (publishes landing page and gallery) | `landing-page.md` |
 | `ArticlesDatabase` schema/tables (including `WorkIdentity`, `shelfMemberships`) not covered by a more specific doc above, `ArticleTagIndexer`, `ArticlesTable+LibrarySearch`, `LibrarySearchState` | `database.md` |
 | `SavedSearchStore`, `SavedSearchesController`, `LibrarySearchFeedDelegate`, `LibrarySearchSheetView` | `database.md` (and `settings-screen.md` if defaults change) |
-| Any row/case in `SettingsViewController`'s `*Row` enums, `Settings.storyboard`, `AppDefaults`, or an `AppDefaults+<Feature>.swift` extension file | `settings-screen.md` |
+| Any row/destination in `SettingsView.swift`, `SettingsModel.swift`, `SettingsSearchIndex.swift`, `AppDefaults`, or an `AppDefaults+<Feature>.swift` extension file | `settings-screen.md` |
 | `.swiftlint.yml`'s `file_length`/`type_body_length` thresholds, or adding a large new file/type to `iOS/` | `module-layout.md` |
 | `ReadingTimeTracker`, `ReadingTimeEnforcementOverlay`, `ReadingTimeSettingsView` | `reading-time.md` |
-| `ReadingStatsTracker`, `ReadingStatsView`, how completed works are counted | `reading-stats.md` |
+| `ReadingStatsTracker`, `ReadingStatsView`, `ReadingGoalMath`, how completed works are counted | `reading-stats.md` |
+| `NectarWidgets`, `Shared/Widgets/`, `WidgetSnapshotWriter`, `WidgetPreferences`, `WidgetDeepLinkRouter`, `WidgetSettingsView` | `widgets.md` (and `module-layout.md`, `backup-restore.md` if keys change) |
 | Any new or renamed user-facing string, or a decision about which vocabulary (UI vs. code) a screen should use | `terminology.md` |
 | `BackupManager`, `BackupRestoreCoordinator`, `BackupIgnoreList`, `IgnoreList.json`, the backup zip's file layout, `scripts/nectar_backup_to_epub.py`, backup size optimization planning | `backup-restore.md`, `backup-size-optimization-plan.md` |
 | `EPUB3Generator`, `ShareEPUBActivity` | `epub-export.md` |
@@ -175,6 +178,7 @@ it's trusted by default. Specifically:
 | Anything you deliberately did differently from upstream NetNewsWire behavior | `upstream-drift.md` |
 | `Platform.isUITestingWithSeedDemoData`, `TestingURLProtocol` wiring in `DownloadSession`/`Downloader`/`URLSession+Webservice`, `iOS/UITestDemoData/`, `demo-feeds/`, `Tests/NetNewsWire-iOSUITests/NectarUITests.swift`, `fastlane/Fastfile` (all lanes), `appstore/screenshot-manifest.json` | `ui-test-demo-data.md` |
 | `.github/workflows/release.yml`, `scripts/update_source.py`, `appstore/source.template.json`, the `appstore-assets` job in `.github/workflows/ci.yml` | `release-pipeline.md` |
+| Local dev conventions, `CLAUDE.local.md`, or gitignored `plans/` rules | `local-dev-references.md` |
 
 If a change doesn't fit any row above — new system, new cross-cutting
 concern, or something genuinely new — **add a new doc** rather than

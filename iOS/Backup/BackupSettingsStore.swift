@@ -22,13 +22,39 @@ extension AppDefaults: BackupSettingsStoring {
 		"ambrosiaTransferFormat" // AmbrosiaTransferFormatPreference
 	]
 
-	var eligibleKeys: [String] { Self.backupEligibleKeys + Self.appGroupBackupEligibleKeys }
+	/// Widget configuration preferences stored in `WidgetPreferences.userDefaults`
+	/// (`UserDefaults.standard` in production). Cursor keys (`widget.*Cursor*`)
+	/// are intentionally omitted because they are ephemeral rotation state.
+	static let widgetBackupEligibleKeys: [String] = [
+		WidgetAppGroup.defaultStyleKey,
+		WidgetAppGroup.ratingCeilingKey,
+		"widget.bookPool",
+		"widget.onThisDayOnly",
+		"widget.quoteField",
+		"widget.tagMode",
+		"widget.tagMaxWorkCount",
+		"widget.rotationCadence",
+		"widget.sentencePaperStyle",
+		"widget.sentenceFontStyle",
+		"widget.sentenceAlignment",
+		"widget.sentenceTextSize"
+	]
+
+	var eligibleKeys: [String] {
+		Self.backupEligibleKeys + Self.appGroupBackupEligibleKeys + Self.widgetBackupEligibleKeys
+	}
 
 	func object(forKey key: String) -> Any? { Self.backupStore(for: key).object(forKey: key) }
 
 	func set(_ value: Any, forKey key: String) { Self.backupStore(for: key).set(value, forKey: key) }
 
 	private static func backupStore(for key: String) -> UserDefaults {
-		appGroupBackupEligibleKeys.contains(key) ? NectarAppGroupUserDefaults.store : store
+		if appGroupBackupEligibleKeys.contains(key) {
+			return NectarAppGroupUserDefaults.store
+		}
+		if widgetBackupEligibleKeys.contains(key) {
+			return WidgetPreferences.userDefaults
+		}
+		return store
 	}
 }

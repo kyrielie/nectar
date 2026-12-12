@@ -222,6 +222,20 @@ enum BackupSQLiteImportTable {
 			throw BackupSQLiteImportError.importFailed("workContent v7 works metadata backfill: \(database.lastErrorMessage() ?? "unknown error")")
 		}
 
+		// Backfill works.pendingUpdateDetectedAt when restoring a pending update onto an existing work.
+		let backfillPendingMetaSQL = """
+		UPDATE works
+		SET pendingUpdateDetectedAt = COALESCE(
+			works.pendingUpdateDetectedAt,
+			(SELECT b.pendingUpdateDetectedAt FROM \(attachedSchemaName).works AS b WHERE b.workID = works.workID)
+		)
+		WHERE NOT EXISTS (SELECT 1 FROM workContent wc WHERE wc.workID = works.workID AND wc.pendingUpdateContentHTML IS NOT NULL)
+		  AND EXISTS (SELECT 1 FROM \(attachedSchemaName).workContent AS b WHERE b.workID = works.workID AND b.pendingUpdateContentHTML IS NOT NULL);
+		"""
+		guard database.executeUpdate(backfillPendingMetaSQL, withArgumentsIn: []) else {
+			throw BackupSQLiteImportError.importFailed("workContent v7 pendingUpdateDetectedAt backfill: \(database.lastErrorMessage() ?? "unknown error")")
+		}
+
 		// Merge new and backfilled workContent rows without overwriting existing local contentHTML.
 		let upsertContentSQL = """
 		INSERT INTO workContent (workID, contentBytes, pendingUpdateBytes, contentHTML, pendingUpdateContentHTML)
@@ -276,6 +290,21 @@ enum BackupSQLiteImportTable {
 		"""
 		guard database.executeUpdate(backfillWorksMetaSQL, withArgumentsIn: []) else {
 			throw BackupSQLiteImportError.importFailed("workContent v6 works metadata backfill: \(database.lastErrorMessage() ?? "unknown error")")
+		}
+
+		if hasPendingCol && snapshotWorkColumns.contains("pendingUpdateDetectedAt") {
+			let backfillPendingMetaSQL = """
+			UPDATE works
+			SET pendingUpdateDetectedAt = COALESCE(
+				works.pendingUpdateDetectedAt,
+				(SELECT b.pendingUpdateDetectedAt FROM \(attachedSchemaName).works AS b WHERE b.workID = works.workID)
+			)
+			WHERE NOT EXISTS (SELECT 1 FROM workContent wc WHERE wc.workID = works.workID AND wc.pendingUpdateContentHTML IS NOT NULL)
+			  AND EXISTS (SELECT 1 FROM \(attachedSchemaName).works AS b WHERE b.workID = works.workID AND b.pendingUpdateContentHTML IS NOT NULL);
+			"""
+			guard database.executeUpdate(backfillPendingMetaSQL, withArgumentsIn: []) else {
+				throw BackupSQLiteImportError.importFailed("workContent v6 pendingUpdateDetectedAt backfill: \(database.lastErrorMessage() ?? "unknown error")")
+			}
 		}
 
 		let upsertContentSQL = """
@@ -359,8 +388,18 @@ enum BackupSQLiteImportTable {
 	}
 
 	private static func mergeAnnotations(database: FMDatabase) throws {
-		let columnList = annotationColumns.joined(separator: ", ")
-		let selectList = annotationColumns.map { "b.\($0)" }.joined(separator: ", ")
+		var snapshotAnnotationColumns = Set<String>()
+		if let rs = database.executeQuery("PRAGMA \(attachedSchemaName).table_info(annotations);", withArgumentsIn: []) {
+			while rs.next() {
+				if let name = rs.string(forColumn: "name") {
+					snapshotAnnotationColumns.insert(name)
+				}
+			}
+			rs.close()
+		}
+		let availableColumns = annotationColumns.filter { snapshotAnnotationColumns.isEmpty || snapshotAnnotationColumns.contains($0) }
+		let columnList = availableColumns.joined(separator: ", ")
+		let selectList = availableColumns.map { "b.\($0)" }.joined(separator: ", ")
 		let insertNewSQL = """
 		INSERT OR IGNORE INTO annotations (\(columnList))
 		SELECT \(selectList)
@@ -370,7 +409,7 @@ enum BackupSQLiteImportTable {
 			throw BackupSQLiteImportError.importFailed("annotations insert-new: \(database.lastErrorMessage() ?? "unknown error")")
 		}
 
-		let updateAssignments = annotationColumns
+		let updateAssignments = availableColumns
 			.filter { $0 != "annotationID" && $0 != "createdAt" }
 			.map { col in
 				"\(col) = (SELECT b.\(col) FROM \(attachedSchemaName).annotations AS b WHERE b.annotationID = annotations.annotationID)"

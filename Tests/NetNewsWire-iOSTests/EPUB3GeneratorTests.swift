@@ -9,6 +9,7 @@
 
 import Foundation
 import Testing
+@testable import Account
 import Articles
 import AO3Kit
 @testable import Nectar
@@ -194,5 +195,62 @@ import AO3Kit
 		#expect(ncx.contains("content=\"\(expectedEscaped)\""))
 		#expect(opf.contains("<dc:identifier id=\"pub-id\">\(expectedEscaped)</dc:identifier>"))
 		#expect(EPUB3Generator.escapeXML("a&b\"c") == "a&amp;b&quot;c")
+	}
+
+	@Test("generateEPUB hydrates metadata-only Article (isBodyLoaded == false) from account workContent")
+	func generateEPUBHydratesLazyBodyArticle() async throws {
+		let folder = FileManager.default.temporaryDirectory.appendingPathComponent("EPUBLazyHydration-\(UUID().uuidString)", isDirectory: true)
+		try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+		defer { try? FileManager.default.removeItem(at: folder) }
+
+		let account = Account(dataFolder: folder.path, type: .onMyMac, accountID: "epub-lazy-\(UUID().uuidString)")
+		let shelfURL = Account.makeManualImportShelfURL()
+		let shelf = account.createFeed(with: "Lazy EPUB Shelf", url: shelfURL, feedID: shelfURL, homePageURL: nil)
+		account.addFeedToTreeAtTopLevel(shelf)
+
+		let link = AO3ImportedLink(permalink: "https://archiveofourown.org/works/999001", ao3WorkID: "999001")
+		_ = await account.importAO3Items(
+			workLinks: [link],
+			seriesIDs: [],
+			destination: .existingShelf(shelf),
+			fetchMetadataInBackground: false
+		)
+
+		let fetched = await account.fetchArticlesAsync(.feed(shelf))
+		let stored = try #require(fetched.first)
+
+		let chapterHTML = "<div id=\"chapters\"><div class=\"chapter\" id=\"chapter-1\"><h3 class=\"title\">Chapter 1</h3><p>Hydrated story body fetched from workContent for EPUB export.</p></div></div>"
+		await account.setPendingContentUpdateAsync(chapterHTML, forArticleID: stored.articleID)
+		await account.resolvePendingContentUpdateAsync(forArticleID: stored.articleID, accept: true)
+		// Construct a metadata-only Article mirroring a cold-cache timeline fetch.
+		let unhydrated = Article(
+			accountID: stored.accountID,
+			articleID: stored.articleID,
+			feedID: stored.feedID,
+			uniqueID: stored.uniqueID,
+			title: stored.title,
+			contentHTML: nil,
+			contentText: nil,
+			markdown: nil,
+			url: stored.rawLink,
+			externalURL: stored.rawExternalLink,
+			summary: stored.summary,
+			imageURL: stored.rawImageLink,
+			datePublished: stored.datePublished,
+			dateModified: stored.dateModified,
+			authors: stored.authors,
+			bookKey: stored.bookKey,
+			hasContent: true,
+			hasPendingUpdate: false,
+			isBodyLoaded: false,
+			status: stored.status
+		)
+
+		let epubURL = try await EPUB3Generator.generateEPUB(for: unhydrated, account: account, includeAnnotations: false)
+		defer { try? FileManager.default.removeItem(at: epubURL) }
+
+		let rawChapterXHTML = try EPUB3Generator.readEPUBEntryForTesting("EPUB/text/chapter-1.xhtml", from: epubURL)
+		let chapterXHTML = try #require(rawChapterXHTML)
+		#expect(chapterXHTML.contains("Hydrated story body fetched from workContent"))
 	}
 }

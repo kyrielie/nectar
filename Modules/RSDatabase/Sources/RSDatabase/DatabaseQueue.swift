@@ -13,16 +13,9 @@ import RSDatabaseObjC
 
 /// Manage a serial queue and a SQLite database.
 public final class DatabaseQueue: Sendable {
-	private struct State: @unchecked Sendable {
-		var isCallingDatabase = false
-		let database: FMDatabase
-
-		init(_ database: FMDatabase) {
-			self.database = database
-		}
-	}
-
-	private let state: OSAllocatedUnfairLock<State>
+	// Strictly confined to `serialDispatchQueue` after `init`.
+	nonisolated(unsafe) private let database: FMDatabase
+	private let isCallingDatabase = OSAllocatedUnfairLock(initialState: false)
 	private let databasePath: String
 	private let serialDispatchQueue: DispatchQueue
 
@@ -34,10 +27,11 @@ public final class DatabaseQueue: Sendable {
 		self.serialDispatchQueue = DispatchQueue(label: "DatabaseQueue (Serial) - \(databasePath)")
 
 		self.databasePath = databasePath
-		let database = FMDatabase(path: databasePath)!
-		self.state = OSAllocatedUnfairLock(initialState: State(database))
+		self.database = FMDatabase(path: databasePath)!
 
-		self.state.withLock { openDatabase($0.database) }
+		self.serialDispatchQueue.sync {
+			self.openDatabase(self.database)
+		}
 	}
 
 	// MARK: - Make Database Calls
@@ -45,25 +39,25 @@ public final class DatabaseQueue: Sendable {
 	/// Run a DatabaseBlock synchronously. This call will block the main thread
 	/// potentially for a while, depending on how long it takes to execute
 	/// the DatabaseBlock *and* depending on how many other calls have been
-	/// scheduled on the queue. Use sparingly — prefer async versions.
+	/// scheduled on the queue. Use sparingly; prefer async versions.
 	public func runInDatabaseSync(_ databaseBlock: DatabaseBlock) {
 		serialDispatchQueue.sync {
-			self.state.withLock { state in
-				self._runInDatabase(&state, databaseBlock, false)
-			}
+			self._runInDatabase(databaseBlock, false)
 		}
 	}
 
 	/// Run a DatabaseBlock synchronously and return a `Sendable` result.
 	public func runInDatabaseSyncResult<T: Sendable>(_ databaseBlock: @Sendable (FMDatabase) -> T) -> T {
 		serialDispatchQueue.sync {
-			self.state.withLock { state in
-				precondition(!state.isCallingDatabase)
-				state.isCallingDatabase = true
-				defer { state.isCallingDatabase = false }
-				return autoreleasepool {
-					databaseBlock(state.database)
-				}
+			let alreadyCalling = self.isCallingDatabase.withLock { flag -> Bool in
+				if flag { return true }
+				flag = true
+				return false
+			}
+			precondition(!alreadyCalling)
+			defer { self.isCallingDatabase.withLock { $0 = false } }
+			return autoreleasepool {
+				databaseBlock(self.database)
 			}
 		}
 	}
@@ -71,21 +65,17 @@ public final class DatabaseQueue: Sendable {
 	/// Run a DatabaseBlock asynchronously.
 	public func runInDatabase(_ databaseBlock: @escaping DatabaseBlock) {
 		serialDispatchQueue.async {
-			self.state.withLock { state in
-				self._runInDatabase(&state, databaseBlock, false)
-			}
+			self._runInDatabase(databaseBlock, false)
 		}
 	}
 
 	/// Run a DatabaseBlock wrapped in a transaction synchronously.
 	/// Transactions help performance significantly when updating the database.
-	/// Nevertheless, it’s best to avoid this because it will block the main thread —
+	/// Nevertheless, it's best to avoid this because it will block the main thread;
 	/// prefer the async `runInTransaction` instead.
 	public func runInTransactionSync(_ databaseBlock: @escaping DatabaseBlock) {
 		serialDispatchQueue.sync {
-			self.state.withLock { state in
-				self._runInDatabase(&state, databaseBlock, true)
-			}
+			self._runInDatabase(databaseBlock, true)
 		}
 	}
 
@@ -93,9 +83,7 @@ public final class DatabaseQueue: Sendable {
 	/// Transactions help performance significantly when updating the database.
 	public func runInTransaction(_ databaseBlock: @escaping DatabaseBlock) {
 		serialDispatchQueue.async {
-			self.state.withLock { state in
-				self._runInDatabase(&state, databaseBlock, true)
-			}
+			self._runInDatabase(databaseBlock, true)
 		}
 	}
 
@@ -107,7 +95,9 @@ public final class DatabaseQueue: Sendable {
 
 			statements.enumerateLines { (line, stop) in
 				if line.lowercased().hasPrefix("create") {
-					database.executeStatements(line)
+					if !database.executeStatements(line) {
+						Self.logger.error("DatabaseQueue: DDL failed (\(database.lastErrorMessage() ?? "unknown error", privacy: .public)): \(line, privacy: .public)")
+					}
 				}
 				stop = false
 			}
@@ -130,27 +120,32 @@ public final class DatabaseQueue: Sendable {
 
 private extension DatabaseQueue {
 
-	private func _runInDatabase(_ state: inout State, _ databaseBlock: DatabaseBlock, _ useTransaction: Bool) {
-		precondition(!state.isCallingDatabase)
-
-		state.isCallingDatabase = true
+	private func _runInDatabase(_ databaseBlock: DatabaseBlock, _ useTransaction: Bool) {
+		let alreadyCalling = isCallingDatabase.withLock { flag -> Bool in
+			if flag { return true }
+			flag = true
+			return false
+		}
+		precondition(!alreadyCalling)
 		defer {
-			state.isCallingDatabase = false
+			isCallingDatabase.withLock { $0 = false }
 		}
 
 		autoreleasepool {
 			if useTransaction {
-				state.database.beginTransaction()
+				database.beginTransaction()
 			}
-			databaseBlock(state.database)
+			databaseBlock(database)
 			if useTransaction {
-				state.database.commit()
+				database.commit()
 			}
 		}
 	}
 
 	func openDatabase(_ database: FMDatabase) {
-		database.open()
+		if !database.open() {
+			Self.logger.error("DatabaseQueue: failed to open database at \(self.databasePath, privacy: .public): \(database.lastErrorMessage() ?? "unknown error", privacy: .public)")
+		}
 		// All databases are single-connection and serialized — WAL gains us nothing
 		// and produces extra -wal/-shm files that bloat on disk.
 		database.executeStatements("PRAGMA journal_mode = DELETE;")

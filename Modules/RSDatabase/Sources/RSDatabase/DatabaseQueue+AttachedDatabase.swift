@@ -6,9 +6,12 @@
 //
 
 import Foundation
+import os
 import RSDatabaseObjC
 
 extension DatabaseQueue {
+
+	private static let attachedDatabaseLogger = Logger(subsystem: "RSDatabase", category: "AttachedDatabase")
 
 	/// Attaches the SQLite database at `path` under `alias`, runs `body` on the
 	/// queue's serialized `FMDatabase`, and guarantees `DETACH DATABASE` on exit.
@@ -19,9 +22,7 @@ extension DatabaseQueue {
 	) throws -> T {
 		nonisolated(unsafe) var outcome: Result<T, Error>!
 		runInDatabaseSync { database in
-			let escapedPath = path.replacingOccurrences(of: "'", with: "''")
-			let attachSQL = "ATTACH DATABASE '\(escapedPath)' AS \(alias);"
-			guard database.executeStatements(attachSQL) else {
+			guard database.executeUpdate("ATTACH DATABASE ? AS \(alias);", withArgumentsIn: [path]) else {
 				outcome = .failure(NSError(
 					domain: "RSDatabase.AttachedDatabase",
 					code: Int(database.lastErrorCode()),
@@ -30,7 +31,10 @@ extension DatabaseQueue {
 				return
 			}
 			defer {
-				database.executeStatements("DETACH DATABASE \(alias);")
+				database.clearCachedStatements()
+				if !database.executeStatements("DETACH DATABASE \(alias);") {
+					Self.attachedDatabaseLogger.error("DETACH DATABASE \(alias, privacy: .public) failed: \(database.lastErrorMessage() ?? "unknown error", privacy: .public)")
+				}
 			}
 			outcome = Result { try body(database) }
 		}

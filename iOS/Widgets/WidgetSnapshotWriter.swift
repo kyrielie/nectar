@@ -1,0 +1,794 @@
+//
+//  WidgetSnapshotWriter.swift
+//  Nectar
+//
+
+import Account
+import AppChrome
+import Articles
+import CryptoKit
+import Foundation
+import ReadingStats
+import RSCore
+import UIKit
+import WidgetKit
+
+// MARK: - Widget Kind Identifiers
+
+public enum WidgetKindID {
+	public static let currentlyReading = "com.kyrielie.nectar.widgets.currently-reading"
+	public static let dailyReading     = "com.kyrielie.nectar.widgets.daily-reading"
+	public static let readingInsights  = "com.kyrielie.nectar.widgets.reading-insights"
+	public static let plainSentence    = "com.kyrielie.nectar.widgets.plain-sentence"
+	public static let readLater        = "com.kyrielie.nectar.widgets.read-later"
+	public static let randomBook       = "com.kyrielie.nectar.widgets.random-book"
+	public static let randomTag        = "com.kyrielie.nectar.widgets.random-tag"
+
+	public static let rotatingKinds: [String] = [
+		plainSentence,
+		randomBook,
+		readLater,
+		randomTag
+	]
+}
+
+// MARK: - WidgetSnapshotWriter
+
+/// Coalesces library and reading-stats updates over an 8-second debounce window
+/// (300ms for style-only changes), enforces `WidgetRatingCeiling` privacy rules,
+/// and writes `widget_snapshot.json` atomically to the shared App Group container
+/// only when the normalized SHA-256 content hash changes.
+@MainActor
+final class WidgetSnapshotWriter {
+
+	static let shared = WidgetSnapshotWriter()
+
+	var hasPendingWrite: Bool { debounceTask != nil }
+	var hasPendingStyleWrite: Bool { styleDebounceTask != nil }
+
+	private let debounceNanoseconds: UInt64
+	private let styleDebounceNanoseconds: UInt64
+	private let onReloadTimelines: ([String]?) -> Void
+	private var debounceTask: Task<Void, Never>?
+	private var pendingKinds: Set<String> = []
+	private var reloadAllPending = false
+	private var styleDebounceTask: Task<Void, Never>?
+	private var pendingStyleKinds: Set<String> = []
+	private var reloadAllStylePending = false
+	private var lastContentHash: String?
+	private(set) var lastWrittenSnapshot: WidgetSnapshot?
+	private var writeGeneration: UInt64 = 0
+	private var observerTokens: [NSObjectProtocol] = []
+	private var isObserving = false
+
+	init(
+		debounceNanoseconds: UInt64 = 8_000_000_000,
+		styleDebounceNanoseconds: UInt64 = 300_000_000,
+		onReloadTimelines: (([String]?) -> Void)? = nil
+	) {
+		self.debounceNanoseconds = debounceNanoseconds
+		self.styleDebounceNanoseconds = styleDebounceNanoseconds
+		self.onReloadTimelines = onReloadTimelines ?? { kinds in
+			if let kinds, !kinds.isEmpty {
+				for kind in kinds {
+					WidgetCenter.shared.reloadTimelines(ofKind: kind)
+				}
+			} else {
+				WidgetCenter.shared.reloadAllTimelines()
+			}
+		}
+	}
+
+	func startObservingIfNeeded() {
+		guard !isObserving, !Platform.isRunningUnitTests else { return }
+		isObserving = true
+
+		let dataRoutes: [(Notification.Name, [String]?)] = [
+			(.AccountDidDownloadArticles, nil),
+			(.StatusesDidChange, [
+				WidgetKindID.currentlyReading,
+				WidgetKindID.readLater,
+				WidgetKindID.randomBook
+			])
+		]
+		for (name, kinds) in dataRoutes {
+			let token = NotificationCenter.default.addObserver(
+				forName: name,
+				object: nil,
+				queue: .main
+			) { [weak self] _ in
+				guard let self else { return }
+				Task { @MainActor in
+					self.scheduleWrite(affectedKinds: kinds)
+				}
+			}
+			observerTokens.append(token)
+		}
+
+		let styleNames: [Notification.Name] = [
+			.accentColorDidChange,
+			.highlightPaletteDidChange
+		]
+		for name in styleNames {
+			let token = NotificationCenter.default.addObserver(
+				forName: name,
+				object: nil,
+				queue: .main
+			) { [weak self] _ in
+				guard let self else { return }
+				Task { @MainActor in
+					self.scheduleStyleRefresh()
+				}
+			}
+			observerTokens.append(token)
+		}
+
+		let backgroundToken = NotificationCenter.default.addObserver(
+			forName: .appDidGoToBackground,
+			object: nil,
+			queue: .main
+		) { [weak self] _ in
+			guard let self else { return }
+			Task { @MainActor in
+				if self.hasPendingWrite || self.lastWrittenSnapshot == nil {
+					await self.flushNow()
+				} else if self.hasPendingStyleWrite {
+					await self.flushStyleOnly()
+				}
+			}
+		}
+		observerTokens.append(backgroundToken)
+	}
+
+	func scheduleWrite(affectedKinds: [String]? = nil) {
+		if let affectedKinds {
+			pendingKinds.formUnion(affectedKinds)
+		} else {
+			reloadAllPending = true
+		}
+		debounceTask?.cancel()
+		debounceTask = Task { @MainActor [weak self] in
+			do {
+				try await Task.sleep(nanoseconds: self?.debounceNanoseconds ?? 8_000_000_000)
+			} catch {
+				return
+			}
+			guard let self, !Task.isCancelled else { return }
+			self.debounceTask = nil
+			let kinds = self.reloadAllPending ? nil : Array(self.pendingKinds)
+			await self.flushNow(affectedKinds: kinds)
+		}
+	}
+
+	func scheduleStyleRefresh(affectedKinds: [String]? = nil) {
+		if let affectedKinds {
+			pendingStyleKinds.formUnion(affectedKinds)
+		} else {
+			reloadAllStylePending = true
+		}
+		styleDebounceTask?.cancel()
+		styleDebounceTask = Task { @MainActor [weak self] in
+			do {
+				try await Task.sleep(nanoseconds: self?.styleDebounceNanoseconds ?? 300_000_000)
+			} catch {
+				return
+			}
+			guard let self, !Task.isCancelled else { return }
+			self.styleDebounceTask = nil
+			let kinds = self.reloadAllStylePending ? nil : Array(self.pendingStyleKinds)
+			await self.flushStyleOnly(affectedKinds: kinds)
+		}
+	}
+
+	/// Rewrites only `snapshot.theme` on the cached snapshot with zero SQLite queries.
+	func flushStyleOnly(affectedKinds: [String]? = nil, force: Bool = false) async {
+		styleDebounceTask?.cancel()
+		styleDebounceTask = nil
+		let generation = writeGeneration
+
+		let kindsToReload = reloadAllStylePending
+			? nil
+			: (affectedKinds ?? (pendingStyleKinds.isEmpty ? nil : Array(pendingStyleKinds)))
+		pendingStyleKinds.removeAll()
+		reloadAllStylePending = false
+
+		guard let base = lastWrittenSnapshot ?? WidgetSnapshotStore.load() else {
+			return
+		}
+		let updated = base.withTheme(buildThemeSnapshot())
+		guard generation == writeGeneration else { return }
+		writeCanonicalSnapshot(updated, affectedKinds: kindsToReload, force: force, expectedGeneration: generation)
+	}
+
+	/// Drains pending interactive toggles written by `NectarWidgets` into `ArticlesDatabase`
+	/// via `Account.markArticles`, then flushes a fresh canonical snapshot if any actions ran.
+	func drainPendingActionsAndRefreshIfNeeded() async {
+		let actions = WidgetSnapshotStore.drainPendingActions()
+		guard !actions.isEmpty else { return }
+
+		let accounts = AccountManager.shared.activeAccounts
+		for pending in actions {
+			let idSet: Set<String> = [pending.articleID]
+			guard let match = accounts.lazy.compactMap({ account -> (Account, Article)? in
+				guard let article = account.fetchArticles(.articleIDs(idSet)).first else { return nil }
+				return (account, article)
+			}).first else {
+				continue
+			}
+			let (account, article) = match
+			switch pending.action {
+			case .toggleLike:
+				try? await account.markArticles(articleIDs: idSet, statusKey: .loved, flag: !article.status.loved)
+			case .toggleReadLater:
+				try? await account.markArticles(articleIDs: idSet, statusKey: .starred, flag: !article.status.starred)
+			}
+		}
+
+		await flushNow(force: true)
+	}
+
+	func flushNow(affectedKinds: [String]? = nil, force: Bool = false) async {
+		debounceTask?.cancel()
+		debounceTask = nil
+		writeGeneration &+= 1
+		let generation = writeGeneration
+
+		let kindsToReload = reloadAllPending
+			? nil
+			: (affectedKinds ?? (pendingKinds.isEmpty ? nil : Array(pendingKinds)))
+		pendingKinds.removeAll()
+		reloadAllPending = false
+
+		let signpost = PerformanceSignposts.begin("WidgetSnapshotBuild")
+		let snapshot = await buildSnapshot()
+		PerformanceSignposts.end("WidgetSnapshotBuild", signpost)
+
+		guard generation == writeGeneration else { return }
+		writeCanonicalSnapshot(snapshot, affectedKinds: kindsToReload, force: force, expectedGeneration: generation)
+	}
+
+	func writeSnapshot(_ snapshot: WidgetSnapshot, affectedKinds: [String]? = nil, force: Bool = false) {
+		writeCanonicalSnapshot(snapshot, affectedKinds: affectedKinds, force: force)
+	}
+
+	private func writeCanonicalSnapshot(
+		_ snapshot: WidgetSnapshot,
+		affectedKinds: [String]? = nil,
+		force: Bool = false,
+		expectedGeneration: UInt64? = nil
+	) {
+		if let expectedGeneration, expectedGeneration != writeGeneration {
+			return
+		}
+		let hash = Self.contentHash(for: snapshot)
+		if !force, hash == lastContentHash {
+			return
+		}
+		lastContentHash = hash
+		lastWrittenSnapshot = snapshot
+
+		if !Platform.isRunningUnitTests {
+			try? WidgetSnapshotStore.save(snapshot)
+		}
+		onReloadTimelines(affectedKinds)
+	}
+
+	nonisolated static func contentHash(for snapshot: WidgetSnapshot) -> String {
+		let normalized = WidgetSnapshot(
+			schemaVersion: snapshot.schemaVersion,
+			generatedAt: Date(timeIntervalSince1970: 0),
+			libraryName: snapshot.libraryName,
+			theme: snapshot.theme,
+			today: snapshot.today,
+			currentlyReading: snapshot.currentlyReading,
+			insights: snapshot.insights,
+			sentences: snapshot.sentences,
+			readLaterPool: snapshot.readLaterPool,
+			freeformTags: snapshot.freeformTags,
+			anniversaryWorksByMonthDay: snapshot.anniversaryWorksByMonthDay
+		)
+		let encoder = JSONEncoder()
+		encoder.dateEncodingStrategy = .iso8601
+		encoder.outputFormatting = [.sortedKeys]
+		guard let data = try? encoder.encode(normalized) else { return "" }
+		let digest = SHA256.hash(data: data)
+		return digest.map { String(format: "%02x", $0) }.joined()
+	}
+
+	// MARK: - Snapshot Construction
+
+	private func buildSnapshot(now: Date = Date(), calendar: Calendar = .current) async -> WidgetSnapshot {
+		let theme = buildThemeSnapshot()
+		let ceiling = WidgetRatingCeilingPreference.current()
+		let accounts = AccountManager.shared.activeAccounts
+
+		var lastOpenedArticles: [Article] = []
+		var poolArticles: [Article] = []
+		var allAnnotations: [Annotation] = []
+
+		for account in accounts {
+			let opened = await account.fetchArticlesAsync(.lastOpened(30))
+			lastOpenedArticles.append(contentsOf: opened)
+
+			let poolSet: Set<Article>
+			switch WidgetPreferences.bookPool {
+			case .readLater:
+				poolSet = await account.fetchArticlesAsync(.starred(100))
+			case .loved:
+				poolSet = await account.fetchArticlesAsync(.loved(100))
+			case .unread:
+				poolSet = await account.fetchArticlesAsync(.unread(100))
+			case .completeOnly:
+				let unread = await account.fetchArticlesAsync(.unread(100))
+				let starred = await account.fetchArticlesAsync(.starred(100))
+				poolSet = unread.union(starred).filter { $0.isComplete == true }
+			case .entireLibrary:
+				let unread = await account.fetchArticlesAsync(.unread(80))
+				let starred = await account.fetchArticlesAsync(.starred(80))
+				let read = await account.fetchArticlesAsync(.read(80))
+				poolSet = unread.union(starred).union(read)
+			}
+			poolArticles.append(contentsOf: poolSet)
+
+			if WidgetPreferences.quoteField == .highlights {
+				let annotations = await account.fetchAllAnnotations()
+				allAnnotations.append(contentsOf: annotations)
+			}
+		}
+
+		// Currently reading: in-progress works (0 < progress < 0.99), rating-filtered, sorted by lastOpenedAt desc
+		let currentlyReading = lastOpenedArticles
+			.filter { article in
+				let progress = article.status.readingProgress ?? 0
+				return progress > 0.0 && progress < 0.99 && Self.allows(article: article, ceiling: ceiling)
+			}
+			.sorted { ($0.status.lastOpenedAt ?? .distantPast) > ($1.status.lastOpenedAt ?? .distantPast) }
+			.prefix(6)
+			.map { Self.makeWorkItem(from: $0) }
+
+		// Discovery / Read Later pool (rating-filtered, capped at 60 items for fast JSON decode)
+		let eligiblePool = poolArticles
+			.filter { Self.allows(article: $0, ceiling: ceiling) }
+			.sorted { ($0.dateModified ?? $0.datePublished ?? .distantPast) > ($1.dateModified ?? $1.datePublished ?? .distantPast) }
+		let readLaterPool = Array(eligiblePool.prefix(60).map { Self.makeWorkItem(from: $0) })
+
+		// Sentences / quotes
+		let sentences = buildSentences(
+			annotations: allAnnotations,
+			articles: eligiblePool + lastOpenedArticles,
+			ceiling: ceiling
+		)
+
+		// Freeform tags
+		let freeformTags = Self.buildFreeformTags(
+			from: eligiblePool + lastOpenedArticles,
+			mode: WidgetPreferences.tagMode,
+			maxWorks: WidgetPreferences.tagMaxWorkCount
+		)
+
+		// Anniversaries ("On This Day")
+		let anniversaries = Self.buildAnniversaryWorks(from: eligiblePool, now: now, calendar: calendar)
+
+		// Today stats & insights from ReadingStats
+		let (todayStats, insights) = buildReadingStatsSnapshot(now: now, calendar: calendar)
+
+		return WidgetSnapshot(
+			schemaVersion: 1,
+			generatedAt: now,
+			libraryName: "Nectar",
+			theme: theme,
+			today: todayStats,
+			currentlyReading: Array(currentlyReading),
+			insights: insights,
+			sentences: sentences,
+			readLaterPool: readLaterPool,
+			freeformTags: freeformTags,
+			anniversaryWorksByMonthDay: anniversaries
+		)
+	}
+
+	func buildThemeSnapshot() -> WidgetThemeSnapshot {
+		let defaults = AppDefaults.shared
+		let accent = defaults.accentColor
+		let primaryHex = accent.primaryHex ?? "#2F6690"
+		let secondaryHex = accent.secondaryHex ?? "#7EC8E3"
+		let paletteKey = Self.vibrantKey(for: accent)
+
+		let highlightLight = defaults.highlightPalette.hexSet(isDark: false).byColorKey
+		let highlightDark = defaults.highlightPalette.hexSet(isDark: true).byColorKey
+		let badgeIsTinted = defaults.badgeColorMode != .monochrome && defaults.badgeColorMode != .transparent
+
+		return WidgetThemeSnapshot(
+			surfaceLightHex: "#FFFFFF",
+			surfaceDarkHex: "#1C1C1E",
+			accentPrimaryHex: primaryHex,
+			accentSecondaryHex: secondaryHex,
+			romanticBarHex: "#EC4899",
+			platonicBarHex: "#3B82F6",
+			readerBgLightHex: "#FFFDF6",
+			readerBgDarkHex: "#1C1C1E",
+			readerFgLightHex: "#1A1A1A",
+			readerFgDarkHex: "#E8E0D4",
+			readerFontFamily: "Iowan Old Style",
+			readerTextAlignment: "left",
+			highlightColors: highlightLight,
+			highlightColorsDark: highlightDark,
+			defaultWidgetStyle: WidgetDefaultStylePreference.current(),
+			vibrantPaletteKey: paletteKey,
+			badgeRoleHexes: WidgetThemeSnapshot.defaultBadgeRoleHexes,
+			badgeStyleIsTinted: badgeIsTinted,
+			rotationCadence: WidgetPreferences.rotationCadence,
+			sentencePaperStyle: WidgetPreferences.sentencePaperStyle,
+			sentenceFontStyle: WidgetPreferences.sentenceFontStyle,
+			sentenceAlignment: WidgetPreferences.sentenceAlignment,
+			sentenceTextSize: WidgetPreferences.sentenceTextSize
+		)
+	}
+
+	private func buildReadingStatsSnapshot(now: Date, calendar: Calendar) -> (WidgetTodayStats, WidgetInsightsSnapshot) {
+		let defaults = AppDefaults.shared
+		let history = defaults.readingStatsDailyHistory
+		let dailyWords = defaults.readingStatsDailyWordCounts
+		let todayKey = Self.isoDateKey(for: now, calendar: calendar)
+		let todayEntry = history[todayKey]
+
+		let streaks = ReadingStatsCalendar.streakLengths(dailyWords: dailyWords, asOf: now, calendar: calendar)
+		let yearly = ReadingStatsCalendar.yearlyMonthData(dailyWords: dailyWords, calendar: calendar)
+		let currentYear = calendar.component(.year, from: now)
+		let currentYearData = yearly.first(where: { $0.year == currentYear })?.data
+
+		let goalTarget = defaults.readingGoalTargetWorks > 0
+			? defaults.readingGoalTargetWorks
+			: defaults.readingGoalTargetWords
+		let goalCompleted: Int
+		if defaults.readingGoalTargetWorks > 0 {
+			let completedKeys = history.values.reduce(into: Set<String>()) { $0.formUnion($1.completedBookKeys) }
+			goalCompleted = completedKeys.count
+		} else {
+			goalCompleted = currentYearData?.total ?? 0
+		}
+
+		let todayStats = WidgetTodayStats(
+			activeMinutes: (todayEntry?.secondsActive ?? 0) / 60,
+			wordsRead: todayEntry?.wordsRead ?? dailyWords[todayKey] ?? 0,
+			currentStreakDays: streaks.current,
+			goalCompleted: goalCompleted,
+			goalTarget: goalTarget
+		)
+
+		let heatmapDays = Self.buildHeatmapDays(dailyWords: dailyWords, now: now, calendar: calendar)
+
+		let monthSymbols = calendar.shortMonthSymbols
+		let monthlyStats: [WidgetMonthlyStat] = ReadingMonth.allCases.map { month in
+			let label = monthSymbols.indices.contains(month.rawValue - 1) ? monthSymbols[month.rawValue - 1] : "\(month.rawValue)"
+			return WidgetMonthlyStat(
+				monthIndex: month.rawValue,
+				label: label,
+				words: currentYearData?.value(for: month) ?? 0
+			)
+		}
+
+		let thirtyDaysAgo = calendar.date(byAdding: .day, value: -29, to: calendar.startOfDay(for: now)) ?? now
+		let totals = ReadingStatsCalendar.totals(history: history, range: thirtyDaysAgo...now, calendar: calendar)
+		let topFandoms = totals.byFandom
+			.sorted { $0.value > $1.value }
+			.prefix(5)
+			.map { WidgetFandomStat(name: $0.key, words: $0.value, works: totals.worksByFandom[$0.key] ?? 0) }
+		let topRelationships = totals.byTag
+			.filter { $0.key.contains("/") || $0.key.contains("&") }
+			.sorted { $0.value > $1.value }
+			.prefix(5)
+			.map { WidgetRelationshipStat(name: $0.key, words: $0.value, works: totals.worksByTag[$0.key] ?? 0, isRomantic: $0.key.contains("/")) }
+
+		let insights = WidgetInsightsSnapshot(
+			wordsPerHour: totals.wordsPerHour,
+			activeSeconds: Double(totals.secondsActive),
+			heatmapDays: heatmapDays,
+			topFandoms: Array(topFandoms),
+			topRelationships: Array(topRelationships),
+			monthlyWords: monthlyStats
+		)
+		return (todayStats, insights)
+	}
+
+	private func buildSentences(
+		annotations: [Annotation],
+		articles: [Article],
+		ceiling: WidgetRatingCeiling
+	) -> [WidgetSentenceItem] {
+		let articleByID = Dictionary(uniqueKeysWithValues: articles.map { ($0.articleID, $0) })
+
+		switch WidgetPreferences.quoteField {
+		case .highlights:
+			return annotations
+				.filter { $0.hasHighlight && $0.orphanedAt == nil && !$0.quoteExact.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+				.compactMap { annotation -> WidgetSentenceItem? in
+					let article = articleByID[annotation.articleID]
+					if let article, !Self.allows(article: article, ceiling: ceiling) {
+						return nil
+					}
+					let quote = Self.clipSentence(annotation.quoteExact, maxChars: 240)
+					return WidgetSentenceItem(
+						id: annotation.annotationID,
+						articleID: annotation.articleID,
+						title: article?.title ?? "Highlighted Work",
+						author: article?.authors?.compactMap(\.name).sorted().joined(separator: ", ") ?? "",
+						sentence: quote,
+						highlightStartUTF16: 0,
+						highlightLengthUTF16: quote.utf16.count,
+						colorKey: annotation.color.rawValue,
+						annotationID: annotation.annotationID,
+						offsetUTF16: annotation.startOffset,
+						sourceLabel: "Highlight"
+					)
+				}
+				.prefix(40)
+				.map { $0 }
+
+		case .summaries, .fulltext:
+			// Uses already-loaded `Article.summary` without decompressing Schema v7 `workContent` blobs.
+			return articles
+				.filter { Self.allows(article: $0, ceiling: ceiling) }
+				.compactMap { article -> WidgetSentenceItem? in
+					guard let rawSummary = article.summary,
+						  let cleaned = Self.extractSummaryQuote(from: rawSummary, maxChars: 240) else {
+						return nil
+					}
+					return WidgetSentenceItem(
+						id: "summary-\(article.articleID)",
+						articleID: article.articleID,
+						title: article.title ?? "Untitled",
+						author: article.authors?.compactMap(\.name).sorted().joined(separator: ", ") ?? "",
+						sentence: cleaned,
+						highlightStartUTF16: nil,
+						highlightLengthUTF16: nil,
+						colorKey: "yellow",
+						annotationID: nil,
+						offsetUTF16: 0,
+						sourceLabel: "Summary"
+					)
+				}
+				.prefix(40)
+				.map { $0 }
+		}
+	}
+
+	// MARK: - Pure Static Helpers (Unit-Testable)
+
+	static func allows(article: Article, ceiling: WidgetRatingCeiling) -> Bool {
+		guard let ratings = article.ratings, !ratings.isEmpty else { return true }
+		return ratings.allSatisfy { ceiling.allows(ratingRawValue: $0) }
+	}
+
+	static func makeWorkItem(from article: Article) -> WidgetWorkItem {
+		let author = article.authors?.compactMap(\.name).sorted().joined(separator: ", ") ?? ""
+		let primaryFandom = article.fandoms?.first ?? ""
+		let readPercent = Int(((article.status.readingProgress ?? 0) * 100.0).rounded())
+		let rating = shortRating(from: article.ratings?.first)
+		let category = article.categories?.first ?? "Gen"
+		let hasWarning = (article.warnings ?? []).contains { warning in
+			let lower = warning.lowercased()
+			return !lower.contains("no archive warnings") && !lower.isEmpty
+		}
+		let tags = Array((article.additionalTags ?? []).prefix(6))
+		var styled: [WidgetStyledTag] = []
+		if !primaryFandom.isEmpty {
+			styled.append(WidgetStyledTag(label: primaryFandom, role: .fandom))
+		}
+		for rel in (article.relationships ?? []).prefix(2) {
+			styled.append(WidgetStyledTag(label: rel, role: .relationship))
+		}
+		for tag in tags.prefix(3) {
+			styled.append(WidgetStyledTag(label: tag, role: .freeform))
+		}
+		let chapterText: String?
+		if let current = article.chapterCurrent {
+			if let total = article.chapterTotal {
+				chapterText = "\(current)/\(total)"
+			} else {
+				chapterText = "\(current)/?"
+			}
+		} else {
+			chapterText = nil
+		}
+
+		return WidgetWorkItem(
+			articleID: article.articleID,
+			title: article.title ?? "Untitled",
+			author: author,
+			primaryFandom: primaryFandom,
+			wordCount: article.wordCount ?? 0,
+			readPercent: max(0, min(100, readPercent)),
+			lastOpenedDate: article.status.lastOpenedAt,
+			rating: rating,
+			category: category,
+			hasArchiveWarning: hasWarning,
+			isComplete: article.isComplete ?? true,
+			tags: tags,
+			styledTags: styled,
+			summary: extractSummaryQuote(from: article.summary, maxChars: 180),
+			chapterText: chapterText,
+			isLiked: article.status.loved,
+			isInReadLater: article.status.starred
+		)
+	}
+
+	static func shortRating(from raw: String?) -> String {
+		guard let raw = raw?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty else {
+			return "NR"
+		}
+		switch raw {
+		case "General Audiences", "G": return "G"
+		case "Teen And Up Audiences", "T": return "T"
+		case "Mature", "M": return "M"
+		case "Explicit", "E": return "E"
+		default: return "NR"
+		}
+	}
+
+	static func extractSummaryQuote(from rawHTML: String?, maxChars: Int = 240) -> String? {
+		guard let rawHTML, !rawHTML.isEmpty else { return nil }
+		let stripped = rawHTML
+			.replacingOccurrences(of: "<[^>]+>", with: " ", options: .regularExpression)
+			.replacingOccurrences(of: "&nbsp;", with: " ")
+			.replacingOccurrences(of: "&amp;", with: "&")
+			.replacingOccurrences(of: "&quot;", with: "\"")
+			.replacingOccurrences(of: "&#39;", with: "'")
+			.replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)
+			.trimmingCharacters(in: .whitespacesAndNewlines)
+		guard !stripped.isEmpty else { return nil }
+		return clipSentence(stripped, maxChars: maxChars)
+	}
+
+	static func clipSentence(_ text: String, maxChars: Int) -> String {
+		let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+		guard trimmed.count > maxChars else { return trimmed }
+		let prefix = String(trimmed.prefix(maxChars))
+		if let lastSpace = prefix.lastIndex(of: " ") {
+			return String(prefix[..<lastSpace]) + "..."
+		}
+		return prefix + "..."
+	}
+
+	static func buildFreeformTags(
+		from articles: [Article],
+		mode: WidgetTagMode,
+		maxWorks: Int
+	) -> [WidgetTagItem] {
+		var counts: [String: (display: String, count: Int, titles: [String])] = [:]
+		for article in articles {
+			let title = article.title ?? "Untitled"
+			for rawTag in article.additionalTags ?? [] {
+				let cleaned = rawTag.trimmingCharacters(in: .whitespacesAndNewlines)
+				guard !cleaned.isEmpty else { continue }
+				let key = cleaned.lowercased()
+				var entry = counts[key] ?? (cleaned, 0, [])
+				entry.count += 1
+				if entry.titles.count < 3 && !entry.titles.contains(title) {
+					entry.titles.append(title)
+				}
+				counts[key] = entry
+			}
+		}
+
+		let filtered = counts.values.filter { entry in
+			switch mode {
+			case .any: return true
+			case .popular: return entry.count >= 3
+			case .deepCuts: return entry.count <= 2
+			case .customMaxWorks: return entry.count < max(2, maxWorks)
+			}
+		}
+		return filtered
+			.sorted { lhs, rhs in
+				if lhs.count != rhs.count { return lhs.count > rhs.count }
+				return lhs.display < rhs.display
+			}
+			.prefix(80)
+			.map { WidgetTagItem(tag: $0.display, workCount: $0.count, sampleTitles: $0.titles) }
+	}
+
+	static func buildAnniversaryWorks(
+		from articles: [Article],
+		now: Date,
+		calendar: Calendar
+	) -> [String: [WidgetWorkItem]] {
+		let currentYear = calendar.component(.year, from: now)
+		var grouped: [String: [WidgetWorkItem]] = [:]
+
+		for article in articles {
+			guard let date = article.datePublished ?? article.dateModified else { continue }
+			let year = calendar.component(.year, from: date)
+			let yearsAgo = currentYear - year
+			guard yearsAgo >= 1 else { continue }
+			let month = calendar.component(.month, from: date)
+			let day = calendar.component(.day, from: date)
+			let key = String(format: "%02d-%02d", month, day)
+			var list = grouped[key] ?? []
+			guard list.count < 8 else { continue }
+			let base = makeWorkItem(from: article)
+			let item = WidgetWorkItem(
+				articleID: base.articleID,
+				title: base.title,
+				author: base.author,
+				primaryFandom: base.primaryFandom,
+				wordCount: base.wordCount,
+				readPercent: base.readPercent,
+				lastOpenedDate: base.lastOpenedDate,
+				rating: base.rating,
+				category: base.category,
+				hasArchiveWarning: base.hasArchiveWarning,
+				isComplete: base.isComplete,
+				tags: base.tags,
+				styledTags: base.styledTags,
+				yearsAgo: yearsAgo,
+				anniversaryKind: article.datePublished != nil ? "Published" : "Updated",
+				summary: base.summary,
+				chapterText: base.chapterText,
+				isLiked: base.isLiked,
+				isInReadLater: base.isInReadLater
+			)
+			list.append(item)
+			grouped[key] = list
+		}
+		return grouped
+	}
+
+	static func buildHeatmapDays(
+		dailyWords: [String: Int],
+		now: Date,
+		calendar: Calendar
+	) -> [WidgetHeatmapDay] {
+		let totalDays = WidgetAppGroup.heatmapDayCount
+		let todayStart = calendar.startOfDay(for: now)
+		let startDay = calendar.date(byAdding: .day, value: -(totalDays - 1), to: todayStart) ?? todayStart
+
+		var rawDays: [(String, Int)] = []
+		rawDays.reserveCapacity(totalDays)
+		for offset in 0..<totalDays {
+			let day = calendar.date(byAdding: .day, value: offset, to: startDay) ?? startDay
+			let key = isoDateKey(for: day, calendar: calendar)
+			rawDays.append((key, max(0, dailyWords[key] ?? 0)))
+		}
+
+		let maxWords = max(1, rawDays.map(\.1).max() ?? 1)
+		return rawDays.map { key, words in
+			let level: Int
+			if words == 0 {
+				level = 0
+			} else {
+				let ratio = Double(words) / Double(maxWords)
+				if ratio < 0.25 {
+					level = 1
+				} else if ratio < 0.50 {
+					level = 2
+				} else if ratio < 0.75 {
+					level = 3
+				} else {
+					level = 4
+				}
+			}
+			return WidgetHeatmapDay(dateISO: key, words: words, level: level)
+		}
+	}
+
+	static func isoDateKey(for date: Date, calendar: Calendar = .current) -> String {
+		let comps = calendar.dateComponents([.year, .month, .day], from: date)
+		return String(format: "%04d-%02d-%02d", comps.year ?? 1970, comps.month ?? 1, comps.day ?? 1)
+	}
+
+	private static func vibrantKey(for accent: AccentColor) -> String {
+		switch accent {
+		case .default: return "default"
+		case .rosePine: return "rosePine"
+		case .sepia: return "sepia"
+		case .forest: return "forest"
+		case .slate: return "slate"
+		case .berry: return "berry"
+		case .ocean: return "ocean"
+		case .sunset: return "sunset"
+		case .lavender: return "lavender"
+		case .graphite: return "graphite"
+		}
+	}
+}

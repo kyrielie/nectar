@@ -623,6 +623,7 @@ final class AppDefaults: Sendable {
 		Key.readingTimeBreakReadingMinutes, Key.readingTimeBreakEnforcedMinutes,
 		Key.readingStatsTrackingEnabled, Key.readingStatsDailyHistory, Key.readingStatsDailyWords,
 		Key.readingStatsProgressByBookKey, Key.readingStatsAllTimeWords,
+		Key.readingGoalTargetWorks, Key.readingGoalTargetWords,
 		Key.useSystemBrowser,
 		Key.currentThemeName,
 		Key.savedLibrarySearches,

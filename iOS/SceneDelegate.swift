@@ -129,6 +129,10 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
 	}
 
 	func sceneWillEnterForeground(_ scene: UIScene) {
+		WidgetSnapshotWriter.shared.startObservingIfNeeded()
+		Task { @MainActor in
+			await WidgetSnapshotWriter.shared.drainPendingActionsAndRefreshIfNeeded()
+		}
 		appDelegate.resumeIfNecessary()
 		appDelegate.prepareAccountsForForeground()
 		coordinator.resetFocus()
@@ -234,6 +238,11 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
 			// Handle Share Extension / deep-link Smart Add URLs: nectar://smart-add?text={payload}
 			if let payloadText = ShareExtensionHandoff.extractPayloadText(from: context.url) {
 				self.coordinator.presentSmartAddFromExternalURL(initialText: payloadText)
+				return
+			}
+
+			// Handle widget deep links: nectar://article/{id}, nectar://stats, nectar://search, nectar://random-tbr
+			if WidgetDeepLinkRouter.handle(context.url, coordinator: self.coordinator) {
 				return
 			}
 

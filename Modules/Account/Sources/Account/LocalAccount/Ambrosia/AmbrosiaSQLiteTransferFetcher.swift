@@ -175,7 +175,7 @@ enum AmbrosiaSQLiteTransferFetcher {
 			walkID = manifest.walkID
 
 			do {
-				let articleChanges = try await articlesDatabase.importAmbrosiaSQLiteTransfer(temporaryFilePath: temporaryFilePath, feedID: feedID, wireFormatVersion: AmbrosiaSQLiteWireFormat.version)
+				let articleChanges = try await articlesDatabase.importAmbrosiaSQLiteTransferAsync(temporaryFilePath: temporaryFilePath, feedID: feedID, wireFormatVersion: AmbrosiaSQLiteWireFormat.version)
 				if let new = articleChanges.new {
 					newArticlesSoFar.formUnion(new)
 				}

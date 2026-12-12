@@ -16,15 +16,18 @@ enum TagIgnoreEvaluator {
 	private static let logger = Logger(subsystem: Bundle.main.bundleIdentifier!, category: "TagIgnoreEvaluator")
 	private static let keepProtectedDefaultsKey = "tagBlacklistKeepProtectedWorksVisible"
 
+	/// Injectable store for test isolation; defaults to `.standard`.
+	nonisolated(unsafe) static var defaults: UserDefaults = .standard
+
 	/// When `false` (default), blacklisting hides all matching works regardless
 	/// of star, love, reading progress, or annotations. When `true`, those
 	/// protected works remain visible despite matching a blacklist rule.
 	nonisolated static var keepProtectedWorksVisible: Bool {
 		get {
-			UserDefaults.standard.bool(forKey: keepProtectedDefaultsKey)
+			defaults.bool(forKey: keepProtectedDefaultsKey)
 		}
 		set {
-			UserDefaults.standard.set(newValue, forKey: keepProtectedDefaultsKey)
+			defaults.set(newValue, forKey: keepProtectedDefaultsKey)
 		}
 	}
 

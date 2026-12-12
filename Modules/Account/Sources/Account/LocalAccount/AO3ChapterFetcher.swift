@@ -716,7 +716,10 @@ nonisolated extension AO3ChapterFetcher {
 		// silently, and don't discard the new fetch either -- keep
 		// the currently-stored content as canonical and stash the
 		// new fetch as a pending update for the reader to review.
-		if let regressionDescription = AO3FetchPolicy.detectRegression(existingArticle: existingArticle, extraction: extraction) {
+		let regressionDescription = await Task.detached(priority: .userInitiated) {
+			AO3FetchPolicy.detectRegression(existingArticle: existingArticle, extraction: extraction)
+		}.value
+		if let regressionDescription {
 			await account.setPendingContentUpdateAsync(extraction.contentHTML, forArticleID: articleID)
 			let sourceTag = existingArticle.isAmbrosiaItem ? "Ambrosia item hit regression guard: " : ""
 			activityLog.didComplete(id: activityID, message: "\(sourceTag)Possible content regression detected (\(regressionDescription)) -- kept existing content, flagged for review", returnedFromCache: returnedFromCache)

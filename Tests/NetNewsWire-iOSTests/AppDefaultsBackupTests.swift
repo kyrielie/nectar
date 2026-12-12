@@ -273,6 +273,52 @@ import Testing
 		#expect(Set(AppDefaults.appGroupBackupEligibleKeys).isDisjoint(with: AppDefaults.backupEligibleKeys))
 	}
 
+	@Test func readingGoalKeysAreIncluded() {
+		#expect(AppDefaults.backupEligibleKeys.contains(AppDefaults.Key.readingGoalTargetWorks))
+		#expect(AppDefaults.backupEligibleKeys.contains(AppDefaults.Key.readingGoalTargetWords))
+	}
+
+	@Test func widgetBackupKeysMatchTheirPreferenceTypes() {
+		let defaults = WidgetPreferences.userDefaults
+		let originals = AppDefaults.widgetBackupEligibleKeys.map { ($0, defaults.object(forKey: $0)) }
+		defer {
+			for (key, value) in originals {
+				if let value { defaults.set(value, forKey: key) } else { defaults.removeObject(forKey: key) }
+			}
+		}
+		let store = AppDefaults.shared
+
+		WidgetDefaultStylePreference.set(.ao3)
+		#expect(store.object(forKey: WidgetAppGroup.defaultStyleKey) as? String == WidgetStyle.ao3.rawValue)
+		WidgetRatingCeilingPreference.set(.teenAndUp)
+		#expect(store.object(forKey: WidgetAppGroup.ratingCeilingKey) as? String == WidgetRatingCeiling.teenAndUp.rawValue)
+		WidgetPreferences.bookPool = .loved
+		#expect(store.object(forKey: "widget.bookPool") as? String == WidgetBookPool.loved.rawValue)
+		WidgetPreferences.onThisDayOnly = true
+		#expect(store.object(forKey: "widget.onThisDayOnly") as? Bool == true)
+		WidgetPreferences.quoteField = .summaries
+		#expect(store.object(forKey: "widget.quoteField") as? String == WidgetQuoteField.summaries.rawValue)
+		WidgetPreferences.tagMode = .customMaxWorks
+		#expect(store.object(forKey: "widget.tagMode") as? String == WidgetTagMode.customMaxWorks.rawValue)
+		WidgetPreferences.tagMaxWorkCount = 12
+		#expect(store.object(forKey: "widget.tagMaxWorkCount") as? Int == 12)
+		WidgetPreferences.rotationCadence = .every4Hours
+		#expect(store.object(forKey: "widget.rotationCadence") as? String == WidgetRotationCadence.every4Hours.rawValue)
+		WidgetPreferences.sentencePaperStyle = .sepia
+		#expect(store.object(forKey: "widget.sentencePaperStyle") as? String == WidgetSentencePaperStyle.sepia.rawValue)
+		WidgetPreferences.sentenceFontStyle = .serif
+		#expect(store.object(forKey: "widget.sentenceFontStyle") as? String == WidgetSentenceFontStyle.serif.rawValue)
+		WidgetPreferences.sentenceAlignment = .center
+		#expect(store.object(forKey: "widget.sentenceAlignment") as? String == WidgetSentenceAlignment.center.rawValue)
+		WidgetPreferences.sentenceTextSize = .large
+		#expect(store.object(forKey: "widget.sentenceTextSize") as? String == WidgetSentenceTextSize.large.rawValue)
+	}
+
+	@Test func widgetBackupKeysAreNeverAlsoAppDefaultsKeys() {
+		#expect(Set(AppDefaults.widgetBackupEligibleKeys).isDisjoint(with: AppDefaults.backupEligibleKeys))
+		#expect(Set(AppDefaults.widgetBackupEligibleKeys).isDisjoint(with: AppDefaults.appGroupBackupEligibleKeys))
+	}
+
 	// MARK: - Notification contracts
 
 	@MainActor

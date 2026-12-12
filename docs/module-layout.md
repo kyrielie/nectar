@@ -50,11 +50,12 @@ SPM packages live under `Modules/`. The ones with app-specific relevance:
   becomes `Article.additionalTags`, above. `ArticleStatus` holds per-article mutable
   state — `read`, `starred`, `loved`, and `readingProgress: Double?`
   (local UI state, not synced, same tier as scroll position).
-- **Modules/ArticlesDatabase** — SQLite-backed persistence for articles,
-  status, and search (`ArticlesTable`, `StatusesTable`, `SearchTable`).
-  `articles.contentHTML` is stored LZFSE-compressed and base64-encoded
-  (`ContentHTMLCompression`), reusing the same compression Foundation API
-  the CloudKit sync path already relies on; a row that fails to
+- **Modules/ArticlesDatabase** -- SQLite-backed persistence for works,
+  out-of-line bodies, reading state, shelf memberships, and search
+  (`ArticlesTable`, `SearchTable`, `ArticleTagIndexer`). Under Schema v7,
+  `workContent.contentHTML` and `pendingUpdateContentHTML` are stored as raw
+  LZFSE-compressed SQLite `BLOB`s (`ContentHTMLCompression`, with legacy
+  Base64 fallback on read); a row that fails to
   decode/decompress falls back to returning the stored string as-is rather
   than throwing. `BookStateTable` holds book-level state, one row per
   `bookKey` — see `book-identity.md`. `AmbrosiaSQLiteImportTable` /
@@ -159,12 +160,24 @@ SPM packages live under `Modules/`. The ones with app-specific relevance:
     `iOS/AppDefaults+Toolbars.swift`,
     `iOS/AppDefaults+ArticleDisplay.swift`, and
     `iOS/AppDefaults+TextReplacement.swift`; see `settings-screen.md`.
-  - `iOS/Settings` — `SettingsViewController` (app settings list) and
+  - `iOS/Settings` -- SwiftUI `SettingsView` / `SettingsModel` /
+    `SettingsSearchIndex` (hosted in `SettingsHostingController`) and
     `TimelineCustomizerCollectionViewController` (Timeline Layout screen:
     icon size, line count, and a live `MainTimelineCell` preview). See
     `settings-screen.md`.
-  - `SceneCoordinator`/`SceneDelegate` — navigation, state restoration,
+  - `iOS/Widgets/` -- `WidgetSnapshotWriter`, `WidgetPreferences`, and
+    `WidgetDeepLinkRouter` (host-app widget snapshot publishing, pending action
+    draining, and `nectar://widget/...` routing; see `widgets.md`).
+  - `iOS/Utilities/DatabaseMaintenanceCoordinator.swift` -- debounced SQLite
+    checkpoint/vacuum orchestration backed by `RSDatabase.SQLiteFileMaintenance`.
+  - `SceneCoordinator`/`SceneDelegate` -- navigation, state restoration,
     Handoff.
+- **Shared/Widgets/** -- `WidgetSnapshot.swift`, `WidgetStylePalette.swift`,
+  and `WordCountFormatting.swift`, compiled into both `Nectar-iOS` and the
+  `NectarWidgets` extension target.
+- **NectarWidgets/** -- embedded iOS 17.0 WidgetKit extension target (host app
+  remains iOS 16.0) hosting `NectarWidgetsBundle`, 7 widgets, `WidgetIntents`,
+  and pure-SwiftUI widget styling components; see `widgets.md`.
 
 Note: several `#if os(macOS)` branches survive from the upstream NetNewsWire
 codebase but nothing macOS is currently built or shipped for Nectar.
@@ -201,26 +214,20 @@ by hand; see `release-pipeline.md`) and promotes any reported warning
 to a failure, so each threshold must stay above the current worst file or
 it breaks the build.
 
-- `file_length` is 2900, about 3% above the largest file
-  (`iOS/SceneCoordinator.swift`, 2,812 lines; `WebViewController.swift` is
-  2,627).
-- `type_body_length` is 1400, about 6% above the largest type body
-  (`SceneCoordinator`, 1,322; `AppDefaults` is 925). Both numbers were
-  measured with SwiftLint 0.65.1 by running with each threshold set to 1
-  and reading the reported sizes; earlier values (3200 and 2600) were
-  stale or unmeasured.
-- Lower both numbers as the large files shrink, re-measuring the same way.
+- `file_length` is 2000 (the largest files are `ArticlesTable.swift` at
+  ~1,968 lines, `iOS/SceneCoordinator.swift` at ~1,955 lines, and
+  `ArticlesDatabase.swift` at ~1,918 lines).
+- `type_body_length` is 1400.
+- Lower both numbers as the large files shrink, re-measuring with SwiftLint.
   Do not jump to SwiftLint's defaults (400 / 250), which would flag most of
   the largest files at once.
 
-The files this is aimed at are the ones over 1,000 lines in `iOS/`, all of
-which are view controllers, a coordinator, or a settings singleton:
-`WebViewController`, `SceneCoordinator`, `AppDefaults`,
-`MainTimelineModernViewController`, `MainFeedCollectionViewController`,
-`ArticleViewController`, `AnnotationsListView`, `SettingsViewController`.
-`Shared/` has none. Two files under `Modules/` are also large
-(`ArticlesTable.swift`, 2,391 lines; `Account.swift`, 1,937), and the
-ratchet covers them too. The pattern that keeps
+The files this is aimed at are the ones over 1,000 lines in `iOS/` and
+`Modules/`, including `SceneCoordinator`, `ArticleViewController`,
+`MainFeedCollectionViewController`, `AppDefaults`, `WebViewController`,
+`MainTimelineModernViewController`, `EPUB3Generator`, `ArticlesTable`,
+`ArticlesDatabase`, `Account`, `AO3ChapterHTMLExtractor`,
+`AO3SeriesNavigator`, and `LocalAccountRefresher`. `Shared/` has none. The pattern that keeps
 them from growing further is to extract logic downward into plain
 value types or the owning package (e.g. `Shared/`, `ArticlesDatabase`) and
 test it there, rather than adding more to the view controller; see

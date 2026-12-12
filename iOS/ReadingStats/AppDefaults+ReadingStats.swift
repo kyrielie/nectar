@@ -20,6 +20,8 @@ extension AppDefaults.Key {
 	static let readingStatsDailyWords = "readingStatsDailyWords"
 	static let readingStatsProgressByBookKey = "readingStatsProgressByBookKey"
 	static let readingStatsAllTimeWords = "readingStatsAllTimeWords"
+	static let readingGoalTargetWorks = "readingGoalTargetWorks"
+	static let readingGoalTargetWords = "readingGoalTargetWords"
 }
 
 extension AppDefaults {
@@ -91,6 +93,18 @@ extension AppDefaults {
 	var readingStatsAllTimeWords: Int {
 		get { AppDefaults.int(for: Key.readingStatsAllTimeWords) }
 		set { AppDefaults.setInt(for: Key.readingStatsAllTimeWords, newValue) }
+	}
+
+	/// Optional annual reading goal (works completed per calendar year). `0` means unset.
+	var readingGoalTargetWorks: Int {
+		get { max(0, AppDefaults.int(for: Key.readingGoalTargetWorks)) }
+		set { AppDefaults.setInt(for: Key.readingGoalTargetWorks, max(0, newValue)) }
+	}
+
+	/// Optional annual reading goal (words read per calendar year). `0` means unset.
+	var readingGoalTargetWords: Int {
+		get { max(0, AppDefaults.int(for: Key.readingGoalTargetWords)) }
+		set { AppDefaults.setInt(for: Key.readingGoalTargetWords, max(0, newValue)) }
 	}
 
 	/// Wipes all recorded reading-stats data -- the daily history the

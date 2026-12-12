@@ -350,17 +350,25 @@ final class WebViewController: UIViewController {
 		      let updatedArticle = updatedArticles.first(where: { $0.articleID == article.articleID }) else {
 			return
 		}
-		// The incoming article can carry nil contentHTML for an update that didn't touch
-		// it (changesFrom only writes non-nil). Reload only on a real difference, not on
-		// unrelated changes (kudos/comment/bookmark counts) this notification also covers.
-		guard let newContentHTML = updatedArticle.contentHTML, newContentHTML != article.contentHTML else {
+		// Under Schema v7 lazy body loading, ArticleChanges from bulk imports can carry
+		// metadata-only Article values (isBodyLoaded == false). Only refetch when either
+		// a loaded body differs or a metadata-only update signals stored content/new dateModified.
+		let shouldRefetch: Bool
+		if updatedArticle.isBodyLoaded {
+			shouldRefetch = updatedArticle.contentHTML != nil && updatedArticle.contentHTML != article.contentHTML
+		} else {
+			shouldRefetch = updatedArticle.hasContent || updatedArticle.dateModified != article.dateModified
+		}
+		guard shouldRefetch else {
 			return
 		}
 		let articleID = article.articleID
 		guard let account = article.account else { return }
 		Task {
 			let refetchedArticles = await account.fetchArticlesAsync(.articleIDs([articleID]))
-			guard let refetchedArticle = refetchedArticles.first, self.article?.articleID == articleID else {
+			guard let refetchedArticle = refetchedArticles.first,
+			      self.article?.articleID == articleID,
+			      refetchedArticle.contentHTML != self.article?.contentHTML else {
 				return
 			}
 			self.article = refetchedArticle

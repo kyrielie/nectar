@@ -115,6 +115,16 @@ enum ArticleTagIndexer {
 	}
 
 	nonisolated static func syncTags(articleID: String, pairs: [(ArticleTagCategory, String)], in database: FMDatabase) {
+		var tagIDCache = [String: Int64]()
+		syncTags(articleID: articleID, pairs: pairs, tagIDCache: &tagIDCache, in: database)
+	}
+
+	nonisolated static func syncTags(
+		articleID: String,
+		pairs: [(ArticleTagCategory, String)],
+		tagIDCache: inout [String: Int64],
+		in database: FMDatabase
+	) {
 		database.executeUpdate("DELETE FROM article_tags WHERE articleID = ?;", withArgumentsIn: [articleID])
 		guard !pairs.isEmpty else {
 			return
@@ -129,37 +139,33 @@ enum ArticleTagIndexer {
 			guard seen.insert(dedupKey).inserted else {
 				continue
 			}
-			let normalizedName = TagNormalizer.normalize(name)
-			database.executeUpdate(
-				"INSERT OR IGNORE INTO tags (name, normalizedName, category) VALUES (?, ?, ?);",
-				withArgumentsIn: [name, normalizedName, category.rawValue]
-			)
-			// `INSERT OR IGNORE` preserves an existing row as-is. Repair its
-			// cached normalization too, so reindexing corrects stale rows instead
-			// of carrying them forward indefinitely.
-			database.executeUpdate(
-				"UPDATE tags SET normalizedName = ? WHERE name = ? AND category = ? AND normalizedName != ?;",
-				withArgumentsIn: [normalizedName, name, category.rawValue, normalizedName]
-			)
-			guard let resultSet = database.executeQuery(
-				"SELECT tagID FROM tags WHERE name = ? AND category = ? LIMIT 1;",
-				withArgumentsIn: [name, category.rawValue]
-			) else {
-				continue
+			let tagID: Int64
+			if let cachedID = tagIDCache[dedupKey] {
+				tagID = cachedID
+			} else {
+				let normalizedName = TagNormalizer.normalize(name)
+				guard let resultSet = database.executeQuery(
+					"INSERT INTO tags (name, normalizedName, category) VALUES (?, ?, ?) ON CONFLICT(name, category) DO UPDATE SET normalizedName = excluded.normalizedName RETURNING tagID;",
+					withArgumentsIn: [name, normalizedName, category.rawValue]
+				) else {
+					continue
+				}
+				defer { resultSet.close() }
+				guard resultSet.next() else {
+					continue
+				}
+				tagID = resultSet.longLongInt(forColumnIndex: 0)
+				tagIDCache[dedupKey] = tagID
 			}
-			defer { resultSet.close() }
-			if resultSet.next() {
-				let tagID = resultSet.longLongInt(forColumnIndex: 0)
-				database.executeUpdate(
-					"INSERT OR IGNORE INTO article_tags (articleID, tagID) VALUES (?, ?);",
-					withArgumentsIn: [articleID, tagID]
-				)
-			}
+			database.executeUpdate(
+				"INSERT OR IGNORE INTO article_tags (articleID, tagID) VALUES (?, ?);",
+				withArgumentsIn: [articleID, tagID]
+			)
 		}
 	}
 
 	nonisolated static func backfillNormalizedNames(in database: FMDatabase) {
-		guard let resultSet = database.executeQuery("SELECT tagID, name, normalizedName FROM tags;", withArgumentsIn: []) else {
+		guard let resultSet = database.executeQuery("SELECT tagID, name, normalizedName FROM tags WHERE normalizedName = '' OR normalizedName IS NULL;", withArgumentsIn: []) else {
 			return
 		}
 		var updates = [(tagID: Int64, normalizedName: String)]()
@@ -234,8 +240,9 @@ enum ArticleTagIndexer {
 		if startedTransaction {
 			database.beginTransaction()
 		}
+		var tagIDCache = [String: Int64]()
 		for row in rows {
-			syncTags(articleID: row.articleID, pairs: row.pairs, in: database)
+			syncTags(articleID: row.articleID, pairs: row.pairs, tagIDCache: &tagIDCache, in: database)
 		}
 		if startedTransaction {
 			database.commit()

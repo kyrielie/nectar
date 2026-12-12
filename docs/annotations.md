@@ -287,8 +287,8 @@ not add a second one.
 ### Settings screen
 
 `TextReplacementSettingsView` (`iOS/Article/Annotations/`), pushed from
-`SettingsViewController`'s Articles section (`ArticlesRow.textReplacement`)
-via `makeSurfacePaletteAwareHostingController` — see `settings-screen.md`.
+`SettingsView`'s Reader section (`SettingsDestination.textReplacement`)
+-- see `settings-screen.md`.
 Five sections, in order: the master "Apply Automatically on Open" toggle;
 Reader-Insert Names (the `Y/N`-style table, `AppDefaults.shared.
 textReplacementReaderInsertTable`, with a per-work override entry point
@@ -325,8 +325,8 @@ wrong for one particular work.
 `TextReplacementPerWorkOverrideView` (`iOS/Article/Annotations/`) is the
 editor screen, scoped to one `bookKey`, reached via a `NavigationLink`
 from `TextReplacementSettingsView`'s Reader-Insert Names section.
-Surfaced whenever a "current work" is resolvable at all —
-`SettingsViewController` resolves it from
+Surfaced whenever a "current work" is resolvable at all:
+`SettingsModel` resolves it from
 `RootSplitViewController.coordinator.currentArticleViewController?.article`,
 the same lookup `navigateToAnnotationFromSettings` already uses for a
 different purpose — rather than any fandom/tag-matching heuristic; nil
@@ -942,7 +942,7 @@ Pulled into `RSCore` (rather than left as a private method on
   Tapping a row hands the chosen `Annotation` back via
   `onNavigateToAnnotation` — the caller (either
   `ArticleViewController.navigateToAnnotation` or
-  `SettingsViewController.navigateToAnnotationFromSettings`) decides
+  `SettingsModel.navigateToAnnotationFromSettings`) decides
   whether that's a same-article `scrollToAnnotation` call or a
   cross-article `SceneCoordinator.selectArticleDirectly` navigation
   followed by one. `SceneCoordinator.currentArticleViewController` exposes
@@ -991,7 +991,7 @@ Pulled into `RSCore` (rather than left as a private method on
   the shared `CSVFormatting.rowString`/`.escapedField`
   (`Shared/Exporters/CSVFormatting.swift`), pulled out so the same
   escaping rules aren't hand-rolled twice.
-  `SettingsViewController.exportAnnotationsCSVDocumentPicker` fetches
+  `SettingsModel`'s annotation CSV export helper fetches
   every annotation via `account.fetchAllAnnotations()`, resolves each
   one's owning `Article` by `articleID`, and writes through the same
   temp-file → `UIDocumentPickerViewController` tail end as

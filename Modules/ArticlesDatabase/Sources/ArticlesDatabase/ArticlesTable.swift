@@ -119,8 +119,8 @@ final class ArticlesTable: DatabaseTable, Sendable {
 
 	// MARK: - Fetching Articles by articleID
 
-	func fetchArticles(articleIDs: Set<String>) -> Set<Article> {
-		fetchArticles { self.fetchArticles(articleIDs: articleIDs, $0) }
+	func fetchArticles(articleIDs: Set<String>, includeContent: Bool = true) -> Set<Article> {
+		fetchArticles { self.fetchArticles(articleIDs: articleIDs, includeContent: includeContent, $0) }
 	}
 
 	func fetchArticlesAsync(articleIDs: Set<String>, _ completion: @escaping ArticleSetResultBlock) {
@@ -255,7 +255,7 @@ final class ArticlesTable: DatabaseTable, Sendable {
 	}
 
 	func fetchArticleStorageInfo(limit: Int, _ database: FMDatabase) -> [ArticleStorageInfo] {
-		let query = "select w.workID as articleID, w.title, w.bookKey, (wc.contentBytes + wc.pendingUpdateBytes) as storedSize from workContent wc inner join works w on w.workID = wc.workID where (wc.contentHTML is not null or wc.pendingUpdateContentHTML is not null) order by storedSize desc limit ?;"
+		let query = "select w.workID as articleID, w.title, w.bookKey, (wc.contentBytes + wc.pendingUpdateBytes) as storedSize from workContent wc inner join works w on w.workID = wc.workID where (wc.contentBytes > 0 or wc.pendingUpdateBytes > 0) order by storedSize desc limit ?;"
 		guard let resultSet = database.executeQuery(query, withArgumentsIn: [limit]) else {
 			return []
 		}
@@ -292,12 +292,12 @@ final class ArticlesTable: DatabaseTable, Sendable {
 		// so a large pending body is not read into memory for the list.
 		let query = """
 		select works.workID as articleID, works.title, works.bookKey, works.pendingUpdateDetectedAt, works.wordCountRegressionFlaggedAt, works.ao3ConfirmedMissingAt, works.isAmbrosiaItem, \
-		(wc.pendingUpdateContentHTML is not null) as hasPending \
+		(coalesce(wc.pendingUpdateBytes, 0) > 0) as hasPending \
 		from works \
 		inner join workState on workState.workID = works.workID \
 		left join workContent wc on wc.workID = works.workID \
 		where \(TagIgnoreEvaluator.visibleArticlePredicateSQL) \
-		and (wc.pendingUpdateContentHTML is not null or works.wordCountRegressionFlaggedAt is not null or works.ao3ConfirmedMissingAt is not null) \
+		and (coalesce(wc.pendingUpdateBytes, 0) > 0 or works.wordCountRegressionFlaggedAt is not null or works.ao3ConfirmedMissingAt is not null) \
 		order by coalesce(works.pendingUpdateDetectedAt, works.wordCountRegressionFlaggedAt, works.ao3ConfirmedMissingAt) desc \
 		limit ?;
 		"""
@@ -545,11 +545,11 @@ final class ArticlesTable: DatabaseTable, Sendable {
 				coalesce(sum(coalesce(wc.contentBytes, 0) + coalesce(wc.pendingUpdateBytes, 0)), 0) as totalTextBytes,
 				coalesce(sum(case when (coalesce(wc.contentBytes, 0) + coalesce(wc.pendingUpdateBytes, 0)) >= 1048576 then 1 else 0 end), 0) as largeWorksCount,
 				coalesce(sum(case when (coalesce(wc.contentBytes, 0) + coalesce(wc.pendingUpdateBytes, 0)) >= 1048576 then (coalesce(wc.contentBytes, 0) + coalesce(wc.pendingUpdateBytes, 0)) else 0 end), 0) as largeWorksBytes,
-				coalesce(sum(case when ws.read = 1 and ws.starred = 0 and ws.loved = 0 and not exists (select 1 from annotations a where a.articleID = w.workID) and (wc.contentHTML is not null or wc.pendingUpdateContentHTML is not null) then 1 else 0 end), 0) as readWorksCount,
+				coalesce(sum(case when ws.read = 1 and ws.starred = 0 and ws.loved = 0 and not exists (select 1 from annotations a where a.articleID = w.workID) and (coalesce(wc.contentBytes, 0) > 0 or coalesce(wc.pendingUpdateBytes, 0) > 0) then 1 else 0 end), 0) as readWorksCount,
 				coalesce(sum(case when ws.read = 1 and ws.starred = 0 and ws.loved = 0 and not exists (select 1 from annotations a where a.articleID = w.workID) then (coalesce(wc.contentBytes, 0) + coalesce(wc.pendingUpdateBytes, 0)) else 0 end), 0) as readWorksBytes,
 				coalesce(sum(case when not exists (select 1 from shelfMemberships m where m.workID = w.workID) then 1 else 0 end), 0) as orphanedWorksCount,
-				coalesce(sum(case when not exists (select 1 from shelfMemberships m where m.workID = w.workID) and (wc.contentHTML is not null or wc.pendingUpdateContentHTML is not null) then 1 else 0 end), 0) as orphanedWorksWithTextCount,
-				coalesce(sum(case when not exists (select 1 from shelfMemberships m where m.workID = w.workID) and (wc.contentHTML is not null or wc.pendingUpdateContentHTML is not null) then (coalesce(wc.contentBytes, 0) + coalesce(wc.pendingUpdateBytes, 0)) else 0 end), 0) as orphanedWorksBytes
+				coalesce(sum(case when not exists (select 1 from shelfMemberships m where m.workID = w.workID) and (coalesce(wc.contentBytes, 0) > 0 or coalesce(wc.pendingUpdateBytes, 0) > 0) then 1 else 0 end), 0) as orphanedWorksWithTextCount,
+				coalesce(sum(case when not exists (select 1 from shelfMemberships m where m.workID = w.workID) and (coalesce(wc.contentBytes, 0) > 0 or coalesce(wc.pendingUpdateBytes, 0) > 0) then (coalesce(wc.contentBytes, 0) + coalesce(wc.pendingUpdateBytes, 0)) else 0 end), 0) as orphanedWorksBytes
 			from works w
 			left join workState ws on ws.workID = w.workID
 			left join workContent wc on wc.workID = w.workID;
@@ -586,7 +586,7 @@ final class ArticlesTable: DatabaseTable, Sendable {
 
 	func clearContentForReadUnprotectedWorks(completion: @escaping @Sendable (Int) -> Void) {
 		clearContentMatching(
-			whereClause: "exists (select 1 from workContent wc where wc.workID = works.workID and (wc.contentHTML is not null or wc.pendingUpdateContentHTML is not null)) and workID in (select workID from workState where read = 1 and starred = 0 and loved = 0) and not exists (select 1 from annotations where articleID = works.workID)",
+			whereClause: "exists (select 1 from workContent wc where wc.workID = works.workID and (wc.contentBytes > 0 or wc.pendingUpdateBytes > 0)) and workID in (select workID from workState where read = 1 and starred = 0 and loved = 0) and not exists (select 1 from annotations where articleID = works.workID)",
 			arguments: [],
 			completion: completion
 		)
@@ -594,7 +594,7 @@ final class ArticlesTable: DatabaseTable, Sendable {
 
 	func clearContentForOrphanedWorks(completion: @escaping @Sendable (Int) -> Void) {
 		clearContentMatching(
-			whereClause: "exists (select 1 from workContent wc where wc.workID = works.workID and (wc.contentHTML is not null or wc.pendingUpdateContentHTML is not null)) and not exists (select 1 from shelfMemberships m where m.workID = works.workID)",
+			whereClause: "exists (select 1 from workContent wc where wc.workID = works.workID and (wc.contentBytes > 0 or wc.pendingUpdateBytes > 0)) and not exists (select 1 from shelfMemberships m where m.workID = works.workID)",
 			arguments: [],
 			completion: completion
 		)

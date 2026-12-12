@@ -312,18 +312,6 @@ public struct StalledWorkInfo: Sendable, Equatable, Hashable {
 		DispatchQueue.main.async {
 			self.articlesTable.indexUnindexedArticles()
 		}
-
-		// Backfill the authors JSON column cooperatively only if legacy authors tables exist.
-		nonisolated(unsafe) var hasLegacyAuthorsTables = false
-		queue.runInDatabaseSync { database in
-			hasLegacyAuthorsTables = database.tableExists("authors") || database.tableExists("authorsLookup")
-		}
-		if hasLegacyAuthorsTables {
-			Task.detached { [accountID, queue] in
-				let migration = AuthorsSchemaMigration(accountID: accountID, queue: queue)
-				await migration.run()
-			}
-		}
 	}
 
 	// MARK: - Vacuum
@@ -378,9 +366,33 @@ public struct StalledWorkInfo: Sendable, Equatable, Hashable {
 			articlesTable.statusesTable.removeFromCache(updatedIDs)
 		}
 
-		let newArticles = newIDs.isEmpty ? nil : articlesTable.fetchArticles(articleIDs: newIDs)
-		let updatedArticles = updatedIDs.isEmpty ? nil : articlesTable.fetchArticles(articleIDs: updatedIDs)
+		let newArticles = newIDs.isEmpty ? nil : articlesTable.fetchArticles(articleIDs: newIDs, includeContent: false)
+		let updatedArticles = updatedIDs.isEmpty ? nil : articlesTable.fetchArticles(articleIDs: updatedIDs, includeContent: false)
 		return ArticleChanges(new: newArticles, updated: updatedArticles, deleted: nil)
+	}
+
+	/// Asynchronous variant of `importAmbrosiaSQLiteTransfer` that executes the SQLite
+	/// ATTACH/merge/compression pass and metadata-only `ArticleChanges` fetch off `@MainActor`.
+	@discardableResult
+	public func importAmbrosiaSQLiteTransferAsync(temporaryFilePath: String, feedID: String, wireFormatVersion: Int32) async throws -> ArticleChanges {
+		Self.logger.debug("ArticlesDatabase: importAmbrosiaSQLiteTransferAsync \(self.accountID, privacy: .public) feedID: \(feedID, privacy: .public)")
+		let queue = self.queue
+		let table = self.articlesTable
+		return try await Task.detached(priority: .userInitiated) {
+			let (newIDs, updatedIDs) = try AmbrosiaSQLiteImportTable.importTransfer(
+				temporaryFilePath: temporaryFilePath,
+				feedID: feedID,
+				expectedWireFormatVersion: wireFormatVersion,
+				queue: queue
+			)
+			if !updatedIDs.isEmpty {
+				table.removeArticleIDsFromCache(updatedIDs)
+				table.statusesTable.removeFromCache(updatedIDs)
+			}
+			let newArticles = newIDs.isEmpty ? nil : table.fetchArticles(articleIDs: newIDs, includeContent: false)
+			let updatedArticles = updatedIDs.isEmpty ? nil : table.fetchArticles(articleIDs: updatedIDs, includeContent: false)
+			return ArticleChanges(new: newArticles, updated: updatedArticles, deleted: nil)
+		}.value
 	}
 
 	/// Nectar Implementation Plan 3c: reads and validates a downloaded `.sqlite`

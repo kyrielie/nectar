@@ -90,7 +90,7 @@ chosen.
    individually is what keeps `manifest.json`/`Accounts`/`Themes`/
    `Settings.plist` at the zip's own root rather than nested one level
    down.
-7. Hand back a `URL` for `SettingsViewController` to present via
+7. Hand back a `URL` for `SettingsView` / `BackupRestoreCoordinator` to present via
    `UIDocumentPickerViewController(forExporting:)`, matching every other
    export action in this codebase (`exportArticlesCSV`,
    `exportArticlesSQLite`, `exportOPMLDocumentPicker`) rather than a
@@ -329,8 +329,10 @@ Machine-specific reference repositories and tooling notes belong in the ignored
 ### Architecture & Format Parity
 
 1. **At-rest LZFSE decompression**: Nectar compresses `contentHTML` in
-   `DB.sqlite3` using Apple's LZFSE algorithm followed by Base64 encoding
-   (`ContentHTMLCompression.swift`). The script hooks directly into macOS's native
+   `DB.sqlite3` (`workContent.contentHTML` in Schema v7, `works.contentHTML`
+   in v6) as raw LZFSE-compressed bytes in native SQLite `BLOB` columns, with
+   legacy Base64 fallback (`ContentHTMLCompression.swift`). The script hooks
+   directly into macOS's native
    `/usr/lib/libcompression.dylib` using standard `ctypes`, requiring **zero pip
    dependencies**.
 2. **Author Workskin / Workstyle Fidelity**:
@@ -349,7 +351,7 @@ Machine-specific reference repositories and tooling notes belong in the ignored
    - Personal reader annotations preserved into `reader-notes.xhtml`.
 5. **Calibre Library Ingestion**:
    - Supports `--calibre-add` and `--calibre-library <path>` to auto-import newly generated EPUBs into Calibre via `calibredb`.
-3. **Full metadata preservation (beyond default AO3 EPUBs)**:
+6. **Full metadata preservation (beyond default AO3 EPUBs)**:
    - **Extended stats**: Default AO3 EPUB exports omit dynamic stats, but Nectar
      tracks them locally. The script preserves `kudosCount`, `commentCount`,
      `bookmarkCount`, `hitCount`, `dateBookmarked`, `isRestricted` (archive lock),
@@ -360,11 +362,11 @@ Machine-specific reference repositories and tooling notes belong in the ignored
      table) can be preserved into a dedicated `split_annotations.xhtml` ("Reader Highlights & Notes")
      with quotes, note comments, color badges, chapter titles, and timestamps (omitted with
      `--no-annotations`).
-4. **Zero stub EPUBs guarantee**: Works without body story text (such as unopened
+7. **Zero stub EPUBs guarantee**: Works without body story text (such as unopened
    feed metadata subscriptions or empty bodies) are strictly skipped rather than
    generating empty shell/stub EPUBs. When `--fetch-missing` is enabled, the script
    downloads the full, official EPUB directly from AO3.
-5. **Filesystem sanitization**: Strips illegal path characters (`/`, `:`, `\`,
+8. **Filesystem sanitization**: Strips illegal path characters (`/`, `:`, `\`,
    `?`, `*`, `"`, `<`, `>`, `|`) and normalizes whitespace while bounding length.
 
 ### Usage

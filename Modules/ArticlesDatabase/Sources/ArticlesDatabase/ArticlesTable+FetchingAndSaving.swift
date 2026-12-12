@@ -138,12 +138,11 @@ nonisolated extension ArticlesTable {
 
 	nonisolated static let worksWithContentSelectColumnsSQL: String = worksMetadataSelectColumnsSQL + ", workContent.contentHTML, workContent.pendingUpdateContentHTML"
 
-	nonisolated static let worksMetadataPresenceColumnsSQL: String = worksMetadataSelectColumnsSQL + ", exists (select 1 from workContent wc where wc.workID = works.workID and wc.contentHTML is not null) as hasContent, exists (select 1 from workContent wc where wc.workID = works.workID and wc.pendingUpdateContentHTML is not null) as hasPendingUpdate"
+	nonisolated static let worksMetadataPresenceColumnsSQL: String = worksMetadataSelectColumnsSQL + ", (coalesce(workContent.contentBytes, 0) > 0) as hasContent, (coalesce(workContent.pendingUpdateBytes, 0) > 0) as hasPendingUpdate"
 
 	func fetchArticlesWithWhereClause(_ database: FMDatabase, whereClause: String, parameters: [AnyObject], includeHidden: Bool = false, includeContent: Bool = false) -> Set<Article> {
 		let selectColumns = includeContent ? Self.worksWithContentSelectColumnsSQL : Self.worksMetadataPresenceColumnsSQL
-		let contentJoin = includeContent ? " left join workContent on workContent.workID = works.workID" : ""
-		let baseSelect = "select \(selectColumns), workState.*, coalesce((select min(sm.feedID) from shelfMemberships sm where sm.workID = works.workID), '') as feedID, case when exists (select 1 from shelfMemberships sm where sm.workID = works.workID) then coalesce((select min(sm.isAmbrosiaSource) from shelfMemberships sm where sm.workID = works.workID), 0) else works.isAmbrosiaItem end as effectiveIsAmbrosiaItem from works inner join workState on workState.workID = works.workID\(contentJoin)"
+		let baseSelect = "select \(selectColumns), workState.*, coalesce((select min(sm.feedID) from shelfMemberships sm where sm.workID = works.workID), '') as feedID, case when exists (select 1 from shelfMemberships sm where sm.workID = works.workID) then coalesce((select min(sm.isAmbrosiaSource) from shelfMemberships sm where sm.workID = works.workID), 0) else works.isAmbrosiaItem end as effectiveIsAmbrosiaItem from works inner join workState on workState.workID = works.workID left join workContent on workContent.workID = works.workID"
 		let sql: String
 		if includeHidden {
 			sql = "\(baseSelect) where \(whereClause);"
@@ -363,7 +362,7 @@ nonisolated extension ArticlesTable {
 	}
 
 	func fetchArticlesForFeedID(_ feedID: String, _ database: FMDatabase) -> Set<Article> {
-		let sql = "select \(Self.worksMetadataPresenceColumnsSQL), workState.*, shelfMemberships.feedID as feedID, shelfMemberships.dateAdded as dateAdded, case when exists (select 1 from shelfMemberships sm where sm.workID = works.workID) then coalesce((select min(sm.isAmbrosiaSource) from shelfMemberships sm where sm.workID = works.workID), 0) else works.isAmbrosiaItem end as effectiveIsAmbrosiaItem from shelfMemberships inner join works on works.workID = shelfMemberships.workID inner join workState on workState.workID = works.workID where \(TagIgnoreEvaluator.visibleArticlePredicateSQL) and shelfMemberships.feedID = ?;"
+		let sql = "select \(Self.worksMetadataPresenceColumnsSQL), workState.*, shelfMemberships.feedID as feedID, shelfMemberships.dateAdded as dateAdded, case when exists (select 1 from shelfMemberships sm where sm.workID = works.workID) then coalesce((select min(sm.isAmbrosiaSource) from shelfMemberships sm where sm.workID = works.workID), 0) else works.isAmbrosiaItem end as effectiveIsAmbrosiaItem from shelfMemberships inner join works on works.workID = shelfMemberships.workID inner join workState on workState.workID = works.workID left join workContent on workContent.workID = works.workID where \(TagIgnoreEvaluator.visibleArticlePredicateSQL) and shelfMemberships.feedID = ?;"
 		return articlesWithSQL(sql, [feedID as AnyObject], database, requireBody: false)
 	}
 
@@ -386,14 +385,14 @@ nonisolated extension ArticlesTable {
 		return fetchArticleCountsWithWhereClause(database, whereClause: whereClause, parameters: [filter.parameter as AnyObject])
 	}
 
-	func fetchArticles(articleIDs: Set<String>, _ database: FMDatabase) -> Set<Article> {
+	func fetchArticles(articleIDs: Set<String>, includeContent: Bool = true, _ database: FMDatabase) -> Set<Article> {
 		// Qualified: this query joins `works` and `workState`, which both have a
 		// `workID` column, so a bare `workID` is an "ambiguous column name" error
 		// (executeQuery returns nil and the fetch silently comes back empty).
 		guard let filter = SQLiteIDList.clause(column: "works.workID", strings: articleIDs) else {
 			return Set<Article>()
 		}
-		return fetchArticlesWithWhereClause(database, whereClause: filter.sql, parameters: [filter.parameter as AnyObject], includeHidden: true, includeContent: true)
+		return fetchArticlesWithWhereClause(database, whereClause: filter.sql, parameters: [filter.parameter as AnyObject], includeHidden: true, includeContent: includeContent)
 	}
 
 	/// Direct `bookKey in (...)` match only -- no pre-migration

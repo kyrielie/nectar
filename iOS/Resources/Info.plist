@@ -262,5 +262,9 @@
 	<string>Nectar (https://github.com/kyrielie/nectar)</string>
 	<key>UserAgentExtended</key>
 	<string>Nectar (https://github.com/kyrielie/nectar; [platform]; [version] ([build]))</string>
+	<key>ALTAppGroups</key>
+	<array>
+		<string>group.com.kyrielie.nectar</string>
+	</array>
 </dict>
 </plist>

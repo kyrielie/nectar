@@ -52,11 +52,19 @@ public final class EPUB3Generator {
 
 	@concurrent
 	public static func generateEPUB(
-		for article: Article,
+		for inputArticle: Article,
 		account: Account?,
 		includeAnnotations: Bool? = nil
 	) async throws -> URL {
-		// 1. Decompress Story Content
+		// 1. Hydrate Story Content On Demand (Schema v7 lazy bodies)
+		let article: Article
+		if !inputArticle.isBodyLoaded, let account {
+			let hydrated = await account.fetchArticlesAsync(.articleIDs([inputArticle.articleID]))
+			article = hydrated.first ?? inputArticle
+		} else {
+			article = inputArticle
+		}
+
 		guard let storedHTML = article.contentHTML, !storedHTML.isEmpty else {
 			throw EPUBExportError.noContent(
 				NSLocalizedString("This work's story text has not been downloaded yet. Open the work in the reader first to load chapters.", comment: "Error message")

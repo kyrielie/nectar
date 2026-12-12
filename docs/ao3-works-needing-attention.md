@@ -23,10 +23,8 @@ Files:
 ## How it is reached
 
 `AO3AccountSettingsView` has a "Works Needing Attention" row. That view is
-hosted in a `UIHostingController` pushed on Settings' navigation
-controller, so the row calls an `onShowWorksNeedingAttention` closure and
-`SettingsViewController.pushWorksNeedingAttention()` does the push, the same
-closure pattern `AnnotationsSettingsView` uses. See
+pushed onto Settings' `NavigationStack` via `SettingsDestination`
+(`SettingsView` / `SettingsModel`). See
 `ao3-authenticated-reading.md` for the rest of that screen.
 
 ## Which works are listed
@@ -68,7 +66,7 @@ accepted or dismissed. See `ao3-preface-rendering.md`.
   retry.
 - **Review Update** (pending update only). Dismisses Settings and calls
   `SceneCoordinator.selectArticleDirectly(_:account:)`
-  (`SettingsViewController.openArticleFromSettings(articleID:accountID:)`,
+  (`SettingsModel.openArticleFromSettings(articleID:accountID:)`,
   modeled on `navigateToAnnotationFromSettings`). The review alert comes from
   `WebViewController.presentPendingContentUpdateAlertIfNeeded()` when the
   article loads; that hand-off has not been confirmed on a device.

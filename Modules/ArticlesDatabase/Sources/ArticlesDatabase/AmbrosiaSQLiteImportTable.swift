@@ -396,14 +396,39 @@ enum AmbrosiaSQLiteImportTable {
 					normalizedJSON = String(data: encoded, encoding: .utf8)
 				}
 			}
-			guard database.executeUpdate(
-				"UPDATE works SET datePublished = COALESCE(?, datePublished), dateModified = COALESCE(?, dateModified), collections = COALESCE(?, collections) WHERE workID = ?;",
-				withArgumentsIn: [datePublished as Any, dateModified as Any, normalizedJSON as Any, workID]
-			) else {
-				resultSet.close()
-				throw AmbrosiaSQLiteImportError.importFailed("item payloads update: \(database.lastErrorMessage() ?? "unknown error")")
+			if datePublished != nil || dateModified != nil || normalizedJSON != nil {
+				guard database.executeUpdate(
+					"UPDATE works SET datePublished = COALESCE(?, datePublished), dateModified = COALESCE(?, dateModified), collections = COALESCE(?, collections) WHERE workID = ?;",
+					withArgumentsIn: [datePublished as Any, dateModified as Any, normalizedJSON as Any, workID]
+				) else {
+					resultSet.close()
+					throw AmbrosiaSQLiteImportError.importFailed("item payloads update: \(database.lastErrorMessage() ?? "unknown error")")
+				}
 			}
 			if let compressed {
+				// If backfilling contentHTML onto an existing title-only stub, invalidate its stale
+				// FTS5 row so indexUnindexedArticles() re-indexes the newly stored body.
+				let deleteStaleSearchSQL = """
+				DELETE FROM search
+				WHERE rowid IN (
+					SELECT searchRowID FROM works
+					WHERE workID = ? AND searchRowID IS NOT NULL
+					  AND NOT EXISTS (SELECT 1 FROM workContent wc WHERE wc.workID = works.workID AND wc.contentBytes > 0)
+				);
+				"""
+				guard database.executeUpdate(deleteStaleSearchSQL, withArgumentsIn: [workID]) else {
+					resultSet.close()
+					throw AmbrosiaSQLiteImportError.importFailed("item search delete before backfill: \(database.lastErrorMessage() ?? "unknown error")")
+				}
+				let clearSearchRowSQL = """
+				UPDATE works SET searchRowID = NULL
+				WHERE workID = ? AND searchRowID IS NOT NULL
+				  AND NOT EXISTS (SELECT 1 FROM workContent wc WHERE wc.workID = works.workID AND wc.contentBytes > 0);
+				"""
+				guard database.executeUpdate(clearSearchRowSQL, withArgumentsIn: [workID]) else {
+					resultSet.close()
+					throw AmbrosiaSQLiteImportError.importFailed("item searchRowID clear before backfill: \(database.lastErrorMessage() ?? "unknown error")")
+				}
 				let upsertContentSQL = """
 				INSERT INTO workContent (workID, contentBytes, pendingUpdateBytes, contentHTML, pendingUpdateContentHTML)
 				VALUES (?, length(?), 0, ?, NULL)

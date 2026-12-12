@@ -24,12 +24,25 @@ import ReadingStats
 	@Published private(set) var dailyHistory: [String: ReadingStatsDailyEntry]
 	@Published private(set) var dailyWords: [String: Int]
 	@Published private(set) var allTimeWords: Int
+	@Published var goalTargetWorks: Int {
+		didSet { AppDefaults.shared.readingGoalTargetWorks = max(0, goalTargetWorks) }
+	}
+	@Published var goalTargetWords: Int {
+		didSet { AppDefaults.shared.readingGoalTargetWords = max(0, goalTargetWords) }
+	}
 
 	init() {
 		self.trackingEnabled = AppDefaults.shared.readingStatsTrackingEnabled
 		self.dailyHistory = AppDefaults.shared.readingStatsDailyHistory
 		self.dailyWords = AppDefaults.shared.readingStatsDailyWordCounts
 		self.allTimeWords = AppDefaults.shared.readingStatsAllTimeWords
+		self.goalTargetWorks = AppDefaults.shared.readingGoalTargetWorks
+		self.goalTargetWords = AppDefaults.shared.readingGoalTargetWords
+	}
+
+	var currentYearWordsRead: Int {
+		let currentYear = Calendar.current.component(.year, from: Date())
+		return yearlyMonthData.first(where: { $0.year == currentYear })?.data.total ?? 0
 	}
 
 	var totals: ReadingStatsTotals {

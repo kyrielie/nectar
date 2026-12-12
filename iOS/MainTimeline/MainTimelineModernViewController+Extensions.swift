@@ -804,6 +804,9 @@ extension MainTimelineModernViewController {
 					let account = article.account
 					let epubURL = try await EPUB3Generator.generateEPUB(for: article, account: account)
 					let activityVC = UIActivityViewController(activityItems: [epubURL], applicationActivities: nil)
+					activityVC.completionWithItemsHandler = { _, _, _, _ in
+						try? FileManager.default.removeItem(at: epubURL)
+					}
 					if let collectionView = self.collectionView,
 					   let cell = collectionView.cellForItem(at: indexPath) {
 						activityVC.popoverPresentationController?.sourceView = cell

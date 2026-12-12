@@ -1,0 +1,56 @@
+# Home Screen & Lock Screen Widgets
+
+Nectar ships an iOS WidgetKit extension (`NectarWidgets`) ported from Ambrosia's desktop widget suite. The host app (`Nectar-iOS`) remains on iOS 16.0, while the embedded `NectarWidgets` extension targets iOS 17.0 so it can use `AppIntentConfiguration`, interactive widget `Button(intent:)`, and `containerBackground(for: .widget)` without raising the host app's minimum OS version.
+
+## Widget Suite
+
+`NectarWidgetsBundle` registers seven widgets:
+
+1. **Currently Reading** (`com.kyrielie.nectar.widgets.currently-reading`): In-progress works sorted by last opened, with progress bars and direct deep links into the reader.
+2. **Daily Reading** (`com.kyrielie.nectar.widgets.daily-reading`): Today's words read, reading streak, annual reading goal progress (`ReadingGoalMath`), and 16-week activity heatmap (`WidgetHeatmapLayout`).
+3. **Reading Insights** (`com.kyrielie.nectar.widgets.reading-insights`): Top fandoms, top tags, completion ratio, and romantic vs. platonic ship breakdown.
+4. **Plain Sentence** (`com.kyrielie.nectar.widgets.plain-sentence`): Rotates through highlights, summaries, or reader quotes with configurable paper style, font, alignment, text size, and interactive Next/Shuffle/Like/Star controls.
+5. **Read Later** (`com.kyrielie.nectar.widgets.read-later`): Rotates through starred/read-later works with interactive Next/Shuffle and Star toggle controls.
+6. **Random Book** (`com.kyrielie.nectar.widgets.random-book`): Rotates through the configured discovery pool (Starred, Loved, Unread, Complete Only, or Entire Library) with optional On This Day anniversary filtering and interactive Next/Shuffle/Like/Star controls.
+7. **Random Freeform Tag** (`com.kyrielie.nectar.widgets.random-tag`): Surfaces a random freeform tag (Any, Single-Work, or Fewer Than N Works) and deep-links to library search.
+
+## Shared Data & App Group Resolution
+
+- **Shared snapshot file:** `widget_snapshot.json` inside the App Group container, read and written via `WidgetSnapshotStore` (`Shared/Widgets/WidgetSnapshot.swift`).
+- **Dynamic sideloading resolution:** Both `iOS/Resources/Info.plist` and `NectarWidgets/Info.plist` declare `ALTAppGroups` containing `group.com.kyrielie.nectar`. `WidgetAppGroup.resolvedGroupIdentifier` reads `Bundle.main.object(forInfoDictionaryKey: "ALTAppGroups")` first and falls back to `group.com.kyrielie.nectar`, so AltStore and SideStore re-signing works without hardcoded team prefixes.
+- **No `UserDefaults` migration:** `NectarAppGroupUserDefaults.store` remains `UserDefaults.standard`, and `ShareExtensionHandoff` is unchanged. Only widget snapshots, cursors, and pending actions use the App Group container.
+
+## Snapshot Writer & Privacy Filtering
+
+`WidgetSnapshotWriter` (`iOS/Widgets/WidgetSnapshotWriter.swift`) runs on `@MainActor` inside the host app:
+
+- **Debouncing:** 8-second debounce for data changes (`.AccountDidDownloadArticles`, `.StatusesDidChange`), 300ms debounce for style-only changes (`.accentColorDidChange`, `.highlightPaletteDidChange`), and immediate flush on `.appDidGoToBackground`.
+- **Hash deduplication:** Computes a SHA-256 hash of the canonical snapshot ignoring `generatedAt` and skips redundant disk writes and `WidgetCenter.shared.reloadTimelines` calls. A monotonic `writeGeneration` counter drops stale async builds.
+- **Rating ceiling & blocklist enforcement:** `WidgetRatingCeiling` (General, Teen, Mature, Explicit) and tag blocklist rules are enforced at snapshot build time before writing to disk, so filtered works never reach widget timelines.
+
+## Interactive Widget Actions (Pending Action Queue)
+
+Because iOS widget extensions cannot run a loopback HTTP server or open the main app's SQLite database concurrently, interactive `AppIntent` buttons (`NectarWidgets/Intents/WidgetIntents.swift`) use a file-backed queue:
+
+1. `ToggleWidgetLikeIntent` and `ToggleWidgetReadLaterIntent` call `WidgetSnapshotStore.enqueuePendingAction(_:)`, appending a `WidgetPendingAction` to `widget_pending_actions.json` and optimistically patching `widget_snapshot.json` so the widget updates immediately.
+2. When the host app launches or returns to the foreground (`SceneDelegate`), `WidgetSnapshotWriter.shared.drainPendingActionsAndRefreshIfNeeded()` drains `widget_pending_actions.json`, applies `.loved` and `.starred` updates through `Account.markArticles`, and writes a fresh canonical snapshot.
+
+## Deep Links
+
+`WidgetDeepLinkRouter` (`iOS/Widgets/WidgetDeepLinkRouter.swift`) handles `nectar://widget/...` URLs from `SceneDelegate`:
+
+- `nectar://widget/work/<articleID>` opens the work directly via `SceneCoordinator.selectArticleDirectly(_:account:)`.
+- `nectar://widget/stats` opens Reading Stats via `SceneCoordinator.showReadingStats()`.
+- `nectar://widget/search?tag=<encoded>` opens Library Search via `SceneCoordinator.showSearch()`.
+
+## Settings & Backup
+
+- **Settings UI:** `iOS/Settings/WidgetSettingsView.swift` (reachable via Settings -> Appearance -> Widgets and indexed in `SettingsSearchIndex`) configures discovery pool, On This Day mode, Plain Sentence source/styling, Random Freeform Tag mode, rotation cadence, default widget style (with live 4-style preview grid), rating ceiling, manual refresh, and App Group diagnostics.
+- **BackupRestore:** All 12 `widget.*` preference keys live in `AppDefaults.widgetBackupEligibleKeys` (`iOS/Backup/BackupSettingsStore.swift`) and are exported/restored alongside `AppDefaults.backupEligibleKeys` (which also includes `readingGoalTargetWorks` and `readingGoalTargetWords`).
+
+## Tests
+
+- `Tests/NetNewsWire-iOSTests/Widgets/WidgetSnapshotTests.swift`: Codable round-trip, `WidgetRatingCeiling`, `WidgetSelectionMath`, `WidgetHeatmapLayout`, and pending action queue/optimistic patch tests.
+- `Tests/NetNewsWire-iOSTests/Widgets/WidgetStylePaletteTests.swift`: Style palette resolution across all 4 `WidgetStyle` presets, light/dark modes, and accented/vibrant render modes.
+- `Tests/NetNewsWire-iOSTests/Widgets/WidgetDeepLinkRouterTests.swift`: `nectar://widget/...` URL parsing and percent-decoding tests.
+- `Tests/NetNewsWire-iOSTests/AppDefaultsBackupTests.swift`: Verifies annual reading goal keys and all 12 widget preference keys are included in backups.

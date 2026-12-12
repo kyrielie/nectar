@@ -144,6 +144,8 @@ targets:
         embed: true
       - target: NectarShareExtension
         embed: true
+      - target: NectarWidgets
+        embed: true
     attributes:
       SystemCapabilities:
         com.apple.BackgroundModes:
@@ -205,6 +207,40 @@ targets:
           PRODUCT_BUNDLE_IDENTIFIER: com.kyrielie.nectar.ShareExtension
           PROVISIONING_PROFILE_SPECIFIER: ""
 
+  NectarWidgets:
+    type: app-extension
+    platform: iOS
+    deploymentTarget: "17.0"
+    sources:
+      - path: NectarWidgets
+        excludes:
+          - Info.plist
+          - NectarWidgets.entitlements
+      - path: Shared/Widgets/WidgetSnapshot.swift
+      - path: Shared/Widgets/WidgetStylePalette.swift
+      - path: Shared/Widgets/WordCountFormatting.swift
+    dependencies:
+      - sdk: WidgetKit.framework
+      - sdk: SwiftUI.framework
+      - sdk: AppIntents.framework
+    configFiles:
+      Debug: xcconfig/Nectar_Widgets_target.xcconfig
+      Release: xcconfig/Nectar_Widgets_target.xcconfig
+    settings:
+      configs:
+        Debug:
+          CODE_SIGN_IDENTITY: "Apple Development"
+          CODE_SIGN_STYLE: Automatic
+          DEVELOPMENT_TEAM: S35M3D45Z9
+          PRODUCT_BUNDLE_IDENTIFIER: com.kyrielie.nectar.Widgets
+          PROVISIONING_PROFILE_SPECIFIER: ""
+        Release:
+          CODE_SIGN_IDENTITY: "Apple Development"
+          CODE_SIGN_STYLE: Automatic
+          DEVELOPMENT_TEAM: S35M3D45Z9
+          PRODUCT_BUNDLE_IDENTIFIER: com.kyrielie.nectar.Widgets
+          PROVISIONING_PROFILE_SPECIFIER: ""
+
   Nectar-iOSTests:
     type: bundle.unit-test
     platform: iOS
@@ -263,6 +299,7 @@ schemes:
     build:
       targets:
         Nectar-iOS: all
+        NectarWidgets: all
         Nectar-iOSTests: [test]
     test:
       config: Debug
