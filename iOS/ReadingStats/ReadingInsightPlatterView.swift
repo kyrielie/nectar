@@ -17,6 +17,7 @@ import SwiftUI
 
 struct ReadingInsightPlatterView<Content: View>: View {
 	@ViewBuilder var content: Content
+	@Environment(\.surfacePaletteObserver) private var surfaceObserver
 
 	private let cornerRadius: CGFloat = 12
 
@@ -24,7 +25,7 @@ struct ReadingInsightPlatterView<Content: View>: View {
 		content
 			.background(
 				RoundedRectangle(cornerRadius: cornerRadius)
-					.fill(Color(uiColor: .secondarySystemGroupedBackground))
+					.fill(surfaceObserver?.settingsCellBackground ?? Color(uiColor: .secondarySystemGroupedBackground))
 			)
 			.clipShape(RoundedRectangle(cornerRadius: cornerRadius))
 			.shadow(color: .black.opacity(0.04), radius: 10, x: 0, y: 2)

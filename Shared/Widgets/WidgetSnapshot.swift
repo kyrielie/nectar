@@ -14,6 +14,7 @@ public enum WidgetAppGroup {
 	public static let defaultIdentifier = "group.com.kyrielie.nectar"
 	public static let snapshotFilename = "widget_snapshot.json"
 	public static let pendingActionsFilename = "widget_pending_actions.json"
+	public static let errorLogFilename = "widget_errors.json"
 
 	public static let sentenceCursorKey = "widget.sentenceCursor"
 	public static let readLaterCursorKey = "widget.readLaterCursor"
@@ -47,6 +48,10 @@ public enum WidgetAppGroup {
 
 	public static var pendingActionsURL: URL? {
 		containerURL?.appendingPathComponent(pendingActionsFilename)
+	}
+
+	public static var errorLogURL: URL? {
+		containerURL?.appendingPathComponent(errorLogFilename)
 	}
 
 	public static func sentenceCursorKey(family: String, slot: Int = 1) -> String {
@@ -1142,6 +1147,18 @@ public enum WidgetFormatting {
 	}
 }
 
+public struct WidgetErrorRecord: Codable, Equatable, Sendable {
+	public let timestamp: Date
+	public let operation: String
+	public let message: String
+
+	public init(timestamp: Date = Date(), operation: String, message: String) {
+		self.timestamp = timestamp
+		self.operation = operation
+		self.message = message
+	}
+}
+
 // MARK: - App Group Snapshot & Action Store
 
 public enum WidgetSnapshotStore {
@@ -1149,6 +1166,8 @@ public enum WidgetSnapshotStore {
 	private static let logger = Logger(subsystem: "com.kyrielie.nectar.widgets", category: "snapshot")
 	private static let cursorLock = NSLock()
 	private static let actionLock = NSLock()
+	private static let errorLock = NSLock()
+	private static let maxErrorRecords = 50
 
 	private static var isRunningTests: Bool {
 		ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
@@ -1164,7 +1183,10 @@ public enum WidgetSnapshotStore {
 		return UserDefaults(suiteName: WidgetAppGroup.resolvedGroupIdentifier) ?? .standard
 	}
 
-	public static func load(from url: URL? = WidgetAppGroup.snapshotURL) -> WidgetSnapshot? {
+	public static func load(
+		from url: URL? = WidgetAppGroup.snapshotURL,
+		errorsURL: URL? = WidgetAppGroup.errorLogURL
+	) -> WidgetSnapshot? {
 		guard let url, let data = try? Data(contentsOf: url) else {
 			return nil
 		}
@@ -1173,18 +1195,63 @@ public enum WidgetSnapshotStore {
 		do {
 			return try decoder.decode(WidgetSnapshot.self, from: data)
 		} catch {
-			logger.error("Failed to decode widget_snapshot.json: \(String(describing: error), privacy: .public)")
+			let message = String(describing: error)
+			logger.error("Failed to decode widget_snapshot.json: \(message, privacy: .public)")
+			recordError(operation: "Decoding widget snapshot", message: message, errorsURL: errorsURL)
 			return nil
 		}
 	}
 
 	public static func save(_ snapshot: WidgetSnapshot, to url: URL? = WidgetAppGroup.snapshotURL) throws {
-		guard let url else { return }
+		guard let url else {
+			throw NSError(
+				domain: "com.kyrielie.nectar.widgets",
+				code: 1,
+				userInfo: [
+					NSLocalizedDescriptionKey: "Widget App Group container is unavailable for \(WidgetAppGroup.resolvedGroupIdentifier)."
+				]
+			)
+		}
 		let encoder = JSONEncoder()
 		encoder.dateEncodingStrategy = .iso8601
 		let data = try encoder.encode(snapshot)
 		try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
 		try data.write(to: url, options: [.atomic])
+	}
+
+	/// Appends a widget-extension diagnostic record to the shared App Group container
+	/// so the host app can relay it into ErrorLog on next foreground.
+	public static func recordError(
+		operation: String,
+		message: String,
+		errorsURL: URL? = WidgetAppGroup.errorLogURL
+	) {
+		errorLock.lock()
+		defer { errorLock.unlock() }
+		guard let errorsURL else { return }
+		var records = decodeErrorRecords(from: errorsURL)
+		records.append(WidgetErrorRecord(operation: operation, message: message))
+		if records.count > maxErrorRecords {
+			records = Array(records.suffix(maxErrorRecords))
+		}
+		let encoder = JSONEncoder()
+		encoder.dateEncodingStrategy = .iso8601
+		if let data = try? encoder.encode(records) {
+			try? FileManager.default.createDirectory(at: errorsURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+			try? data.write(to: errorsURL, options: [.atomic])
+		}
+	}
+
+	/// Reads and clears all queued widget-extension errors for the host app to record in ErrorLog.
+	public static func drainErrors(from errorsURL: URL? = WidgetAppGroup.errorLogURL) -> [WidgetErrorRecord] {
+		errorLock.lock()
+		defer { errorLock.unlock() }
+		guard let errorsURL else { return [] }
+		let records = decodeErrorRecords(from: errorsURL)
+		if !records.isEmpty {
+			try? FileManager.default.removeItem(at: errorsURL)
+		}
+		return records
 	}
 
 	public static func cursor(forKey key: String, userDefaults: UserDefaults? = nil) -> Int {
@@ -1279,5 +1346,12 @@ public enum WidgetSnapshotStore {
 		let decoder = JSONDecoder()
 		decoder.dateDecodingStrategy = .iso8601
 		return (try? decoder.decode([WidgetPendingAction].self, from: data)) ?? []
+	}
+
+	private static func decodeErrorRecords(from url: URL) -> [WidgetErrorRecord] {
+		guard let data = try? Data(contentsOf: url) else { return [] }
+		let decoder = JSONDecoder()
+		decoder.dateDecodingStrategy = .iso8601
+		return (try? decoder.decode([WidgetErrorRecord].self, from: data)) ?? []
 	}
 }

@@ -10,6 +10,7 @@
 import Foundation
 import RSDatabase
 import RSDatabaseObjC
+import ErrorLog
 
 nonisolated extension ArticlesTable {
 
@@ -38,7 +39,9 @@ nonisolated extension ArticlesTable {
 			"""
 		}
 		if !database.executeUpdate(sql, withArgumentsIn: [workID, compressedContentHTML, compressedContentHTML]) {
-			Self.logger.error("ArticlesTable: upsertWorkContentHTML failed for workID \(workID, privacy: .public) -- \(database.lastErrorMessage(), privacy: .public)")
+			let errMsg = database.lastErrorMessage() ?? "unknown error"
+			Self.logger.error("ArticlesTable: upsertWorkContentHTML failed for workID \(workID, privacy: .public) -- \(errMsg, privacy: .public)")
+			ErrorLogNotification.post(sourceName: "Database", sourceID: .database, operation: "Saving work text", errorMessage: "workID \(workID): \(errMsg)")
 		}
 	}
 
@@ -55,7 +58,9 @@ nonisolated extension ArticlesTable {
 			pendingUpdateBytes = excluded.pendingUpdateBytes;
 		"""
 		if !database.executeUpdate(sql, withArgumentsIn: [workID, compressedPendingHTML, compressedPendingHTML]) {
-			Self.logger.error("ArticlesTable: upsertPendingUpdateContentHTML failed for workID \(workID, privacy: .public) -- \(database.lastErrorMessage(), privacy: .public)")
+			let errMsg = database.lastErrorMessage() ?? "unknown error"
+			Self.logger.error("ArticlesTable: upsertPendingUpdateContentHTML failed for workID \(workID, privacy: .public) -- \(errMsg, privacy: .public)")
+			ErrorLogNotification.post(sourceName: "Database", sourceID: .database, operation: "Saving pending update text", errorMessage: "workID \(workID): \(errMsg)")
 		}
 	}
 
@@ -75,7 +80,9 @@ nonisolated extension ArticlesTable {
 			return
 		}
 		if !database.executeUpdate("DELETE FROM \(DatabaseTableName.workContent) WHERE \(filter.sql);", withArgumentsIn: [filter.parameter]) {
-			Self.logger.error("ArticlesTable: deleteWorkContent failed -- \(database.lastErrorMessage(), privacy: .public)")
+			let errMsg = database.lastErrorMessage() ?? "unknown error"
+			Self.logger.error("ArticlesTable: deleteWorkContent failed -- \(errMsg, privacy: .public)")
+			ErrorLogNotification.post(sourceName: "Database", sourceID: .database, operation: "Clearing work text", errorMessage: errMsg)
 		}
 	}
 }

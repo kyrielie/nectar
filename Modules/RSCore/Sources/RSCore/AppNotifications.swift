@@ -19,7 +19,7 @@ public extension Notification.Name {
 
 public struct AppNotification {
 
-	private static let notificationLogger = Logger(subsystem: Bundle.main.bundleIdentifier!, category: "AppNotification")
+	private static let notificationLogger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "com.kyrielie.nectar", category: "AppNotification")
 
 	public static func postLowMemory() {
 		notificationLogger.info("Posting low memory notification.")

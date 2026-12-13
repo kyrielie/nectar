@@ -7,6 +7,21 @@
     " → " : {
 
     },
+    "Search Index, Metadata & Other DBs" : {
+      "comment" : "Non-text database overhead label"
+    },
+    "Reclaimable Free Space" : {
+      "comment" : "Reclaimable SQLite freelist space row label"
+    },
+    "Pending Updates" : {
+      "comment" : "Pending updates storage label"
+    },
+    "Includes %@ pending update" : {
+      "comment" : "Subtitle on largest stored works row when pending update content is present"
+    },
+    "Import AO3 Links in Works" : {
+      "comment" : "Setting label for importing AO3 work or series links tapped inside a work"
+    },
     "–" : {
 
     },

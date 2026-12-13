@@ -13,6 +13,7 @@ import os
 import Articles
 import ArticlesDatabase
 import AO3Kit
+import ErrorLog
 import RSParser
 import RSWeb
 
@@ -277,6 +278,7 @@ public actor AO3ImportMetadataQueue {
 		} catch {
 			queuedWorkIDs.remove(item.workID)
 			Self.logger.error("Error fetching metadata for work \(item.workID, privacy: .public): \(error.localizedDescription, privacy: .public)")
+			ErrorLogNotification.post(sourceName: "AO3", sourceID: .ao3, operation: "Fetching metadata for work \(item.workID)", error: error)
 		}
 		return .completed
 	}

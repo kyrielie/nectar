@@ -82,9 +82,12 @@ final class ShareViewController: UIViewController {
 			}
 		}
 
-		guard let payload = ShareExtensionHandoff.normalizeSharedStrings(urls: collectedURLs, texts: collectedTexts),
-			  let handoffURL = ShareExtensionHandoff.makeHandoffURL(for: payload) else {
-			finishWithNoSupportedLinks()
+		guard let payload = ShareExtensionHandoff.normalizeSharedStrings(urls: collectedURLs, texts: collectedTexts) else {
+			finishWithError(message: NSLocalizedString("No links found to add.", comment: "Share Extension empty payload message"), code: 1)
+			return
+		}
+		guard let handoffURL = ShareExtensionHandoff.makeHandoffURL(for: payload) else {
+			finishWithError(message: NSLocalizedString("Too many links selected to share at once. Paste them directly in Nectar's Add Links sheet.", comment: "Share Extension payload overflow message"), code: 2)
 			return
 		}
 
@@ -121,13 +124,13 @@ final class ShareViewController: UIViewController {
 		}
 	}
 
-	private func finishWithNoSupportedLinks() {
+	private func finishWithError(message: String, code: Int) {
 		spinner.stopAnimating()
-		statusLabel.text = NSLocalizedString("No links found to add.", comment: "Share Extension empty payload message")
+		statusLabel.text = message
 		let error = NSError(
 			domain: "com.kyrielie.nectar.ShareExtension",
-			code: 1,
-			userInfo: [NSLocalizedDescriptionKey: statusLabel.text ?? "No links found."]
+			code: code,
+			userInfo: [NSLocalizedDescriptionKey: message]
 		)
 		extensionContext?.cancelRequest(withError: error)
 	}

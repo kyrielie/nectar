@@ -10,6 +10,7 @@ import SwiftUI
 
 struct AboutCreditView: View {
 
+	@Environment(\.surfacePaletteObserver) private var surfaceObserver
 	let contributorType: String
 	let contributors: [Contributors]
 
@@ -29,7 +30,7 @@ struct AboutCreditView: View {
 						.lineLimit(2)
 						.multilineTextAlignment(.leading)
 						.minimumScaleFactor(0.8)
-						.foregroundColor(Color(uiColor: .link))
+						.foregroundStyle(surfaceObserver?.accentColor ?? Color(uiColor: .link))
 						.onTapGesture {
 							UIApplication.shared.open(item.contributor.url)
 						}

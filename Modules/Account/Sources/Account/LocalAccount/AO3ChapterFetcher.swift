@@ -53,6 +53,7 @@ import RSParser
 import RSWeb
 import Articles
 import ActivityLog
+import ErrorLog
 
 nonisolated public final class AO3ChapterFetcher: Sendable {
 
@@ -786,6 +787,7 @@ nonisolated extension AO3ChapterFetcher {
 	private func fail(articleID: String, activityID: Int, activityLog: ActivityLog, failure: AO3FetchFailure) {
 		let message = failure.localizedMessage
 		Self.logger.error("fail: articleID=\(articleID, privacy: .public) failure=\(String(describing: failure), privacy: .public) message=\(message, privacy: .public)")
+		ErrorLogNotification.post(sourceName: "AO3", sourceID: .ao3, operation: "Fetching work \(articleID)", errorMessage: message)
 		let loggedError = NSError(domain: "Nectar", code: -1, userInfo: [NSLocalizedDescriptionKey: message])
 		activityLog.didFail(id: activityID, error: loggedError)
 		inFlightArticleIDs.withLock { _ = $0.remove(articleID) }

@@ -678,8 +678,9 @@ extension WebViewController {
 		if let originalText = annotation.originalText {
 			await self.persistRevertShift(for: annotation, originalText: originalText)
 			self.revertTextEditInDOM(annotation, originalText: originalText)
-		} else {
-			_ = try? await webView?.evaluateJavaScript("Annotations.removeAnnotationHighlight(\"\(annotation.annotationID)\")")
+		} else if let encoded = try? JSONEncoder().encode(annotation.annotationID),
+				  let jsLiteral = String(data: encoded, encoding: .utf8) {
+			_ = try? await webView?.evaluateJavaScript("Annotations.removeAnnotationHighlight(\(jsLiteral))")
 		}
 	}
 

@@ -13,6 +13,7 @@ import RSDatabase
 import RSDatabaseObjC
 import RSParser
 import Articles
+import ErrorLog
 
 // This file is the entirety of the public API for ArticlesDatabase.framework.
 // Everything else is implementation.
@@ -68,6 +69,21 @@ public struct ArticleStorageInfo: Sendable {
 	public let title: String?
 	public let bookKey: String?
 	public let storedContentHTMLSize: Int
+	public let pendingUpdateBytes: Int
+
+	public init(
+		articleID: String,
+		title: String?,
+		bookKey: String?,
+		storedContentHTMLSize: Int,
+		pendingUpdateBytes: Int = 0
+	) {
+		self.articleID = articleID
+		self.title = title
+		self.bookKey = bookKey
+		self.storedContentHTMLSize = storedContentHTMLSize
+		self.pendingUpdateBytes = pendingUpdateBytes
+	}
 }
 
 /// One article that needs the person's attention on the AO3 "Works Needing
@@ -178,6 +194,7 @@ public struct LibraryCleanupReport: Sendable, Equatable {
 
 public struct StorageBreakdown: Sendable, Equatable {
 	public let totalStoredTextBytes: Int
+	public let pendingUpdateBytes: Int
 	public let largeWorksOver1MBCount: Int
 	public let largeWorksOver1MBBytes: Int
 	public let readUnprotectedWorksWithTextCount: Int
@@ -186,8 +203,13 @@ public struct StorageBreakdown: Sendable, Equatable {
 	public let orphanedWorksWithTextCount: Int
 	public let orphanedWorksWithTextBytes: Int
 
+	public var storedWorkTextBytes: Int {
+		max(0, totalStoredTextBytes - pendingUpdateBytes)
+	}
+
 	public static let empty = StorageBreakdown(
 		totalStoredTextBytes: 0,
+		pendingUpdateBytes: 0,
 		largeWorksOver1MBCount: 0,
 		largeWorksOver1MBBytes: 0,
 		readUnprotectedWorksWithTextCount: 0,
@@ -199,6 +221,7 @@ public struct StorageBreakdown: Sendable, Equatable {
 
 	public init(
 		totalStoredTextBytes: Int,
+		pendingUpdateBytes: Int = 0,
 		largeWorksOver1MBCount: Int,
 		largeWorksOver1MBBytes: Int,
 		readUnprotectedWorksWithTextCount: Int,
@@ -208,6 +231,7 @@ public struct StorageBreakdown: Sendable, Equatable {
 		orphanedWorksWithTextBytes: Int
 	) {
 		self.totalStoredTextBytes = totalStoredTextBytes
+		self.pendingUpdateBytes = pendingUpdateBytes
 		self.largeWorksOver1MBCount = largeWorksOver1MBCount
 		self.largeWorksOver1MBBytes = largeWorksOver1MBBytes
 		self.readUnprotectedWorksWithTextCount = readUnprotectedWorksWithTextCount
@@ -249,7 +273,7 @@ public struct StalledWorkInfo: Sendable, Equatable, Hashable {
 
 	public nonisolated let databasePath: String
 
-	/// Non-nil when this launch found a legacy database schema version (< 6)
+	/// Non-nil when this launch found an unsupported database schema version (!= 7)
 	/// and left the database untouched to avoid mixing incompatible tables.
 	public let unsupportedLegacySchemaVersion: UInt32?
 	let articlesTable: ArticlesTable
@@ -264,11 +288,12 @@ public struct StalledWorkInfo: Sendable, Equatable, Hashable {
 	private let retentionStyle: RetentionStyle
 	private let accountID: String
 
-	nonisolated private static let logger = Logger(subsystem: Bundle.main.bundleIdentifier!, category: "ArticlesDatabase")
+	nonisolated private static let logger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "com.kyrielie.nectar", category: "ArticlesDatabase")
 
-	/// Version 6 (current) normalizes per-feed articles into `works`, `workState`, and
-	/// `shelfMemberships`. Databases with `0 < user_version < 6` are rejected fail-fast
-	/// before creating any v6 tables so legacy data is left untouched.
+	/// Version 7 (current) splits `contentHTML` and `pendingUpdateContentHTML` into the
+	/// dedicated `workContent` table alongside normalized `works`, `workState`, and
+	/// `shelfMemberships`. Databases with `0 < user_version != 7` are rejected fail-fast
+	/// before creating any v7 tables so incompatible data is left untouched.
 	nonisolated private static let currentSchemaVersion: UInt32 = 7
 
 	public init(databaseFilePath: String, accountID: String, retentionStyle: RetentionStyle) {
@@ -291,7 +316,9 @@ public struct StalledWorkInfo: Sendable, Equatable, Hashable {
 		if let unsupportedSchemaVersion {
 			self.unsupportedLegacySchemaVersion = unsupportedSchemaVersion
 			let relation = unsupportedSchemaVersion > Self.currentSchemaVersion ? "newer" : "legacy"
-			Self.logger.fault("ArticlesDatabase: unsupported \(relation, privacy: .public) schema version \(unsupportedSchemaVersion, privacy: .public) (expected \(Self.currentSchemaVersion, privacy: .public)) for account \(accountID, privacy: .public); leaving database untouched.")
+			let message = "Unsupported \(relation) schema version \(unsupportedSchemaVersion) (expected \(Self.currentSchemaVersion)) for account \(accountID)"
+			Self.logger.fault("ArticlesDatabase: \(message, privacy: .public); leaving database untouched.")
+			ErrorLogNotification.post(sourceName: "Database", sourceID: .database, operation: "Opening database", errorMessage: message)
 			return
 		}
 		self.unsupportedLegacySchemaVersion = nil
@@ -516,9 +543,9 @@ public struct StalledWorkInfo: Sendable, Equatable, Hashable {
 	/// Account-wide, no feed filter -- see `ArticlesTable.fetchArticles(bookKeys:_:)`'s
 	/// own doc comment for why this is safe without the pre-migration
 	/// uniqueID fallback `articleIDsForBookKeys` needs.
-	public func fetchArticles(bookKeys: Set<String>) -> Set<Article> {
+	public func fetchArticles(bookKeys: Set<String>, includeContent: Bool = false) -> Set<Article> {
 		Self.logger.debug("ArticlesDatabase: \(#function, privacy: .public) \(self.accountID, privacy: .public)")
-		return articlesTable.fetchArticles(bookKeys: bookKeys)
+		return articlesTable.fetchArticles(bookKeys: bookKeys, includeContent: includeContent)
 	}
 
 	public func fetchUnreadArticles(feedIDs: Set<String>, limit: Int? = nil) -> Set<Article> {
@@ -886,27 +913,27 @@ public struct StalledWorkInfo: Sendable, Equatable, Hashable {
 		}
 	}
 
-	public func fetchArticlesAsync(articleIDs: Set<String>) async -> Set<Article> {
+	public func fetchArticlesAsync(articleIDs: Set<String>, includeContent: Bool = true) async -> Set<Article> {
 		await withCheckedContinuation { continuation in
-			_fetchArticlesAsync(articleIDs: articleIDs) { articles in
+			_fetchArticlesAsync(articleIDs: articleIDs, includeContent: includeContent) { articles in
 				continuation.resume(returning: articles)
 			}
 		}
 	}
 
 	/// Async counterpart to `fetchArticles(bookKeys:)` above.
-	public func fetchArticlesAsync(bookKeys: Set<String>) async -> Set<Article> {
+	public func fetchArticlesAsync(bookKeys: Set<String>, includeContent: Bool = false) async -> Set<Article> {
 		await withCheckedContinuation { continuation in
-			_fetchArticlesAsync(bookKeys: bookKeys) { articles in
+			_fetchArticlesAsync(bookKeys: bookKeys, includeContent: includeContent) { articles in
 				continuation.resume(returning: articles)
 			}
 		}
 	}
 
 	/// Fetches all local articles whose `series` JSON array includes an entry with `ao3ID == ao3SeriesID`.
-	public func fetchArticlesAsync(ao3SeriesID: String) async -> Set<Article> {
+	public func fetchArticlesAsync(ao3SeriesID: String, includeContent: Bool = false) async -> Set<Article> {
 		await withCheckedContinuation { continuation in
-			articlesTable.fetchArticlesAsync(ao3SeriesID: ao3SeriesID) { articles in
+			articlesTable.fetchArticlesAsync(ao3SeriesID: ao3SeriesID, includeContent: includeContent) { articles in
 				continuation.resume(returning: articles)
 			}
 		}
@@ -1593,8 +1620,15 @@ private extension ArticlesDatabase {
 			("loved", "BOOL NOT NULL DEFAULT 0"), ("scrollPosition", "REAL NOT NULL DEFAULT 0"),
 			("readingProgress", "REAL"), ("lastOpenedAt", "DATE"),
 			("updatedAt", "DATE NOT NULL DEFAULT 0"), ("kudosAttemptedAt", "DATE"),
-			("kudosAttemptedAuthenticated", "BOOL NOT NULL DEFAULT 0")
+			("kudosAttemptedAuthenticated", "BOOL NOT NULL DEFAULT 0"),
+			("readAt", "DATE"), ("starredAt", "DATE"), ("lovedAt", "DATE")
 		], in: "workState", database: database)
+
+		database.executeStatements("""
+			UPDATE workState SET readAt = updatedAt WHERE read = 1 AND readAt IS NULL AND updatedAt > 0;
+			UPDATE workState SET starredAt = updatedAt WHERE starred = 1 AND starredAt IS NULL AND updatedAt > 0;
+			UPDATE workState SET lovedAt = updatedAt WHERE loved = 1 AND lovedAt IS NULL AND updatedAt > 0;
+			""")
 
 		ensureColumns([
 			("dateAdded", "DATE NOT NULL DEFAULT 0"), ("sourceUniqueID", "TEXT"),
@@ -1624,6 +1658,13 @@ private extension ArticlesDatabase {
 			CREATE INDEX if not EXISTS works_datePublished_index on works(datePublished);
 			CREATE INDEX if not EXISTS works_kudosCount_index on works(kudosCount);
 			CREATE INDEX if not EXISTS annotations_bookKey_index on annotations(bookKey);
+			CREATE INDEX if not EXISTS workState_readAt_index on workState(readAt);
+			CREATE INDEX if not EXISTS workState_starredAt_index on workState(starredAt);
+			CREATE INDEX if not EXISTS workState_lovedAt_index on workState(lovedAt);
+			CREATE TABLE IF NOT EXISTS activityEvents (eventID TEXT NOT NULL PRIMARY KEY, kind TEXT NOT NULL, workID TEXT, bookKey TEXT, occurredAt DATE NOT NULL, endedAt DATE, payloadJSON TEXT);
+			CREATE INDEX if not EXISTS activityEvents_occurredAt_index ON activityEvents(occurredAt DESC);
+			CREATE INDEX if not EXISTS activityEvents_kind_occurredAt_index ON activityEvents(kind, occurredAt DESC);
+			CREATE INDEX if not EXISTS activityEvents_workID_occurredAt_index ON activityEvents(workID, occurredAt DESC);
 			""")
 		database.executeStatements(ArticleTagIndexer.tableCreationStatements)
 		ensureColumns([("normalizedName", "TEXT NOT NULL DEFAULT ''")], in: "tags", database: database)
@@ -1663,7 +1704,7 @@ private extension ArticlesDatabase {
 
 	CREATE TABLE IF NOT EXISTS workContent (workID TEXT NOT NULL PRIMARY KEY REFERENCES works(workID) ON DELETE CASCADE, contentBytes INTEGER NOT NULL DEFAULT 0, pendingUpdateBytes INTEGER NOT NULL DEFAULT 0, contentHTML BLOB, pendingUpdateContentHTML BLOB);
 
-	CREATE TABLE IF NOT EXISTS workState (workID TEXT NOT NULL PRIMARY KEY, read BOOL NOT NULL DEFAULT 0, starred BOOL NOT NULL DEFAULT 0, loved BOOL NOT NULL DEFAULT 0, scrollPosition REAL NOT NULL DEFAULT 0, readingProgress REAL, lastOpenedAt DATE, updatedAt DATE NOT NULL DEFAULT 0, kudosAttemptedAt DATE, kudosAttemptedAuthenticated BOOL NOT NULL DEFAULT 0);
+	CREATE TABLE IF NOT EXISTS workState (workID TEXT NOT NULL PRIMARY KEY, read BOOL NOT NULL DEFAULT 0, starred BOOL NOT NULL DEFAULT 0, loved BOOL NOT NULL DEFAULT 0, scrollPosition REAL NOT NULL DEFAULT 0, readingProgress REAL, lastOpenedAt DATE, updatedAt DATE NOT NULL DEFAULT 0, kudosAttemptedAt DATE, kudosAttemptedAuthenticated BOOL NOT NULL DEFAULT 0, readAt DATE, starredAt DATE, lovedAt DATE);
 
 	CREATE TABLE IF NOT EXISTS shelfMemberships (feedID TEXT NOT NULL, workID TEXT NOT NULL, dateAdded DATE NOT NULL DEFAULT 0, sourceUniqueID TEXT, isAmbrosiaSource BOOL NOT NULL DEFAULT 0, PRIMARY KEY (feedID, workID));
 
@@ -1681,6 +1722,14 @@ private extension ArticlesDatabase {
 	CREATE INDEX IF NOT EXISTS workState_starred_index ON workState(starred);
 	CREATE INDEX IF NOT EXISTS workState_loved_index ON workState(loved);
 	CREATE INDEX IF NOT EXISTS workState_lastOpenedAt_index ON workState(lastOpenedAt);
+	CREATE INDEX IF NOT EXISTS workState_readAt_index ON workState(readAt);
+	CREATE INDEX IF NOT EXISTS workState_starredAt_index ON workState(starredAt);
+	CREATE INDEX IF NOT EXISTS workState_lovedAt_index ON workState(lovedAt);
+
+	CREATE TABLE IF NOT EXISTS activityEvents (eventID TEXT NOT NULL PRIMARY KEY, kind TEXT NOT NULL, workID TEXT, bookKey TEXT, occurredAt DATE NOT NULL, endedAt DATE, payloadJSON TEXT);
+	CREATE INDEX IF NOT EXISTS activityEvents_occurredAt_index ON activityEvents(occurredAt DESC);
+	CREATE INDEX IF NOT EXISTS activityEvents_kind_occurredAt_index ON activityEvents(kind, occurredAt DESC);
+	CREATE INDEX IF NOT EXISTS activityEvents_workID_occurredAt_index ON activityEvents(workID, occurredAt DESC);
 	CREATE INDEX IF NOT EXISTS shelfMemberships_workID_index ON shelfMemberships(workID);
 	CREATE INDEX IF NOT EXISTS shelfMemberships_feedID_dateAdded_index ON shelfMemberships(feedID, dateAdded);
 
@@ -1830,14 +1879,14 @@ private extension ArticlesDatabase {
 		articlesTable.fetchArticlesAsync(feedIDs, completion)
 	}
 
-	func _fetchArticlesAsync(articleIDs: Set<String>, _ completion: @escaping  ArticleSetResultBlock) {
+	func _fetchArticlesAsync(articleIDs: Set<String>, includeContent: Bool = true, _ completion: @escaping ArticleSetResultBlock) {
 		Self.logger.debug("ArticlesDatabase: \(#function, privacy: .public) \(self.accountID, privacy: .public)")
-		articlesTable.fetchArticlesAsync(articleIDs: articleIDs, completion)
+		articlesTable.fetchArticlesAsync(articleIDs: articleIDs, includeContent: includeContent, completion)
 	}
 
-	func _fetchArticlesAsync(bookKeys: Set<String>, _ completion: @escaping ArticleSetResultBlock) {
+	func _fetchArticlesAsync(bookKeys: Set<String>, includeContent: Bool = false, _ completion: @escaping ArticleSetResultBlock) {
 		Self.logger.debug("ArticlesDatabase: \(#function, privacy: .public) \(self.accountID, privacy: .public)")
-		articlesTable.fetchArticlesAsync(bookKeys: bookKeys, completion)
+		articlesTable.fetchArticlesAsync(bookKeys: bookKeys, includeContent: includeContent, completion)
 	}
 
 	func _fetchUnreadArticlesAsync(feedIDs: Set<String>, limit: Int? = nil, _ completion: @escaping ArticleSetResultBlock) {

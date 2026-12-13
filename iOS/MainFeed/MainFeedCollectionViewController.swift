@@ -40,7 +40,7 @@ final class MainFeedCollectionViewController: UICollectionViewController, Undoab
 		}
 	}
 
-	private static let logger = Logger(subsystem: Bundle.main.bundleIdentifier!, category: "MainFeedCollectionViewController")
+	private static let logger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "com.kyrielie.nectar", category: "MainFeedCollectionViewController")
 
 	private let keyboardManager = KeyboardManager(type: .sidebar)
 	override var keyCommands: [UIKeyCommand]? {
@@ -397,7 +397,11 @@ final class MainFeedCollectionViewController: UICollectionViewController, Undoab
 
 			headerView.delegate = self
 
-			let sectionID = self.currentSidebarSnapshot.sectionIdentifiers[indexPath.section]
+			let sectionIdentifiers = self.currentSidebarSnapshot.sectionIdentifiers
+			guard indexPath.section < sectionIdentifiers.count else {
+				return headerView
+			}
+			let sectionID = sectionIdentifiers[indexPath.section]
 
 			// Smart feeds section
 			if sectionID.isEmpty {

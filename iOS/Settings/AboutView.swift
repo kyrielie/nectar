@@ -9,6 +9,8 @@
 import SwiftUI
 
 struct AboutView: View {
+	@Environment(\.surfacePaletteObserver) private var surfaceObserver
+
     var body: some View {
 		ScrollView(.vertical) {
 			VStack(alignment: .center, spacing: 12) {
@@ -82,6 +84,9 @@ struct AboutView: View {
 			}
 			.scenePadding(.horizontal)
 		}
+		.background((surfaceObserver?.settingsBackground ?? Color(uiColor: .systemGroupedBackground)).ignoresSafeArea())
+		.tint(surfaceObserver?.accentColor ?? .accentColor)
+		.surfacePaletteNavigationBar()
 		.navigationTitle(Text(verbatim: "About Nectar"))
 		.navigationBarTitleDisplayMode(.inline)
     }

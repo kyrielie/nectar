@@ -14,6 +14,20 @@ public extension Notification.Name {
 	static let appDidEncounterError = Notification.Name(rawValue: "AppDidEncounterErrorNotification")
 }
 
+/// Reserved non-account component IDs for `ErrorLogUserInfoKey.sourceID` (100+).
+/// Values 0-99 are reserved for `AccountType` raw values.
+public enum ErrorLogSourceID: Int, Sendable {
+	case timeline = 100
+	case database = 101
+	case backupRestore = 102
+	case ao3 = 103
+	case reader = 104
+	case importExport = 105
+	case annotations = 106
+	case widgets = 107
+	case app = 108
+}
+
 public struct ErrorLogUserInfoKey {
 
 	public static let sourceName = "sourceName"
@@ -34,6 +48,86 @@ public struct ErrorLogUserInfoKey {
 			Self.lineNumber: lineNumber,
 			Self.errorMessage: errorMessage
 		]
+	}
+}
+
+public enum ErrorLogNotification {
+
+	/// Posts `.appDidEncounterError` with a message string.
+	public static func post(
+		sourceName: String,
+		sourceID: ErrorLogSourceID,
+		operation: String,
+		errorMessage: String,
+		fileName: String = #fileID,
+		functionName: String = #function,
+		lineNumber: Int = #line
+	) {
+		post(
+			sourceName: sourceName,
+			sourceID: sourceID.rawValue,
+			operation: operation,
+			errorMessage: errorMessage,
+			fileName: fileName,
+			functionName: functionName,
+			lineNumber: lineNumber
+		)
+	}
+
+	/// Posts `.appDidEncounterError` with an explicit integer sourceID.
+	public static func post(
+		sourceName: String,
+		sourceID: Int,
+		operation: String,
+		errorMessage: String,
+		fileName: String = #fileID,
+		functionName: String = #function,
+		lineNumber: Int = #line
+	) {
+		let userInfo = ErrorLogUserInfoKey.userInfo(
+			sourceName: sourceName,
+			sourceID: sourceID,
+			operation: operation,
+			errorMessage: errorMessage,
+			fileName: fileName,
+			functionName: functionName,
+			lineNumber: lineNumber
+		)
+		NotificationCenter.default.post(name: .appDidEncounterError, object: nil, userInfo: userInfo)
+	}
+
+	/// Posts `.appDidEncounterError` for an `Error`, ignoring benign cancellations.
+	public static func post(
+		sourceName: String,
+		sourceID: ErrorLogSourceID,
+		operation: String,
+		error: Error,
+		fileName: String = #fileID,
+		functionName: String = #function,
+		lineNumber: Int = #line
+	) {
+		guard !isCancellation(error) else { return }
+		post(
+			sourceName: sourceName,
+			sourceID: sourceID.rawValue,
+			operation: operation,
+			errorMessage: error.localizedDescription,
+			fileName: fileName,
+			functionName: functionName,
+			lineNumber: lineNumber
+		)
+	}
+
+	/// Returns true for expected task or URL cancellations that should not pollute Error Log.
+	public static func isCancellation(_ error: Error) -> Bool {
+		if error is CancellationError {
+			return true
+		}
+		let nsError = error as NSError
+		if nsError.domain == NSURLErrorDomain && nsError.code == NSURLErrorCancelled {
+			return true
+		}
+		return false
 	}
 }
 

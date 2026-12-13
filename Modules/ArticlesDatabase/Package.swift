@@ -14,7 +14,8 @@ let package = Package(
 		.package(path: "../Articles"),
 		.package(path: "../RSCore"),
 		.package(path: "../RSParser"),
-		.package(path: "../RSDatabase")
+		.package(path: "../RSDatabase"),
+		.package(path: "../ErrorLog")
 	],
 	targets: [
 		.target(
@@ -23,7 +24,8 @@ let package = Package(
 				"RSCore",
 				"RSDatabase",
 				"RSParser",
-				"Articles"
+				"Articles",
+				"ErrorLog"
 			],
 			swiftSettings: [
 				.enableUpcomingFeature("NonisolatedNonsendingByDefault"),

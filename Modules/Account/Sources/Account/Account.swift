@@ -76,7 +76,7 @@ public enum FetchType {
 
 @MainActor public final class Account: ProgressInfoReporter, DisplayNameProvider, UnreadCountProvider, Container, Hashable {
 
-	private static let logger = Logger(subsystem: Bundle.main.bundleIdentifier!, category: "Account")
+	private static let logger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "com.kyrielie.nectar", category: "Account")
 
     public struct UserInfoKey {
 		public static let account = "account" // UserDidAddAccount, UserDidDeleteAccount
@@ -1117,12 +1117,16 @@ public enum FetchType {
 	/// method's own doc comment for why the plain `bookKey in (...)`
 	/// match (no pre-migration uniqueID fallback) is safe for this
 	/// caller specifically.
-	public func fetchArticlesAsync(bookKeys: Set<String>) async -> Set<Article> {
-		await database.fetchArticlesAsync(bookKeys: bookKeys)
+	public func fetchArticlesAsync(articleIDs: Set<String>, includeContent: Bool = true) async -> Set<Article> {
+		await database.fetchArticlesAsync(articleIDs: articleIDs, includeContent: includeContent)
 	}
 
-	public func fetchArticlesAsync(ao3SeriesID: String) async -> Set<Article> {
-		await database.fetchArticlesAsync(ao3SeriesID: ao3SeriesID)
+	public func fetchArticlesAsync(bookKeys: Set<String>, includeContent: Bool = false) async -> Set<Article> {
+		await database.fetchArticlesAsync(bookKeys: bookKeys, includeContent: includeContent)
+	}
+
+	public func fetchArticlesAsync(ao3SeriesID: String, includeContent: Bool = false) async -> Set<Article> {
+		await database.fetchArticlesAsync(ao3SeriesID: ao3SeriesID, includeContent: includeContent)
 	}
 
 	public func fetchUnreadCountForStarredArticlesAsync() async -> Int {

@@ -93,7 +93,7 @@ struct SidebarItemNode: Hashable, Sendable {
 		let f = RelativeDateTimeFormatter(); f.dateTimeStyle = .named; return f
 	}()
 
-	static let logger = Logger(subsystem: Bundle.main.bundleIdentifier!, category: "SceneCoordinator")
+	static let logger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "com.kyrielie.nectar", category: "SceneCoordinator")
 
 	// Which Containers are expanded
 	var expandedContainers = Set<ContainerIdentifier>()
@@ -248,6 +248,9 @@ struct SidebarItemNode: Hashable, Sendable {
 		let numberOfSections = snapshot.numberOfSections
 
 		let nextIndexPath: IndexPath? = {
+			guard indexPath.section < snapshot.sectionIdentifiers.count else {
+				return nil
+			}
 			let numberOfItems = snapshot.numberOfItems(inSection: snapshot.sectionIdentifiers[indexPath.section])
 			if indexPath.row + 1 >= numberOfItems {
 				for i in indexPath.section + 1..<numberOfSections {
@@ -692,7 +695,7 @@ struct SidebarItemNode: Hashable, Sendable {
 		selectSidebarItem(indexPath: nil) {
 			self.rootSplitViewController.show(.supplementary)
 			DispatchQueue.main.asyncAfter(deadline: .now()) {
-				self.mainTimelineViewController!.showSearchAll()
+				self.mainTimelineViewController?.showSearchAll()
 			}
 		}
 	}

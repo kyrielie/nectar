@@ -44,6 +44,7 @@ enum WidgetDeepLinkRouter {
 	@discardableResult
 	static func handle(_ url: URL, coordinator: SceneCoordinator) -> Bool {
 		guard let route = parse(url) else { return false }
+		WidgetSnapshotWriter.shared.startObservingIfNeeded()
 
 		switch route {
 		case .stats:
@@ -89,7 +90,12 @@ enum WidgetDeepLinkRouter {
 			}
 		}
 
-		guard let pick = candidates.randomElement() else { return }
+		guard let pick = candidates.randomElement() else {
+			if WidgetSnapshotWriter.shared.lastWrittenSnapshot == nil && WidgetSnapshotStore.load() == nil {
+				await WidgetSnapshotWriter.shared.flushNow(force: true)
+			}
+			return
+		}
 		_ = await coordinator.selectArticleDirectly(pick.1.articleID, account: pick.0)
 	}
 }

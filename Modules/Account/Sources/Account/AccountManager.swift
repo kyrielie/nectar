@@ -46,7 +46,7 @@ import ActivityLog
 	/// `nil` means "no deadline" (plenty of foreground time available).
 	public var backgroundRefreshDeadline: Date?
 
-	private static let logger = Logger(subsystem: Bundle.main.bundleIdentifier!, category: "AccountManager")
+	private static let logger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "com.kyrielie.nectar", category: "AccountManager")
 
 	public var areUnreadCountsInitialized: Bool {
 		for account in activeAccounts {

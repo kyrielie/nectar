@@ -20,6 +20,34 @@ extension UIViewController {
 		return top
 	}
 
+	/// Runs `body` once any active dismissal on `self` has completed so UIKit does not
+	/// silently drop an alert presented while a sheet or document picker is dismissing.
+	func whenReadyToPresent(_ body: @escaping @MainActor () -> Void) {
+		guard let presented = presentedViewController else {
+			body()
+			return
+		}
+		if presented.isBeingDismissed {
+			if let transitionCoordinator = presented.transitionCoordinator {
+				transitionCoordinator.animate(alongsideTransition: nil) { _ in
+					Task { @MainActor in
+						body()
+					}
+				}
+			} else {
+				DispatchQueue.main.async {
+					body()
+				}
+			}
+		} else {
+			presented.dismiss(animated: true) {
+				Task { @MainActor in
+					body()
+				}
+			}
+		}
+	}
+
 	func presentError(_ error: Error, dismiss: (() -> Void)? = nil) {
 		if let accountError = error as? AccountError, accountError.isCredentialsError {
 			presentAccountError(accountError, dismiss: dismiss)
@@ -29,11 +57,11 @@ extension UIViewController {
 			switch decodingError {
 			case .typeMismatch(let type, _):
 				let localizedError = NSLocalizedString("This theme cannot be used because the the type—“%@”—is mismatched in the Info.plist", comment: "Type mismatch")
-				informativeText = NSString.localizedStringWithFormat(localizedError as NSString, type as! CVarArg) as String
+				informativeText = NSString.localizedStringWithFormat(localizedError as NSString, String(describing: type)) as String
 				presentError(title: errorTitle, message: informativeText, dismiss: dismiss)
 			case .valueNotFound(let value, _):
 				let localizedError = NSLocalizedString("This theme cannot be used because the the value—“%@”—is not found in the Info.plist.", comment: "Decoding value missing")
-				informativeText = NSString.localizedStringWithFormat(localizedError as NSString, value as! CVarArg) as String
+				informativeText = NSString.localizedStringWithFormat(localizedError as NSString, String(describing: value)) as String
 				presentError(title: errorTitle, message: informativeText, dismiss: dismiss)
 			case .keyNotFound(let codingKey, _):
 				let localizedError = NSLocalizedString("This theme cannot be used because the the key—“%@”—is not found in the Info.plist.", comment: "Decoding key missing")

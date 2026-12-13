@@ -93,7 +93,7 @@ public enum TagNormalizer {
 
 enum ArticleTagIndexer {
 
-	private static let logger = Logger(subsystem: Bundle.main.bundleIdentifier!, category: "ArticleTagIndexer")
+	private static let logger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "com.kyrielie.nectar", category: "ArticleTagIndexer")
 
 	nonisolated static let tableCreationStatements = """
 	CREATE TABLE if not EXISTS tags (tagID INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, normalizedName TEXT NOT NULL DEFAULT '', category TEXT NOT NULL, UNIQUE(name, category));

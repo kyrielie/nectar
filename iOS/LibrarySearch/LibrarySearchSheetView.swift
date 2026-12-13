@@ -73,6 +73,7 @@ struct LibrarySearchSheetView: View {
 	var body: some View {
 		NavigationStack {
 			Form {
+				Group {
 				Section("Search Text") {
 					TextField("Title, text, or keywords (3+ chars)", text: $state.query)
 						.textInputAutocapitalization(.never)
@@ -187,7 +188,10 @@ struct LibrarySearchSheetView: View {
 						}
 					}
 				}
+				}
+				.surfacePaletteRowBackground()
 			}
+			.surfacePaletteListBackground()
 			.navigationTitle(editingSavedSearch == nil ? "Search Library" : "Edit Saved Search")
 			.navigationBarTitleDisplayMode(.inline)
 			.toolbar {
@@ -229,6 +233,7 @@ struct LibrarySearchSheetView: View {
 				availableLanguages = await AccountManager.shared.fetchAvailableLanguagesAsync(includeOrphanedWorks: state.includeOrphanedWorks)
 			}
 		}
+		.surfacePaletteModalSheet()
 	}
 
 	private func tagNavigationRow(title: String, category: ArticleTagCategory) -> some View {
@@ -377,6 +382,7 @@ private struct LibraryTagPickerView: View {
 
 	var body: some View {
 		List {
+			Group {
 			let included = (state.includedTags[category] ?? []).sorted()
 			let excluded = (state.excludedTags[category] ?? []).sorted()
 
@@ -435,7 +441,11 @@ private struct LibraryTagPickerView: View {
 			} footer: {
 				Text("Tap a tag once to include it, twice to exclude it, and a third time to clear it.")
 			}
+			}
+			.surfacePaletteRowBackground()
 		}
+		.surfacePaletteListBackground()
+		.surfacePaletteNavigationBar()
 		.navigationTitle(title)
 		.navigationBarTitleDisplayMode(.inline)
 		.searchable(text: $filterText, placement: .navigationBarDrawer(displayMode: .always), prompt: "Filter \(title.lowercased())")

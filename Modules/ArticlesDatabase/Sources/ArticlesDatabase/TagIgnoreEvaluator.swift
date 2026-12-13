@@ -13,7 +13,7 @@ import RSDatabaseObjC
 
 enum TagIgnoreEvaluator {
 
-	private static let logger = Logger(subsystem: Bundle.main.bundleIdentifier!, category: "TagIgnoreEvaluator")
+	private static let logger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "com.kyrielie.nectar", category: "TagIgnoreEvaluator")
 	private static let keepProtectedDefaultsKey = "tagBlacklistKeepProtectedWorksVisible"
 
 	/// Injectable store for test isolation; defaults to `.standard`.

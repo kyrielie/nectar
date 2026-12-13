@@ -84,6 +84,7 @@ struct AnnotationsSettingsView: View {
 
 	var body: some View {
 		Form {
+			Group {
 			if let primaryAccount {
 				Section {
 					NavigationLink {
@@ -154,6 +155,8 @@ struct AnnotationsSettingsView: View {
 			} footer: {
 				Text("Personal highlights and notes are private and excluded from exported EPUB files unless you enable this option.", comment: "Annotations settings: EPUB export annotations footer")
 			}
+			}
+			.surfacePaletteRowBackground()
 		}
 		.surfacePaletteListBackground()
 		.navigationTitle(Text("Highlights & Notes", comment: "Annotations settings navigation title"))

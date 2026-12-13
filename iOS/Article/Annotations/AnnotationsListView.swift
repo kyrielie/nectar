@@ -402,6 +402,7 @@ struct AnnotationsListView: View {
 				}
 			}
 		}
+		.surfacePaletteListBackground()
 		.navigationTitle(Text(navigationTitleText))
 		.navigationBarTitleDisplayMode(.inline)
 		// Keep the search field persistently docked in the navigation bar
@@ -504,9 +505,11 @@ struct AnnotationsListView: View {
 					// outer (book) tier's own sort key (title or author),
 					// not the inner chapter tier -- see
 					// AlphabetIndexView.indexLetters.
+					.surfacePaletteRowBackground()
 					.id(section.id)
 				}
 			}
+			.surfacePaletteListBackground()
 			// The index strip is only meaningful for title/author sort --
 			// there's no natural A-Z axis on a date-ordered list (see
 			// Part 12's own "Only meaningful for..." note). Gated on

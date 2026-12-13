@@ -18,6 +18,7 @@ import UIKit
 import UniformTypeIdentifiers
 import ActivityLog
 import BackupRestore
+import ErrorLog
 
 @MainActor
 final class BackupRestoreCoordinator: NSObject {
@@ -95,6 +96,7 @@ final class BackupRestoreCoordinator: NSObject {
 					try BackupManager.peekSettingsIncluded(zipURL: zipURL)
 				}.value
 			} catch {
+				ErrorLogNotification.post(sourceName: "Backup", sourceID: .backupRestore, operation: "Reading backup manifest", error: error)
 				stopSecurityScopedAccess()
 				let title = NSLocalizedString("Restore Failed", comment: "Restore Failed")
 				if let controller = presentingController {
@@ -147,16 +149,8 @@ final class BackupRestoreCoordinator: NSObject {
 	/// a presented controller is already being dismissed (the document picker
 	/// closing after a pick), and after dismissing it otherwise. Presenting
 	/// during a dismissal is dropped by UIKit, which would swallow the alert.
-	private static func whenReadyToPresent(on presentingController: UIViewController, _ body: @escaping () -> Void) {
-		guard let presented = presentingController.presentedViewController else {
-			body()
-			return
-		}
-		if presented.isBeingDismissed {
-			DispatchQueue.main.async { body() }
-		} else {
-			presented.dismiss(animated: true) { body() }
-		}
+	private static func whenReadyToPresent(on presentingController: UIViewController, _ body: @escaping @MainActor () -> Void) {
+		presentingController.whenReadyToPresent(body)
 	}
 
 	/// The fixed, non-toggleable AO3 sign-in-again notice (always shown, not
@@ -181,8 +175,10 @@ final class BackupRestoreCoordinator: NSObject {
 		let presentingController = self.presentingController
 		Task {
 			do {
-				let result = try await ActivityLog.shared.logActivity(owner: .app, kind: .importBackup) {
-					try await BackupManager.importBackup(from: zipURL, includeSettings: includeSettings)
+				let result = try await DatabaseMaintenanceCoordinator.shared.withMaintenance(kind: .backupRestore, detail: zipURL.lastPathComponent) {
+					try await ActivityLog.shared.logActivity(owner: .app, kind: .importBackup) {
+						try await BackupManager.importBackup(from: zipURL, includeSettings: includeSettings)
+					}
 				}
 				if includeSettings {
 					Self.refreshTrackersAfterSettingsRestore()
@@ -191,6 +187,7 @@ final class BackupRestoreCoordinator: NSObject {
 				}
 				Self.presentResultAlert(result, on: presentingController)
 			} catch {
+				ErrorLogNotification.post(sourceName: "Backup", sourceID: .backupRestore, operation: "Restoring backup", error: error)
 				let title = NSLocalizedString("Restore Failed", comment: "Restore Failed")
 				if let controller = presentingController {
 					let message = error.localizedDescription

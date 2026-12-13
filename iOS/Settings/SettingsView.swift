@@ -52,6 +52,7 @@ final class SettingsHostingController: UIHostingController<AnyView> {}
 	weak var presentingParentController: UIViewController?
 
 	@Published var isTransferFormatDialogPresented = false
+	@Published var isAO3WorkLinkImportDialogPresented = false
 	@Published var isExportArticlesFormatDialogPresented = false
 	@Published var isExportingBackup = false
 	@Published var accountPickerKind: AccountExportKind?
@@ -458,6 +459,20 @@ struct SettingsView: View {
 				Text("Affects only Ambrosia-paired shelves. Most shelves are unaffected.", comment: "Feed transfer format picker explanation")
 			}
 			.confirmationDialog(
+				NSLocalizedString("Import AO3 Links in Works", comment: "Setting dialog title for importing AO3 work or series links tapped inside a work"),
+				isPresented: $actions.isAO3WorkLinkImportDialogPresented,
+				titleVisibility: .visible
+			) {
+				ForEach(AO3WorkLinkTapBehavior.allCases) { behavior in
+					Button(behavior.localizedTitle) {
+						model.ao3WorkLinkTapBehavior = behavior
+					}
+				}
+				Button(NSLocalizedString("Cancel", comment: "Cancel button"), role: .cancel) {}
+			} message: {
+				Text("Choose how Nectar handles AO3 work and series links you tap inside a work.", comment: "Setting dialog explanation for importing AO3 work or series links")
+			}
+			.confirmationDialog(
 				NSLocalizedString("Choose an export format", comment: "Export Format"),
 				isPresented: $actions.isExportArticlesFormatDialogPresented,
 				titleVisibility: .visible
@@ -523,28 +538,45 @@ struct SettingsView: View {
 		let results = SettingsSearchIndex.results(for: searchText)
 		return Section {
 			ForEach(results) { item in
-				NavigationLink(value: item.destination) {
-					Label {
-						VStack(alignment: .leading, spacing: 2) {
-							Text(item.title)
-								.foregroundStyle(.primary)
-							HStack(spacing: 4) {
-								ForEach(Array(item.breadcrumb.enumerated()), id: \.offset) { index, crumb in
-									if index > 0 {
-										Image(systemName: "arrow.forward")
-											.font(.caption2)
-									}
-									Text(crumb)
-								}
-							}
-							.font(.footnote)
-							.foregroundStyle(.secondary)
+				if let destination = item.destination {
+					NavigationLink(value: destination) {
+						searchResultLabel(for: item)
+					}
+				} else if let dialogAction = item.dialogAction {
+					Button {
+						switch dialogAction {
+						case .importAO3LinksInWorks:
+							actions.isAO3WorkLinkImportDialogPresented = true
+						case .transferFormat:
+							actions.isTransferFormatDialogPresented = true
 						}
-					} icon: {
-						SettingsIconBadge(systemImage: item.systemImage, color: item.badgeColor)
+					} label: {
+						searchResultLabel(for: item)
 					}
 				}
 			}
+		}
+	}
+
+	private func searchResultLabel(for item: SettingsSearchItem) -> some View {
+		Label {
+			VStack(alignment: .leading, spacing: 2) {
+				Text(item.title)
+					.foregroundStyle(.primary)
+				HStack(spacing: 4) {
+					ForEach(Array(item.breadcrumb.enumerated()), id: \.offset) { index, crumb in
+						if index > 0 {
+							Image(systemName: "arrow.forward")
+								.font(.caption2)
+						}
+						Text(crumb)
+					}
+				}
+				.font(.footnote)
+				.foregroundStyle(.secondary)
+			}
+		} icon: {
+			SettingsIconBadge(systemImage: item.systemImage, color: item.badgeColor)
 		}
 	}
 
@@ -602,20 +634,13 @@ struct SettingsView: View {
 				}
 			}
 
-			Button {
+			SettingsDialogRow(
+				title: NSLocalizedString("Transfer Format", comment: "Transfer Format"),
+				value: model.feedTransferFormatText,
+				systemImage: "arrow.left.arrow.right",
+				badgeColor: .purple
+			) {
 				actions.isTransferFormatDialogPresented = true
-			} label: {
-				LabeledContent {
-					Text(model.feedTransferFormatText)
-						.foregroundStyle(.secondary)
-				} label: {
-					Label {
-						Text(NSLocalizedString("Transfer Format", comment: "Transfer Format"))
-							.foregroundStyle(.primary)
-					} icon: {
-						SettingsIconBadge(systemImage: "arrow.left.arrow.right", color: .purple)
-					}
-				}
 			}
 		} header: {
 			Text("Import & Export", comment: "Import & Export section header")
@@ -764,16 +789,13 @@ struct SettingsView: View {
 				}
 			}
 
-			Picker(selection: $model.ao3WorkLinkTapBehavior) {
-				ForEach(AO3WorkLinkTapBehavior.allCases) { behavior in
-					Text(behavior.localizedTitle).tag(behavior)
-				}
-			} label: {
-				Label {
-					Text(NSLocalizedString("AO3 Links in Works", comment: "Setting label for tapping AO3 work or series links inside a work"))
-				} icon: {
-					SettingsIconBadge(systemImage: "square.and.arrow.down.fill", color: .orange)
-				}
+			SettingsDialogRow(
+				title: NSLocalizedString("Import AO3 Links in Works", comment: "Setting label for importing AO3 work or series links tapped inside a work"),
+				value: model.ao3WorkLinkTapBehavior.localizedTitle,
+				systemImage: "square.and.arrow.down.fill",
+				badgeColor: .orange
+			) {
+				actions.isAO3WorkLinkImportDialogPresented = true
 			}
 
 			Toggle(isOn: $model.showFeedNameInReaderView) {
@@ -1043,6 +1065,30 @@ struct SettingsView: View {
 			)
 		case .about:
 			AboutView()
+		}
+	}
+}
+
+private struct SettingsDialogRow: View {
+	let title: String
+	let value: String
+	let systemImage: String
+	let badgeColor: Color
+	let action: () -> Void
+
+	var body: some View {
+		Button(action: action) {
+			LabeledContent {
+				Text(value)
+					.foregroundStyle(.secondary)
+			} label: {
+				Label {
+					Text(title)
+						.foregroundStyle(.primary)
+				} icon: {
+					SettingsIconBadge(systemImage: systemImage, color: badgeColor)
+				}
+			}
 		}
 	}
 }

@@ -529,3 +529,9 @@ to the annotation UI proper, covered in `annotations.md`):
   reassigns that ambient tint synchronously on the same notification, so
   relying on it produced a truncated flash of the stale color mid-tap-animation.
 
+## SwiftUI Settings & Sheet Unification
+
+- `SurfacePaletteObserver` (`iOS/Settings/SurfacePaletteAware.swift`) publishes `settingsBackground`, `settingsCellBackground`, `navigationBarBackground`, and `navigationBarTint`, updating live on `.surfaceTintDidChange` and trait collection changes.
+- Shared modifiers `.surfacePaletteListBackground()`, `.surfacePaletteRowBackground()`, `.surfacePaletteNavigationBar()`, `.settingsSurfaceList()`, `.settingsSurfaceSection()`, and `.surfacePaletteModalSheet()` keep Settings sub-screens, Reading Stats, Library Search, Shelf/Folder pickers, and standalone modal sheets consistent with the active `SurfacePalette`.
+- `SettingsSelectionRow` (`iOS/Settings/SurfacePaletteAware.swift`) unifies checkmark selection rows across `AccentColorSettingsView`, `ArticleThemePickerView`, and `FolderPickerSheetView`.
+- `AccountInspectorViewController` adopts `SurfacePaletteNavigationBarAware` and applies `settingsBackground` and `settingsCellBackground`.

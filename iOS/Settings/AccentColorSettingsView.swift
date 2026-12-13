@@ -77,24 +77,15 @@ struct AccentColorSettingsView: View {
 		Form {
 			Section {
 				ForEach(AccentColor.allCases, id: \.self) { accent in
-					Button {
+					SettingsSelectionRow(
+						title: accent.description,
+						isSelected: model.accentColor == accent,
+						tint: accentTint
+					) {
 						model.accentColor = accent
-					} label: {
-						HStack(spacing: 12) {
-							AccentColorSwatchView(accentColor: accent)
-							Text(accent.description)
-								.foregroundStyle(.primary)
-							Spacer()
-							if model.accentColor == accent {
-								Image(systemName: "checkmark")
-									.font(.body.weight(.semibold))
-									.foregroundStyle(accentTint)
-							}
-						}
-						.contentShape(Rectangle())
+					} leading: {
+						AccentColorSwatchView(accentColor: accent)
 					}
-					.buttonStyle(.plain)
-					.accessibilityAddTraits(model.accentColor == accent ? .isSelected : [])
 				}
 			} header: {
 				Text("Accent Color", comment: "Accent color section header")

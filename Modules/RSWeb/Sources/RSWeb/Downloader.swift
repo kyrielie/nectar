@@ -79,7 +79,7 @@ public typealias DownloadCallback = @MainActor (DownloadResponse, Error?) -> Swi
 	nonisolated private static let minimumRetryAfter: TimeInterval = 1
 	nonisolated private static let maximumRetryAfter: TimeInterval = 60 * 60
 
-	nonisolated private static let logger = Logger(subsystem: Bundle.main.bundleIdentifier!, category: "Downloader")
+	nonisolated private static let logger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "com.kyrielie.nectar", category: "Downloader")
 
 	private init() {
 		let sessionConfiguration = URLSessionConfiguration.ephemeral

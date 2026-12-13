@@ -23,6 +23,7 @@ import Foundation
 import os
 import RSDatabase
 import RSDatabaseObjC
+import ErrorLog
 
 public enum BackupSQLiteImportError: Error, CustomStringConvertible, Equatable {
 	case attachFailed(String)
@@ -99,6 +100,7 @@ enum BackupSQLiteImportTable {
 					try Self.mergeAnnotations(database: database)
 					try Self.mergeRuleTable(named: "ignoreRules", database: database)
 					try Self.mergeRuleTable(named: "allowlistRules", database: database)
+					try Self.mergeActivityEvents(database: database)
 					ArticleTagIndexer.backfillArticles(articleIDs: newlyMergedWorkIDs, in: database)
 					TagIgnoreEvaluator.rebuildAllHiddenArticles(in: database)
 					guard database.commit() else {
@@ -113,13 +115,16 @@ enum BackupSQLiteImportTable {
 			}
 		} catch let error as BackupSQLiteImportError {
 			Self.logger.error("BackupSQLiteImportTable: import failed: \(String(describing: error), privacy: .public)")
+			ErrorLogNotification.post(sourceName: "Backup", sourceID: .backupRestore, operation: "Merging backup database", errorMessage: error.description)
 			throw error
 		} catch let nsError as NSError where nsError.domain == "RSDatabase.AttachedDatabase" {
 			let error = BackupSQLiteImportError.attachFailed(nsError.localizedDescription)
 			Self.logger.error("BackupSQLiteImportTable: ATTACH failed: \(nsError.localizedDescription, privacy: .public)")
+			ErrorLogNotification.post(sourceName: "Backup", sourceID: .backupRestore, operation: "Attaching backup database", errorMessage: error.description)
 			throw error
 		} catch {
 			Self.logger.error("BackupSQLiteImportTable: import failed: \(String(describing: error), privacy: .public)")
+			ErrorLogNotification.post(sourceName: "Backup", sourceID: .backupRestore, operation: "Merging backup database", error: error)
 			throw error
 		}
 	}
@@ -257,6 +262,8 @@ enum BackupSQLiteImportTable {
 		guard database.executeUpdate(upsertContentSQL, withArgumentsIn: []) else {
 			throw BackupSQLiteImportError.importFailed("workContent v7 merge: \(database.lastErrorMessage() ?? "unknown error")")
 		}
+
+		try Self.normalizeLegacyTextWorkContent(database: database)
 	}
 
 	private static func mergeWorkContentFromV6(snapshotWorkColumns: Set<String>, database: FMDatabase) throws {
@@ -327,11 +334,118 @@ enum BackupSQLiteImportTable {
 		guard database.executeUpdate(upsertContentSQL, withArgumentsIn: []) else {
 			throw BackupSQLiteImportError.importFailed("workContent v6 merge: \(database.lastErrorMessage() ?? "unknown error")")
 		}
+
+		try Self.normalizeLegacyTextWorkContent(database: database)
+	}
+
+	/// Re-compresses any legacy TEXT rows (plain HTML or Base64-encoded LZFSE)
+	/// imported into `workContent` into native Schema v7 raw LZFSE binary BLOBs
+	/// and updates cached `contentBytes` / `pendingUpdateBytes`.
+	private static func normalizeLegacyTextWorkContent(database: FMDatabase) throws {
+		let query = """
+		SELECT workID, contentHTML, pendingUpdateContentHTML,
+		       typeof(contentHTML) AS contentType,
+		       typeof(pendingUpdateContentHTML) AS pendingType
+		FROM workContent
+		WHERE typeof(contentHTML) = 'text' OR typeof(pendingUpdateContentHTML) = 'text';
+		"""
+		guard let resultSet = database.executeQuery(query, withArgumentsIn: []) else {
+			throw BackupSQLiteImportError.importFailed("workContent legacy text scan: \(database.lastErrorMessage() ?? "unknown error")")
+		}
+
+		struct LegacyRow {
+			let workID: String
+			let compressedContent: Data?
+			let updateContent: Bool
+			let compressedPending: Data?
+			let updatePending: Bool
+		}
+
+		var rowsToNormalize: [LegacyRow] = []
+		while resultSet.next() {
+			guard let workID = resultSet.swiftString(forColumn: "workID") else {
+				continue
+			}
+			let contentIsText = resultSet.string(forColumn: "contentType") == "text"
+			let pendingIsText = resultSet.string(forColumn: "pendingType") == "text"
+			let compressedContent: Data?
+			if contentIsText {
+				let raw = resultSet.object(forColumnName: "contentHTML")
+				let html = ContentHTMLCompression.decompressAny(raw)
+				compressedContent = ContentHTMLCompression.compress(html)
+			} else {
+				compressedContent = nil
+			}
+			let compressedPending: Data?
+			if pendingIsText {
+				let raw = resultSet.object(forColumnName: "pendingUpdateContentHTML")
+				let html = ContentHTMLCompression.decompressAny(raw)
+				compressedPending = ContentHTMLCompression.compress(html)
+			} else {
+				compressedPending = nil
+			}
+			rowsToNormalize.append(LegacyRow(
+				workID: workID,
+				compressedContent: compressedContent,
+				updateContent: contentIsText,
+				compressedPending: compressedPending,
+				updatePending: pendingIsText
+			))
+		}
+		resultSet.close()
+
+		for row in rowsToNormalize {
+			if row.updateContent {
+				let dataArg: Any = row.compressedContent ?? NSNull()
+				let byteCount = row.compressedContent?.count ?? 0
+				let ok = database.executeUpdate(
+					"UPDATE workContent SET contentHTML = ?, contentBytes = ? WHERE workID = ?;",
+					withArgumentsIn: [dataArg, byteCount, row.workID]
+				)
+				guard ok else {
+					throw BackupSQLiteImportError.importFailed("workContent v6 content re-compression: \(database.lastErrorMessage() ?? "unknown error")")
+				}
+			}
+			if row.updatePending {
+				let dataArg: Any = row.compressedPending ?? NSNull()
+				let byteCount = row.compressedPending?.count ?? 0
+				let ok = database.executeUpdate(
+					"UPDATE workContent SET pendingUpdateContentHTML = ?, pendingUpdateBytes = ? WHERE workID = ?;",
+					withArgumentsIn: [dataArg, byteCount, row.workID]
+				)
+				guard ok else {
+					throw BackupSQLiteImportError.importFailed("workContent v6 pending re-compression: \(database.lastErrorMessage() ?? "unknown error")")
+				}
+			}
+		}
+
+		// Clean up any row that ended up empty after normalizing empty strings.
+		if !rowsToNormalize.isEmpty {
+			let cleanupOK = database.executeUpdate(
+				"DELETE FROM workContent WHERE contentHTML IS NULL AND pendingUpdateContentHTML IS NULL;",
+				withArgumentsIn: []
+			)
+			guard cleanupOK else {
+				throw BackupSQLiteImportError.importFailed("workContent v6 empty cleanup: \(database.lastErrorMessage() ?? "unknown error")")
+			}
+		}
 	}
 
 	private static func mergeWorkState(database: FMDatabase) throws {
-		let columnList = workStateColumns.joined(separator: ", ")
-		let selectList = workStateColumns.map { "b.\($0)" }.joined(separator: ", ")
+		let snapshotWorkStateColumns = snapshotColumns(forTable: "workState", database: database)
+		let hasReadAt = snapshotWorkStateColumns.contains("readAt")
+		let hasStarredAt = snapshotWorkStateColumns.contains("starredAt")
+		let hasLovedAt = snapshotWorkStateColumns.contains("lovedAt")
+
+		let insertColumns = workStateColumns + ["readAt", "starredAt", "lovedAt"]
+		let selectExpressions = workStateColumns.map { "b.\($0)" } + [
+			hasReadAt ? "b.readAt" : "CASE WHEN b.read = 1 AND b.updatedAt > 0 THEN b.updatedAt ELSE NULL END",
+			hasStarredAt ? "b.starredAt" : "CASE WHEN b.starred = 1 AND b.updatedAt > 0 THEN b.updatedAt ELSE NULL END",
+			hasLovedAt ? "b.lovedAt" : "CASE WHEN b.loved = 1 AND b.updatedAt > 0 THEN b.updatedAt ELSE NULL END"
+		]
+		let columnList = insertColumns.joined(separator: ", ")
+		let selectList = selectExpressions.joined(separator: ", ")
+
 		let insertNewSQL = """
 		INSERT OR IGNORE INTO workState (\(columnList))
 		SELECT \(selectList)
@@ -340,6 +454,16 @@ enum BackupSQLiteImportTable {
 		guard database.executeUpdate(insertNewSQL, withArgumentsIn: []) else {
 			throw BackupSQLiteImportError.importFailed("workState insert-new: \(database.lastErrorMessage() ?? "unknown error")")
 		}
+
+		let readAtExpr = hasReadAt
+			? "COALESCE(workState.readAt, b.readAt, CASE WHEN (workState.read OR b.read) AND b.updatedAt > 0 THEN b.updatedAt ELSE NULL END)"
+			: "COALESCE(workState.readAt, CASE WHEN (workState.read OR b.read) AND b.updatedAt > 0 THEN b.updatedAt ELSE NULL END)"
+		let starredAtExpr = hasStarredAt
+			? "COALESCE(workState.starredAt, b.starredAt, CASE WHEN (workState.starred OR b.starred) AND b.updatedAt > 0 THEN b.updatedAt ELSE NULL END)"
+			: "COALESCE(workState.starredAt, CASE WHEN (workState.starred OR b.starred) AND b.updatedAt > 0 THEN b.updatedAt ELSE NULL END)"
+		let lovedAtExpr = hasLovedAt
+			? "COALESCE(workState.lovedAt, b.lovedAt, CASE WHEN (workState.loved OR b.loved) AND b.updatedAt > 0 THEN b.updatedAt ELSE NULL END)"
+			: "COALESCE(workState.lovedAt, CASE WHEN (workState.loved OR b.loved) AND b.updatedAt > 0 THEN b.updatedAt ELSE NULL END)"
 
 		let mergeConflictsSQL = """
 		UPDATE workState SET
@@ -365,12 +489,51 @@ enum BackupSQLiteImportTable {
 		  updatedAt = CASE
 		    WHEN b.updatedAt > workState.updatedAt THEN b.updatedAt
 		    ELSE workState.updatedAt
-		  END
+		  END,
+		  readAt = \(readAtExpr),
+		  starredAt = \(starredAtExpr),
+		  lovedAt = \(lovedAtExpr)
 		FROM \(attachedSchemaName).workState AS b
 		WHERE workState.workID = b.workID;
 		"""
 		guard database.executeUpdate(mergeConflictsSQL, withArgumentsIn: []) else {
 			throw BackupSQLiteImportError.importFailed("workState merge-conflicts: \(database.lastErrorMessage() ?? "unknown error")")
+		}
+	}
+
+	private static func snapshotColumns(forTable tableName: String, database: FMDatabase) -> Set<String> {
+		guard let rs = database.executeQuery("PRAGMA \(attachedSchemaName).table_info(\(tableName));", withArgumentsIn: []) else {
+			return []
+		}
+		defer { rs.close() }
+		var columns = Set<String>()
+		while rs.next() {
+			if let name = rs.string(forColumn: "name") {
+				columns.insert(name)
+			}
+		}
+		return columns
+	}
+
+	private static func mergeActivityEvents(database: FMDatabase) throws {
+		guard let rs = database.executeQuery(
+			"SELECT 1 FROM \(attachedSchemaName).sqlite_master WHERE type = 'table' AND name = 'activityEvents';",
+			withArgumentsIn: []
+		) else {
+			return
+		}
+		let hasActivityEvents = rs.next()
+		rs.close()
+		guard hasActivityEvents else {
+			return
+		}
+		let sql = """
+		INSERT OR IGNORE INTO activityEvents (eventID, kind, workID, bookKey, occurredAt, endedAt, payloadJSON)
+		SELECT eventID, kind, workID, bookKey, occurredAt, endedAt, payloadJSON
+		FROM \(attachedSchemaName).activityEvents;
+		"""
+		guard database.executeUpdate(sql, withArgumentsIn: []) else {
+			throw BackupSQLiteImportError.importFailed("activityEvents: \(database.lastErrorMessage() ?? "unknown error")")
 		}
 	}
 

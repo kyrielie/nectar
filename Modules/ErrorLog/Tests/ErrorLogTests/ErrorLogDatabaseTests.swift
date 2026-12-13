@@ -83,4 +83,52 @@ import Foundation
 		#expect(entriesAfterPrune[0].errorMessage == "Error 11")
 		#expect(entriesAfterPrune[199].errorMessage == "Error 210")
 	}
+
+	@Test func postHelperRecordsErrorsAndSkipsCancellations() async {
+		final class NotificationBox: @unchecked Sendable {
+			private let lock = NSLock()
+			private var received: [(sourceName: String, sourceID: Int, operation: String, errorMessage: String)] = []
+
+			func append(_ notification: Notification) {
+				guard let sourceName = notification.userInfo?[ErrorLogUserInfoKey.sourceName] as? String,
+					  let sourceID = notification.userInfo?[ErrorLogUserInfoKey.sourceID] as? Int,
+					  let operation = notification.userInfo?[ErrorLogUserInfoKey.operation] as? String,
+					  let errorMessage = notification.userInfo?[ErrorLogUserInfoKey.errorMessage] as? String else {
+					return
+				}
+				lock.lock()
+				received.append((sourceName, sourceID, operation, errorMessage))
+				lock.unlock()
+			}
+
+			func snapshot() -> [(sourceName: String, sourceID: Int, operation: String, errorMessage: String)] {
+				lock.lock()
+				defer { lock.unlock() }
+				return received
+			}
+		}
+
+		let uniqueOp = "Write-\(UUID().uuidString)"
+		let box = NotificationBox()
+		let token = NotificationCenter.default.addObserver(forName: .appDidEncounterError, object: nil, queue: nil) { note in
+			if (note.userInfo?[ErrorLogUserInfoKey.operation] as? String) == uniqueOp {
+				box.append(note)
+			}
+		}
+		defer { NotificationCenter.default.removeObserver(token) }
+
+		#expect(ErrorLogNotification.isCancellation(CancellationError()))
+		#expect(ErrorLogNotification.isCancellation(URLError(.cancelled)))
+		#expect(!ErrorLogNotification.isCancellation(URLError(.timedOut)))
+
+		ErrorLogNotification.post(sourceName: "Database", sourceID: .database, operation: uniqueOp, error: CancellationError())
+		ErrorLogNotification.post(sourceName: "Database", sourceID: .database, operation: uniqueOp, error: URLError(.cancelled))
+		ErrorLogNotification.post(sourceName: "Database", sourceID: .database, operation: uniqueOp, errorMessage: "Disk full")
+
+		let posted = box.snapshot()
+		#expect(posted.count == 1)
+		#expect(posted.first?.sourceID == ErrorLogSourceID.database.rawValue)
+		#expect(posted.first?.sourceName == "Database")
+		#expect(posted.first?.errorMessage == "Disk full")
+	}
 }

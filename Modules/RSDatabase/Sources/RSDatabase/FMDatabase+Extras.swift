@@ -73,7 +73,7 @@ public extension FMDatabase {
 		commit()
 	}
 
-	private static let logger = Logger(subsystem: Bundle.main.bundleIdentifier!, category: "FMDatabase")
+	private static let logger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "com.kyrielie.nectar", category: "FMDatabase")
 
 	func vacuum() {
 		let path = databasePath() ?? "unknown"

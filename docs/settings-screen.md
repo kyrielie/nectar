@@ -45,7 +45,7 @@ Export, `.troubleshooting`, `.help`) plus `.searchable` (backed by
   refreshes clear read rows automatically via
   `SceneCoordinator.cleanUp(conditional: true)`.
 - **`.articles`** (`ArticlesRow`): theme picker, "open links in
-  Nectar," disable article links, **AO3 Links in Works** (`AppDefaults.Key.ao3WorkLinkTapBehavior`,
+  Nectar," disable article links, **Import AO3 Links in Works** (`AppDefaults.Key.ao3WorkLinkTapBehavior`,
   backed up in `backupEligibleKeys`, defaulting to `.openAddLinks` with
   `.importToShelf` and `.openInBrowser` options), feed-name-in-reader, **Full Screen
   Reading** — a disclosure row pushing `FullScreenReadingViewController`

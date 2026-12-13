@@ -262,6 +262,8 @@
 	<string>Nectar (https://github.com/kyrielie/nectar)</string>
 	<key>UserAgentExtended</key>
 	<string>Nectar (https://github.com/kyrielie/nectar; [platform]; [version] ([build]))</string>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Nectar uses the local network to sync with Ambrosia and self-hosted feeds on your Wi-Fi network.</string>
 	<key>ALTAppGroups</key>
 	<array>
 		<string>group.com.kyrielie.nectar</string>

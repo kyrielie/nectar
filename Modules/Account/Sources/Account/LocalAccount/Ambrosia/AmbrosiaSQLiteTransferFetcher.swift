@@ -31,6 +31,7 @@ import os
 import RSWeb
 import Articles
 import ArticlesDatabase
+import ErrorLog
 
 enum AmbrosiaSQLiteTransferError: Error, CustomStringConvertible {
 	case badResponse(Int?)
@@ -73,7 +74,7 @@ enum AmbrosiaSQLiteWalkResult {
 
 enum AmbrosiaSQLiteTransferFetcher {
 
-	private static let logger = Logger(subsystem: Bundle.main.bundleIdentifier!, category: "AmbrosiaSQLiteTransferFetcher")
+	private static let logger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "com.kyrielie.nectar", category: "AmbrosiaSQLiteTransferFetcher")
 
 	/// Generous timeout for a whole-database transfer, as opposed to
 	/// DownloadSession's 15s default meant for ordinary feed-sized requests.
@@ -216,7 +217,9 @@ enum AmbrosiaSQLiteTransferFetcher {
 				AmbrosiaSQLiteTransferWalkStateStore.clear(feedID: feedID)
 				return .complete(pagesImported: pagesImportedThisCall, rowsImported: importedRowCountSoFar, articleChanges: ArticleChanges(new: newArticlesSoFar, updated: updatedArticlesSoFar, deleted: nil))
 			} else {
-				Self.logger.error("AmbrosiaSQLiteTransferFetcher: final-total mismatch for feedID \(feedID, privacy: .public) -- imported \(importedRowCountSoFar), expected \(manifest.expectedTotalRowCount)")
+				let mismatchMsg = "Final-total mismatch for \(feedID): imported \(importedRowCountSoFar), expected \(manifest.expectedTotalRowCount)"
+				Self.logger.error("AmbrosiaSQLiteTransferFetcher: \(mismatchMsg, privacy: .public)")
+				ErrorLogNotification.post(sourceName: "Import", sourceID: .importExport, operation: "SQLite transfer sync", errorMessage: mismatchMsg)
 				let state = AmbrosiaSQLiteTransferWalkState(
 					feedID: feedID,
 					walkID: manifest.walkID,

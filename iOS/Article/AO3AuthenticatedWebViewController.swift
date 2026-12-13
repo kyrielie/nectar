@@ -1,4 +1,5 @@
 import AO3Kit
+import ErrorLog
 //
 //  AO3AuthenticatedWebViewController.swift
 //  NetNewsWire-iOS
@@ -214,6 +215,10 @@ extension AO3AuthenticatedWebViewController: WKNavigationDelegate {
 		// load starting before the first finishes) -- not worth an alert.
 		let nsError = error as NSError
 		guard !(nsError.domain == NSURLErrorDomain && nsError.code == NSURLErrorCancelled) else {
+			return
+		}
+		ErrorLogNotification.post(sourceName: "AO3", sourceID: .ao3, operation: "Loading AO3 web page", error: error)
+		guard presentedViewController == nil else {
 			return
 		}
 		let alert = UIAlertController(title: NSLocalizedString("Couldn't Load Page", comment: "AO3 in-app browser load error title"), message: error.localizedDescription, preferredStyle: .alert)

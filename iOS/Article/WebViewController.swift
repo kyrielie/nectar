@@ -23,7 +23,7 @@ import ArticleTheming
 
 final class WebViewController: UIViewController {
 
-	static let logger = Logger(subsystem: Bundle.main.bundleIdentifier!, category: "WebViewController")
+	static let logger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "com.kyrielie.nectar", category: "WebViewController")
 	static let pageCounterLeadingInset: CGFloat = 44
 
 	private struct MessageName {
@@ -1094,8 +1094,10 @@ private extension WebViewController {
 		components.scheme = ArticleRenderer.imageIconScheme
 		components.path = article.articleID
 
-		if let imageSrc = components.string {
-			webView?.evaluateJavaScript("reloadArticleImage(\"\(imageSrc)\")")
+		if let imageSrc = components.string,
+		   let encoded = try? JSONEncoder().encode(imageSrc),
+		   let jsLiteral = String(data: encoded, encoding: .utf8) {
+			webView?.evaluateJavaScript("reloadArticleImage(\(jsLiteral))")
 		}
 	}
 

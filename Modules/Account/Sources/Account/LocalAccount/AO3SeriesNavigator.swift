@@ -35,7 +35,7 @@ import RSWeb
 // below needs it) -- moving it to file scope, outside the actor-isolated
 // type entirely, is the reliable fix rather than fighting the isolation
 // checker with `nonisolated`/`Self.`/concrete-type-name spelling tricks.
-private let ao3SeriesNavigatorLogger = Logger(subsystem: Bundle.main.bundleIdentifier!, category: "AO3SeriesNavigator")
+private let ao3SeriesNavigatorLogger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "com.kyrielie.nectar", category: "AO3SeriesNavigator")
 
 /// A recorded page-1 walk for one series: when it happened, and the
 /// pagination shape observed at the time (`pageSize` == the listing's
@@ -310,7 +310,7 @@ public enum AO3SeriesNavigator {
 		// feed is this series in" model assumes that) rather than
 		// navigating the reader to the other feed directly.
 		if let knownTargetWorkID, existingByWorkID[knownTargetWorkID] == nil, let workBookKey = AO3Link.workBookKey(forWorkID: knownTargetWorkID) {
-			let crossFeedMatches = await account.fetchArticlesAsync(bookKeys: [workBookKey])
+			let crossFeedMatches = await account.fetchArticlesAsync(bookKeys: [workBookKey], includeContent: true)
 			// Prefer whichever cross-feed copy actually has content, same
 			// self-healing precedent existingArticlesByWorkID's own dedup
 			// already uses for an in-feed duplicate.

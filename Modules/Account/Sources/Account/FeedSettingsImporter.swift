@@ -11,7 +11,7 @@ import Articles
 
 /// One-time import from FeedMetadata.plist into FeedSettingsDatabase.
 @MainActor struct FeedSettingsImporter {
-	private static let logger = Logger(subsystem: Bundle.main.bundleIdentifier!, category: "FeedSettingsImporter")
+	private static let logger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "com.kyrielie.nectar", category: "FeedSettingsImporter")
 
 	static func importIfNeeded(dataFolder: String, database: FeedSettingsDatabase) {
 		let plistPath = (dataFolder as NSString).appendingPathComponent("FeedMetadata.plist")

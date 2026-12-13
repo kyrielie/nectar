@@ -28,6 +28,7 @@ import Foundation
 import os
 import RSDatabase
 import RSDatabaseObjC
+import ErrorLog
 
 public enum ArticlesDatabaseFullSnapshotExportError: Error, CustomStringConvertible {
 	case destinationAlreadyExists(String)
@@ -68,6 +69,7 @@ enum ArticlesDatabaseFullSnapshotExportTable {
 
 		if let exportError {
 			Self.logger.error("ArticlesDatabaseFullSnapshotExportTable: export failed: \(String(describing: exportError), privacy: .public)")
+			ErrorLogNotification.post(sourceName: "Backup", sourceID: .backupRestore, operation: "Exporting database snapshot", errorMessage: String(describing: exportError))
 			throw exportError
 		}
 

@@ -15,10 +15,11 @@ import Articles
 import Account
 import os
 import ArticleTheming
+import ErrorLog
 
 @MainActor struct ArticleRenderer {
 
-	private static let logger = Logger(subsystem: Bundle.main.bundleIdentifier!, category: "ArticleRenderer")
+	private static let logger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "com.kyrielie.nectar", category: "ArticleRenderer")
 
 	typealias Rendering = (importStyle: String, style: String, html: String, title: String, baseURL: String)
 
@@ -28,9 +29,21 @@ import ArticleTheming
 		let html: String
 
 		init(name: String) {
-			url = Bundle.main.url(forResource: name, withExtension: "html")!
-			baseURL = url.deletingLastPathComponent()
-			html = try! String(contentsOfFile: url.path, encoding: .utf8)
+			guard let resolvedURL = Bundle.main.url(forResource: name, withExtension: "html") else {
+				ErrorLogNotification.post(sourceName: "Reader", sourceID: .reader, operation: "Loading HTML page", errorMessage: "Missing bundled resource \(name).html")
+				url = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("\(name).html")
+				baseURL = url.deletingLastPathComponent()
+				html = "<!doctype html><html><body></body></html>"
+				return
+			}
+			url = resolvedURL
+			baseURL = resolvedURL.deletingLastPathComponent()
+			do {
+				html = try String(contentsOfFile: resolvedURL.path, encoding: .utf8)
+			} catch {
+				ErrorLogNotification.post(sourceName: "Reader", sourceID: .reader, operation: "Loading HTML page", error: error)
+				html = "<!doctype html><html><body></body></html>"
+			}
 		}
 	}
 
@@ -254,9 +267,16 @@ private extension ArticleRenderer {
 	}
 
 	static let defaultTemplate: String = {
-		let path = Bundle.main.path(forResource: "template", ofType: "html")!
-		let s = try! String(contentsOfFile: path, encoding: .utf8)
-		return s as String
+		guard let path = Bundle.main.path(forResource: "template", ofType: "html") else {
+			ErrorLogNotification.post(sourceName: "Reader", sourceID: .reader, operation: "Loading default template", errorMessage: "Missing bundled template.html")
+			return "[[body]]"
+		}
+		do {
+			return try String(contentsOfFile: path, encoding: .utf8)
+		} catch {
+			ErrorLogNotification.post(sourceName: "Reader", sourceID: .reader, operation: "Loading default template", error: error)
+			return "[[body]]"
+		}
 	}()
 
 	func styleString() -> String {
@@ -408,9 +428,17 @@ private extension ArticleRenderer {
 extension ArticleRenderer {
 
 	static var defaultStyleSheet: String = {
-		let path = Bundle.main.path(forResource: "stylesheet", ofType: "css")!
-		let s = try! String(contentsOfFile: path, encoding: .utf8)
-		return "\n\(s)\n"
+		guard let path = Bundle.main.path(forResource: "stylesheet", ofType: "css") else {
+			ErrorLogNotification.post(sourceName: "Reader", sourceID: .reader, operation: "Loading default stylesheet", errorMessage: "Missing bundled stylesheet.css")
+			return ""
+		}
+		do {
+			let s = try String(contentsOfFile: path, encoding: .utf8)
+			return "\n\(s)\n"
+		} catch {
+			ErrorLogNotification.post(sourceName: "Reader", sourceID: .reader, operation: "Loading default stylesheet", error: error)
+			return ""
+		}
 	}()
 
 	func styleSubstitutions() -> [String: String] {

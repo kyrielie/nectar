@@ -8,6 +8,7 @@
 import UIKit
 import UniformTypeIdentifiers
 import Account
+import ErrorLog
 
 /// Account-picker -> document-picker -> import flow for "pick an OPML file and import
 /// it". Its entry point is Settings' Import OPML row (`SettingsViewController`). With
@@ -134,10 +135,13 @@ extension OPMLImportCoordinator: UIDocumentPickerDelegate {
 			switch result {
 			case .success:
 				break
-			case .failure:
+			case .failure(let error):
+				ErrorLogNotification.post(sourceName: "Import", sourceID: .importExport, operation: "Importing OPML", error: error)
 				let title = NSLocalizedString("Import Failed", comment: "Import Failed")
 				let message = NSLocalizedString("We were unable to process the selected file.  Please ensure that it is a properly formatted OPML file.", comment: "Import Failed Message")
-				presentingController?.presentError(title: title, message: message)
+				presentingController?.whenReadyToPresent {
+					presentingController?.presentError(title: title, message: message)
+				}
 			}
 		}
 		Self.current = nil
@@ -151,10 +155,13 @@ extension OPMLImportCoordinator: UIDocumentPickerDelegate {
 				switch result {
 				case .success:
 					break
-				case .failure:
+				case .failure(let error):
+					ErrorLogNotification.post(sourceName: "Import", sourceID: .importExport, operation: "Importing OPML", error: error)
 					let title = NSLocalizedString("Import Failed", comment: "Import Failed")
 					let message = NSLocalizedString("We were unable to process the selected file.  Please ensure that it is a properly formatted OPML file.", comment: "Import Failed Message")
-					presentingController?.presentError(title: title, message: message)
+					presentingController?.whenReadyToPresent {
+						presentingController?.presentError(title: title, message: message)
+					}
 				}
 			}
 		}

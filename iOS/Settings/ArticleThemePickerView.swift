@@ -105,36 +105,21 @@ struct ArticleThemePickerView: View {
 		let colors = theme.map { ArticleThemeColorStore.colors(for: $0) }
 		let hasDarkMode = colors?.hasDarkModeVariant ?? false
 
-		return Button {
+		let badge = hasDarkMode
+			? NSLocalizedString("Light & Dark", comment: "Light and dark theme badge")
+			: NSLocalizedString("Single Palette", comment: "Single palette theme badge")
+		return SettingsSelectionRow(
+			title: name,
+			subtitle: badge,
+			isSelected: isSelected,
+			tint: surfaceObserver?.accentColor ?? .accentColor
+		) {
 			ArticleThemesManager.shared.currentThemeName = name
-		} label: {
-			HStack(spacing: 12) {
-				// Visual preview chips: page background circle with text color dot
-				if let colors {
-					colorChips(backgroundColor: Color(uiColor: colors.backgroundColor), textColor: Color(uiColor: colors.textColor))
-				}
-
-				VStack(alignment: .leading, spacing: 2) {
-					Text(name)
-						.font(.body)
-						.foregroundStyle(.primary)
-
-					Text(hasDarkMode ? NSLocalizedString("Light & Dark", comment: "Light and dark theme badge") : NSLocalizedString("Single Palette", comment: "Single palette theme badge"))
-						.font(.caption2)
-						.foregroundStyle(.secondary)
-				}
-
-				Spacer()
-
-				if isSelected {
-					Image(systemName: "checkmark")
-						.font(.body.weight(.semibold))
-						.foregroundStyle(surfaceObserver?.accentColor ?? .accentColor)
-				}
+		} leading: {
+			if let colors {
+				colorChips(backgroundColor: Color(uiColor: colors.backgroundColor), textColor: Color(uiColor: colors.textColor))
 			}
-			.contentShape(Rectangle())
 		}
-		.buttonStyle(.plain)
 	}
 
 	private func colorChips(backgroundColor: Color, textColor: Color) -> some View {

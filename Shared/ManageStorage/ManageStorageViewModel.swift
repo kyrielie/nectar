@@ -19,6 +19,7 @@ struct ManageStorageRowData {
 	let title: String
 	let bookKey: String?
 	let storedContentHTMLSize: Int
+	let pendingUpdateBytes: Int
 }
 
 @MainActor final class ManageStorageViewModel {
@@ -49,7 +50,8 @@ struct ManageStorageRowData {
 					articleID: item.articleID,
 					title: item.title?.isEmpty == false ? item.title! : NSLocalizedString("Untitled", comment: "Article title"),
 					bookKey: item.bookKey,
-					storedContentHTMLSize: item.storedContentHTMLSize
+					storedContentHTMLSize: item.storedContentHTMLSize,
+					pendingUpdateBytes: item.pendingUpdateBytes
 				))
 			}
 			total += await account.fetchTotalContentHTMLSize()

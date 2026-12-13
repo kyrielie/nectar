@@ -67,6 +67,7 @@ struct TextReplacementSettingsView: View {
 
 	var body: some View {
 		Form {
+			Group {
 			Section {
 				Toggle(isOn: $applyAutomatically) {
 					Text("Apply Automatically on Open", comment: "Text replacement settings: master toggle label")
@@ -137,6 +138,8 @@ struct TextReplacementSettingsView: View {
 			} header: {
 				Text("Edit History", comment: "Text replacement settings: edit history section header")
 			}
+			}
+			.surfacePaletteRowBackground()
 		}
 		.surfacePaletteListBackground()
 		.navigationTitle(Text("Text Replacement", comment: "Text replacement settings navigation title"))

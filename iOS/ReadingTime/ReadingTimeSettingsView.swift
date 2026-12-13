@@ -8,6 +8,7 @@ struct ReadingTimeSettingsView: View {
 
 	var body: some View {
 		Form {
+			Group {
 			ReadingTimeWeeklySummarySection(weeksBack: $weeksBack)
 
 			if let status = ReadingTimeTracker.lockoutStatus(for: model.activeLockoutReasons, bedtimeEndMinutesFromMidnight: AppDefaults.shared.readingTimeBedtimeEndMinutesFromMidnight) {
@@ -34,6 +35,8 @@ struct ReadingTimeSettingsView: View {
 			} footer: {
 				Text("Shows a small pie indicator of today's remaining reading time in fullscreen reading, independent of the Page Counter setting.")
 			}
+			}
+			.surfacePaletteRowBackground()
 		}
 		.surfacePaletteListBackground()
 		.navigationTitle("Reading Time")
@@ -329,6 +332,7 @@ private struct CountDownTimerSettingView: View {
 			} footer: {
 				Text(footer)
 			}
+			.surfacePaletteRowBackground()
 		}
 		.surfacePaletteListBackground()
 		.navigationTitle(title)
@@ -375,6 +379,7 @@ private struct DailyLimitDetailView: View {
 			} footer: {
 				Text("Reading is blocked for the rest of \(weekdayName) once this limit is reached.")
 			}
+			.surfacePaletteRowBackground()
 		}
 		.surfacePaletteListBackground()
 		.navigationTitle(weekdayName)

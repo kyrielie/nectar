@@ -19,69 +19,72 @@ struct ReadingStatsView: View {
 
 	var body: some View {
 		List {
-			Section {
-				Toggle("Track reading activity", isOn: $model.trackingEnabled)
-			} footer: {
-				Text("When off, no new reading activity is recorded. Existing history is kept.")
-			}
-
-			Section {
-				Picker("Period", selection: $model.isMonthlyPeriod) {
-					Text("Last 7 days").tag(false)
-					Text("Last 30 days").tag(true)
-				}
-				.pickerStyle(.segmented)
-				.labelsHidden()
-			}
-			.listRowSeparator(.hidden)
-
-			Section {
-				Picker("Metric", selection: $model.statsMetric) {
-					Text("Words").tag(StatsMetric.words)
-					Text("Works").tag(StatsMetric.works)
-				}
-				.pickerStyle(.segmented)
-				.labelsHidden()
-			} footer: {
-				Text("Controls both the fandom breakdown and top tags below.")
-			}
-			.listRowSeparator(.hidden)
-
-			Section("Summary") {
-				ReadingStatsSummaryGrid(totals: model.totals, currentStreak: model.streaks.current)
-					.listRowInsets(EdgeInsets())
-					.padding(.vertical, 8)
-			}
-
-			if !model.fandomSlices.isEmpty {
+			Group {
 				Section {
-					ReadingStatsFandomBreakdownView(
-						slices: model.fandomSlices,
-						highlightPalette: highlightPalette,
-						isDark: colorScheme == .dark
-					)
-					.listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 16))
-				} header: {
-					Text("By fandom")
+					Toggle("Track reading activity", isOn: $model.trackingEnabled)
 				} footer: {
-					Text(model.statsMetric == .words
-						? "A work's full word count counts toward every fandom it carries, so this can add up to more than total words read."
-						: "A completed work counts toward every fandom it carries.")
+					Text("When off, no new reading activity is recorded. Existing history is kept.")
 				}
-			}
 
-			if !model.topTags.isEmpty {
 				Section {
-					ReadingStatsTagBarsView(tags: model.topTags, statsMetric: model.statsMetric)
+					Picker("Period", selection: $model.isMonthlyPeriod) {
+						Text("Last 7 days").tag(false)
+						Text("Last 30 days").tag(true)
+					}
+					.pickerStyle(.segmented)
+					.labelsHidden()
+				}
+				.listRowSeparator(.hidden)
+
+				Section {
+					Picker("Metric", selection: $model.statsMetric) {
+						Text("Words").tag(StatsMetric.words)
+						Text("Works").tag(StatsMetric.works)
+					}
+					.pickerStyle(.segmented)
+					.labelsHidden()
+				} footer: {
+					Text("Controls both the fandom breakdown and top tags below.")
+				}
+				.listRowSeparator(.hidden)
+
+				Section("Summary") {
+					ReadingStatsSummaryGrid(totals: model.totals, currentStreak: model.streaks.current)
+						.listRowInsets(EdgeInsets())
+						.padding(.vertical, 8)
+				}
+
+				if !model.fandomSlices.isEmpty {
+					Section {
+						ReadingStatsFandomBreakdownView(
+							slices: model.fandomSlices,
+							highlightPalette: highlightPalette,
+							isDark: colorScheme == .dark
+						)
 						.listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 16))
-				} header: {
-					Text("Top tags")
-				} footer: {
-					Text(model.statsMetric == .words
-						? "A work's full word count counts toward every tag it carries, so this can add up to more than total words read."
-						: "A completed work counts toward every tag it carries.")
+					} header: {
+						Text("By fandom")
+					} footer: {
+						Text(model.statsMetric == .words
+							? "A work's full word count counts toward every fandom it carries, so this can add up to more than total words read."
+							: "A completed work counts toward every fandom it carries.")
+					}
+				}
+
+				if !model.topTags.isEmpty {
+					Section {
+						ReadingStatsTagBarsView(tags: model.topTags, statsMetric: model.statsMetric)
+							.listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 16))
+					} header: {
+						Text("Top tags")
+					} footer: {
+						Text(model.statsMetric == .words
+							? "A work's full word count counts toward every tag it carries, so this can add up to more than total words read."
+							: "A completed work counts toward every tag it carries.")
+					}
 				}
 			}
+			.surfacePaletteRowBackground()
 
 			Section {
 				let lengths = model.streaks
@@ -108,6 +111,7 @@ struct ReadingStatsView: View {
 				}
 			}
 
+			Group {
 			Section("Annual Goal") {
 				Stepper(value: $model.goalTargetWorks, in: 0...1_000) {
 					LabeledContent(
@@ -145,6 +149,8 @@ struct ReadingStatsView: View {
 			} footer: {
 				Text("Permanently deletes all recorded reading history, per-work progress, and the all-time word count. This can't be undone.")
 			}
+			}
+			.surfacePaletteRowBackground()
 		}
 		.surfacePaletteListBackground()
 		.navigationTitle("Reading Stats")
@@ -168,6 +174,7 @@ struct ReadingStatsView: View {
 private struct ReadingStatsSummaryGrid: View {
 	let totals: ReadingStatsTotals
 	let currentStreak: Int
+	@Environment(\.surfacePaletteObserver) private var surfaceObserver
 
 	var body: some View {
 		LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 10) {
@@ -185,7 +192,7 @@ private struct ReadingStatsSummaryGrid: View {
 		}
 		.frame(maxWidth: .infinity, alignment: .leading)
 		.padding(12)
-		.background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+		.background(surfaceObserver?.settingsCellBackground ?? Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
 	}
 }
 

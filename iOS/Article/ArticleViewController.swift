@@ -275,7 +275,7 @@ final class ArticleViewController: UIViewController, SurfacePaletteNavigationBar
 	// (it can arrive off the main thread via UserDefaults.didChangeNotification)
 	// and logs through this before hopping to @MainActor -- Logger is Sendable,
 	// so there's no isolation reason for the property itself to be MainActor-only.
-	nonisolated private static let logger = Logger(subsystem: Bundle.main.bundleIdentifier!, category: "ArticleViewController")
+	nonisolated private static let logger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "com.kyrielie.nectar", category: "ArticleViewController")
 
 	// Set once require(toFail:) has been established between the paging
 	// scroll view's pan gesture and interactiveContentPopGestureRecognizer,

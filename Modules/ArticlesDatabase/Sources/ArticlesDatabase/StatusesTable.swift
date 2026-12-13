@@ -399,9 +399,34 @@ private extension StatusesTable {
 		guard let filter = SQLiteIDList.clause(column: DatabaseKey.workID, strings: articleIDs) else {
 			return
 		}
-		let sql = "update workState set \(statusKey.rawValue)=?, updatedAt=? where \(filter.sql) and \(statusKey.rawValue)!=?;"
-		let parameters: [Any] = [flag, Date(), filter.parameter, flag]
+		let now = Date()
+		let timestampColumn: String?
+		switch statusKey {
+		case .read: timestampColumn = "readAt"
+		case .starred: timestampColumn = "starredAt"
+		case .loved: timestampColumn = "lovedAt"
+		}
+		let timestampAssignment = timestampColumn.map { ", \($0)=?" } ?? ""
+		let sql = "update workState set \(statusKey.rawValue)=?, updatedAt=?\(timestampAssignment) where \(filter.sql) and \(statusKey.rawValue)!=?;"
+		var parameters: [Any] = [flag, now]
+		if timestampColumn != nil {
+			parameters.append(flag ? now : NSNull())
+		}
+		parameters.append(filter.parameter)
+		parameters.append(flag)
 		database.executeUpdate(sql, withArgumentsIn: parameters)
+
+		if ActivityEventsTable.isRecordingEnabled {
+			for workID in articleIDs {
+				let event = ActivityEvent(
+					kind: .statusChange,
+					workID: workID,
+					occurredAt: now,
+					payload: .statusChange(key: statusKey.rawValue, value: flag, title: nil, author: nil)
+				)
+				ActivityEventsTable.insertEvent(event, in: database)
+			}
+		}
 	}
 
 	// MARK: - Repairing

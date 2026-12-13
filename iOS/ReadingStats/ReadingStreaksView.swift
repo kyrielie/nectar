@@ -25,6 +25,11 @@ struct ReadingStreaksView: View {
 	let currentStreak: Int
 	let longestStreak: Int
 	let heatmapData: ReadingHeatmapData
+	@Environment(\.surfacePaletteObserver) private var surfaceObserver
+
+	private var platterBackgroundColor: Color {
+		surfaceObserver?.settingsCellBackground ?? Color(UIColor.secondarySystemGroupedBackground)
+	}
 
 	var body: some View {
 		VStack(spacing: 8) {
@@ -83,8 +88,8 @@ struct ReadingStreaksView: View {
 					LinearGradient(
 						gradient: Gradient(
 							colors: [
-								Color(UIColor.secondarySystemGroupedBackground),
-								Color(UIColor.secondarySystemGroupedBackground).opacity(0)
+								platterBackgroundColor,
+								platterBackgroundColor.opacity(0)
 							]
 						),
 						startPoint: .leading,
@@ -101,8 +106,8 @@ struct ReadingStreaksView: View {
 					LinearGradient(
 						gradient: Gradient(
 							colors: [
-								Color(UIColor.secondarySystemGroupedBackground).opacity(0),
-								Color(UIColor.secondarySystemGroupedBackground)
+								platterBackgroundColor.opacity(0),
+								platterBackgroundColor
 							]
 						),
 						startPoint: .leading,

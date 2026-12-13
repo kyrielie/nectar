@@ -9,6 +9,7 @@ import Foundation
 import RSDatabase
 import RSDatabaseObjC
 import Articles
+import ErrorLog
 
 public struct AO3MetadataUpdate: Sendable {
 	public let title: String?
@@ -101,7 +102,9 @@ public extension ArticlesDatabase {
 					update.lastPrefaceFetchDate ?? NSNull(),
 					workID
 				]
-				database.executeUpdate(sql, withArgumentsIn: args)
+				if !database.executeUpdate(sql, withArgumentsIn: args) {
+					ErrorLogNotification.post(sourceName: "Database", sourceID: .database, operation: "Updating AO3 metadata", errorMessage: "workID \(workID): \(database.lastErrorMessage() ?? "unknown error")")
+				}
 				let shouldReindexSearch = update.title != nil || update.summary != nil
 				if shouldReindexSearch {
 					database.executeUpdate(
@@ -128,10 +131,12 @@ public extension ArticlesDatabase {
 		guard !feedID.isEmpty else { return }
 		await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
 			queue.runInDatabase { database in
-				database.executeUpdate(
+				if !database.executeUpdate(
 					"INSERT OR IGNORE INTO shelfMemberships (feedID, workID, dateAdded, isAmbrosiaSource) VALUES (?, ?, ?, 0);",
 					withArgumentsIn: [feedID, workID, Date()]
-				)
+				) {
+					ErrorLogNotification.post(sourceName: "Database", sourceID: .database, operation: "Adding shelf membership", errorMessage: "workID \(workID): \(database.lastErrorMessage() ?? "unknown error")")
+				}
 				self.articlesTable.removeArticleIDsFromCache([workID])
 				continuation.resume()
 			}
@@ -141,10 +146,12 @@ public extension ArticlesDatabase {
 	func removeMembership(workID: String, fromFeedID feedID: String) async {
 		await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
 			queue.runInDatabase { database in
-				database.executeUpdate(
+				if !database.executeUpdate(
 					"DELETE FROM shelfMemberships WHERE feedID = ? AND workID = ?;",
 					withArgumentsIn: [feedID, workID]
-				)
+				) {
+					ErrorLogNotification.post(sourceName: "Database", sourceID: .database, operation: "Removing shelf membership", errorMessage: "workID \(workID): \(database.lastErrorMessage() ?? "unknown error")")
+				}
 				self.articlesTable.removeArticleIDsFromCache([workID])
 				continuation.resume()
 			}

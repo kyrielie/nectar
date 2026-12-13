@@ -13,12 +13,13 @@ let package = Package(
 		.package(path: "../RSCore"),
 		.package(path: "../ActivityLog"),
 		.package(path: "../Articles"),
-		.package(path: "../ArticlesDatabase")
+		.package(path: "../ArticlesDatabase"),
+		.package(path: "../ErrorLog")
 	],
 	targets: [
 		.target(
 			name: "AO3Kit",
-			dependencies: ["RSParser", "RSWeb", "RSCore", "ActivityLog", "Articles", "ArticlesDatabase"],
+			dependencies: ["RSParser", "RSWeb", "RSCore", "ActivityLog", "Articles", "ArticlesDatabase", "ErrorLog"],
 			swiftSettings: [
 				.enableUpcomingFeature("NonisolatedNonsendingByDefault"),
 				.enableUpcomingFeature("InferIsolatedConformances")

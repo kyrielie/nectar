@@ -55,7 +55,7 @@ final class ArticlesTable: DatabaseTable, Sendable {
 	// original cleanup pass's list (which only names the seven stored
 	// properties and the two bookKey helpers), but the same file-scoped-
 	// `private` reasoning applies here just as much.
-	static let logger = Logger(subsystem: Bundle.main.bundleIdentifier!, category: "ArticlesTable")
+	static let logger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "com.kyrielie.nectar", category: "ArticlesTable")
 
 	// SQL equivalent of Article.logicalDatePublished (Shared/Extensions/ArticleUtilities.swift):
 	// the later of datePublished/dateModified, falling back to the work's earliest shelf
@@ -70,7 +70,7 @@ final class ArticlesTable: DatabaseTable, Sendable {
 	// (like logicalDatePublished's old implementation) preferred datePublished unconditionally
 	// even when dateModified was later -- see database.md.
 	static let logicalDatePublishedSQL = "coalesce(max(datePublished, dateModified), datePublished, dateModified, (select min(sm.dateAdded) from shelfMemberships sm where sm.workID = works.workID))"
-	static let signposter = OSSignposter(subsystem: Bundle.main.bundleIdentifier!, category: .pointsOfInterest)
+	static let signposter = OSSignposter(subsystem: Bundle.main.bundleIdentifier ?? "com.kyrielie.nectar", category: .pointsOfInterest)
 
 	var articleCutoffDate: Date {
 		Date().bySubtracting(days: 90)
@@ -123,8 +123,8 @@ final class ArticlesTable: DatabaseTable, Sendable {
 		fetchArticles { self.fetchArticles(articleIDs: articleIDs, includeContent: includeContent, $0) }
 	}
 
-	func fetchArticlesAsync(articleIDs: Set<String>, _ completion: @escaping ArticleSetResultBlock) {
-		return fetchArticlesAsync({ self.fetchArticles(articleIDs: articleIDs, $0) }, completion)
+	func fetchArticlesAsync(articleIDs: Set<String>, includeContent: Bool = true, _ completion: @escaping ArticleSetResultBlock) {
+		return fetchArticlesAsync({ self.fetchArticles(articleIDs: articleIDs, includeContent: includeContent, $0) }, completion)
 	}
 
 	// MARK: - Fetching Articles by bookKey (account-wide, no feed filter)
@@ -137,16 +137,16 @@ final class ArticlesTable: DatabaseTable, Sendable {
 	/// caller: "does this AO3 work already exist somewhere in the
 	/// account, under any feed" has no existing FetchType for it --
 	/// every other public fetch method is feed/folder/status-scoped.
-	func fetchArticles(bookKeys: Set<String>) -> Set<Article> {
-		fetchArticles { self.fetchArticles(bookKeys: bookKeys, $0) }
+	func fetchArticles(bookKeys: Set<String>, includeContent: Bool = false) -> Set<Article> {
+		fetchArticles { self.fetchArticles(bookKeys: bookKeys, includeContent: includeContent, $0) }
 	}
 
-	func fetchArticlesAsync(bookKeys: Set<String>, _ completion: @escaping ArticleSetResultBlock) {
-		fetchArticlesAsync({ self.fetchArticles(bookKeys: bookKeys, $0) }, completion)
+	func fetchArticlesAsync(bookKeys: Set<String>, includeContent: Bool = false, _ completion: @escaping ArticleSetResultBlock) {
+		fetchArticlesAsync({ self.fetchArticles(bookKeys: bookKeys, includeContent: includeContent, $0) }, completion)
 	}
 
-	func fetchArticlesAsync(ao3SeriesID: String, _ completion: @escaping ArticleSetResultBlock) {
-		fetchArticlesAsync({ self.fetchArticles(ao3SeriesID: ao3SeriesID, $0) }, completion)
+	func fetchArticlesAsync(ao3SeriesID: String, includeContent: Bool = false, _ completion: @escaping ArticleSetResultBlock) {
+		fetchArticlesAsync({ self.fetchArticles(ao3SeriesID: ao3SeriesID, includeContent: includeContent, $0) }, completion)
 	}
 
 	// MARK: - Fetching Unread Articles
@@ -255,7 +255,7 @@ final class ArticlesTable: DatabaseTable, Sendable {
 	}
 
 	func fetchArticleStorageInfo(limit: Int, _ database: FMDatabase) -> [ArticleStorageInfo] {
-		let query = "select w.workID as articleID, w.title, w.bookKey, (wc.contentBytes + wc.pendingUpdateBytes) as storedSize from workContent wc inner join works w on w.workID = wc.workID where (wc.contentBytes > 0 or wc.pendingUpdateBytes > 0) order by storedSize desc limit ?;"
+		let query = "select w.workID as articleID, w.title, w.bookKey, (wc.contentBytes + wc.pendingUpdateBytes) as storedSize, wc.pendingUpdateBytes as pendingUpdateBytes from workContent wc inner join works w on w.workID = wc.workID where (wc.contentBytes > 0 or wc.pendingUpdateBytes > 0) order by storedSize desc limit ?;"
 		guard let resultSet = database.executeQuery(query, withArgumentsIn: [limit]) else {
 			return []
 		}
@@ -271,7 +271,14 @@ final class ArticlesTable: DatabaseTable, Sendable {
 			let title = resultSet.string(forColumn: DatabaseKey.title)
 			let bookKey = resultSet.string(forColumn: DatabaseKey.bookKey)
 			let storedSize = Int(resultSet.longLongInt(forColumn: "storedSize"))
-			result.append(ArticleStorageInfo(articleID: articleID, title: title, bookKey: bookKey, storedContentHTMLSize: storedSize))
+			let pendingUpdateBytes = Int(resultSet.longLongInt(forColumn: "pendingUpdateBytes"))
+			result.append(ArticleStorageInfo(
+				articleID: articleID,
+				title: title,
+				bookKey: bookKey,
+				storedContentHTMLSize: storedSize,
+				pendingUpdateBytes: pendingUpdateBytes
+			))
 		}
 		return result
 	}
@@ -543,8 +550,9 @@ final class ArticlesTable: DatabaseTable, Sendable {
 			let sql = """
 			select
 				coalesce(sum(coalesce(wc.contentBytes, 0) + coalesce(wc.pendingUpdateBytes, 0)), 0) as totalTextBytes,
-				coalesce(sum(case when (coalesce(wc.contentBytes, 0) + coalesce(wc.pendingUpdateBytes, 0)) >= 1048576 then 1 else 0 end), 0) as largeWorksCount,
-				coalesce(sum(case when (coalesce(wc.contentBytes, 0) + coalesce(wc.pendingUpdateBytes, 0)) >= 1048576 then (coalesce(wc.contentBytes, 0) + coalesce(wc.pendingUpdateBytes, 0)) else 0 end), 0) as largeWorksBytes,
+				coalesce(sum(coalesce(wc.pendingUpdateBytes, 0)), 0) as pendingUpdateBytes,
+				coalesce(sum(case when (coalesce(wc.contentBytes, 0) + coalesce(wc.pendingUpdateBytes, 0)) >= 1000000 then 1 else 0 end), 0) as largeWorksCount,
+				coalesce(sum(case when (coalesce(wc.contentBytes, 0) + coalesce(wc.pendingUpdateBytes, 0)) >= 1000000 then (coalesce(wc.contentBytes, 0) + coalesce(wc.pendingUpdateBytes, 0)) else 0 end), 0) as largeWorksBytes,
 				coalesce(sum(case when ws.read = 1 and ws.starred = 0 and ws.loved = 0 and not exists (select 1 from annotations a where a.articleID = w.workID) and (coalesce(wc.contentBytes, 0) > 0 or coalesce(wc.pendingUpdateBytes, 0) > 0) then 1 else 0 end), 0) as readWorksCount,
 				coalesce(sum(case when ws.read = 1 and ws.starred = 0 and ws.loved = 0 and not exists (select 1 from annotations a where a.articleID = w.workID) then (coalesce(wc.contentBytes, 0) + coalesce(wc.pendingUpdateBytes, 0)) else 0 end), 0) as readWorksBytes,
 				coalesce(sum(case when not exists (select 1 from shelfMemberships m where m.workID = w.workID) then 1 else 0 end), 0) as orphanedWorksCount,
@@ -559,6 +567,7 @@ final class ArticlesTable: DatabaseTable, Sendable {
 				if rs.next() {
 					breakdown = StorageBreakdown(
 						totalStoredTextBytes: Int(rs.longLongInt(forColumn: "totalTextBytes")),
+						pendingUpdateBytes: Int(rs.longLongInt(forColumn: "pendingUpdateBytes")),
 						largeWorksOver1MBCount: Int(rs.longLongInt(forColumn: "largeWorksCount")),
 						largeWorksOver1MBBytes: Int(rs.longLongInt(forColumn: "largeWorksBytes")),
 						readUnprotectedWorksWithTextCount: Int(rs.longLongInt(forColumn: "readWorksCount")),

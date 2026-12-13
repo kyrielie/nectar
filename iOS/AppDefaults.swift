@@ -320,7 +320,7 @@ extension Notification.Name {
 final class AppDefaults: Sendable {
 	static let shared = AppDefaults()
 	static let defaultThemeName = ArticleThemesManager.defaultThemeName
-	fileprivate static let logger = Logger(subsystem: Bundle.main.bundleIdentifier!, category: "AppDefaults")
+	fileprivate static let logger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "com.kyrielie.nectar", category: "AppDefaults")
 
 	/// Separator used when persisting a folder path (`[String]`) as a
 	/// single string in `UserDefaults`-backed storage that only holds

@@ -173,14 +173,18 @@ struct WidgetSettingsView: View {
 
 	var body: some View {
 		Form {
-			discoverySection
-			quotesSection
-			randomTagsSection
-			rotationSection
-			styleSection
-			privacySection
-			diagnosticsSection
+			Group {
+				discoverySection
+				quotesSection
+				randomTagsSection
+				rotationSection
+				styleSection
+				privacySection
+				diagnosticsSection
+			}
+			.surfacePaletteRowBackground()
 		}
+		.surfacePaletteListBackground()
 		.navigationTitle(NSLocalizedString("Widgets", comment: "Widgets settings navigation title"))
 		.navigationBarTitleDisplayMode(.inline)
 	}

@@ -14,6 +14,11 @@ struct ShelfIconPickerView: View {
 	let supportsAO3Mark: Bool
 	let fallbackIcon: IconImage?
 	@Environment(\.dismiss) private var dismiss
+	@Environment(\.surfacePaletteObserver) private var surfaceObserver
+
+	private var cellTileBackground: Color {
+		surfaceObserver?.settingsCellBackground ?? Color(uiColor: .secondarySystemGroupedBackground)
+	}
 
 	@State private var selectedTab: PickerTab = .symbols
 	@State private var searchText: String = ""
@@ -127,6 +132,7 @@ struct ShelfIconPickerView: View {
 
 				Spacer()
 			}
+			.surfacePaletteListBackground()
 			.navigationTitle("Choose Icon")
 			.navigationBarTitleDisplayMode(.inline)
 			.toolbar {
@@ -137,6 +143,7 @@ struct ShelfIconPickerView: View {
 				}
 			}
 		}
+		.surfacePaletteModalSheet()
 	}
 
 	private var previewHeader: some View {
@@ -205,7 +212,7 @@ struct ShelfIconPickerView: View {
 							Text("AO3")
 								.font(.caption.bold())
 								.frame(width: 44, height: 44)
-								.background(Color(.secondarySystemBackground))
+								.background(cellTileBackground)
 								.clipShape(RoundedRectangle(cornerRadius: 8))
 								.overlay(
 									RoundedRectangle(cornerRadius: 8)
@@ -228,7 +235,7 @@ struct ShelfIconPickerView: View {
 								.font(.title3)
 								.foregroundStyle(selectedColorHex.flatMap { Color(hex: $0) } ?? Color(Assets.Colors.primaryAccent))
 								.frame(width: 44, height: 44)
-								.background(Color(.secondarySystemBackground))
+								.background(cellTileBackground)
 								.clipShape(RoundedRectangle(cornerRadius: 8))
 								.overlay(
 									RoundedRectangle(cornerRadius: 8)
@@ -291,7 +298,7 @@ struct ShelfIconPickerView: View {
 							Text(emoji)
 								.font(.title2)
 								.frame(width: 44, height: 44)
-								.background(Color(.secondarySystemBackground))
+								.background(cellTileBackground)
 								.clipShape(RoundedRectangle(cornerRadius: 8))
 								.overlay(
 									RoundedRectangle(cornerRadius: 8)

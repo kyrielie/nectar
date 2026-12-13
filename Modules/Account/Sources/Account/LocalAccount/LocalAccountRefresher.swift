@@ -125,7 +125,7 @@ import os
 
 	private var urlToFeedDictionary = [String: Feed]()
 
-	private static let logger = Logger(subsystem: Bundle.main.bundleIdentifier!, category: "LocalAccountRefresher")
+	private static let logger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "com.kyrielie.nectar", category: "LocalAccountRefresher")
 
 	@MainActor public func refreshFeeds(_ feeds: Set<Feed>, forceRefresh: Bool = false) async {
 		await withCheckedContinuation { continuation in
@@ -795,6 +795,7 @@ import os
 					let statusCode = (response as? HTTPURLResponse)?.statusCode
 					let bodyPreview = String(data: pageData.prefix(500), encoding: .utf8) ?? "<non-UTF8 body, \(pageData.count) bytes>"
 					Self.logger.error("LocalAccountRefresher: next_url page \(pageNumber) fetch failed for \(nextURL.absoluteString) -- status: \(statusCode.map(String.init) ?? "none"), body: \(bodyPreview)")
+					ErrorLogNotification.post(sourceName: "Refresh", sourceID: .importExport, operation: "Fetching page \(pageNumber) of \(originalURL.absoluteString)", errorMessage: "HTTP status \(statusCode.map(String.init) ?? "none")")
 					isPartial = true
 					cutoffReason = .pageFetchFailed(page: pageNumber)
 					break
@@ -827,6 +828,7 @@ import os
 				}
 			} catch {
 				Self.logger.error("LocalAccountRefresher: next_url page \(pageNumber) fetch error for \(nextURL.absoluteString): \(error.localizedDescription)")
+				ErrorLogNotification.post(sourceName: "Refresh", sourceID: .importExport, operation: "Fetching page \(pageNumber) of \(originalURL.absoluteString)", error: error)
 				isPartial = true
 				cutoffReason = .pageFetchFailed(page: pageNumber)
 				break

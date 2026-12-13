@@ -87,4 +87,44 @@ final class WidgetSnapshotTests: XCTestCase {
 		XCTAssertEqual(WordCountFormatting.compact(1_250_000), "1.25M")
 		XCTAssertEqual(WordCountFormatting.label(850), "850 words")
 	}
+
+	func testErrorLogRecordsDrainAndCapsAtFifty() throws {
+		let tempDir = FileManager.default.temporaryDirectory
+			.appendingPathComponent("WidgetErrorLogTests-\(UUID().uuidString)", isDirectory: true)
+		try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+		defer { try? FileManager.default.removeItem(at: tempDir) }
+
+		let errorsURL = tempDir.appendingPathComponent("widget_errors.json")
+		for index in 1...60 {
+			WidgetSnapshotStore.recordError(
+				operation: "Op \(index)",
+				message: "Message \(index)",
+				errorsURL: errorsURL
+			)
+		}
+
+		let drained = WidgetSnapshotStore.drainErrors(from: errorsURL)
+		XCTAssertEqual(drained.count, 50)
+		XCTAssertEqual(drained.first?.operation, "Op 11")
+		XCTAssertEqual(drained.last?.operation, "Op 60")
+		XCTAssertTrue(WidgetSnapshotStore.drainErrors(from: errorsURL).isEmpty)
+	}
+
+	func testLoadCorruptSnapshotRecordsDiagnosticError() throws {
+		let tempDir = FileManager.default.temporaryDirectory
+			.appendingPathComponent("WidgetCorruptSnapshotTests-\(UUID().uuidString)", isDirectory: true)
+		try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+		defer { try? FileManager.default.removeItem(at: tempDir) }
+
+		let snapshotURL = tempDir.appendingPathComponent("widget_snapshot.json")
+		let errorsURL = tempDir.appendingPathComponent("widget_errors.json")
+		try Data("{not valid json".utf8).write(to: snapshotURL)
+
+		let loaded = WidgetSnapshotStore.load(from: snapshotURL, errorsURL: errorsURL)
+		XCTAssertNil(loaded)
+
+		let errors = WidgetSnapshotStore.drainErrors(from: errorsURL)
+		XCTAssertEqual(errors.count, 1)
+		XCTAssertEqual(errors.first?.operation, "Decoding widget snapshot")
+	}
 }

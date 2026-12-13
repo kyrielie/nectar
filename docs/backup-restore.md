@@ -404,3 +404,8 @@ python3 scripts/nectar_backup_to_epub.py /path/to/NectarBackup.zip -o ~/Document
   - Full-text search and tag indexes rebuild in the background after restore.
 - A Schema v7 backup cannot be restored onto an older v6 build.
 - `scripts/nectar_backup_to_epub.py` detects whether `workContent` exists in the backup database and supports both v7 (`LEFT JOIN workContent`) and v6 (`works.contentHTML`) layouts.
+
+### Legacy Text `workContent` Normalization on Restore
+
+- After merging `workContent` from either a Schema v6 or Schema v7 backup, `BackupSQLiteImportTable.normalizeLegacyTextWorkContent` checks for any rows where `typeof(contentHTML) = 'text'` or `typeof(pendingUpdateContentHTML) = 'text'`, re-compresses them into raw LZFSE `BLOB`s, recalculates `contentBytes` / `pendingUpdateBytes`, and removes empty `workContent` rows.
+- `BackupSQLiteIntegrityTests` verifies both Schema v7 round-trip restore (including FTS5 rebuild) and legacy Schema v6 text/Base64 restore normalization against `DatabaseIntegrityVerifier`.

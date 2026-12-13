@@ -23,7 +23,7 @@ import RSWeb
 		let conditionalGetInfo: [String: HTTPConditionalGetInfo]?
 	}
 
-	private static let logger = Logger(subsystem: Bundle.main.bundleIdentifier!, category: "AccountSettingsImporter")
+	private static let logger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "com.kyrielie.nectar", category: "AccountSettingsImporter")
 
 	/// Returns ImportedSettings if there is a Settings.plist to read.
 	/// Returns nil if there is no plist or it can't be read.

@@ -7,6 +7,7 @@
 //
 
 import UIKit
+import ErrorLog
 
 enum KeyboardType: String, Sendable {
 	case global = "GlobalKeyboardShortcuts"
@@ -35,14 +36,14 @@ enum KeyboardType: String, Sendable {
 			break
 		}
 
-		let globalFile = Bundle.main.path(forResource: KeyboardType.global.rawValue, ofType: "plist")!
-		let globalEntries = NSArray(contentsOfFile: globalFile)! as! [[String: Any]]
-		let globalCommands = globalEntries.compactMap { KeyboardManager.createKeyCommand(keyEntry: $0) }
-		_keyCommands.append(contentsOf: globalCommands)
-
-		let specificFile = Bundle.main.path(forResource: type.rawValue, ofType: "plist")!
-		let specificEntries = NSArray(contentsOfFile: specificFile)! as! [[String: Any]]
-		_keyCommands.append(contentsOf: specificEntries.compactMap { KeyboardManager.createKeyCommand(keyEntry: $0) })
+		for resourceName in [KeyboardType.global.rawValue, type.rawValue] {
+			guard let filePath = Bundle.main.path(forResource: resourceName, ofType: "plist"),
+				  let entries = NSArray(contentsOfFile: filePath) as? [[String: Any]] else {
+				ErrorLogNotification.post(sourceName: "App", sourceID: .app, operation: "Loading keyboard shortcuts", errorMessage: "Failed to load \(resourceName).plist")
+				continue
+			}
+			_keyCommands.append(contentsOf: entries.compactMap { KeyboardManager.createKeyCommand(keyEntry: $0) })
+		}
 	}
 
 	static func createKeyCommand(title: String, action: String, input: String, modifiers: UIKeyModifierFlags) -> UIKeyCommand {
@@ -58,9 +59,9 @@ enum KeyboardType: String, Sendable {
 private extension KeyboardManager {
 
 	static func createKeyCommand(keyEntry: [String: Any]) -> UIKeyCommand? {
-		guard let input = createKeyCommandInput(keyEntry: keyEntry) else { return nil }
+		guard let input = createKeyCommandInput(keyEntry: keyEntry),
+			  let action = keyEntry["action"] as? String else { return nil }
 		let modifiers = createKeyModifierFlags(keyEntry: keyEntry)
-		let action = keyEntry["action"] as! String
 
 		if let title = keyEntry["title"] as? String {
 			return KeyboardManager.createKeyCommand(title: title, action: action, input: input, modifiers: modifiers)

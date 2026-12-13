@@ -8,6 +8,11 @@
 
 import SwiftUI
 
+enum SettingsSearchDialogAction: Equatable {
+	case importAO3LinksInWorks
+	case transferFormat
+}
+
 struct SettingsSearchItem: Identifiable {
 	let id: String
 	let title: String
@@ -15,7 +20,28 @@ struct SettingsSearchItem: Identifiable {
 	let keywords: [String]
 	let systemImage: String
 	let badgeColor: Color
-	let destination: SettingsDestination
+	let destination: SettingsDestination?
+	let dialogAction: SettingsSearchDialogAction?
+
+	init(
+		id: String,
+		title: String,
+		breadcrumb: [String],
+		keywords: [String],
+		systemImage: String,
+		badgeColor: Color,
+		destination: SettingsDestination? = nil,
+		dialogAction: SettingsSearchDialogAction? = nil
+	) {
+		self.id = id
+		self.title = title
+		self.breadcrumb = breadcrumb
+		self.keywords = keywords
+		self.systemImage = systemImage
+		self.badgeColor = badgeColor
+		self.destination = destination
+		self.dialogAction = dialogAction
+	}
 
 	func matches(_ query: String) -> Bool {
 		let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -105,6 +131,15 @@ enum SettingsSearchIndex {
 			systemImage: "textformat.abc",
 			badgeColor: .pink,
 			destination: .textReplacement
+		),
+		SettingsSearchItem(
+			id: "works-import-ao3-links",
+			title: NSLocalizedString("Import AO3 Links in Works", comment: "Setting label for importing AO3 work or series links tapped inside a work"),
+			breadcrumb: ["Reader"],
+			keywords: ["ao3", "links", "import", "works", "series", "tap", "modal"],
+			systemImage: "square.and.arrow.down.fill",
+			badgeColor: .orange,
+			dialogAction: .importAO3LinksInWorks
 		),
 
 		// Reading Activity

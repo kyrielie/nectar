@@ -159,7 +159,7 @@ final class MainTimelineModernViewController: UIViewController, UndoableCommandR
 	let searchController = UISearchController(searchResultsController: nil)
 	var searchDebounceTask: Task<Void, Never>?
 	let keyboardManager = KeyboardManager(type: .timeline)
-	static let logger = Logger(subsystem: Bundle.main.bundleIdentifier!, category: "MainTimelineModernViewController")
+	static let logger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "com.kyrielie.nectar", category: "MainTimelineModernViewController")
 
 	// MARK: Constants
 	let updateQueue = CoalescingQueue(name: "Timeline Update Queue", interval: 0.5, maxInterval: 1.0)

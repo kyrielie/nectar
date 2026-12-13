@@ -189,8 +189,10 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
 
 		DispatchQueue.main.async {
 
-			DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
-				self.coordinator.dismissIfLaunchingFromExternalAction()
+			if WidgetDeepLinkRouter.parse(context.url) == nil {
+				DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+					self.coordinator.dismissIfLaunchingFromExternalAction()
+				}
 			}
 
 			let urlString = context.url.absoluteString

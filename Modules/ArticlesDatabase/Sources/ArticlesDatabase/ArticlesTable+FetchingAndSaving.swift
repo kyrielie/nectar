@@ -405,14 +405,14 @@ nonisolated extension ArticlesTable {
 	/// `existingArticlesByWorkID` doc comment), so `bookKey` is always
 	/// populated (`"ao3-work:<id>"`) for the rows this call cares about;
 	/// there is no pre-migration AO3 row with an empty bookKey to miss.
-	func fetchArticles(bookKeys: Set<String>, _ database: FMDatabase) -> Set<Article> {
+	func fetchArticles(bookKeys: Set<String>, includeContent: Bool = false, _ database: FMDatabase) -> Set<Article> {
 		guard let filter = SQLiteIDList.clause(column: DatabaseKey.bookKey, strings: bookKeys) else {
 			return Set<Article>()
 		}
-		return fetchArticlesWithWhereClause(database, whereClause: filter.sql, parameters: [filter.parameter as AnyObject], includeHidden: true, includeContent: true)
+		return fetchArticlesWithWhereClause(database, whereClause: filter.sql, parameters: [filter.parameter as AnyObject], includeHidden: true, includeContent: includeContent)
 	}
 
-	func fetchArticles(ao3SeriesID: String, _ database: FMDatabase) -> Set<Article> {
+	func fetchArticles(ao3SeriesID: String, includeContent: Bool = false, _ database: FMDatabase) -> Set<Article> {
 		let trimmed = ao3SeriesID.trimmingCharacters(in: .whitespacesAndNewlines)
 		guard !trimmed.isEmpty else {
 			return Set<Article>()
@@ -422,7 +422,7 @@ nonisolated extension ArticlesTable {
 			.replacingOccurrences(of: "%", with: "\\%")
 			.replacingOccurrences(of: "_", with: "\\_")
 		let pattern = "%\"ao3ID\":\"\(escaped)\"%"
-		let candidates = fetchArticlesWithWhereClause(database, whereClause: "\(DatabaseKey.series) LIKE ? ESCAPE '\\'", parameters: [pattern as AnyObject], includeHidden: true, includeContent: true)
+		let candidates = fetchArticlesWithWhereClause(database, whereClause: "\(DatabaseKey.series) LIKE ? ESCAPE '\\'", parameters: [pattern as AnyObject], includeHidden: true, includeContent: includeContent)
 		return candidates.filter { article in
 			article.series?.contains(where: { $0.ao3ID == trimmed }) == true
 		}

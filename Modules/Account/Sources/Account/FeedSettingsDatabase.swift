@@ -94,7 +94,7 @@ final class FeedSettingsDatabase: Sendable {
 	let databasePath: String
 
 	private let queue: DatabaseQueue
-	private static let logger = Logger(subsystem: Bundle.main.bundleIdentifier!, category: "FeedSettingsDatabase")
+	private static let logger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "com.kyrielie.nectar", category: "FeedSettingsDatabase")
 
 	init(databasePath: String) {
 		self.databasePath = databasePath

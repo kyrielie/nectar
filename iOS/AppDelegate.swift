@@ -31,7 +31,7 @@ import BackupRestore
 
 	var shuttingDown = false
 
-	nonisolated private static let logger = Logger(subsystem: Bundle.main.bundleIdentifier!, category: "Application")
+	nonisolated private static let logger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "com.kyrielie.nectar", category: "Application")
 
 	/// How far ahead of the actual background-time expiry to set the pagination
 	/// deadline, so there's time left to finish the current page's parse/DB
@@ -405,7 +405,12 @@ private extension AppDelegate {
 	nonisolated func registerBackgroundTasks() {
 		// Register background feed refresh.
 		BGTaskScheduler.shared.register(forTaskWithIdentifier: "com.kyrielie.Nectar.FeedRefresh", using: nil) { task in
-			self.performBackgroundFeedRefresh(with: task as! BGAppRefreshTask)
+			guard let refreshTask = task as? BGAppRefreshTask else {
+				ErrorLogNotification.post(sourceName: "App", sourceID: .app, operation: "Background refresh", errorMessage: "Unexpected BGTask type: \(type(of: task))")
+				task.setTaskCompleted(success: false)
+				return
+			}
+			self.performBackgroundFeedRefresh(with: refreshTask)
 		}
 	}
 

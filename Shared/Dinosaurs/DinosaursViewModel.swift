@@ -85,7 +85,7 @@ struct StalledWorkRow: Identifiable, Sendable, Equatable {
 	@Published private(set) var workStatusMessages: [String: String] = [:]
 	private var sortDescriptor: NSSortDescriptor?
 
-	private static let logger = Logger(subsystem: Bundle.main.bundleIdentifier!, category: "DinosaursViewModel")
+	private static let logger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "com.kyrielie.nectar", category: "DinosaursViewModel")
 
 	private let fetchStalledWorkRows: @Sendable (_ cutoffDate: Date) async -> (rows: [StalledWorkRow], showAccountColumn: Bool)
 	private let performWorkUpdateCheck: @MainActor (_ row: StalledWorkRow) -> AO3UpdateCheckStart?

@@ -26,15 +26,19 @@ struct ManualShelfPickerSheet: View {
 	var body: some View {
 		NavigationStack {
 			List {
-				if availableShelves.isEmpty {
-					Text("No manual shelves available. Tap + to create one.")
-						.foregroundStyle(.secondary)
-				} else {
-					ForEach(availableShelves, id: \.feedID) { shelf in
-						shelfRow(for: shelf)
+				Group {
+					if availableShelves.isEmpty {
+						Text("No manual shelves available. Tap + to create one.")
+							.foregroundStyle(.secondary)
+					} else {
+						ForEach(availableShelves, id: \.feedID) { shelf in
+							shelfRow(for: shelf)
+						}
 					}
 				}
+				.surfacePaletteRowBackground()
 			}
+			.surfacePaletteListBackground()
 			.navigationTitle(titleText)
 			.navigationBarTitleDisplayMode(.inline)
 			.toolbar {
@@ -70,6 +74,7 @@ struct ManualShelfPickerSheet: View {
 				}
 			}
 		}
+		.surfacePaletteModalSheet()
 	}
 
 	private func shelfRow(for shelf: Feed) -> some View {

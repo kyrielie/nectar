@@ -149,14 +149,52 @@ private extension AccountStatsView {
 		var id: String { label }
 	}
 
+	var totalDatabaseBytes: Int {
+		rows.reduce(0) { $0 + $1.databaseSizeBytes }
+	}
+
+	var indexAndMetadataBytes: Int {
+		max(0, totalDatabaseBytes - breakdown.totalStoredTextBytes - reclaimableBytes)
+	}
+
 	var storageSummaryAndBulkSection: some View {
 		Section {
 			HStack {
 				Text(NSLocalizedString("Stored Work Text", comment: "Stored work text total label"))
 				Spacer()
-				Text(Self.formattedSize(totalStoredTextSize))
+				Text(Self.formattedSize(breakdown.storedWorkTextBytes))
 					.monospacedDigit()
 					.fontWeight(.semibold)
+			}
+
+			if breakdown.pendingUpdateBytes > 0 {
+				HStack {
+					Text(NSLocalizedString("Pending Updates", comment: "Pending updates storage label"))
+					Spacer()
+					Text(Self.formattedSize(breakdown.pendingUpdateBytes))
+						.foregroundStyle(.secondary)
+						.monospacedDigit()
+				}
+			}
+
+			if totalDatabaseBytes > 0 {
+				HStack {
+					Text(NSLocalizedString("Search Index, Metadata & Other DBs", comment: "Non-text database overhead label"))
+					Spacer()
+					Text(Self.formattedSize(indexAndMetadataBytes))
+						.foregroundStyle(.secondary)
+						.monospacedDigit()
+				}
+			}
+
+			if reclaimableBytes > 0 {
+				HStack {
+					Text(NSLocalizedString("Reclaimable Free Space", comment: "Reclaimable SQLite freelist space row label"))
+					Spacer()
+					Text(Self.formattedSize(reclaimableBytes))
+						.foregroundStyle(.secondary)
+						.monospacedDigit()
+				}
 			}
 
 			if breakdown.largeWorksOver1MBCount > 0 {
@@ -218,16 +256,16 @@ private extension AccountStatsView {
 				}
 			}
 		} header: {
-			Text(NSLocalizedString("Stored Work Text", comment: "Stored work text section header"))
+			Text(NSLocalizedString("Storage Breakdown", comment: "Storage breakdown section header"))
 		} footer: {
-			Text("Clearing stored text frees space while keeping all work entries, metadata, reading progress, stars, loves, and annotations intact. Run Vacuum Databases below to shrink the database file on disk.")
+			Text("Databases includes compressed work text, pending updates, full-text search indexes, metadata, and free space. Backups are smaller because they omit rebuildable search and tag indexes, compact free space, and ZIP-compress the archive. Clearing stored text keeps all metadata, reading progress, stars, loves, and annotations intact.")
 		}
 		.surfacePaletteRowBackground()
 	}
 
 	var vacuumSection: some View {
 		Section {
-			if reclaimableBytes >= 1_048_576 || (didClearBulkSinceVacuum && reclaimableBytes > 0) {
+			if reclaimableBytes >= 1_000_000 || (didClearBulkSinceVacuum && reclaimableBytes > 0) {
 				HStack {
 					Text(NSLocalizedString("Reclaimable Space", comment: "Reclaimable SQLite freelist space row label"))
 					Spacer()
@@ -260,8 +298,15 @@ private extension AccountStatsView {
 			Section {
 				ForEach(storageRows, id: \.articleID) { row in
 					HStack {
-						Text(row.title)
-							.lineLimit(1)
+						VStack(alignment: .leading, spacing: 2) {
+							Text(row.title)
+								.lineLimit(1)
+							if row.pendingUpdateBytes > 0 {
+								Text("Includes \(Self.formattedSize(row.pendingUpdateBytes)) pending update")
+									.font(.caption)
+									.foregroundStyle(.secondary)
+							}
+						}
 						Spacer()
 						Text(Self.formattedSize(row.storedContentHTMLSize))
 							.foregroundStyle(.secondary)
@@ -290,7 +335,7 @@ private extension AccountStatsView {
 	}
 
 	var helpFooter: some View {
-		Text("Databases adds up the sizes of each account's work, shelf-settings, and sync-queue databases. Some counts can look out of step with the main window — for example, orphaned works that are no longer on any shelf — which is expected.", comment: "Account Stats explainer")
+		Text("Databases adds up the sizes of each account's work, shelf-settings, and sync-queue databases. Some counts can look out of step with the main window (for example, orphaned works that are no longer on any shelf), which is expected.", comment: "Account Stats explainer")
 			.font(.footnote)
 			.foregroundStyle(.secondary)
 			.frame(maxWidth: .infinity, alignment: .leading)
@@ -339,6 +384,7 @@ private extension AccountStatsView {
 
 	func refreshBreakdown() async {
 		var totalText = 0
+		var pendingBytes = 0
 		var largeCount = 0
 		var largeBytes = 0
 		var readCount = 0
@@ -353,6 +399,7 @@ private extension AccountStatsView {
 			let freelist = await account.fetchDatabaseFreelistInfoAsync()
 			totalReclaimableBytes += freelist.reclaimableBytes
 			totalText += b.totalStoredTextBytes
+			pendingBytes += b.pendingUpdateBytes
 			largeCount += b.largeWorksOver1MBCount
 			largeBytes += b.largeWorksOver1MBBytes
 			readCount += b.readUnprotectedWorksWithTextCount
@@ -364,6 +411,7 @@ private extension AccountStatsView {
 
 		breakdown = StorageBreakdown(
 			totalStoredTextBytes: totalText,
+			pendingUpdateBytes: pendingBytes,
 			largeWorksOver1MBCount: largeCount,
 			largeWorksOver1MBBytes: largeBytes,
 			readUnprotectedWorksWithTextCount: readCount,
@@ -382,7 +430,7 @@ private extension AccountStatsView {
 			for account in AccountManager.shared.sortedAccounts {
 				switch action {
 				case .largeOver1MB:
-					_ = await account.clearContentForWorksAboveSize(1_048_576)
+					_ = await account.clearContentForWorksAboveSize(1_000_000)
 				case .readUnprotected:
 					_ = await account.clearContentForReadUnprotectedWorks()
 				case .orphaned:

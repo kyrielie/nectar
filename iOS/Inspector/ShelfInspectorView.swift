@@ -31,6 +31,7 @@ struct ShelfInspectorView: View {
 
 	@StateObject private var model: ShelfInspectorViewModel
 	@Environment(\.dismiss) private var dismiss
+	@Environment(\.surfacePaletteObserver) private var surfaceObserver
 
 	@State private var isShowingIconPicker = false
 	@State private var isShowingFolderPicker = false
@@ -183,7 +184,7 @@ struct ShelfInspectorView: View {
 						Image(systemName: "pencil.circle.fill")
 							.font(.title3)
 							.foregroundStyle(.tint)
-							.background(Circle().fill(Color(uiColor: .systemBackground)))
+							.background(Circle().fill(surfaceObserver?.settingsBackground ?? Color(uiColor: .systemBackground)))
 							.offset(x: 4, y: 4)
 					}
 				}

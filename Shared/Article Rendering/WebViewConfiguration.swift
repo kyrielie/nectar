@@ -9,10 +9,11 @@
 import Foundation
 import os
 import WebKit
+import ErrorLog
 
 @MainActor final class WebViewConfiguration {
 
-	private static let logger = Logger(subsystem: Bundle.main.bundleIdentifier!, category: "WebViewConfiguration")
+	private static let logger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "com.kyrielie.nectar", category: "WebViewConfiguration")
 
 	private static var contentBlockingRuleList: WKContentRuleList?
 	private static var configuredContentControllers = NSHashTable<WKUserContentController>.weakObjects()
@@ -149,10 +150,18 @@ private extension WebViewConfiguration {
 		let filenames = ["main", "main_mac", "newsfoot", "annotations"]
 #endif
 
-		let scripts = filenames.map { filename in
-			let scriptURL = Bundle.main.url(forResource: filename, withExtension: ".js")!
-			let scriptSource = try! String(contentsOf: scriptURL, encoding: .utf8)
-			return WKUserScript(source: scriptSource, injectionTime: .atDocumentStart, forMainFrameOnly: true)
+		let scripts: [WKUserScript] = filenames.compactMap { filename in
+			guard let scriptURL = Bundle.main.url(forResource: filename, withExtension: ".js") else {
+				ErrorLogNotification.post(sourceName: "Reader", sourceID: .reader, operation: "Loading reader script", errorMessage: "Missing bundled script \(filename).js")
+				return nil
+			}
+			do {
+				let scriptSource = try String(contentsOf: scriptURL, encoding: .utf8)
+				return WKUserScript(source: scriptSource, injectionTime: .atDocumentStart, forMainFrameOnly: true)
+			} catch {
+				ErrorLogNotification.post(sourceName: "Reader", sourceID: .reader, operation: "Loading reader script \(filename).js", error: error)
+				return nil
+			}
 		}
 		return scripts
 	}()

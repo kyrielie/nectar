@@ -19,7 +19,7 @@ public final class DatabaseQueue: Sendable {
 	private let databasePath: String
 	private let serialDispatchQueue: DispatchQueue
 
-	private static let logger = Logger(subsystem: Bundle.main.bundleIdentifier!, category: "DatabaseQueue")
+	private static let logger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "com.kyrielie.nectar", category: "DatabaseQueue")
 
 	public init(databasePath: String) {
 		Self.logger.debug("DatabaseQueue: creating with database path \(databasePath)")

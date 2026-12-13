@@ -27,12 +27,14 @@ struct CurrentActivityView: View {
 					}
 				}
 			}
+			.surfacePaletteRowBackground()
 
 			Section {
 			} footer: {
 				helpFooter
 			}
 		}
+		.surfacePaletteListBackground()
 		.navigationTitle(NSLocalizedString("Current Activity", comment: "Current Activity"))
 		.navigationBarTitleDisplayMode(.inline)
 		.toolbar {

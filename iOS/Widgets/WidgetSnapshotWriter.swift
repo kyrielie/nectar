@@ -7,6 +7,7 @@ import Account
 import AppChrome
 import Articles
 import CryptoKit
+import ErrorLog
 import Foundation
 import ReadingStats
 import RSCore
@@ -203,24 +204,56 @@ final class WidgetSnapshotWriter {
 	/// Drains pending interactive toggles written by `NectarWidgets` into `ArticlesDatabase`
 	/// via `Account.markArticles`, then flushes a fresh canonical snapshot if any actions ran.
 	func drainPendingActionsAndRefreshIfNeeded() async {
+		let extensionErrors = WidgetSnapshotStore.drainErrors()
+		for record in extensionErrors {
+			let error = NSError(
+				domain: "com.kyrielie.nectar.widgets",
+				code: 2,
+				userInfo: [NSLocalizedDescriptionKey: record.message]
+			)
+			ErrorLogNotification.post(
+				sourceName: "Widgets",
+				sourceID: .widgets,
+				operation: record.operation,
+				error: error
+			)
+		}
+
 		let actions = WidgetSnapshotStore.drainPendingActions()
-		guard !actions.isEmpty else { return }
+		if actions.isEmpty {
+			if lastWrittenSnapshot == nil && WidgetSnapshotStore.load() == nil {
+				await flushNow(force: true)
+			}
+			return
+		}
 
 		let accounts = AccountManager.shared.activeAccounts
 		for pending in actions {
 			let idSet: Set<String> = [pending.articleID]
-			guard let match = accounts.lazy.compactMap({ account -> (Account, Article)? in
-				guard let article = account.fetchArticles(.articleIDs(idSet)).first else { return nil }
-				return (account, article)
-			}).first else {
+			var matched: (Account, Article)?
+			for account in accounts {
+				if let article = await account.fetchArticlesAsync(articleIDs: idSet, includeContent: false).first {
+					matched = (account, article)
+					break
+				}
+			}
+			guard let (account, article) = matched else {
 				continue
 			}
-			let (account, article) = match
-			switch pending.action {
-			case .toggleLike:
-				try? await account.markArticles(articleIDs: idSet, statusKey: .loved, flag: !article.status.loved)
-			case .toggleReadLater:
-				try? await account.markArticles(articleIDs: idSet, statusKey: .starred, flag: !article.status.starred)
+			do {
+				switch pending.action {
+				case .toggleLike:
+					try await account.markArticles(articleIDs: idSet, statusKey: .loved, flag: !article.status.loved)
+				case .toggleReadLater:
+					try await account.markArticles(articleIDs: idSet, statusKey: .starred, flag: !article.status.starred)
+				}
+			} catch {
+				ErrorLogNotification.post(
+					sourceName: "Widgets",
+					sourceID: .widgets,
+					operation: "Applying pending widget action",
+					error: error
+				)
 			}
 		}
 
@@ -268,7 +301,16 @@ final class WidgetSnapshotWriter {
 		lastWrittenSnapshot = snapshot
 
 		if !Platform.isRunningUnitTests {
-			try? WidgetSnapshotStore.save(snapshot)
+			do {
+				try WidgetSnapshotStore.save(snapshot)
+			} catch {
+				ErrorLogNotification.post(
+					sourceName: "Widgets",
+					sourceID: .widgets,
+					operation: "Saving widget snapshot",
+					error: error
+				)
+			}
 		}
 		onReloadTimelines(affectedKinds)
 	}
@@ -352,16 +394,18 @@ final class WidgetSnapshotWriter {
 			.sorted { ($0.dateModified ?? $0.datePublished ?? .distantPast) > ($1.dateModified ?? $1.datePublished ?? .distantPast) }
 		let readLaterPool = Array(eligiblePool.prefix(60).map { Self.makeWorkItem(from: $0) })
 
+		let combinedArticles = Self.deduplicatedArticles(eligiblePool + lastOpenedArticles)
+
 		// Sentences / quotes
 		let sentences = buildSentences(
 			annotations: allAnnotations,
-			articles: eligiblePool + lastOpenedArticles,
+			articles: combinedArticles,
 			ceiling: ceiling
 		)
 
 		// Freeform tags
 		let freeformTags = Self.buildFreeformTags(
-			from: eligiblePool + lastOpenedArticles,
+			from: combinedArticles,
 			mode: WidgetPreferences.tagMode,
 			maxWorks: WidgetPreferences.tagMaxWorkCount
 		)
@@ -496,7 +540,7 @@ final class WidgetSnapshotWriter {
 		articles: [Article],
 		ceiling: WidgetRatingCeiling
 	) -> [WidgetSentenceItem] {
-		let articleByID = Dictionary(uniqueKeysWithValues: articles.map { ($0.articleID, $0) })
+		let articleByID = Dictionary(articles.map { ($0.articleID, $0) }, uniquingKeysWith: { first, _ in first })
 
 		switch WidgetPreferences.quoteField {
 		case .highlights:
@@ -554,6 +598,12 @@ final class WidgetSnapshotWriter {
 	}
 
 	// MARK: - Pure Static Helpers (Unit-Testable)
+
+	static func deduplicatedArticles(_ articles: [Article]) -> [Article] {
+		var seen = Set<String>()
+		seen.reserveCapacity(articles.count)
+		return articles.filter { seen.insert($0.articleID).inserted }
+	}
 
 	static func allows(article: Article, ceiling: WidgetRatingCeiling) -> Bool {
 		guard let ratings = article.ratings, !ratings.isEmpty else { return true }

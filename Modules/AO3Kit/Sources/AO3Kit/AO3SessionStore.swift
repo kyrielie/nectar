@@ -26,6 +26,7 @@ import Foundation
 import Security
 import os
 import RSCore
+import ErrorLog
 
 /// Why a stored session was ended without the person asking. An explicit
 /// Sign Out records no reason.
@@ -93,6 +94,7 @@ public enum AO3SessionStore {
 		let status = SecItemAdd(query as CFDictionary, nil)
 		if status != errSecSuccess {
 			logger.error("AO3SessionStore: SecItemAdd failed with OSStatus \(status)")
+			ErrorLogNotification.post(sourceName: "AO3", sourceID: .ao3, operation: "Saving AO3 session to Keychain", errorMessage: "SecItemAdd failed with OSStatus \(status)")
 			if !Platform.isRunningUnitTests {
 				return false
 			}

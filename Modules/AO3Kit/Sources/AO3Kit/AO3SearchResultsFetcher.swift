@@ -85,7 +85,7 @@ public enum AO3SearchResultsFetcher {
 		AO3Link.isAlwaysAuthenticatedListing(url)
 	}
 
-	private static let logger = Logger(subsystem: Bundle.main.bundleIdentifier!, category: "AO3SearchResultsFetcher")
+	private static let logger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "com.kyrielie.nectar", category: "AO3SearchResultsFetcher")
 
 	/// Bounded retry budget for a single page fetch. Covers both 5xx
 	/// responses and request timeouts under one counter/backoff -- unlike

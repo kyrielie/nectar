@@ -10,7 +10,7 @@ import UIKit
 import RSCore
 import Account
 
-final class AccountInspectorViewController: UITableViewController {
+final class AccountInspectorViewController: UITableViewController, SurfacePaletteNavigationBarAware {
 	static let preferredContentSizeForFormSheetDisplay = CGSize(width: 460.0, height: 400.0)
 
 	@IBOutlet var nameTextField: UITextField!
@@ -47,9 +47,34 @@ final class AccountInspectorViewController: UITableViewController {
 
 		tableView.register(ImageHeaderView.self, forHeaderFooterViewReuseIdentifier: "SectionHeader")
 
+		applySurfacePalette()
+		NotificationCenter.default.addObserver(
+			self,
+			selector: #selector(surfaceTintDidChange(_:)),
+			name: .surfaceTintDidChange,
+			object: nil
+		)
+	}
+
+	@objc private func surfaceTintDidChange(_ notification: Notification) {
+		applySurfacePalette()
+	}
+
+	override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
+		super.traitCollectionDidChange(previousTraitCollection)
+		if previousTraitCollection?.hasDifferentColorAppearance(comparedTo: traitCollection) == true {
+			applySurfacePalette()
+		}
+	}
+
+	private func applySurfacePalette() {
+		applySurfacePaletteNavigationBarAppearance()
+		tableView.backgroundColor = Assets.Colors.settingsBackground(for: traitCollection)
+		tableView.reloadData()
 	}
 
 	override func viewWillDisappear(_ animated: Bool) {
+		super.viewWillDisappear(animated)
 		account?.name = nameTextField.text
 		account?.isActive = activeSwitch.isOn
 	}
@@ -160,7 +185,9 @@ extension AccountInspectorViewController {
 
 	override func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
 		let storyboardIndex = displayedSections[indexPath.section].rawValue
-		return super.tableView(tableView, cellForRowAt: IndexPath(row: indexPath.row, section: storyboardIndex))
+		let cell = super.tableView(tableView, cellForRowAt: IndexPath(row: indexPath.row, section: storyboardIndex))
+		cell.backgroundColor = Assets.Colors.settingsCellBackground(for: traitCollection)
+		return cell
 	}
 
 	override func tableView(_ tableView: UITableView, titleForFooterInSection section: Int) -> String? {

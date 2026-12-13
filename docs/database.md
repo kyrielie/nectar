@@ -425,3 +425,9 @@ account/feed configuration rather than article content.
 - Single-work, book-key, and series fetches (`articleIDs`, `bookKeys`, `ao3SeriesID`) default to `includeContent: true` and load `contentHTML` / `pendingUpdateContentHTML` from `workContent`.
 - `BoundedArticleCache` enforces body isolation: `value(for:requireBody:)` skips metadata-only entries when a caller requires a loaded body, and `insert` never downgrades an existing full-body cache entry to a metadata-only entry.
 - `WebViewController.setArticle`, `WebViewController.accountDidDownloadArticles`, `ShareEPUBActivity`, and `EPUB3Generator.generateEPUB` hydrate bodies on demand via `account.fetchArticlesAsync(.articleIDs([articleID]))` when `!article.isBodyLoaded`.
+
+### Lazy Content Loading & Storage Breakdown
+
+- `fetchArticles(bookKeys:includeContent:)`, `fetchArticlesAsync(bookKeys:includeContent:)`, `fetchArticlesAsync(ao3SeriesID:includeContent:)`, and `fetchArticlesAsync(articleIDs:includeContent:)` accept `includeContent` so callers that only need metadata (such as widgets, series badges, and feed reconciliation) avoid joining `workContent`.
+- `StorageBreakdown` and `ArticleStorageInfo` include `pendingUpdateBytes` alongside `contentBytes`, and size cutoffs use decimal `1_000_000` bytes (1 MB) to align with `ByteCountFormatter` file sizing.
+- `DatabaseIntegrityVerifier` (`Modules/ArticlesDatabase/Tests/ArticlesDatabaseTests/DatabaseIntegrityVerifier.swift`) validates Schema v7 invariants (schema version, `PRAGMA integrity_check`, `workContent` orphan and type checks, `contentBytes` accuracy, `shelfMemberships` foreign keys, and FTS5 index consistency).

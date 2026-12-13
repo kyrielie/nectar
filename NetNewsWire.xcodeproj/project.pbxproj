@@ -392,6 +392,7 @@
 		E9BEF8447E13B81DE037C2D2 /* LaunchScreenPad.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 5C8A4B8647A735733DA75211 /* LaunchScreenPad.storyboard */; };
 		EA62E79E1691516275753814 /* AccentColorSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B357377D9433711AC5AC0101 /* AccentColorSettingsView.swift */; };
 		EBC8CA5EE8F9ED07F4F662B8 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 891918D29FDF1B23C4EE6166 /* PrivacyInfo.xcprivacy */; };
+		ED3619349A38BE534EF30A89 /* SettingsSearchIndexTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3A58A518328EA1B9A1A92016 /* SettingsSearchIndexTests.swift */; };
 		ED3A72EE70054C159E2B1092 /* RSTree in Frameworks */ = {isa = PBXBuildFile; productRef = 9F8FEA64037C2FBBB425E62F /* RSTree */; };
 		ED6B74F0F7D309A81B9ECDA6 /* AnnotationCSVExporter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 714F4781FD830853627123C0 /* AnnotationCSVExporter.swift */; };
 		EE29BFB6A749BB28B8836AAD /* ReadingProgressEvaluator.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2D7C7458EBCC0C00BA6737E6 /* ReadingProgressEvaluator.swift */; };
@@ -602,6 +603,7 @@
 		3750081A6E6D81AC6E5BF478 /* FolderPickerSheetView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FolderPickerSheetView.swift; sourceTree = "<group>"; };
 		37F7E478961B326BB75EBE7A /* Nectar-iOS-Bridging-Header.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = "Nectar-iOS-Bridging-Header.h"; sourceTree = "<group>"; };
 		39D89D53C58192E20CFA55D3 /* ArticleIgnoreActions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ArticleIgnoreActions.swift; sourceTree = "<group>"; };
+		3A58A518328EA1B9A1A92016 /* SettingsSearchIndexTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsSearchIndexTests.swift; sourceTree = "<group>"; };
 		3A75C259A2AE5FD961B69A51 /* WebViewControllerAO3LinkImportTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WebViewControllerAO3LinkImportTests.swift; sourceTree = "<group>"; };
 		3B44AD8DAE7046A8388470D9 /* Base */ = {isa = PBXFileReference; lastKnownFileType = file.storyboard; name = Base; path = Base.lproj/Main.storyboard; sourceTree = "<group>"; };
 		3B6ADB89F896FD708A068C2B /* StringSize+Extensions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "StringSize+Extensions.swift"; sourceTree = "<group>"; };
@@ -1262,6 +1264,7 @@
 				F2591430BCBC9D52AB249667 /* SavedSearchStoreTests.swift */,
 				F0D7BA9E051981936DAE4604 /* SettingsAccentColorLiveUpdateTests.swift */,
 				E07EBBC22B9309D68CCFEC78 /* SettingsAvailabilityLabelTests.swift */,
+				3A58A518328EA1B9A1A92016 /* SettingsSearchIndexTests.swift */,
 				F36373D18081FC82D17328D3 /* ShareExtensionHandoffTests.swift */,
 				C5239195A753F13D4CBA8FD1 /* ShelfIconPickerTests.swift */,
 				2F99CBE053800A0F3EF5FE3C /* SmartAddAndInspectorTests.swift */,
@@ -2433,6 +2436,7 @@
 				63FF0390D08FABB419E1BFF1 /* SavedSearchStoreTests.swift in Sources */,
 				CCCA3EFF538578E81FFF6641 /* SettingsAccentColorLiveUpdateTests.swift in Sources */,
 				44DBF519E16D065A86BD8235 /* SettingsAvailabilityLabelTests.swift in Sources */,
+				ED3619349A38BE534EF30A89 /* SettingsSearchIndexTests.swift in Sources */,
 				11D9749D0E6B85A08E14946C /* ShareExtensionHandoffTests.swift in Sources */,
 				FBF7D15A3EE88692A0814F0B /* ShelfIconPickerTests.swift in Sources */,
 				3E3B50B87CACE5E51A8F62FA /* SmartAddAndInspectorTests.swift in Sources */,

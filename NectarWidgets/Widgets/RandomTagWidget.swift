@@ -120,7 +120,7 @@ private struct RandomTagWidgetView: View {
                 }
             } else {
                 Spacer()
-                Text("No freeform tags available yet. Refresh widgets from Settings.")
+                Text("No freeform tags available yet. Open Nectar > Settings > Widgets to refresh.")
                     .font(.system(size: 12))
                     .foregroundStyle(palette.secondaryTextColor)
                 Spacer()

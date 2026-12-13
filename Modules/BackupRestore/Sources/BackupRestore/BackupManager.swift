@@ -21,6 +21,7 @@ import os
 import Account
 import ZIPFoundation
 import ArticleTheming
+import ErrorLog
 
 public protocol BackupSettingsStoring: AnyObject {
 	var eligibleKeys: [String] { get }
@@ -377,6 +378,7 @@ public enum BackupManager {
 					installedThemeFilenames.append(themeFilename)
 				} catch {
 					Self.logger.error("BackupManager: importBackup failed to install theme \(themeFilename, privacy: .public): \(error.localizedDescription, privacy: .public)")
+					ErrorLogNotification.post(sourceName: "Backup", sourceID: .backupRestore, operation: "Installing theme \(themeFilename)", error: error)
 				}
 			}
 		}

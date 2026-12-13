@@ -181,7 +181,7 @@ import Images
 
 		let articleFetcherIdentifierUserInfo = sidebarItem.sidebarItemID?.userInfo ?? [AnyHashable: Any]()
 		activity.userInfo = [UserInfoKey.sidebarItemID: articleFetcherIdentifierUserInfo]
-		activity.requiredUserInfoKeys = Set(activity.userInfo!.keys.map { $0 as! String })
+		activity.requiredUserInfoKeys = Set(activity.userInfo?.keys.compactMap { $0 as? String } ?? [])
 
 		activity.persistentIdentifier = sidebarItem.sidebarItemID?.description ?? ""
 
@@ -205,7 +205,7 @@ import Images
 		} else {
 			activity.userInfo = [UserInfoKey.articlePath: article.pathUserInfo]
 		}
-		activity.requiredUserInfoKeys = Set(activity.userInfo!.keys.map { $0 as! String })
+		activity.requiredUserInfoKeys = Set(activity.userInfo?.keys.compactMap { $0 as? String } ?? [])
 
 		activity.isEligibleForHandoff = true
 

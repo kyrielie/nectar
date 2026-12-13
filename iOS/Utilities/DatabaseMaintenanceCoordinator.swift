@@ -23,6 +23,7 @@ final class DatabaseMaintenanceCoordinator: ObservableObject {
 	enum MaintenanceKind: Sendable, Hashable {
 		case compactAndVacuum
 		case backupExport
+		case backupRestore
 		case ftsRebuild
 
 		var displayName: String {
@@ -31,6 +32,8 @@ final class DatabaseMaintenanceCoordinator: ObservableObject {
 				return NSLocalizedString("Compacting and vacuuming database", comment: "Database maintenance kind")
 			case .backupExport:
 				return NSLocalizedString("Creating backup archive", comment: "Database maintenance kind")
+			case .backupRestore:
+				return NSLocalizedString("Restoring from backup", comment: "Database maintenance kind")
 			case .ftsRebuild:
 				return NSLocalizedString("Rebuilding search index", comment: "Database maintenance kind")
 			}
@@ -78,6 +81,10 @@ final class DatabaseMaintenanceCoordinator: ObservableObject {
 
 	var isExportingBackup: Bool {
 		activeOperations.values.contains { $0.kind == .backupExport }
+	}
+
+	var isRestoringBackup: Bool {
+		activeOperations.values.contains { $0.kind == .backupRestore }
 	}
 
 	var isRebuildingFTS: Bool {

@@ -12,6 +12,7 @@ struct FolderPickerSheetView: View {
 	let maxSelectableDepth: Int
 	@Binding var selectedContainer: Container?
 	@Environment(\.dismiss) private var dismiss
+	@Environment(\.surfacePaletteObserver) private var surfaceObserver
 
 	@State private var isShowingNewFolderPrompt = false
 	@State private var newFolderName = ""
@@ -25,28 +26,29 @@ struct FolderPickerSheetView: View {
 	var body: some View {
 		NavigationStack {
 			List {
-				Button {
-					selectedContainer = account
-					dismiss()
-				} label: {
-					HStack {
-						Label(account.nameForDisplay, systemImage: "tray")
-						Spacer()
-						if selectedContainer is Account {
-							Image(systemName: "checkmark")
-								.foregroundStyle(.tint)
-						}
-					}
-				}
-				.foregroundStyle(.primary)
-
-				ForEach(flattenedFolderRows(), id: \.folder.folderID) { row in
-					Button {
-						selectedContainer = row.folder
+				Group {
+					SettingsSelectionRow(
+						title: account.nameForDisplay,
+						isSelected: selectedContainer is Account,
+						tint: surfaceObserver?.accentColor ?? .accentColor
+					) {
+						selectedContainer = account
 						dismiss()
-					} label: {
-						HStack {
-							HStack(spacing: 8) {
+					} leading: {
+						Image(systemName: "tray")
+							.foregroundStyle(.secondary)
+					}
+
+					ForEach(flattenedFolderRows(), id: \.folder.folderID) { row in
+						SettingsSelectionRow(
+							title: row.folder.nameForDisplay,
+							isSelected: (selectedContainer as? Folder) === row.folder,
+							tint: surfaceObserver?.accentColor ?? .accentColor
+						) {
+							selectedContainer = row.folder
+							dismiss()
+						} leading: {
+							Group {
 								if let iconImage = row.folder.smallIcon?.image {
 									Image(uiImage: iconImage)
 										.resizable()
@@ -54,22 +56,16 @@ struct FolderPickerSheetView: View {
 										.frame(width: 20, height: 20)
 								} else {
 									Image(systemName: "folder")
+										.foregroundStyle(.secondary)
 								}
-								Text(row.folder.nameForDisplay)
 							}
 							.padding(.leading, CGFloat(max(0, row.depth - 1)) * 20)
-
-							Spacer()
-
-							if let selectedFolder = selectedContainer as? Folder, selectedFolder === row.folder {
-								Image(systemName: "checkmark")
-									.foregroundStyle(.tint)
-							}
 						}
 					}
-					.foregroundStyle(.primary)
 				}
+				.surfacePaletteRowBackground()
 			}
+			.surfacePaletteListBackground()
 			.navigationTitle("Choose Folder")
 			.navigationBarTitleDisplayMode(.inline)
 			.toolbar {
@@ -102,6 +98,7 @@ struct FolderPickerSheetView: View {
 				}
 			}
 		}
+		.surfacePaletteModalSheet()
 	}
 
 	private struct FolderRow {

@@ -21,7 +21,7 @@ import RSDatabaseObjC
 
 	public let databasePath: String
 
-	nonisolated static private let logger = Logger(subsystem: Bundle.main.bundleIdentifier!, category: "ImageMetadataDatabase")
+	nonisolated static private let logger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "com.kyrielie.nectar", category: "ImageMetadataDatabase")
 
 	private let queue: DatabaseQueue
 
