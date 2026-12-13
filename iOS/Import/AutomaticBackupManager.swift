@@ -7,6 +7,7 @@ import Foundation
 import BackgroundTasks
 import BackupRestore
 import Account
+import ActivityLog
 import RSCore
 import ErrorLog
 
@@ -165,7 +166,9 @@ final class AutomaticBackupManager {
 			try? FileManager.default.removeItem(at: tempURL)
 
 			let hasSettings = BackupManager.settingsStore.eligibleKeys.contains { BackupManager.settingsStore.object(forKey: $0) != nil }
-			let backupURL = try await BackupManager.exportBackup(includeSettings: includeSettings && hasSettings)
+			let backupURL = try await ActivityLog.shared.logActivity(owner: .app, kind: .exportBackup, detail: "Automatic Backup") {
+				try await BackupManager.exportBackup(includeSettings: includeSettings && hasSettings)
+			}
 			defer { try? FileManager.default.removeItem(at: backupURL) }
 
 			try FileManager.default.copyItem(at: backupURL, to: tempURL)

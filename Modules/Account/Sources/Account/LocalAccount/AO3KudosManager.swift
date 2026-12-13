@@ -46,6 +46,7 @@ import RSParser
 import RSWeb
 import Articles
 import ActivityLog
+import ErrorLog
 import os
 
 public enum AO3KudosManager {
@@ -217,5 +218,6 @@ private extension AO3KudosManager {
 	static func fail(kind: ActivityKind, activityLog: ActivityLog, message: String, error: Error? = nil) {
 		let loggedError = error ?? NSError(domain: "Nectar", code: -1, userInfo: [NSLocalizedDescriptionKey: message])
 		activityLog.didFail(.ao3KudosManager, kind: kind, error: loggedError)
+		ErrorLogNotification.post(sourceName: "AO3", sourceID: .ao3, operation: "Leaving AO3 kudos", error: loggedError)
 	}
 }

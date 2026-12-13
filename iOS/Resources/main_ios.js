@@ -96,15 +96,30 @@ class ImageViewer {
 		cancelImageLoad();
 
 		// keep track of when an image has finished downloading for ImageViewer
+		const reportedFailures = new Set();
+		const reportImageFailure = (img) => {
+			img.classList.add("nnwLoadFailed");
+			const src = img.getAttribute("src") || img.src || "";
+			if (!src || /^nnwimageicon:/i.test(src) || /^data:/i.test(src) || reportedFailures.has(src)) {
+				return;
+			}
+			reportedFailures.add(src);
+			if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.imageDidFailToLoad) {
+				window.webkit.messageHandlers.imageDidFailToLoad.postMessage(src);
+			}
+		};
+
 		document.querySelectorAll("img").forEach(element => {
 			if (element.complete && element.naturalWidth > 0) {
 				element.classList.add("nnwLoaded");
+			} else if (element.complete && element.naturalWidth === 0 && element.getAttribute("src")) {
+				reportImageFailure(element);
 			} else {
 				element.onload = function() {
 					this.classList.add("nnwLoaded");
 				};
 				element.onerror = function() {
-					this.classList.add("nnwLoadFailed");
+					reportImageFailure(this);
 				};
 			}
 		});

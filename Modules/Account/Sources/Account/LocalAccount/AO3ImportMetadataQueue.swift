@@ -12,6 +12,7 @@ import Foundation
 import os
 import Articles
 import ArticlesDatabase
+import ActivityLog
 import AO3Kit
 import ErrorLog
 import RSParser
@@ -227,6 +228,12 @@ public actor AO3ImportMetadataQueue {
 			return .completed
 		}
 
+		let activityID = await MainActor.run {
+			let id = ActivityLog.shared.createActivity(owner: .app, kind: .downloadHTMLMetadata(urlString: url.absoluteString), detail: item.workID)
+			ActivityLog.shared.didStart(id: id)
+			return id
+		}
+
 		do {
 			let fetchResult = try await performFetch(url: url)
 			let data: Data?
@@ -236,6 +243,9 @@ public actor AO3ImportMetadataQueue {
 			case .rateLimited(let until):
 				Self.logger.warning("AO3ImportMetadataQueue received 429 for work \(item.workID, privacy: .public); re-queueing")
 				cooldownUntil = until
+				await MainActor.run {
+					ActivityLog.shared.didComplete(id: activityID, message: "Rate limited, queued to retry", durationIsSignificant: false)
+				}
 				return .requeuedForRateLimit
 			case .httpResponse(let fetchedData, let httpResponse):
 				data = fetchedData
@@ -254,30 +264,48 @@ public actor AO3ImportMetadataQueue {
 				if let resumeDate {
 					cooldownUntil = resumeDate
 				}
+				await MainActor.run {
+					ActivityLog.shared.didComplete(id: activityID, message: "Rate limited, queued to retry", durationIsSignificant: false)
+				}
 				return .requeuedForRateLimit
 			}
 
 			guard let data, let html = String(data: data, encoding: .utf8) else {
 				queuedWorkIDs.remove(item.workID)
+				await MainActor.run {
+					ActivityLog.shared.didComplete(id: activityID, message: "Empty response", durationIsSignificant: false)
+				}
 				return .completed
 			}
 
 			if AO3WorkPageClassifier.isInterstitial(html) {
 				queuedWorkIDs.remove(item.workID)
 				Self.logger.info("Skipping metadata update for work \(item.workID, privacy: .public): received interstitial page")
+				await MainActor.run {
+					ActivityLog.shared.didComplete(id: activityID, message: "Interstitial page", durationIsSignificant: false)
+				}
 				return .completed
 			}
 
 			guard let metadata = AO3ChapterHTMLExtractor.extractLightweightMetadata(fromWorkPageHTML: html) else {
 				queuedWorkIDs.remove(item.workID)
 				Self.logger.info("Could not extract metadata for work \(item.workID, privacy: .public)")
+				await MainActor.run {
+					ActivityLog.shared.didComplete(id: activityID, message: "Metadata unavailable", durationIsSignificant: false)
+				}
 				return .completed
 			}
 
 			await applyMetadata(metadata, for: item)
+			await MainActor.run {
+				ActivityLog.shared.didComplete(id: activityID, message: metadata.title)
+			}
 		} catch {
 			queuedWorkIDs.remove(item.workID)
 			Self.logger.error("Error fetching metadata for work \(item.workID, privacy: .public): \(error.localizedDescription, privacy: .public)")
+			await MainActor.run {
+				ActivityLog.shared.didFail(id: activityID, error: error)
+			}
 			ErrorLogNotification.post(sourceName: "AO3", sourceID: .ao3, operation: "Fetching metadata for work \(item.workID)", error: error)
 		}
 		return .completed

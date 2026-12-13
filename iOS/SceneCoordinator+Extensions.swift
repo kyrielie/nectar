@@ -248,7 +248,9 @@ extension SceneCoordinator {
 	func appendSidebarNodes(from nodes: [Node], to siNodes: inout [SidebarItemNode], depth: Int) {
 		guard depth <= 3 else { return }
 		for node in nodes {
-			siNodes.append(SidebarItemNode(node))
+			if let itemNode = SidebarItemNode(node) {
+				siNodes.append(itemNode)
+			}
 			if isExpanded(node) { appendSidebarNodes(from: node.childNodes, to: &siNodes, depth: depth + 1) }
 		}
 	}

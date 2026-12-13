@@ -11,6 +11,7 @@ import WebKit
 import Articles
 import Account
 import AnnotationsKit
+import ErrorLog
 import AO3Kit
 import ArticleTheming
 import HexColor
@@ -247,6 +248,7 @@ extension WebViewController {
 			self.reconcile(report, account: account)
 		} catch {
 			Self.logger.error("loadAndRenderAnnotations: renderAnnotationsEncoded() JS call failed: \(error.localizedDescription, privacy: .public)")
+			ErrorLogNotification.post(sourceName: "Annotations", sourceID: .annotations, operation: "Rendering highlights", error: error)
 		}
 	}
 
@@ -540,6 +542,7 @@ extension WebViewController {
 				_ = try await webView?.evaluateJavaScript("Annotations.updateAnnotationColor(\"\(escaped)\", \"\(color.rawValue)\")")
 			} catch {
 				Self.logger.error("saveNoteEdit: Annotations.updateAnnotationColor() JS call failed: \(error.localizedDescription, privacy: .public)")
+				ErrorLogNotification.post(sourceName: "Annotations", sourceID: .annotations, operation: "Updating highlight color", error: error)
 			}
 		}
 
@@ -625,6 +628,7 @@ extension WebViewController {
 			plan = decoded
 		} catch {
 			Self.logger.error("saveTextEdit: computeTextEditPlanEncoded() JS call failed: \(error.localizedDescription, privacy: .public)")
+			ErrorLogNotification.post(sourceName: "Annotations", sourceID: .annotations, operation: "Applying text edit", error: error)
 			return
 		}
 
@@ -772,6 +776,7 @@ extension WebViewController {
 			plan = decoded
 		} catch {
 			Self.logger.error("deleteAnnotation: computeRevertPlanEncoded() JS call failed: \(error.localizedDescription, privacy: .public)")
+			ErrorLogNotification.post(sourceName: "Annotations", sourceID: .annotations, operation: "Deleting highlight", error: error)
 			return
 		}
 

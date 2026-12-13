@@ -11,6 +11,7 @@ import Account
 import ActivityLog
 import Articles
 import BackupRestore
+import ErrorLog
 
 enum SettingsDestination: Hashable {
 	case ao3Account
@@ -155,6 +156,7 @@ final class SettingsHostingController: UIHostingController<AnyView> {}
 				}
 				presentDocumentPicker(for: zipURL, cleanupURL: zipURL.deletingLastPathComponent())
 			} catch {
+				ErrorLogNotification.post(sourceName: "Backup", sourceID: .backupRestore, operation: "Exporting backup", error: error)
 				errorAlert = (title: "Backup Error", message: error.localizedDescription)
 			}
 		}
@@ -256,6 +258,7 @@ final class SettingsHostingController: UIHostingController<AnyView> {}
 				try opmlString.write(to: tempFile, atomically: true, encoding: .utf8)
 			}
 		} catch {
+			ErrorLogNotification.post(sourceName: "Export", sourceID: .importExport, operation: "Exporting OPML", error: error)
 			errorAlert = (title: "OPML Export Error", message: error.localizedDescription)
 			return
 		}
@@ -279,6 +282,7 @@ final class SettingsHostingController: UIHostingController<AnyView> {}
 				}.value
 				presentDocumentPicker(for: tempFile, cleanupURL: tempFile)
 			} catch {
+				ErrorLogNotification.post(sourceName: "Export", sourceID: .importExport, operation: "Exporting articles CSV", error: error)
 				errorAlert = (title: "CSV Export Error", message: error.localizedDescription)
 			}
 		}
@@ -295,6 +299,7 @@ final class SettingsHostingController: UIHostingController<AnyView> {}
 				presentDocumentPicker(for: tempFile, cleanupURL: tempFile)
 			} catch {
 				try? FileManager.default.removeItem(at: tempFile)
+				ErrorLogNotification.post(sourceName: "Export", sourceID: .importExport, operation: "Exporting articles SQLite", error: error)
 				errorAlert = (title: "SQLite Export Error", message: error.localizedDescription)
 			}
 		}
@@ -319,6 +324,7 @@ final class SettingsHostingController: UIHostingController<AnyView> {}
 				}.value
 			} catch {
 				try? FileManager.default.removeItem(at: tempFile)
+				ErrorLogNotification.post(sourceName: "Export", sourceID: .importExport, operation: "Exporting highlights CSV", error: error)
 				errorAlert = (title: "CSV Export Error", message: error.localizedDescription)
 				return
 			}

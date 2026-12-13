@@ -10,6 +10,7 @@ import Foundation
 import Account
 import ActivityLog
 import AO3Kit
+import ErrorLog
 
 @MainActor
 final class SmartAddImportCoordinator {
@@ -116,6 +117,7 @@ final class SmartAddImportCoordinator {
 				if let resumeDate = AO3RateLimit.activeResumeDate(), resumeDate > Date() {
 					results[index].outcome = .pausedForRateLimit(resumeDate)
 				} else {
+					ErrorLogNotification.post(sourceName: "Import", sourceID: .importExport, operation: "Subscribing to shelf \(activityDetail)", error: error)
 					results[index].outcome = .failed(error.localizedDescription)
 				}
 			}

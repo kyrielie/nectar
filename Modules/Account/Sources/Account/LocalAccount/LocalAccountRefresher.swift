@@ -314,6 +314,9 @@ import os
 			guard let self else { return }
 
 			feed.lastCheckDate = Date()
+			if let activityOwner {
+				ActivityLog.shared.didStart(activityOwner, kind: activityKind)
+			}
 
 			do {
 				let result = try await AmbrosiaSQLiteTransferFetcher.fetchAndImportWalk(baseURL: url, feedID: feed.feedID, into: account.database)
@@ -345,8 +348,14 @@ import os
 					}
 				}
 			} catch is CancellationError {
+				if let activityOwner {
+					ActivityLog.shared.didComplete(activityOwner, kind: activityKind, message: "Cancelled", durationIsSignificant: false)
+				}
 				return
 			} catch let error as URLError where error.code == .cancelled {
+				if let activityOwner {
+					ActivityLog.shared.didComplete(activityOwner, kind: activityKind, message: "Cancelled", durationIsSignificant: false)
+				}
 				return
 			} catch {
 				Self.logger.error("LocalAccountRefresher: Ambrosia SQLite transfer failed for \(url.absoluteString): \(error.localizedDescription)")

@@ -380,7 +380,6 @@ final class SmartAddViewModel: ObservableObject {
 				worksImportStatus = .expandingSeries(processed: 0, total: seriesIDs.count)
 			}
 
-			// swiftlint:disable:next multiple_closures_with_trailing_closure
 			let result = await ActivityLog.shared.logActivity(
 				owner: .app,
 				kind: .importAO3Links,
@@ -388,6 +387,7 @@ final class SmartAddViewModel: ObservableObject {
 				successMessage: { importResult in
 					"\(importResult.newWorkCount) new, \(importResult.existingWorkCount) existing"
 				}
+			// swiftlint:disable:next multiple_closures_with_trailing_closure
 			) {
 				await account.importAO3Items(
 					workLinks: workLinks,

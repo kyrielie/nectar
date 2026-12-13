@@ -5,6 +5,7 @@
 
 import SwiftUI
 import Account
+import ErrorLog
 
 struct NewFolderSheetView: View {
 
@@ -18,6 +19,7 @@ struct NewFolderSheetView: View {
 	@State private var isShowingParentPicker = false
 	@State private var isShowingIconPicker = false
 	@State private var isCreating = false
+	@State private var errorMessage: String?
 
 	private let accounts = AccountManager.shared.sortedActiveAccounts
 
@@ -113,6 +115,14 @@ struct NewFolderSheetView: View {
 			.sheet(isPresented: $isShowingIconPicker) {
 				ShelfIconPickerView(selectedIcon: $customIcon, supportsAO3Mark: false)
 			}
+			.alert("Could Not Create Folder", isPresented: Binding(
+				get: { errorMessage != nil },
+				set: { if !$0 { errorMessage = nil } }
+			)) {
+				Button("OK", role: .cancel) { errorMessage = nil }
+			} message: {
+				Text(errorMessage ?? "")
+			}
 		}
 	}
 
@@ -123,11 +133,15 @@ struct NewFolderSheetView: View {
 		Task {
 			defer { isCreating = false }
 			let parent = parentContainer ?? selectedAccount
-			if let folder = try? await selectedAccount.addFolder(trimmed, in: parent) {
+			do {
+				let folder = try await selectedAccount.addFolder(trimmed, in: parent)
 				if let customIcon {
 					AppDefaults.shared.setCustomIcon(customIcon, for: folder)
 				}
 				dismiss()
+			} catch {
+				ErrorLogNotification.post(sourceName: "Library", sourceID: .app, operation: "Creating folder", error: error)
+				errorMessage = error.localizedDescription
 			}
 		}
 	}

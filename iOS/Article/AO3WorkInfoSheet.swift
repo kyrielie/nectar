@@ -13,6 +13,7 @@ import ArticlesDatabase
 import Account
 import AO3Kit
 import AppChrome
+import ErrorLog
 import RSParser
 
 @MainActor
@@ -68,6 +69,7 @@ final class AO3WorkInfoViewModel: ObservableObject {
 		do {
 			return try await EPUB3Generator.generateEPUB(for: article, account: article.account)
 		} catch {
+			ErrorLogNotification.post(sourceName: "Export", sourceID: .importExport, operation: "Exporting EPUB", error: error)
 			statusMessage = error.localizedDescription
 			return nil
 		}

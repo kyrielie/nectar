@@ -12,13 +12,17 @@ final class LabelSizerCacheTests: XCTestCase {
 
 	override func setUp() {
 		super.setUp()
-		MultilineUILabelSizer.emptyCache()
-		SingleLineUILabelSizer.emptyCache()
+		MainActor.assumeIsolated {
+			MultilineUILabelSizer.emptyCache()
+			SingleLineUILabelSizer.emptyCache()
+		}
 	}
 
 	override func tearDown() {
-		MultilineUILabelSizer.emptyCache()
-		SingleLineUILabelSizer.emptyCache()
+		MainActor.assumeIsolated {
+			MultilineUILabelSizer.emptyCache()
+			SingleLineUILabelSizer.emptyCache()
+		}
 		super.tearDown()
 	}
 

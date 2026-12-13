@@ -51,7 +51,7 @@ struct AccountNotificationInspectorView: View {
 				}), id: \.feedID) { feed in
 					Toggle(isOn: Binding(get: { feed.newArticleNotificationsEnabled }, set: { feed.newArticleNotificationsEnabled = $0 })) {
 						HStack {
-							if let img = IconImageCache.shared.imageFor(feed.sidebarItemID!) {
+							if let sidebarItemID = feed.sidebarItemID, let img = IconImageCache.shared.imageFor(sidebarItemID) {
 								IconImageView(icon: img)
 									.id(uuid)
 							} else if let img = feed.smallIcon {

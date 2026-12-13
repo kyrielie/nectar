@@ -20,6 +20,7 @@ import MessageUI
 import Images
 import os
 import ArticleTheming
+import ErrorLog
 
 final class WebViewController: UIViewController {
 
@@ -34,6 +35,7 @@ final class WebViewController: UIViewController {
 		static let scrollRestoreComplete = "scrollRestoreComplete"
 		static let textWasSelected = "textWasSelected"
 		static let annotationWasTapped = "annotationWasTapped"
+		static let imageDidFailToLoad = "imageDidFailToLoad"
 	}
 
 	// Private scheme for AO3PrefaceRenderer's inline series nav links
@@ -782,6 +784,15 @@ extension WebViewController: WKScriptMessageHandler {
 			clickedImageCompletion?()
 		case MessageName.imageWasClicked:
 			imageWasClicked(body: message.body as? String)
+		case MessageName.imageDidFailToLoad:
+			if let src = message.body as? String, !src.isEmpty {
+				ErrorLogNotification.post(
+					sourceName: "Reader",
+					sourceID: .reader,
+					operation: "Loading article image",
+					errorMessage: "Failed to load image: \(src)"
+				)
+			}
 		case MessageName.showFeedInspector:
 			if let feed = article?.feed {
 				coordinator.showFeedInspector(for: feed)
@@ -936,6 +947,7 @@ private extension WebViewController {
 				webView.configuration.userContentController.removeScriptMessageHandler(forName: MessageName.scrollRestoreComplete)
 				webView.configuration.userContentController.removeScriptMessageHandler(forName: MessageName.textWasSelected)
 				webView.configuration.userContentController.removeScriptMessageHandler(forName: MessageName.annotationWasTapped)
+				webView.configuration.userContentController.removeScriptMessageHandler(forName: MessageName.imageDidFailToLoad)
 
 				// Add handlers
 				webView.configuration.userContentController.add(WrapperScriptMessageHandler(self), name: MessageName.imageWasClicked)
@@ -945,6 +957,7 @@ private extension WebViewController {
 				webView.configuration.userContentController.add(WrapperScriptMessageHandler(self), name: MessageName.scrollRestoreComplete)
 				webView.configuration.userContentController.add(WrapperScriptMessageHandler(self), name: MessageName.textWasSelected)
 				webView.configuration.userContentController.add(WrapperScriptMessageHandler(self), name: MessageName.annotationWasTapped)
+				webView.configuration.userContentController.add(WrapperScriptMessageHandler(self), name: MessageName.imageDidFailToLoad)
 
 				self.renderPage(webView)
 			}
@@ -1003,6 +1016,7 @@ private extension WebViewController {
 			html = try MacroProcessor.renderedText(withTemplate: ArticleRenderer.page.html, substitutions: substitutions)
 		} catch {
 			Self.logger.error("WebViewController: failed to render article template: \(error.localizedDescription, privacy: .public)")
+			ErrorLogNotification.post(sourceName: "Reader", sourceID: .reader, operation: "Rendering article template", error: error)
 			html = rendering.html
 		}
 		html = ArticleRenderingSpecialCases.filterHTMLIfNeeded(baseURL: rendering.baseURL, html: html)

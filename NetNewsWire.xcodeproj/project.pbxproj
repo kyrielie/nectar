@@ -76,6 +76,7 @@
 		2CD0C4C9403D755FF7A2C75F /* BackupRestore in Embed Frameworks */ = {isa = PBXBuildFile; productRef = 05CC8F80451B2B6214010C38 /* BackupRestore */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
 		2CDFE20D4BBAFD052C92EAFD /* ArticleThemeProbeEnvironment+Reader.swift in Sources */ = {isa = PBXBuildFile; fileRef = 80C3B8EB5CC2011418C38A11 /* ArticleThemeProbeEnvironment+Reader.swift */; };
 		2E62072084912D3696757EEE /* Main.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = EE84980D5340C6D89EC2425A /* Main.storyboard */; };
+		2F2698B5A44DCF55D3A049DC /* LabelSizerCacheTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 76AA2C9254674334C888F799 /* LabelSizerCacheTests.swift */; };
 		2F95B2C3908359089B9F5437 /* AppChrome in Frameworks */ = {isa = PBXBuildFile; productRef = A39F672357FE566C305023F2 /* AppChrome */; };
 		2FA6F8A79703E94B7C57C4C2 /* WidgetIntents.swift in Sources */ = {isa = PBXBuildFile; fileRef = D03066581767A9B50AABA4F7 /* WidgetIntents.swift */; };
 		2FB28D8027B22088DE73028F /* AO3Kit in Embed Frameworks */ = {isa = PBXBuildFile; productRef = 3413F673D6B01678FC7C2C80 /* AO3Kit */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
@@ -164,6 +165,7 @@
 		5AFD710D23E94FF4431633B6 /* TraitChangeObservingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 476823FF6FCB7754D5ABA022 /* TraitChangeObservingTests.swift */; };
 		5B428B2C608406C090BC982F /* MultilineUILabelSizer.swift in Sources */ = {isa = PBXBuildFile; fileRef = E201DDF934D0147973659244 /* MultilineUILabelSizer.swift */; };
 		5EC37BF080ABAF6FB52BA99A /* FetchRequestQueue.swift in Sources */ = {isa = PBXBuildFile; fileRef = F601B2E752F5C58D433D76E0 /* FetchRequestQueue.swift */; };
+		6097D253EAF9BD18115E20A1 /* CurrentActivityViewModelTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D8087938A4CC439F478FC172 /* CurrentActivityViewModelTests.swift */; };
 		613606894DFF0DE4C11A34C0 /* NewFolderSheetView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 62D045D7D2CF74E0BB19F6D4 /* NewFolderSheetView.swift */; };
 		61422EF9C8A29E4254E5C6A6 /* LogViewerContainer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 45B1C13D05DA2716F9D3773E /* LogViewerContainer.swift */; };
 		6144B6AC45A2583B8F099DE3 /* ArticleSorterDateBookmarkedTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2309D714D9145D36DF69CEAA /* ArticleSorterDateBookmarkedTests.swift */; };
@@ -707,6 +709,7 @@
 		74203E5D0371E05B8F1C0045 /* UIViewController+Extras.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "UIViewController+Extras.swift"; sourceTree = "<group>"; };
 		7651DC3AE19966C354D4E6BE /* WidgetCycleButton.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WidgetCycleButton.swift; sourceTree = "<group>"; };
 		765E43D31787235BA44D6247 /* WrapperScriptMessageHandler.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WrapperScriptMessageHandler.swift; sourceTree = "<group>"; };
+		76AA2C9254674334C888F799 /* LabelSizerCacheTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LabelSizerCacheTests.swift; sourceTree = "<group>"; };
 		784CE2613B17D0CE900FEADC /* StarredFeedDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StarredFeedDelegate.swift; sourceTree = "<group>"; };
 		7BAE10E60861568C8E559341 /* NetNewsWire-iOS.xctestplan */ = {isa = PBXFileReference; path = "NetNewsWire-iOS.xctestplan"; sourceTree = "<group>"; };
 		7CE6D393FC4AFCF322513FB2 /* FetchRequestOperation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FetchRequestOperation.swift; sourceTree = "<group>"; };
@@ -851,6 +854,7 @@
 		D712E6B80436AE1A7F29AE00 /* EmptyStateView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EmptyStateView.swift; sourceTree = "<group>"; };
 		D71676A792219583BF527913 /* SmartFeedDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SmartFeedDelegate.swift; sourceTree = "<group>"; };
 		D752DED32BB72CE4EC8CC912 /* AppIntents.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = AppIntents.framework; path = System/Library/Frameworks/AppIntents.framework; sourceTree = SDKROOT; };
+		D8087938A4CC439F478FC172 /* CurrentActivityViewModelTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CurrentActivityViewModelTests.swift; sourceTree = "<group>"; };
 		D81416A39A507647F03FCD60 /* AppDefaults+FolderIcons.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AppDefaults+FolderIcons.swift"; sourceTree = "<group>"; };
 		D98FEEC37A686C5E1E9746E3 /* SFSafariViewController+Extras.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = "SFSafariViewController+Extras.m"; sourceTree = "<group>"; };
 		D9ED8B2D1EC72D8E210E59B3 /* NectarWidgets.appex */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = "wrapper.app-extension"; path = NectarWidgets.appex; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -1262,6 +1266,7 @@
 				ADC91A90B641331B6CCBCF9A /* BadgeColorTableTests.swift */,
 				A1668FFB1E77EA43C2894ED9 /* CopyHighlightTextTests.swift */,
 				6C7B99107A73BC3141F4F0B9 /* CSSImportExtractorTests.swift */,
+				D8087938A4CC439F478FC172 /* CurrentActivityViewModelTests.swift */,
 				6BAE002E17CEA588F1FBADF1 /* DatabaseMaintenanceCoordinatorTests.swift */,
 				08ECF89D2F1500BB8712779B /* DinosaursViewModelObservationTests.swift */,
 				372E41EF541CC97BB5968EC6 /* EmptyStateViewTests.swift */,
@@ -1270,6 +1275,7 @@
 				0F15597A347547A2DFAE19C6 /* FullScreenReadingHideNotchTests.swift */,
 				691A6BC8CA240C669B1D6B90 /* HighlightPaletteAppDefaultsTests.swift */,
 				3DBB8F572A611715B4D42CEF /* InAppLinkRouterTests.swift */,
+				76AA2C9254674334C888F799 /* LabelSizerCacheTests.swift */,
 				926AA3AF555E28B9011C7C6C /* NotificationBannerTests.swift */,
 				CB22A89B060B8466CFACF9BD /* Plan3AppTests.swift */,
 				6721020E9F026C2516274185 /* ProvisionalAO3StubDetectionTests.swift */,
@@ -2443,6 +2449,7 @@
 				4D597014D78741A995F895A4 /* BadgeColorTableTests.swift in Sources */,
 				874C3DE4544F6828594EE0FF /* CSSImportExtractorTests.swift in Sources */,
 				D04AD69BF7079B6525C0DC2B /* CopyHighlightTextTests.swift in Sources */,
+				6097D253EAF9BD18115E20A1 /* CurrentActivityViewModelTests.swift in Sources */,
 				F53790A4ED959D816BF0BFCD /* DatabaseMaintenanceCoordinatorTests.swift in Sources */,
 				ACA2C79937CDF5FC9F1FB1AD /* DinosaursViewModelObservationTests.swift in Sources */,
 				31211590D0D1197D50E8F3E8 /* EPUB3GeneratorTests.swift in Sources */,
@@ -2451,6 +2458,7 @@
 				CEE0E5B31C0643495F161BBE /* FullScreenReadingHideNotchTests.swift in Sources */,
 				FE1C5BA7C598827647B7E799 /* HighlightPaletteAppDefaultsTests.swift in Sources */,
 				DF839CAB3C3CBD67FD76BB06 /* InAppLinkRouterTests.swift in Sources */,
+				2F2698B5A44DCF55D3A049DC /* LabelSizerCacheTests.swift in Sources */,
 				8DCC501AF66944FE7C3FA887 /* NotificationBannerTests.swift in Sources */,
 				AD3D8691B301E9D317BEE13F /* Plan3AppTests.swift in Sources */,
 				52CA917560FBBB2C63029C21 /* ProvisionalAO3StubDetectionTests.swift in Sources */,

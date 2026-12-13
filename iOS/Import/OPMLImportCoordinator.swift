@@ -8,6 +8,7 @@
 import UIKit
 import UniformTypeIdentifiers
 import Account
+import ActivityLog
 import ErrorLog
 
 /// Account-picker -> document-picker -> import flow for "pick an OPML file and import
@@ -131,11 +132,14 @@ extension OPMLImportCoordinator: UIDocumentPickerDelegate {
 
 	private func importOPMLFile(_ url: URL) {
 		let presentingController = self.presentingController
+		let activityID = ActivityLog.shared.createActivity(owner: .app, kind: .importOPML, detail: url.lastPathComponent)
+		ActivityLog.shared.didStart(id: activityID)
 		account?.importOPML(url) { result in
 			switch result {
 			case .success:
-				break
+				ActivityLog.shared.didComplete(id: activityID)
 			case .failure(let error):
+				ActivityLog.shared.didFail(id: activityID, error: error)
 				ErrorLogNotification.post(sourceName: "Import", sourceID: .importExport, operation: "Importing OPML", error: error)
 				let title = NSLocalizedString("Import Failed", comment: "Import Failed")
 				let message = NSLocalizedString("We were unable to process the selected file.  Please ensure that it is a properly formatted OPML file.", comment: "Import Failed Message")
@@ -151,11 +155,14 @@ extension OPMLImportCoordinator: UIDocumentPickerDelegate {
 		let presentingController = self.presentingController
 		let account = self.account
 		for url in urls {
+			let activityID = ActivityLog.shared.createActivity(owner: .app, kind: .importOPML, detail: url.lastPathComponent)
+			ActivityLog.shared.didStart(id: activityID)
 			account?.importOPML(url) { result in
 				switch result {
 				case .success:
-					break
+					ActivityLog.shared.didComplete(id: activityID)
 				case .failure(let error):
+					ActivityLog.shared.didFail(id: activityID, error: error)
 					ErrorLogNotification.post(sourceName: "Import", sourceID: .importExport, operation: "Importing OPML", error: error)
 					let title = NSLocalizedString("Import Failed", comment: "Import Failed")
 					let message = NSLocalizedString("We were unable to process the selected file.  Please ensure that it is a properly formatted OPML file.", comment: "Import Failed Message")

@@ -258,7 +258,6 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
 
 			if let providedThemeURL = queryItems.first(where: { $0.name == "url" })?.value {
 				guard let themeURL = URL(string: providedThemeURL) else {
-					print("No theme URL")
 					return
 				}
 

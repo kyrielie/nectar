@@ -9,6 +9,7 @@
 import UIKit
 import Articles
 import Account
+import ErrorLog
 
 final class ShareEPUBActivity: UIActivity, @unchecked Sendable {
 
@@ -79,6 +80,7 @@ final class ShareEPUBActivity: UIActivity, @unchecked Sendable {
 					try? FileManager.default.removeItem(at: epubURL)
 				}
 			} catch {
+				ErrorLogNotification.post(sourceName: "Export", sourceID: .importExport, operation: "Exporting EPUB", error: error)
 				self.activityDidFinish(false)
 				let alert = UIAlertController(
 					title: NSLocalizedString("EPUB Export Failed", comment: "Alert title"),

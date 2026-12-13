@@ -659,7 +659,7 @@ private extension AccountManager {
 		do {
 			filenames = try FileManager.default.contentsOfDirectory(atPath: accountsFolder)
 		} catch {
-			print("Error reading Accounts folder: \(error)")
+			ErrorLogNotification.post(sourceName: "App", sourceID: .app, operation: "Reading Accounts folder", error: error)
 			return
 		}
 

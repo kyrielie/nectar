@@ -16,7 +16,7 @@ struct DinosaurRowView: View {
 	var body: some View {
 		VStack(alignment: .leading) {
 			HStack(alignment: .top) {
-				if let img = IconImageCache.shared.imageFor(dinosaur.feed.sidebarItemID!) {
+				if let sidebarItemID = dinosaur.feed.sidebarItemID, let img = IconImageCache.shared.imageFor(sidebarItemID) {
 					IconImageView(icon: img)
 				} else if let img = dinosaur.feed.smallIcon {
 					IconImageView(icon: img)

@@ -282,11 +282,13 @@ import Images
 	}
 
 	static func identifier(for folder: Folder) -> String {
-		return "account_\(folder.account!.accountID)_folder_\(folder.nameForDisplay)"
+		let accountID = folder.account?.accountID ?? "unknown"
+		return "account_\(accountID)_folder_\(folder.nameForDisplay)"
 	}
 
 	static func identifier(for feed: Feed) -> String {
-		return "account_\(feed.account!.accountID)_feed_\(feed.feedID)"
+		let accountID = feed.account?.accountID ?? "unknown"
+		return "account_\(accountID)_feed_\(feed.feedID)"
 	}
 
 	static func identifier(for article: Article) -> String {

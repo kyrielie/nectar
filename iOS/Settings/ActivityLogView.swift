@@ -15,6 +15,7 @@ struct ActivityLogView: View {
 	@State private var isEmpty = true
 	@State private var attributedText = AttributedString()
 	@State private var plainText = ""
+	@State private var reloadTask: Task<Void, Never>?
 
 	var body: some View {
 		LogViewerContainer(
@@ -31,7 +32,11 @@ struct ActivityLogView: View {
 			reload()
 		}
 		.onReceive(NotificationCenter.default.publisher(for: .activityDidChange)) { _ in
-			reload()
+			scheduleReload()
+		}
+		.onDisappear {
+			reloadTask?.cancel()
+			reloadTask = nil
 		}
 	}
 }
@@ -43,6 +48,15 @@ private extension ActivityLogView {
 	/// Builds the attributed and plain text once per change, from a single pass over
 	/// the activities. Uses NSMutableAttributedString — appending hundreds of times to a
 	/// value-type AttributedString is slow enough to stall the screen as it appears.
+	func scheduleReload() {
+		reloadTask?.cancel()
+		reloadTask = Task { @MainActor in
+			try? await Task.sleep(nanoseconds: 250_000_000)
+			guard !Task.isCancelled else { return }
+			reload()
+		}
+	}
+
 	func reload() {
 		let entries = ActivityLog.shared.completedActivities
 		let attributed = NSMutableAttributedString()

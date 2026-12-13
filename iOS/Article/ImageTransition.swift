@@ -57,25 +57,26 @@ final class ImageTransition: NSObject, UIViewControllerAnimatedTransitioning {
 				}
 			}, completion: { _ in
 				imageView.removeFromSuperview()
-				let toView = transitionContext.view(forKey: .to)!
-				transitionContext.containerView.addSubview(toView)
+				if let toView = transitionContext.view(forKey: .to) {
+					transitionContext.containerView.addSubview(toView)
+				}
 				transitionContext.completeTransition(true)
 		})
 	}
 
 	private func animateTransitionReturning(using transitionContext: UIViewControllerContextTransitioning) {
-		guard let imageController = imageViewController(forKey: .from, in: transitionContext) else {
+		guard let imageController = imageViewController(forKey: .from, in: transitionContext),
+		      let fromView = transitionContext.view(forKey: .from),
+		      let toView = transitionContext.view(forKey: .to) else {
 			transitionContext.completeTransition(false)
 			return
 		}
 		let imageView = UIImageView(image: originImage)
 		imageView.frame = imageController.zoomedFrame
 
-		let fromView = transitionContext.view(forKey: .from)!
-		let windowFrame = fromView.window!.frame
+		let windowFrame = fromView.window?.frame ?? transitionContext.containerView.bounds
 		fromView.removeFromSuperview()
 
-		let toView = transitionContext.view(forKey: .to)!
 		transitionContext.containerView.addSubview(toView)
 
 		let maskingView = UIView()

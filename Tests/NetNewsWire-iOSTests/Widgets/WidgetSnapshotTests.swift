@@ -127,4 +127,24 @@ final class WidgetSnapshotTests: XCTestCase {
 		XCTAssertEqual(errors.count, 1)
 		XCTAssertEqual(errors.first?.operation, "Decoding widget snapshot")
 	}
+
+	@MainActor
+	func testWriterDeduplicatesIdenticalSnapshotsByContentHash() async {
+		var reloadCount = 0
+		let writer = WidgetSnapshotWriter(
+			debounceNanoseconds: 1_000_000,
+			styleDebounceNanoseconds: 1_000_000,
+			onReloadTimelines: { _ in reloadCount += 1 }
+		)
+
+		let first = WidgetSnapshot.placeholder
+		let sameContentLaterTimestamp = first.withTheme(first.theme, generatedAt: Date(timeIntervalSince1970: 999_999))
+
+		await writer.writeSnapshot(first)
+		await writer.writeSnapshot(sameContentLaterTimestamp)
+		XCTAssertEqual(reloadCount, 1)
+
+		await writer.writeSnapshot(sameContentLaterTimestamp, force: true)
+		XCTAssertEqual(reloadCount, 2)
+	}
 }

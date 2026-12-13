@@ -35,9 +35,13 @@ struct SidebarItemNode: Hashable, Sendable {
 	let folderID: Int? // Identifies this folder (nil if not a folder)
 	let parentFolderID: Int?
 
-	@MainActor init(_ node: Node) {
+	@MainActor init?(_ node: Node) {
+		guard let sidebarItem = node.representedObject as? SidebarItem,
+		      let sidebarItemID = sidebarItem.sidebarItemID else {
+			return nil
+		}
 		self.node = node
-		self.sidebarItemID = (node.representedObject as! SidebarItem).sidebarItemID!
+		self.sidebarItemID = sidebarItemID
 		self.folderID = (node.representedObject as? Folder)?.folderID
 		self.parentFolderID = (node.parent?.representedObject as? Folder)?.folderID
 	}
@@ -1074,7 +1078,9 @@ struct SidebarItemNode: Hashable, Sendable {
 	}
 
 	func indexPathFor(_ node: Node) -> IndexPath? {
-		let sidebarItemNode = SidebarItemNode(node)
+		guard let sidebarItemNode = SidebarItemNode(node) else {
+			return nil
+		}
 		return mainFeedCollectionViewController.indexPath(for: sidebarItemNode)
 	}
 
