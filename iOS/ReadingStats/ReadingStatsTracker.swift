@@ -29,6 +29,15 @@ import Account
 	private var lastFlushDate: Date?
 	private static let flushInterval: TimeInterval = 15
 
+	private var activeArticleID: String?
+	private var activeArticleTitle: String?
+	private var activeArticleAuthor: String?
+	private var pendingActivityWords = 0
+	private var pendingActivitySeconds = 0
+	private var pendingActivityStartDate: Date?
+	private var pendingActivityStartProgress: Double?
+	private var pendingActivityEndProgress: Double?
+
 	private init() {}
 
 	func start() {
@@ -56,17 +65,25 @@ import Account
 	/// against stub content -- that's enforced at the call site, not here.
 	func setArticle(_ article: Article?) {
 		guard let article, let wordCount = article.wordCount, wordCount > 0 else {
+			flushActivitySession()
 			session.endSession()
 			session.article = nil
+			activeArticleID = nil
+			activeArticleTitle = nil
+			activeArticleAuthor = nil
 			flushPendingStats()
 			refreshTickerPolicy()
 			return
 		}
 		let key = article.bookKey.isEmpty ? article.articleID : article.bookKey
 		if key != session.article?.bookKey {
+			flushActivitySession()
 			session.endSession()
 			flushPendingStats()
 		}
+		activeArticleID = article.articleID
+		activeArticleTitle = article.title
+		activeArticleAuthor = article.authors?.compactMap(\.name).sorted().joined(separator: ", ")
 		session.article = ReadingStatsArticle(
 			bookKey: key,
 			wordCount: wordCount,
@@ -134,9 +151,48 @@ import Account
 
 		cachedAllTimeWords = allTimeWordsCache() + words
 		isAllTimeWordsDirty = true
+
+		if pendingActivityStartDate == nil {
+			pendingActivityStartDate = now
+			pendingActivityStartProgress = session.sessionStartProgress
+		}
+		pendingActivityWords += words
+		pendingActivityEndProgress = clamped
+	}
+
+	private func flushActivitySession() {
+		guard pendingActivityWords > 0 || pendingActivitySeconds > 0,
+		      let workID = activeArticleID else {
+			pendingActivityWords = 0
+			pendingActivitySeconds = 0
+			pendingActivityStartDate = nil
+			pendingActivityStartProgress = nil
+			pendingActivityEndProgress = nil
+			return
+		}
+		let now = Self.now()
+		let startedAt = pendingActivityStartDate ?? now
+		ActivityHistoryRecorder.recordSession(
+			workID: workID,
+			bookKey: session.article?.bookKey,
+			occurredAt: startedAt,
+			endedAt: now,
+			percentStart: pendingActivityStartProgress,
+			percentEnd: pendingActivityEndProgress,
+			wordsReadDelta: pendingActivityWords,
+			activeSecondsDelta: pendingActivitySeconds,
+			title: activeArticleTitle,
+			author: activeArticleAuthor
+		)
+		pendingActivityWords = 0
+		pendingActivitySeconds = 0
+		pendingActivityStartDate = nil
+		pendingActivityStartProgress = nil
+		pendingActivityEndProgress = nil
 	}
 
 	func flushPendingStats() {
+		flushActivitySession()
 		guard hasPendingChanges else { return }
 		if isProgressDirty, let progressByKey = cachedProgressByBookKey {
 			let trimmed = AppDefaults.trimmedProgressByBookKey(progressByKey)
@@ -170,6 +226,11 @@ import Account
 		isDailyWordsDirty = false
 		isAllTimeWordsDirty = false
 		lastFlushDate = nil
+		pendingActivityWords = 0
+		pendingActivitySeconds = 0
+		pendingActivityStartDate = nil
+		pendingActivityStartProgress = nil
+		pendingActivityEndProgress = nil
 	}
 
 	private func progressByBookKeyCache() -> [String: Double] {
@@ -240,6 +301,12 @@ import Account
 		history[key] = entry
 		cachedDailyHistory = history
 		isDailyHistoryDirty = true
+
+		if pendingActivityStartDate == nil {
+			pendingActivityStartDate = now
+			pendingActivityStartProgress = session.sessionStartProgress
+		}
+		pendingActivitySeconds += elapsed
 
 		if let lastFlushDate, now.timeIntervalSince(lastFlushDate) < Self.flushInterval {
 			return

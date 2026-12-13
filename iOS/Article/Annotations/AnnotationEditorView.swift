@@ -138,57 +138,62 @@ struct AnnotationEditorView: View {
 	var body: some View {
 		NavigationStack {
 			Form {
-				Section {
-					// Read-only context, not editable -- the quote is the
-					// anchor annotations.js resolves against; changing it
-					// here would desync the note from what's actually
-					// highlighted in the article.
-					Text(truncatedQuote)
-						.font(.callout)
-						.foregroundStyle(.secondary)
-						.italic()
-				}
-
-				Section {
-					noteEditor
-				} header: {
-					Text("Note", comment: "Annotation editor: note field section header")
-				}
-
-				Section {
-					colorSwatches
-				} header: {
-					Text("Highlight Color", comment: "Annotation editor: color section header")
-				}
-
-				Section {
-					editTextField
-					Toggle(isOn: $keepHighlight) {
-						Text("Keep highlight on the corrected text", comment: "Annotation editor: keep-highlight-after-edit checkbox")
+				Group {
+					Section {
+						// Read-only context, not editable -- the quote is the
+						// anchor annotations.js resolves against; changing it
+						// here would desync the note from what's actually
+						// highlighted in the article.
+						Text(truncatedQuote)
+							.font(.callout)
+							.foregroundStyle(.secondary)
+							.italic()
 					}
-				} header: {
-					Text("Edit Text", comment: "Annotation editor: edit-text section header")
-				}
-				.onChange(of: editText) { newValue in
-					// Only a first-time edit's default reacts live -- see
-					// isFirstTimeEdit's doc comment. The moment the field
-					// starts diverging from the original quote, default
-					// to off; reverting it back to the original falls
-					// back to the row's actual current hasHighlight
-					// (always true here, since a never-edited row is
-					// always a plain highlight).
-					guard isFirstTimeEdit else { return }
-					keepHighlight = (newValue == originalEditableText) ? annotation.hasHighlight : false
-				}
 
-				Section {
-					Button(role: .destructive) {
-						isDeleteConfirmationPresented = true
-					} label: {
-						Text("Delete Highlight", comment: "Annotation editor: delete button")
+					Section {
+						noteEditor
+					} header: {
+						Text("Note", comment: "Annotation editor: note field section header")
+					}
+
+					Section {
+						colorSwatches
+					} header: {
+						Text("Highlight Color", comment: "Annotation editor: color section header")
+					}
+
+					Section {
+						editTextField
+						Toggle(isOn: $keepHighlight) {
+							Text("Keep highlight on the corrected text", comment: "Annotation editor: keep-highlight-after-edit checkbox")
+						}
+					} header: {
+						Text("Edit Text", comment: "Annotation editor: edit-text section header")
+					}
+					.onChange(of: editText) { newValue in
+						// Only a first-time edit's default reacts live -- see
+						// isFirstTimeEdit's doc comment. The moment the field
+						// starts diverging from the original quote, default
+						// to off; reverting it back to the original falls
+						// back to the row's actual current hasHighlight
+						// (always true here, since a never-edited row is
+						// always a plain highlight).
+						guard isFirstTimeEdit else { return }
+						keepHighlight = (newValue == originalEditableText) ? annotation.hasHighlight : false
+					}
+
+					Section {
+						Button(role: .destructive) {
+							isDeleteConfirmationPresented = true
+						} label: {
+							Text("Delete Highlight", comment: "Annotation editor: delete button")
+						}
 					}
 				}
+				.surfacePaletteRowBackground()
 			}
+			.surfacePaletteListBackground()
+			.surfacePaletteNavigationBar()
 			.navigationTitle(Text("Highlight", comment: "Annotation editor navigation title"))
 			.navigationBarTitleDisplayMode(.inline)
 			.toolbar {

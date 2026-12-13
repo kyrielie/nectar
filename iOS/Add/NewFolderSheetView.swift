@@ -33,6 +33,7 @@ struct NewFolderSheetView: View {
 					TextField("Folder Name", text: $name)
 						.focused($isNameFocused)
 				}
+				.surfacePaletteRowBackground()
 
 				Section {
 					Button {
@@ -66,6 +67,7 @@ struct NewFolderSheetView: View {
 						}
 					}
 				}
+				.surfacePaletteRowBackground()
 
 				if accounts.count > 1 {
 					Section("Account") {
@@ -78,8 +80,11 @@ struct NewFolderSheetView: View {
 							parentContainer = newValue
 						}
 					}
+					.surfacePaletteRowBackground()
 				}
 			}
+			.surfacePaletteListBackground()
+			.surfacePaletteNavigationBar()
 			.navigationTitle("New Folder")
 			.navigationBarTitleDisplayMode(.inline)
 			.toolbar {

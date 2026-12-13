@@ -162,6 +162,15 @@ enum SettingsSearchIndex {
 			destination: .readingStats
 		),
 		SettingsSearchItem(
+			id: "works-activity-history",
+			title: NSLocalizedString("Activity History", comment: "Activity History"),
+			breadcrumb: ["Reading Activity"],
+			keywords: ["history", "sessions", "activity", "log", "timeline", "searches", "imports"],
+			systemImage: "clock.fill",
+			badgeColor: .purple,
+			destination: .activityHistory
+		),
+		SettingsSearchItem(
 			id: "works-all-highlights",
 			title: NSLocalizedString("All Highlights", comment: "All Highlights"),
 			breadcrumb: ["Reading Activity"],
@@ -263,6 +272,26 @@ enum SettingsSearchIndex {
 			systemImage: "fossil.shell.fill",
 			badgeColor: .green,
 			destination: .dinosaurs
+		),
+
+		// Storage & Backup
+		SettingsSearchItem(
+			id: "storage-automatic-backups",
+			title: NSLocalizedString("Automatic Backups", comment: "Automatic Backups"),
+			breadcrumb: ["Storage & Backup"],
+			keywords: ["backup", "automatic", "schedule", "icloud", "folder", "retention", "sqlite"],
+			systemImage: "clock.arrow.2.circlepath",
+			badgeColor: .blue,
+			destination: .automaticBackups
+		),
+		SettingsSearchItem(
+			id: "storage-history-privacy",
+			title: NSLocalizedString("History & Privacy", comment: "History & Privacy"),
+			breadcrumb: ["Storage & Backup"],
+			keywords: ["history", "privacy", "activity", "search history", "retention", "clear", "delete"],
+			systemImage: "hand.raised.fill",
+			badgeColor: .purple,
+			destination: .historyPrivacy
 		),
 
 		// Help

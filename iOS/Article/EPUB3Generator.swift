@@ -11,6 +11,7 @@ import UIKit
 import RSCore
 import Articles
 import Account
+import ActivityLog
 import AnnotationsKit
 import ArticlesDatabase
 import AO3Kit
@@ -55,6 +56,32 @@ public final class EPUB3Generator {
 		for inputArticle: Article,
 		account: Account?,
 		includeAnnotations: Bool? = nil
+	) async throws -> URL {
+		let initialTitle = inputArticle.title ?? "Untitled"
+		let activityID = await MainActor.run {
+			let id = ActivityLog.shared.createActivity(owner: .app, kind: .exportEPUB(title: initialTitle), detail: initialTitle)
+			ActivityLog.shared.didStart(id: id)
+			return id
+		}
+		do {
+			let url = try await generateEPUBArchive(for: inputArticle, account: account, includeAnnotations: includeAnnotations)
+			await MainActor.run {
+				ActivityLog.shared.didComplete(id: activityID, message: url.lastPathComponent)
+			}
+			return url
+		} catch {
+			await MainActor.run {
+				ActivityLog.shared.didFail(id: activityID, error: error)
+			}
+			throw error
+		}
+	}
+
+	@concurrent
+	private static func generateEPUBArchive(
+		for inputArticle: Article,
+		account: Account?,
+		includeAnnotations: Bool?
 	) async throws -> URL {
 		// 1. Hydrate Story Content On Demand (Schema v7 lazy bodies)
 		let article: Article

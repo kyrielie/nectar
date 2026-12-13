@@ -137,7 +137,7 @@ struct AnnotationsSettingsView: View {
 			} header: {
 				Text("Palette & Default Color", comment: "Annotations settings: default color section header")
 			} footer: {
-				Text("Choose a highlight palette to customize how colors appear in your articles, and select your default color for text selection.", comment: "Annotations settings: default color section footer")
+				Text("Choose a highlight palette to customize how colors appear in your works, and select your default color for text selection.", comment: "Annotations settings: default color section footer")
 			}
 
 			Section {

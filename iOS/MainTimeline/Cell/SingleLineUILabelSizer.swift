@@ -12,8 +12,10 @@ import UIKit
 
 @MainActor final class SingleLineUILabelSizer {
 
+	static let maxCacheEntries = 2_000
 	let font: UIFont
 	private var cache = [String: CGSize]()
+	private static var isObservingLifecycle = false
 
 	init(font: UIFont) {
 		self.font = font
@@ -26,13 +28,21 @@ import UIKit
 		let height = text.height(withConstrainedWidth: .greatestFiniteMagnitude, font: font)
 		let width = text.width(withConstrainedHeight: .greatestFiniteMagnitude, font: font)
 		let calculatedSize = CGSize(width: ceil(width), height: ceil(height))
+		if cache.count >= Self.maxCacheEntries {
+			cache.removeAll(keepingCapacity: true)
+		}
 		cache[text] = calculatedSize
 		return calculatedSize
 	}
 
 	private static var sizers = [UIFont: SingleLineUILabelSizer]()
 
+	static var cachedEntryCount: Int {
+		sizers.values.reduce(0) { $0 + $1.cache.count }
+	}
+
 	static func sizer(for font: UIFont) -> SingleLineUILabelSizer {
+		observeLifecycleIfNeeded()
 		if let cachedSizer = sizers[font] {
 			return cachedSizer
 		}
@@ -47,5 +57,21 @@ import UIKit
 
 	static func emptyCache() {
 		sizers = [UIFont: SingleLineUILabelSizer]()
+	}
+
+	private static func observeLifecycleIfNeeded() {
+		guard !isObservingLifecycle else { return }
+		isObservingLifecycle = true
+		let names: [Notification.Name] = [
+			UIApplication.didReceiveMemoryWarningNotification,
+			UIApplication.didEnterBackgroundNotification
+		]
+		for name in names {
+			NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { _ in
+				Task { @MainActor in
+					SingleLineUILabelSizer.emptyCache()
+				}
+			}
+		}
 	}
 }

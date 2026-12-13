@@ -25,6 +25,7 @@ enum SettingsDestination: Hashable {
 	case textReplacement
 	case readingTime
 	case readingStats
+	case activityHistory
 	case colorPalette
 	case accentColor
 	case widgets
@@ -34,6 +35,8 @@ enum SettingsDestination: Hashable {
 	case accountStats
 	case libraryCleanup
 	case dinosaurs
+	case automaticBackups
+	case historyPrivacy
 	case about
 }
 
@@ -717,6 +720,13 @@ struct SettingsView: View {
 					SettingsIconBadge(systemImage: "chart.bar.fill", color: .indigo)
 				}
 			}
+			NavigationLink(value: SettingsDestination.activityHistory) {
+				Label {
+					Text("Activity History", comment: "Activity History")
+				} icon: {
+					SettingsIconBadge(systemImage: "clock.fill", color: .purple)
+				}
+			}
 			NavigationLink(value: SettingsDestination.allHighlights) {
 				Label {
 					Text("All Highlights", comment: "All Highlights")
@@ -950,6 +960,20 @@ struct SettingsView: View {
 					SettingsIconBadge(systemImage: "arrow.counterclockwise", color: .green)
 				}
 			}
+			NavigationLink(value: SettingsDestination.automaticBackups) {
+				Label {
+					Text("Automatic Backups", comment: "Automatic Backups settings link")
+				} icon: {
+					SettingsIconBadge(systemImage: "clock.arrow.2.circlepath", color: .indigo)
+				}
+			}
+			NavigationLink(value: SettingsDestination.historyPrivacy) {
+				Label {
+					Text("History & Privacy", comment: "History and Privacy settings link")
+				} icon: {
+					SettingsIconBadge(systemImage: "clock.fill", color: .teal)
+				}
+			}
 		} header: {
 			Text("Storage & Backup", comment: "Storage & Backup section header")
 		}
@@ -1034,6 +1058,10 @@ struct SettingsView: View {
 			ReadingTimeSettingsView()
 		case .readingStats:
 			ReadingStatsView()
+		case .activityHistory:
+			ActivityHistoryView(onOpenWork: { workID in
+				actions.openArticleFromSettings(articleID: workID, accountID: AccountManager.shared.defaultAccount.accountID)
+			})
 		case .colorPalette:
 			ColorPaletteSettingsView()
 		case .accentColor:
@@ -1063,6 +1091,12 @@ struct SettingsView: View {
 					actions.openArticleFromSettings(articleID: articleID, accountID: accountID)
 				}
 			)
+		case .automaticBackups:
+			AutomaticBackupSettingsView()
+		case .historyPrivacy:
+			HistoryPrivacySettingsView(onOpenWork: { workID in
+				actions.openArticleFromSettings(articleID: workID, accountID: AccountManager.shared.defaultAccount.accountID)
+			})
 		case .about:
 			AboutView()
 		}

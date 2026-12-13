@@ -18,21 +18,38 @@ public extension Account {
 
 	func addMembership(workID: String, toFeedID feedID: String) async {
 		await database.addMembership(workID: workID, toFeedID: feedID)
-		let affectedFeeds = Set([existingFeed(withFeedID: feedID)].compactMap { $0 })
+		let feed = existingFeed(withFeedID: feedID)
+		let affectedFeeds = Set([feed].compactMap { $0 })
+		recordShelfActivity(feedID: feedID, shelfName: feed?.nameForDisplay, workID: workID, action: "added")
 		postShelfMembershipsDidChange(workID: workID, affectedFeeds: affectedFeeds)
 	}
 
 	func removeMembership(workID: String, fromFeedID feedID: String) async {
 		await database.removeMembership(workID: workID, fromFeedID: feedID)
-		let affectedFeeds = Set([existingFeed(withFeedID: feedID)].compactMap { $0 })
+		let feed = existingFeed(withFeedID: feedID)
+		let affectedFeeds = Set([feed].compactMap { $0 })
+		recordShelfActivity(feedID: feedID, shelfName: feed?.nameForDisplay, workID: workID, action: "removed")
 		postShelfMembershipsDidChange(workID: workID, affectedFeeds: affectedFeeds)
 	}
 
 	func moveMembership(workID: String, fromFeedID: String, toFeedID: String) async {
 		guard fromFeedID != toFeedID else { return }
 		await database.moveMembership(workID: workID, fromFeedID: fromFeedID, toFeedID: toFeedID)
-		let affectedFeeds = Set([existingFeed(withFeedID: fromFeedID), existingFeed(withFeedID: toFeedID)].compactMap { $0 })
+		let fromFeed = existingFeed(withFeedID: fromFeedID)
+		let toFeed = existingFeed(withFeedID: toFeedID)
+		let affectedFeeds = Set([fromFeed, toFeed].compactMap { $0 })
+		recordShelfActivity(feedID: toFeedID, shelfName: toFeed?.nameForDisplay, workID: workID, action: "moved")
 		postShelfMembershipsDidChange(workID: workID, affectedFeeds: affectedFeeds)
+	}
+
+	private func recordShelfActivity(feedID: String, shelfName: String?, workID: String, action: String) {
+		guard ActivityEventsTable.isRecordingEnabled else { return }
+		let event = ActivityEvent(
+			kind: .shelfChange,
+			workID: workID,
+			payload: .shelfChange(feedID: feedID, shelfName: shelfName, action: action, title: nil)
+		)
+		database.insertActivityEvent(event)
 	}
 
 	private func postShelfMembershipsDidChange(workID: String, affectedFeeds: Set<Feed>) {

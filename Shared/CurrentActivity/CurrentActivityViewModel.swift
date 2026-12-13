@@ -27,7 +27,7 @@ struct ActivityDisplayText {
 	private var updateTimer: Timer?
 
 	private static let updateInterval: TimeInterval = 0.5
-	private static let lingerDuration: TimeInterval = 2.0
+	private static let lingerDuration: TimeInterval = 5.0
 
 	func start() {
 		if !isObserving {
@@ -94,8 +94,16 @@ struct ActivityDisplayText {
 			return ActivityDisplayText(title: NSLocalizedString("Downloading avatar", comment: "Downloading avatar"), detail: avatarURL)
 		case .downloadHTMLMetadata(let urlString):
 			return ActivityDisplayText(title: NSLocalizedString("Downloading metadata", comment: "Downloading metadata"), detail: urlString)
+		case .fetchAO3Chapter(let workID):
+			return ActivityDisplayText(title: NSLocalizedString("Fetching AO3 chapters", comment: "Fetching AO3 chapters"), detail: activity.detail ?? workID)
+		case .skipAO3SeriesFetch(let bookKey):
+			return ActivityDisplayText(title: NSLocalizedString("Skipped AO3 series refresh", comment: "Skipped AO3 series refresh"), detail: activity.detail ?? bookKey)
+		case .leaveAO3Kudos(let workID):
+			return ActivityDisplayText(title: NSLocalizedString("Leaving AO3 kudos", comment: "Leaving AO3 kudos"), detail: activity.detail ?? workID)
+		case .exportEPUB(let title):
+			return ActivityDisplayText(title: NSLocalizedString("Exporting EPUB", comment: "Exporting EPUB"), detail: activity.detail ?? title)
 		default:
-			return ActivityDisplayText(title: activity.kind.simpleDisplayName ?? "", detail: activity.detail)
+			return ActivityDisplayText(title: activity.kind.simpleDisplayName ?? activity.kind.displayName(detail: activity.detail), detail: activity.detail)
 		}
 	}
 }

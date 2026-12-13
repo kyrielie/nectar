@@ -1,3 +1,4 @@
+// swiftlint:disable file_length
 //
 //  ArticlesDatabase.swift
 //  NetNewsWire
@@ -1742,6 +1743,87 @@ private extension ArticlesDatabase {
 
 	CREATE TRIGGER IF NOT EXISTS works_after_delete_trigger_delete_work_content AFTER DELETE ON works BEGIN DELETE FROM workContent WHERE workID = OLD.workID; END;
 	"""
+
+}
+
+public extension ArticlesDatabase {
+	// MARK: - Activity Events
+
+	func insertActivityEvent(_ event: ActivityEvent) {
+		queue.runInTransaction { database in
+			ActivityEventsTable.insertEvent(event, in: database)
+		}
+	}
+
+	func insertSearchEvent(_ event: ActivityEvent, keepingNewest limit: Int = 500) {
+		queue.runInTransaction { database in
+			ActivityEventsTable.insertEvent(event, in: database)
+			ActivityEventsTable.pruneSearchEvents(keepingNewest: limit, in: database)
+		}
+	}
+
+	func upsertOrCoalesceSessionEvent(
+		workID: String,
+		bookKey: String?,
+		occurredAt: Date,
+		endedAt: Date,
+		percentStart: Double?,
+		percentEnd: Double?,
+		wordsReadDelta: Int,
+		activeSecondsDelta: Int,
+		title: String?,
+		author: String?
+	) {
+		queue.runInTransaction { database in
+			ActivityEventsTable.upsertOrCoalesceSession(
+				workID: workID,
+				bookKey: bookKey,
+				occurredAt: occurredAt,
+				endedAt: endedAt,
+				percentStart: percentStart,
+				percentEnd: percentEnd,
+				wordsReadDelta: wordsReadDelta,
+				activeSecondsDelta: activeSecondsDelta,
+				title: title,
+				author: author,
+				in: database
+			)
+		}
+	}
+
+	func fetchActivityEventsAsync(
+		kind: ActivityEventKind? = nil,
+		beforeDate: Date? = nil,
+		limit: Int = 50
+	) async -> [ActivityEvent] {
+		await withCheckedContinuation { continuation in
+			queue.runInDatabase { database in
+				let events = ActivityEventsTable.fetchEvents(kind: kind, beforeDate: beforeDate, limit: limit, in: database)
+				continuation.resume(returning: events)
+			}
+		}
+	}
+
+	func clearSearchHistory() {
+		queue.runInTransaction { database in
+			ActivityEventsTable.clearSearchHistory(in: database)
+		}
+	}
+
+	func clearActivityEventsOlderThan(_ date: Date) {
+		queue.runInTransaction { database in
+			ActivityEventsTable.clearEventsOlderThan(date, in: database)
+		}
+	}
+
+	func clearAllActivityEvents() {
+		queue.runInTransaction { database in
+			ActivityEventsTable.clearAllEvents(in: database)
+		}
+	}
+}
+
+private extension ArticlesDatabase {
 
 	// MARK: - Operations
 

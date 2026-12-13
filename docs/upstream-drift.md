@@ -598,7 +598,7 @@ rule against asserting things that haven't been verified by reading the code.
 - `iOS/MainTimeline/Cell/MainTimelineCell.swift`
 - `iOS/MainTimeline/Cell/MainTimelineCellData.swift`
 - `iOS/MainTimeline/Cell/MainTimelineCellLayout.swift`
-- `iOS/MainTimeline/MainTimelineModernViewController.swift` -- AO3/Ambrosia timeline additions, accent-color button retinting (see accent-color-light-dark-fix.patch)
+- `iOS/MainTimeline/MainTimelineModernViewController.swift` -- AO3/Ambrosia timeline additions, accent-color button retinting (see accent-color-light-dark-fix.patch), streamlined timeline context menu (hides `Mark Above as Read`, `Mark Below as Read`, and `Mark All in Shelf as Read` from the UI while retaining the underlying coordinator/controller methods; moves Copy and Export as EPUB into the native Share Sheet via `applicationActivities`), and trailing swipe replaces `More` with `Love`/`Unlove` and renames Read Later `Remove` to `Unsave`
 - `iOS/MainTimeline/MarkAsReadAlertController.swift`
 - `iOS/Resources/Assets.xcassets/AppIcon.appiconset/Contents.json`
 - `iOS/Resources/Info.plist` -- `UIDesignRequiresCompatibility` = true, opts the app out of iOS 26 Liquid Glass rendering. Apple ignores this key once built with the iOS 27 SDK (confirmed in Apple's own key documentation and the iOS 27 beta release notes), so this is a temporary bridge, not a durable setting -- revisit before adopting Xcode 27.

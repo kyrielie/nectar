@@ -42,6 +42,7 @@ final class MainTimelineModernViewController: UIViewController, UndoableCommandR
 	lazy var nextUnreadButton = UIBarButtonItem(image: Assets.Images.nextUnread, style: .plain, target: self, action: #selector(nextUnread(_:)))
 	var dataSource: UICollectionViewDiffableDataSource<Int, Article>?
 	var didPushArticleViewController = false
+	let notificationBannerPresenter = NotificationBannerPresenter()
 
 	// MARK: - AO3 "load more results" footer (Workstream D)
 
@@ -443,7 +444,7 @@ final class MainTimelineModernViewController: UIViewController, UndoableCommandR
 			guard !validArticles.isEmpty else {
 				return
 			}
-			snapshot.reloadItems(validArticles)
+			snapshot.reconfigureItems(validArticles)
 			dataSource.apply(snapshot, animatingDifferences: false) { [weak self] in
 				self?.restoreSelectionIfNecessary(adjustScroll: false)
 			}
@@ -679,67 +680,32 @@ extension MainTimelineModernViewController: UICollectionViewDelegate {
 
 			var menuElements = [UIMenuElement]()
 
-			var markActions = [UIAction]()
-			if let action = self.toggleArticleReadStatusAction(article) {
-				markActions.append(action)
-			}
-			markActions.append(self.toggleArticleStarStatusAction(article))
-			if let action = self.markAboveAsReadAction(article, indexPath: firstIndex) {
-				markActions.append(action)
-			}
-			if let action = self.markBelowAsReadAction(article, indexPath: firstIndex) {
-				markActions.append(action)
-			}
-			menuElements.append(UIMenu(title: "", options: .displayInline, children: markActions))
-
-			var secondaryActions = [UIAction]()
-			if let action = self.discloseFeedAction(article) {
-				secondaryActions.append(action)
-			}
-			if let action = self.markAllInFeedAsReadAction(article, indexPath: firstIndex) {
-				secondaryActions.append(action)
-			}
-			if !secondaryActions.isEmpty {
-				menuElements.append(UIMenu(title: "", options: .displayInline, children: secondaryActions))
-			}
-
-			var copyActions = [UIAction]()
-			if let action = self.copyArticleURLAction(article) {
-				copyActions.append(action)
-			}
-			if let action = self.copyExternalURLAction(article) {
-				copyActions.append(action)
-			}
-			if !copyActions.isEmpty {
-				menuElements.append(UIMenu(title: "", options: .displayInline, children: copyActions))
-			}
-
-			if let action = self.openInBrowserAction(article) {
-				menuElements.append(UIMenu(title: "", options: .displayInline, children: [action]))
-			}
-
-			if let action = self.checkForUpdatesAction(article) {
-				menuElements.append(UIMenu(title: "", options: .displayInline, children: [action]))
-			}
-
+			var workActions = [UIMenuElement]()
 			if let seriesMenu = self.viewSeriesMenuElement(article) {
-				menuElements.append(UIMenu(title: "", options: .displayInline, children: [seriesMenu]))
+				workActions.append(seriesMenu)
+			}
+			if let action = self.checkForUpdatesAction(article) {
+				workActions.append(action)
+			}
+			if let shelfElement = self.manualShelfMenuElement(for: article) {
+				workActions.append(shelfElement)
+			}
+			if let action = self.discloseFeedAction(article) {
+				workActions.append(action)
+			}
+			if !workActions.isEmpty {
+				menuElements.append(UIMenu(title: "", options: .displayInline, children: workActions))
 			}
 
-			let shelfActions = self.manualShelfActions(for: article)
-			if !shelfActions.isEmpty {
-				menuElements.append(UIMenu(title: "", options: .displayInline, children: shelfActions))
-			}
-
-			var shareActions = [UIAction]()
-			if let action = self.shareEPUBAction(article, indexPath: firstIndex) {
-				shareActions.append(action)
+			var externalActions = [UIMenuElement]()
+			if let action = self.openInBrowserAction(article) {
+				externalActions.append(action)
 			}
 			if let action = self.shareAction(article, indexPath: firstIndex) {
-				shareActions.append(action)
+				externalActions.append(action)
 			}
-			if !shareActions.isEmpty {
-				menuElements.append(UIMenu(title: "", options: .displayInline, children: shareActions))
+			if !externalActions.isEmpty {
+				menuElements.append(UIMenu(title: "", options: .displayInline, children: externalActions))
 			}
 
 			return UIMenu(title: "", children: menuElements)
@@ -873,84 +839,42 @@ extension MainTimelineModernViewController {
 
 			// Set up the read-later action
 			let starTitle = article.status.starred ?
-				NSLocalizedString("Remove", comment: "Remove from Read Later") :
+				NSLocalizedString("Unsave", comment: "Remove from Read Later") :
 				NSLocalizedString("Read Later", comment: "Read Later")
 
 			let starAction = UIContextualAction(style: .normal, title: starTitle) { [weak self] _, _, completion in
-
-				// Post the accessibility announcement immediately so VoiceOver
-				// doesn't lag behind user actions.
 				let announcement = article.status.starred ?
 					NSLocalizedString("Removed from Read Later", comment: "Accessibility announcement") :
 					NSLocalizedString("Added to Read Later", comment: "Read Later")
 				UIAccessibility.post(notification: .announcement, argument: announcement)
 
-				/// The call to `toggleStar` is delayed in order to allow
-				/// the swipe animation to complete. Calling `toggleStar` with no
-				/// delay results UICollectionView internal inconsistency: unexpected
-				/// removal of the current swipe occurrence's mask view error.
-				DispatchQueue.main.asyncAfter(deadline: .now() + 0.85) {
-					self?.toggleStar(article)
-				}
-
+				self?.toggleStar(article)
 				completion(true)
 			}
 
 			starAction.image = article.status.starred ? Assets.Images.starOpen : Assets.Images.starClosed
 			starAction.backgroundColor = Assets.Colors.star
 
-			// Set up the read action
-			let moreTitle = NSLocalizedString("More", comment: "More")
-			let moreAction = UIContextualAction(style: .normal, title: moreTitle) { [weak self] (action, view, completion) in
+			// Set up the love / kudos action
+			let loveTitle = article.status.loved ?
+				NSLocalizedString("Unlove", comment: "Remove from Loved") :
+				NSLocalizedString("Love", comment: "Add to Loved")
 
-				if let self = self {
+			let loveAction = UIContextualAction(style: .normal, title: loveTitle) { [weak self] _, _, completion in
+				let announcement = article.status.loved ?
+					NSLocalizedString("Removed from Loved", comment: "Accessibility announcement") :
+					NSLocalizedString("Added to Loved", comment: "Accessibility announcement")
+				UIAccessibility.post(notification: .announcement, argument: announcement)
 
-					let alert = UIAlertController(title: nil, message: nil, preferredStyle: .actionSheet)
-					if let popoverController = alert.popoverPresentationController {
-						popoverController.sourceView = view
-						popoverController.sourceRect = CGRect(x: view.frame.size.width/2, y: view.frame.size.height/2, width: 1, height: 1)
-					}
-
-					if let action = self.markAboveAsReadAlertAction(article, indexPath: indexPath, completion: completion) {
-						alert.addAction(action)
-					}
-
-					if let action = self.markBelowAsReadAlertAction(article, indexPath: indexPath, completion: completion) {
-						alert.addAction(action)
-					}
-
-					if let action = self.discloseFeedAlertAction(article, completion: completion) {
-						alert.addAction(action)
-					}
-
-					if let action = self.markAllInFeedAsReadAlertAction(article, indexPath: indexPath, completion: completion) {
-						alert.addAction(action)
-					}
-
-					if let action = self.openInBrowserAlertAction(article, completion: completion) {
-						alert.addAction(action)
-					}
-
-					if let action = self.shareAlertAction(article, indexPath: indexPath, completion: completion) {
-						alert.addAction(action)
-					}
-
-					let cancelTitle = NSLocalizedString("Cancel", comment: "Cancel button")
-					alert.addAction(UIAlertAction(title: cancelTitle, style: .cancel) { _ in
-						completion(true)
-					})
-
-					self.present(alert, animated: true)
-
-				}
-
+				self?.coordinator?.toggleLoved(article)
+				completion(true)
 			}
 
-			moreAction.image = Assets.Images.more
-			moreAction.backgroundColor = UIColor.systemGray
+			loveAction.image = article.status.loved ? Assets.Images.heartOpen : Assets.Images.heartClosed
+			loveAction.backgroundColor = Assets.Colors.iconColor(\.loved, fallback: .systemRed)
 
 			actions.append(starAction)
-			actions.append(moreAction)
+			actions.append(loveAction)
 
 			let config = UISwipeActionsConfiguration(actions: actions)
 			config.performsFirstActionWithFullSwipe = true
@@ -979,13 +903,7 @@ extension MainTimelineModernViewController {
 					NSLocalizedString("Marked as Read", comment: "Accessibility announcement")
 				UIAccessibility.post(notification: .announcement, argument: announcement)
 
-				/// The call to `toggleRead` is delayed in order to allow
-				/// the swipe animation to complete. Calling `toggleRead` with no
-				/// delay results UICollectionView internal inconsistency: unexpected
-				/// removal of the current swipe occurrence's mask view error.
-				DispatchQueue.main.asyncAfter(wallDeadline: .now() + 0.85) {
-					self?.toggleRead(article)
-				}
+				self?.toggleRead(article)
 				completion(true)
 			}
 

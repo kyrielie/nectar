@@ -718,10 +718,12 @@ extension MainTimelineModernViewController {
 	}
 
 	func openInBrowserAction(_ article: Article) -> UIAction? {
-		guard article.preferredURL != nil else {
+		guard let url = article.preferredURL else {
 			return nil
 		}
-		let title = NSLocalizedString("Open in Browser", comment: "Command")
+		let title = AO3Link.isAO3Host(url) ?
+			NSLocalizedString("Open on AO3", comment: "Command") :
+			NSLocalizedString("Open in Browser", comment: "Command")
 		let action = UIAction(title: title, image: Assets.Images.safari) { [weak self] _ in
 			self?.showBrowserForArticle(article)
 		}
@@ -729,6 +731,12 @@ extension MainTimelineModernViewController {
 	}
 
 	func checkForUpdatesAction(_ article: Article) -> UIAction? {
+		if article.hasPendingUpdate, article.account != nil {
+			let title = NSLocalizedString("Review Pending Update", comment: "Command: a fetched AO3 update is waiting for the person to accept or keep")
+			return UIAction(title: title, image: Assets.Images.checkForUpdates) { [weak self] _ in
+				self?.coordinator?.selectArticle(article, animations: [.scroll, .select, .navigation])
+			}
+		}
 		guard AO3FetchPolicy.canCheckForUpdates(for: article) else {
 			return nil
 		}
@@ -737,8 +745,11 @@ extension MainTimelineModernViewController {
 			return UIAction(title: title, image: Assets.Images.checkForUpdates, attributes: .disabled) { _ in }
 		}
 		let title = NSLocalizedString("Check for Updates", comment: "Command")
-		return UIAction(title: title, image: Assets.Images.checkForUpdates) { _ in
-			AO3ChapterFetcher.shared.checkForUpdates(for: article)
+		return UIAction(title: title, image: Assets.Images.checkForUpdates) { [weak self] _ in
+			let startResult = AO3ChapterFetcher.shared.checkForUpdatesWithResult(for: article)
+			if let self, let message = AO3UpdateCheckMessaging.message(for: startResult) {
+				self.notificationBannerPresenter.show(message: message, style: .error, in: self.view)
+			}
 		}
 	}
 
@@ -782,15 +793,22 @@ extension MainTimelineModernViewController {
 		return action
 	}
 
-	func shareDialogForTableCell(indexPath: IndexPath, url: URL, title: String?) {
-		let activityViewController = UIActivityViewController(url: url, title: title, applicationActivities: nil)
+	func shareDialogForTableCell(indexPath: IndexPath, article: Article, url: URL, title: String?) {
+		let applicationActivities: [UIActivity] = [
+			OpenInBrowserActivity(),
+			ShareAO3SeriesLinkActivity(seriesURL: article.ao3SeriesURL),
+			ShareEPUBActivity(article: article, account: article.account, presentingViewController: self)
+		]
+		let activityViewController = UIActivityViewController(url: url, title: title, applicationActivities: applicationActivities)
 
-		guard let collectionView, let cell = collectionView.cellForItem(at: indexPath) else {
-			return
-		}
 		let popoverController = activityViewController.popoverPresentationController
-		popoverController?.sourceView = cell
-		popoverController?.sourceRect = CGRect(x: 0, y: 0, width: cell.frame.size.width, height: cell.frame.size.height)
+		if let collectionView, let cell = collectionView.cellForItem(at: indexPath) {
+			popoverController?.sourceView = cell
+			popoverController?.sourceRect = CGRect(x: 0, y: 0, width: cell.frame.size.width, height: cell.frame.size.height)
+		} else {
+			popoverController?.sourceView = view
+			popoverController?.sourceRect = CGRect(x: view.bounds.midX, y: view.bounds.midY, width: 1, height: 1)
+		}
 
 		present(activityViewController, animated: true)
 	}
@@ -832,9 +850,9 @@ extension MainTimelineModernViewController {
 
 	func shareAction(_ article: Article, indexPath: IndexPath) -> UIAction? {
 		guard let url = article.preferredURL else { return nil }
-		let title = NSLocalizedString("Share", comment: "Share button")
+		let title = NSLocalizedString("Share…", comment: "Share button")
 		let action = UIAction(title: title, image: Assets.Images.share) { [weak self] _ in
-			self?.shareDialogForTableCell(indexPath: indexPath, url: url, title: article.title)
+			self?.shareDialogForTableCell(indexPath: indexPath, article: article, url: url, title: article.title)
 		}
 		return action
 	}
@@ -844,7 +862,7 @@ extension MainTimelineModernViewController {
 		let title = NSLocalizedString("Share", comment: "Share button")
 		let action = UIAlertAction(title: title, style: .default) { [weak self] _ in
 			completion(true)
-			self?.shareDialogForTableCell(indexPath: indexPath, url: url, title: article.title)
+			self?.shareDialogForTableCell(indexPath: indexPath, article: article, url: url, title: article.title)
 		}
 		return action
 	}
@@ -853,6 +871,19 @@ extension MainTimelineModernViewController {
 // MARK: - Manual Shelf Move / Copy
 
 extension MainTimelineModernViewController {
+
+	func manualShelfMenuElement(for article: Article) -> UIMenuElement? {
+		let actions = manualShelfActions(for: article)
+		guard !actions.isEmpty else { return nil }
+		if actions.count == 1 {
+			return actions[0]
+		}
+		return UIMenu(
+			title: NSLocalizedString("Shelves…", comment: "Work context menu: submenu for moving or adding to manual shelves"),
+			image: UIImage(systemName: "folder"),
+			children: actions
+		)
+	}
 
 	func manualShelfActions(for article: Article) -> [UIAction] {
 		guard let account = article.account else { return [] }

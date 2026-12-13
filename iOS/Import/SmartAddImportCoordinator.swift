@@ -8,6 +8,7 @@
 
 import Foundation
 import Account
+import ActivityLog
 import AO3Kit
 
 @MainActor
@@ -82,20 +83,34 @@ final class SmartAddImportCoordinator {
 			let title = titles[candidate.id]?.trimmingCharacters(in: .whitespacesAndNewlines)
 			let effectiveTitle = (title?.isEmpty == false) ? title : candidate.suggestedTitle
 
+			let activityDetail = effectiveTitle ?? candidate.url.absoluteString
 			do {
-				let feed: Feed = try await withCheckedThrowingContinuation { continuation in
-					account.createFeed(
-						url: candidate.url.absoluteString,
-						name: effectiveTitle,
-						container: container,
-						validateFeed: true
-					) { result in
-						continuation.resume(with: result)
+				let feed: Feed = try await ActivityLog.shared.logActivity(
+					owner: .app,
+					kind: .addFeed,
+					detail: activityDetail
+				) {
+					try await withCheckedThrowingContinuation { continuation in
+						account.createFeed(
+							url: candidate.url.absoluteString,
+							name: effectiveTitle,
+							container: container,
+							validateFeed: true
+						) { result in
+							continuation.resume(with: result)
+						}
 					}
 				}
 				if let icon = icons[candidate.id].flatMap({ $0 }) {
 					feed.customIcon = icon
 				}
+				ActivityHistoryRecorder.recordImport(
+					source: "Smart Add",
+					workID: nil,
+					bookKey: nil,
+					title: feed.nameForDisplay,
+					author: nil
+				)
 				results[index].outcome = .subscribed(feed)
 			} catch {
 				if let resumeDate = AO3RateLimit.activeResumeDate(), resumeDate > Date() {

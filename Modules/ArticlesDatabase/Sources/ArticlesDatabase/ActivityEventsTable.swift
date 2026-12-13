@@ -5,6 +5,7 @@
 
 import Foundation
 import RSDatabase
+import RSDatabaseObjC
 
 public enum ActivityEventKind: String, Codable, Sendable, CaseIterable {
 	case session
@@ -195,11 +196,11 @@ public final class ActivityEventsTable: Sendable {
 			withArgumentsIn: [
 				event.eventID,
 				event.kind.rawValue,
-				event.workID as Any,
-				event.bookKey as Any,
+				event.workID ?? NSNull(),
+				event.bookKey ?? NSNull(),
 				event.occurredAt.timeIntervalSince1970,
-				event.endedAt?.timeIntervalSince1970 as Any,
-				payloadJSON as Any
+				event.endedAt?.timeIntervalSince1970 ?? NSNull(),
+				payloadJSON ?? NSNull()
 			]
 		)
 	}
@@ -254,7 +255,7 @@ public final class ActivityEventsTable: Sendable {
 					SET endedAt = ?, payloadJSON = ?
 					WHERE eventID = ?;
 					""",
-					withArgumentsIn: [endedAt.timeIntervalSince1970, encodePayload(updatedPayload) as Any, existingID]
+					withArgumentsIn: [endedAt.timeIntervalSince1970, encodePayload(updatedPayload) ?? NSNull(), existingID]
 				)
 				return
 			}
@@ -310,7 +311,7 @@ public final class ActivityEventsTable: Sendable {
 		ORDER BY occurredAt DESC
 		LIMIT ?;
 		"""
-		let kindArg: Any = kind?.rawValue as Any
+		let kindArg: Any = kind?.rawValue ?? NSNull()
 		guard let rs = database.executeQuery(sql, withArgumentsIn: [kindArg, kindArg, cutoff, limit]) else {
 			return []
 		}
@@ -331,7 +332,7 @@ public final class ActivityEventsTable: Sendable {
 		ORDER BY occurredAt DESC
 		LIMIT ?;
 		"""
-		let bookKeyArg: Any = bookKey as Any
+		let bookKeyArg: Any = bookKey ?? NSNull()
 		guard let rs = database.executeQuery(sql, withArgumentsIn: [workID, bookKeyArg, bookKeyArg, limit]) else {
 			return []
 		}

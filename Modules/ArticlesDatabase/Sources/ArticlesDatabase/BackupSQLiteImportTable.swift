@@ -68,10 +68,12 @@ enum BackupSQLiteImportTable {
 		"workID", "contentBytes", "pendingUpdateBytes", "contentHTML", "pendingUpdateContentHTML"
 	]
 
-	static let workStateColumns = [
+	static let baseWorkStateColumns = [
 		"workID", "read", "starred", "loved", "scrollPosition", "readingProgress",
 		"lastOpenedAt", "updatedAt", "kudosAttemptedAt", "kudosAttemptedAuthenticated"
 	]
+
+	static let workStateColumns = baseWorkStateColumns + ["readAt", "starredAt", "lovedAt"]
 
 	static let shelfMembershipColumns = [
 		"feedID", "workID", "dateAdded", "sourceUniqueID", "isAmbrosiaSource"
@@ -437,8 +439,8 @@ enum BackupSQLiteImportTable {
 		let hasStarredAt = snapshotWorkStateColumns.contains("starredAt")
 		let hasLovedAt = snapshotWorkStateColumns.contains("lovedAt")
 
-		let insertColumns = workStateColumns + ["readAt", "starredAt", "lovedAt"]
-		let selectExpressions = workStateColumns.map { "b.\($0)" } + [
+		let insertColumns = workStateColumns
+		let selectExpressions = baseWorkStateColumns.map { "b.\($0)" } + [
 			hasReadAt ? "b.readAt" : "CASE WHEN b.read = 1 AND b.updatedAt > 0 THEN b.updatedAt ELSE NULL END",
 			hasStarredAt ? "b.starredAt" : "CASE WHEN b.starred = 1 AND b.updatedAt > 0 THEN b.updatedAt ELSE NULL END",
 			hasLovedAt ? "b.lovedAt" : "CASE WHEN b.loved = 1 AND b.updatedAt > 0 THEN b.updatedAt ELSE NULL END"

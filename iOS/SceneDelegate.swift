@@ -133,6 +133,7 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
 		Task { @MainActor in
 			await WidgetSnapshotWriter.shared.drainPendingActionsAndRefreshIfNeeded()
 		}
+		AutomaticBackupManager.shared.runForegroundCatchUpIfNeeded()
 		appDelegate.resumeIfNecessary()
 		appDelegate.prepareAccountsForForeground()
 		coordinator.resetFocus()

@@ -158,6 +158,15 @@ extension WebViewController {
 
 			guard let self else { return }
 			let banner = Self.directImportBannerMessage(for: link, result: result, shelfName: shelfName)
+			if !banner.isError {
+				ActivityHistoryRecorder.recordImport(
+					source: "ao3_link",
+					workID: nil,
+					bookKey: nil,
+					title: link.canonicalURLString,
+					author: shelfName
+				)
+			}
 			self.notificationBannerPresenter.show(
 				message: banner.text,
 				style: banner.isError ? .error : .success,
@@ -207,34 +216,38 @@ extension WebViewController {
 			})
 		}
 
-		actions.append(UIAction(
-			title: NSLocalizedString("Open on AO3", comment: "Context menu: open AO3 link in browser"),
-			image: Assets.Images.safari
-		) { [weak self] _ in
-			self?.openExternalLink(link.originalURL)
-		})
-
-		actions.append(UIAction(
-			title: NSLocalizedString("Copy Link", comment: "Context menu: copy link URL"),
-			image: UIImage(systemName: "doc.on.doc")
-		) { _ in
-			UIPasteboard.general.string = link.originalURL.absoluteString
-		})
-
-		actions.append(UIAction(
-			title: NSLocalizedString("Share…", comment: "Context menu: share link URL"),
-			image: UIImage(systemName: "square.and.arrow.up")
-		) { [weak self] _ in
-			guard let self else { return }
-			let activityVC = UIActivityViewController(activityItems: [link.originalURL], applicationActivities: nil)
-			if let popover = activityVC.popoverPresentationController {
-				popover.sourceView = self.view
-				popover.sourceRect = CGRect(x: self.view.bounds.midX, y: self.view.bounds.midY, width: 1, height: 1)
+		let urlActions: [UIAction] = [
+			UIAction(
+				title: NSLocalizedString("Open on AO3", comment: "Context menu: open AO3 link in browser"),
+				image: Assets.Images.safari
+			) { [weak self] _ in
+				self?.openExternalLink(link.originalURL)
+			},
+			UIAction(
+				title: NSLocalizedString("Copy Link", comment: "Context menu: copy link URL"),
+				image: UIImage(systemName: "doc.on.doc")
+			) { _ in
+				UIPasteboard.general.string = link.originalURL.absoluteString
+			},
+			UIAction(
+				title: NSLocalizedString("Share…", comment: "Context menu: share link URL"),
+				image: UIImage(systemName: "square.and.arrow.up")
+			) { [weak self] _ in
+				guard let self else { return }
+				let activityVC = UIActivityViewController(activityItems: [link.originalURL], applicationActivities: nil)
+				if let popover = activityVC.popoverPresentationController {
+					popover.sourceView = self.view
+					popover.sourceRect = CGRect(x: self.view.bounds.midX, y: self.view.bounds.midY, width: 1, height: 1)
+				}
+				self.present(activityVC, animated: true)
 			}
-			self.present(activityVC, animated: true)
-		})
+		]
 
-		return UIMenu(title: link.canonicalURLString, children: actions)
+		let groups: [UIMenuElement] = [
+			UIMenu(title: "", options: .displayInline, children: actions),
+			UIMenu(title: "", options: .displayInline, children: urlActions)
+		]
+		return UIMenu(title: link.canonicalURLString, children: groups)
 	}
 
 	nonisolated static func directImportBannerMessage(

@@ -75,7 +75,7 @@ struct AO3AccountSettingsView: View {
 			.surfacePaletteRowBackground()
 
 			Section {
-				Toggle(NSLocalizedString("Fetch updates for ambrosia feed works", comment: "Ambrosia AO3 updates toggle label"), isOn: $model.isAmbrosiaUpdatesEnabled)
+				Toggle(NSLocalizedString("Fetch updates for Ambrosia shelf works", comment: "Ambrosia AO3 updates toggle label"), isOn: $model.isAmbrosiaUpdatesEnabled)
 				Picker(NSLocalizedString("Check for Updates", comment: "AO3 preface refetch cadence picker label"), selection: $model.refetchInterval) {
 					ForEach(AO3PrefaceRefetchInterval.allCases, id: \.self) { interval in
 						Text(interval.description).tag(interval)

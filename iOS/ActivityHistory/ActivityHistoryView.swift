@@ -8,6 +8,8 @@ import ArticlesDatabase
 import Account
 
 struct ActivityHistoryView: View {
+	var onOpenWork: ((String) -> Void)?
+
 	@State private var events: [ActivityEvent] = []
 	@State private var selectedKind: ActivityEventKind?
 	@State private var hasMore = true
@@ -17,38 +19,59 @@ struct ActivityHistoryView: View {
 
 	var body: some View {
 		List {
-			Section {
-				ScrollView(.horizontal, showsIndicators: false) {
-					HStack(spacing: 8) {
-						filterChip(title: "All", kind: nil)
-						ForEach(ActivityEventKind.allCases, id: \.self) { kind in
-							filterChip(title: displayName(for: kind), kind: kind)
+			Group {
+				Section {
+					ScrollView(.horizontal, showsIndicators: false) {
+						HStack(spacing: 8) {
+							filterChip(title: "All", kind: nil)
+							ForEach(ActivityEventKind.allCases, id: \.self) { kind in
+								filterChip(title: displayName(for: kind), kind: kind)
+							}
+						}
+						.padding(.vertical, 4)
+					}
+				}
+				.listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
+
+				Section {
+					if events.isEmpty && !isLoading {
+						Text("No activity recorded yet.")
+							.foregroundStyle(.secondary)
+					} else {
+						ForEach(events) { event in
+							rowView(for: event)
+								.onAppear {
+									if event.id == events.last?.id, hasMore, !isLoading {
+										loadMore()
+									}
+								}
 						}
 					}
-					.padding(.vertical, 4)
 				}
 			}
-			.listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
-
-			Section {
-				if events.isEmpty && !isLoading {
-					Text("No activity recorded yet.")
-						.foregroundStyle(.secondary)
-				} else {
-					ForEach(events) { event in
-						ActivityEventRow(event: event)
-							.onAppear {
-								if event.id == events.last?.id, hasMore, !isLoading {
-									loadMore()
-								}
-							}
-					}
-				}
-			}
+			.surfacePaletteRowBackground()
 		}
+		.surfacePaletteListBackground()
+		.surfacePaletteNavigationBar()
 		.navigationTitle("Activity History")
+		.navigationBarTitleDisplayMode(.inline)
 		.task {
 			reload()
+		}
+	}
+
+	@ViewBuilder
+	private func rowView(for event: ActivityEvent) -> some View {
+		if let workID = event.workID, let onOpenWork {
+			Button {
+				onOpenWork(workID)
+			} label: {
+				ActivityEventRow(event: event)
+					.contentShape(Rectangle())
+			}
+			.buttonStyle(.plain)
+		} else {
+			ActivityEventRow(event: event)
 		}
 	}
 
@@ -76,23 +99,17 @@ struct ActivityHistoryView: View {
 	}
 
 	private func loadMore() {
-		guard !isLoading, hasMore, let account = AccountManager.shared.defaultAccount else { return }
+		guard !isLoading, hasMore else { return }
+		let account = AccountManager.shared.defaultAccount
 		isLoading = true
 		let beforeDate = events.last?.occurredAt
 		let kind = selectedKind
 		let limit = pageSize
-		Task.detached(priority: .userInitiated) {
-			var fetched: [ActivityEvent] = []
-			account.database.runInDatabase { result in
-				if case .success(let db) = result {
-					fetched = ActivityEventsTable.fetchEvents(kind: kind, beforeDate: beforeDate, limit: limit, in: db)
-				}
-			}
-			await MainActor.run {
-				events.append(contentsOf: fetched)
-				hasMore = fetched.count == limit
-				isLoading = false
-			}
+		Task {
+			let fetched = await account.fetchActivityEventsAsync(kind: kind, beforeDate: beforeDate, limit: limit)
+			events.append(contentsOf: fetched)
+			hasMore = fetched.count == limit
+			isLoading = false
 		}
 	}
 
@@ -115,6 +132,7 @@ struct ActivityEventRow: View {
 		VStack(alignment: .leading, spacing: 4) {
 			Text(summaryTitle)
 				.font(.body)
+				.foregroundStyle(.primary)
 				.lineLimit(2)
 			HStack {
 				if let subtitle = summarySubtitle {

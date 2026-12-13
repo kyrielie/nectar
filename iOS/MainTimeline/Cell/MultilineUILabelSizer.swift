@@ -30,8 +30,10 @@ struct TextFieldSizeInfo {
 	private let font: UIFont
 	private let singleLineHeightEstimate: Int
 	private let doubleLineHeightEstimate: Int
+	static let maxCacheEntries = 2_000
 	private var cache = [String: WidthHeightCache]() // Each string has a cache.
 	private static var sizers = [UILabelSizerSpecifier: MultilineUILabelSizer]()
+	private static var isObservingLifecycle = false
 
 	private init(numberOfLines: Int, font: UIFont) {
 		self.numberOfLines = numberOfLines
@@ -44,8 +46,28 @@ struct TextFieldSizeInfo {
 		sizer(numberOfLines: numberOfLines, font: font).sizeInfo(for: string, width: width)
 	}
 
+	static var cachedEntryCount: Int {
+		sizers.values.reduce(0) { $0 + $1.cache.count }
+	}
+
 	static func emptyCache() {
 		sizers = [UILabelSizerSpecifier: MultilineUILabelSizer]()
+	}
+
+	private static func observeLifecycleIfNeeded() {
+		guard !isObservingLifecycle else { return }
+		isObservingLifecycle = true
+		let names: [Notification.Name] = [
+			UIApplication.didReceiveMemoryWarningNotification,
+			UIApplication.didEnterBackgroundNotification
+		]
+		for name in names {
+			NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { _ in
+				Task { @MainActor in
+					MultilineUILabelSizer.emptyCache()
+				}
+			}
+		}
 	}
 }
 
@@ -54,6 +76,7 @@ struct TextFieldSizeInfo {
 private extension MultilineUILabelSizer {
 
 	static func sizer(numberOfLines: Int, font: UIFont) -> MultilineUILabelSizer {
+		observeLifecycleIfNeeded()
 		let specifier = UILabelSizerSpecifier(numberOfLines: numberOfLines, font: font)
 		if let cachedSizer = sizers[specifier] {
 			return cachedSizer
@@ -72,6 +95,9 @@ private extension MultilineUILabelSizer {
 
 	func height(for string: String, width: Int) -> Int {
 		if cache[string] == nil {
+			if cache.count >= Self.maxCacheEntries {
+				cache.removeAll(keepingCapacity: true)
+			}
 			cache[string] = WidthHeightCache()
 		}
 		if let height = cache[string]![width] {

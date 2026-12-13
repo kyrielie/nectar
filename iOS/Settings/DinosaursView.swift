@@ -66,7 +66,7 @@ struct DinosaursView: View {
 		.sheet(item: $homePageURL) { homePageURL in
 			InAppBrowserSheetView(url: homePageURL.url)
 		}
-		.alert("Delete Feed", isPresented: $showDeleteConfirmation, actions: {
+		.alert("Delete Shelf", isPresented: $showDeleteConfirmation, actions: {
 			Button(role: .destructive) {
 				if let dinosaur = dinosaurPendingDeletion {
 					let deletion = DinosaurDeletion(feed: dinosaur.feed,
@@ -83,7 +83,7 @@ struct DinosaursView: View {
 				Text("Delete", comment: "Delete button")
 			}
 		}, message: {
-			Text("Are you sure you want to delete the feed “\(dinosaurPendingDeletion?.feedName ?? "")”?", comment: "Delete feed confirmation text.")
+			Text("Are you sure you want to delete the shelf “\(dinosaurPendingDeletion?.feedName ?? "")”?", comment: "Delete shelf confirmation text.")
 		})
 
 	}
@@ -105,13 +105,13 @@ private extension DinosaursView {
 							Image(systemName: "trash")
 						}
 						.tint(.red)
-						.help("Delete Feed")
+						.help("Delete Shelf")
 
 						Menu {
 							Button {
 								dismissAndPresent(dinosaur)
 							} label: {
-								Text("Go to Feed", comment: "Go to Feed")
+								Text("Go to Shelf", comment: "Go to Shelf")
 								Image(systemName: "arrow.up.right")
 							}
 							Button {
@@ -132,19 +132,19 @@ private extension DinosaursView {
 							Button {
 								UIPasteboard.general.string = dinosaur.feedURL
 							} label: {
-								Text("Copy Feed URL", comment: "Command")
+								Text("Copy Shelf URL", comment: "Command")
 								Image(systemName: "doc.on.doc")
 							}
 						} label: {
 							Label("More", systemImage: "ellipsis")
 						}
 						.labelStyle(.iconOnly)
-						.help("Menu: Go to Feed, Open Home Page, Copy Feed URL")
+						.help("Menu: Go to Shelf, Open Home Page, Copy Shelf URL")
 					}
 			}
 		} header: {
 			VStack(alignment: .leading) {
-				Text("Show feeds that haven’t updated in…", comment: "Show stale feeds text")
+				Text("Show shelves that haven’t updated in…", comment: "Show stale shelves text")
 					.font(.subheadline)
 					.foregroundStyle(Color.primary)
 				Picker("", selection: $model.monthThreshold) {
@@ -164,7 +164,7 @@ private extension DinosaursView {
 			if model.rows.isEmpty {
 				Text("No dinosaurs", comment: "No dinosaurs footer text.")
 			} else {
-				Text("Swipe a feed to show the action menu and delete button.", comment: "Dinosaurs swipe hint.")
+				Text("Swipe a shelf to show the action menu and delete button.", comment: "Dinosaurs swipe hint.")
 					.padding(.top, 8)
 			}
 		}

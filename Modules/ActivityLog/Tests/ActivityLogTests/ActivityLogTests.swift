@@ -378,6 +378,13 @@ import Foundation
 		#expect(ActivityKind.findFeed(urlString: "https://example.com").displayName(detail: nil) == "Finding feed https://example.com")
 	}
 
+	@Test func kindDisplayNameForImportAndExport() {
+		#expect(ActivityKind.importAO3Links.displayName(detail: nil) == "Importing AO3 links")
+		let epub = ActivityKind.exportEPUB(title: "Sample Work")
+		#expect(epub.displayName(detail: nil) == "Exporting EPUB: Sample Work")
+		#expect(epub.displayName(detail: "Override Title") == "Exporting EPUB: Override Title")
+	}
+
 	@Test func formattedDurationUnderTenSecondsHasTwoDecimals() {
 		#expect(Activity.formattedDuration(0.456) == "0.46s")
 		#expect(Activity.formattedDuration(9.999) == "10.00s")

@@ -414,18 +414,29 @@ private extension StatusesTable {
 		}
 		parameters.append(filter.parameter)
 		parameters.append(flag)
+		var changedWorkIDs: [String] = []
+		if ActivityEventsTable.isRecordingEnabled {
+			let selectChangedSQL = "select workID from workState where \(filter.sql) and \(statusKey.rawValue)!=?;"
+			if let rs = database.executeQuery(selectChangedSQL, withArgumentsIn: [filter.parameter, flag]) {
+				while rs.next() {
+					if let workID = rs.string(forColumn: "workID") {
+						changedWorkIDs.append(workID)
+					}
+				}
+				rs.close()
+			}
+		}
+
 		database.executeUpdate(sql, withArgumentsIn: parameters)
 
-		if ActivityEventsTable.isRecordingEnabled {
-			for workID in articleIDs {
-				let event = ActivityEvent(
-					kind: .statusChange,
-					workID: workID,
-					occurredAt: now,
-					payload: .statusChange(key: statusKey.rawValue, value: flag, title: nil, author: nil)
-				)
-				ActivityEventsTable.insertEvent(event, in: database)
-			}
+		for workID in changedWorkIDs {
+			let event = ActivityEvent(
+				kind: .statusChange,
+				workID: workID,
+				occurredAt: now,
+				payload: .statusChange(key: statusKey.rawValue, value: flag, title: nil, author: nil)
+			)
+			ActivityEventsTable.insertEvent(event, in: database)
 		}
 	}
 

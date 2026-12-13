@@ -102,11 +102,11 @@ struct WebViewControllerAO3LinkImportTests {
 		let seriesLink = AO3ArticleImportableLink.series(id: "888", url: URL(string: "https://archiveofourown.org/series/888")!)
 
 		let workMenu = controller.makeAO3LinkContextMenu(for: workLink)
-		let workTitles = workMenu.children.compactMap { ($0 as? UIAction)?.title }
+		let workTitles = actionTitles(in: workMenu)
 		#expect(workTitles == ["Import Work…", "Open on AO3", "Copy Link", "Share…"])
 
 		let seriesMenu = controller.makeAO3LinkContextMenu(for: seriesLink)
-		let seriesTitles = seriesMenu.children.compactMap { ($0 as? UIAction)?.title }
+		let seriesTitles = actionTitles(in: seriesMenu)
 		#expect(seriesTitles == ["Import Series…", "Open on AO3", "Copy Link", "Share…"])
 	}
 
@@ -137,8 +137,21 @@ struct WebViewControllerAO3LinkImportTests {
 		)
 
 		let workMenu = controller.makeAO3LinkContextMenu(for: workLink, existingArticle: existing)
-		let workTitles = workMenu.children.compactMap { ($0 as? UIAction)?.title }
+		let workTitles = actionTitles(in: workMenu)
 		#expect(workTitles == ["Open in Nectar", "Import Work…", "Open on AO3", "Copy Link", "Share…"])
+	}
+
+	@MainActor
+	private func actionTitles(in menu: UIMenu) -> [String] {
+		menu.children.flatMap { element -> [String] in
+			if let action = element as? UIAction {
+				return [action.title]
+			}
+			if let submenu = element as? UIMenu {
+				return actionTitles(in: submenu)
+			}
+			return []
+		}
 	}
 
 	@MainActor

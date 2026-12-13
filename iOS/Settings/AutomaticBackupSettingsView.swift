@@ -12,6 +12,7 @@ struct AutomaticBackupSettingsView: View {
 	@State private var folderName = AutomaticBackupManager.shared.folderDisplayName
 	@State private var schedule = AutomaticBackupManager.shared.schedule
 	@State private var retention = AutomaticBackupManager.shared.retentionMode
+	@State private var includeSettings = AutomaticBackupManager.shared.includeSettings
 	@State private var lastBackupDate = AutomaticBackupManager.shared.lastBackupDate
 	@State private var lastBackupSize = AutomaticBackupManager.shared.lastBackupSize
 	@State private var lastFailureReason = AutomaticBackupManager.shared.lastFailureReason
@@ -20,6 +21,7 @@ struct AutomaticBackupSettingsView: View {
 
 	var body: some View {
 		Form {
+			Group {
 			Section {
 				Toggle("Enable Automatic Backups", isOn: $isEnabled)
 					.onChange(of: isEnabled) { newValue in
@@ -37,6 +39,15 @@ struct AutomaticBackupSettingsView: View {
 						Spacer()
 						Text(folderName ?? "Choose Folder…")
 							.foregroundStyle(.secondary)
+					}
+				}
+
+				if folderName != nil {
+					Button("Disconnect Folder", role: .destructive) {
+						AutomaticBackupManager.shared.clearFolderURL()
+						folderName = nil
+						isEnabled = false
+						lastFailureReason = nil
 					}
 				}
 			}
@@ -60,6 +71,11 @@ struct AutomaticBackupSettingsView: View {
 				.onChange(of: retention) { newValue in
 					AutomaticBackupManager.shared.retentionMode = newValue
 				}
+
+				Toggle("Include App Settings", isOn: $includeSettings)
+					.onChange(of: includeSettings) { newValue in
+						AutomaticBackupManager.shared.includeSettings = newValue
+					}
 			}
 
 			Section {
@@ -96,13 +112,23 @@ struct AutomaticBackupSettingsView: View {
 					}
 				}
 			}
+			}
+			.surfacePaletteRowBackground()
 		}
+		.surfacePaletteListBackground()
+		.surfacePaletteNavigationBar()
 		.navigationTitle("Automatic Backups")
+		.navigationBarTitleDisplayMode(.inline)
 		.sheet(isPresented: $showingFolderPicker) {
 			FolderPickerView { url in
-				try? AutomaticBackupManager.shared.saveFolderURL(url)
-				folderName = AutomaticBackupManager.shared.folderDisplayName
-				lastFailureReason = AutomaticBackupManager.shared.lastFailureReason
+				do {
+					try AutomaticBackupManager.shared.saveFolderURL(url)
+					folderName = AutomaticBackupManager.shared.folderDisplayName
+					lastFailureReason = nil
+				} catch {
+					AutomaticBackupManager.shared.lastFailureReason = error.localizedDescription
+					lastFailureReason = error.localizedDescription
+				}
 			}
 		}
 	}

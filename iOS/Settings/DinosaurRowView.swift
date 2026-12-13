@@ -29,14 +29,14 @@ struct DinosaurRowView: View {
 					LabeledContent {
 						Text(verbatim: dinosaur.accountName)
 					} label: {
-						Text("Account", comment: "Account")
+						Text("Library", comment: "Library")
 					}
 					.font(.caption)
 					if let lastArticleDate = dinosaur.lastArticleDate {
 						LabeledContent {
 							Text(verbatim: lastArticleDate.formatted(date: .abbreviated, time: .omitted))
 						} label: {
-							Text("Last Article", comment: "Last Article Date")
+							Text("Last Work", comment: "Last Work Date")
 						}
 						.font(.caption)
 					}

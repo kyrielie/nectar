@@ -8,11 +8,12 @@ import BackgroundTasks
 import BackupRestore
 import Account
 import RSCore
+import ErrorLog
 
 @MainActor
 final class AutomaticBackupManager {
 	static let shared = AutomaticBackupManager()
-	static let backgroundTaskIdentifier = "com.kyrielie.nectar.auto-backup"
+	nonisolated static let backgroundTaskIdentifier = "com.kyrielie.nectar.auto-backup"
 
 	private enum Keys {
 		static let enabled = "automaticBackupEnabled"
@@ -20,6 +21,7 @@ final class AutomaticBackupManager {
 		static let folderDisplayName = "automaticBackupFolderName"
 		static let schedule = "automaticBackupSchedule"
 		static let retention = "automaticBackupRetention"
+		static let includeSettings = "automaticBackupIncludeSettings"
 		static let lastBackupDate = "automaticBackupLastDate"
 		static let lastBackupSize = "automaticBackupLastSize"
 		static let lastFailureReason = "automaticBackupLastFailure"
@@ -65,9 +67,27 @@ final class AutomaticBackupManager {
 		set { UserDefaults.standard.set(Int(newValue), forKey: Keys.lastBackupSize) }
 	}
 
+	var includeSettings: Bool {
+		get {
+			if UserDefaults.standard.object(forKey: Keys.includeSettings) == nil {
+				return true
+			}
+			return UserDefaults.standard.bool(forKey: Keys.includeSettings)
+		}
+		set { UserDefaults.standard.set(newValue, forKey: Keys.includeSettings) }
+	}
+
 	var lastFailureReason: String? {
 		get { UserDefaults.standard.string(forKey: Keys.lastFailureReason) }
 		set { UserDefaults.standard.set(newValue, forKey: Keys.lastFailureReason) }
+	}
+
+	func clearFolderURL() {
+		UserDefaults.standard.removeObject(forKey: Keys.bookmarkData)
+		folderDisplayName = nil
+		isEnabled = false
+		lastFailureReason = nil
+		BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: Self.backgroundTaskIdentifier)
 	}
 
 	func saveFolderURL(_ url: URL) throws {
@@ -81,14 +101,16 @@ final class AutomaticBackupManager {
 		lastFailureReason = nil
 	}
 
-	func registerBackgroundTask() {
-		BGTaskScheduler.shared.register(forTaskWithIdentifier: Self.backgroundTaskIdentifier, using: nil) { [weak self] task in
-			guard let processingTask = task as? BGProcessingTask else {
-				task.setTaskCompleted(success: false)
-				return
+	nonisolated func registerBackgroundTask() {
+		BGTaskScheduler.shared.register(forTaskWithIdentifier: Self.backgroundTaskIdentifier, using: nil) { task in
+			nonisolated(unsafe) let bgTask = task
+			let backupTask = Task { @MainActor in
+				let success = await AutomaticBackupManager.shared.performBackup()
+				AutomaticBackupManager.shared.scheduleBackgroundTaskIfNeeded()
+				bgTask.setTaskCompleted(success: success)
 			}
-			Task { @MainActor in
-				self?.handleBackgroundTask(processingTask)
+			task.expirationHandler = {
+				backupTask.cancel()
 			}
 		}
 	}
@@ -113,36 +135,26 @@ final class AutomaticBackupManager {
 		}
 	}
 
-	private func handleBackgroundTask(_ task: BGProcessingTask) {
-		let backupTask = Task {
-			await performBackup()
-			task.setTaskCompleted(success: true)
-		}
-		task.expirationHandler = {
-			backupTask.cancel()
-		}
-		scheduleBackgroundTaskIfNeeded()
-	}
-
-	func performBackup() async {
+	@discardableResult
+	func performBackup() async -> Bool {
 		guard let bookmarkData = UserDefaults.standard.data(forKey: Keys.bookmarkData) else {
 			recordFailure("No destination folder selected.")
-			return
+			return false
 		}
 
 		var isStale = false
 		guard let folderURL = try? URL(resolvingBookmarkData: bookmarkData, options: [], relativeTo: nil, bookmarkDataIsStale: &isStale) else {
 			recordFailure("Automatic backup destination folder is unreachable.")
-			return
-		}
-
-		if isStale, let refreshed = try? folderURL.bookmarkData(options: .minimalBookmark, includingResourceValuesForKeys: nil, relativeTo: nil) {
-			UserDefaults.standard.set(refreshed, forKey: Keys.bookmarkData)
+			return false
 		}
 
 		let accessed = folderURL.startAccessingSecurityScopedResource()
 		defer {
 			if accessed { folderURL.stopAccessingSecurityScopedResource() }
+		}
+
+		if isStale, let refreshed = try? folderURL.bookmarkData(options: .minimalBookmark, includingResourceValuesForKeys: nil, relativeTo: nil) {
+			UserDefaults.standard.set(refreshed, forKey: Keys.bookmarkData)
 		}
 
 		do {
@@ -152,8 +164,8 @@ final class AutomaticBackupManager {
 			let tempURL = folderURL.appendingPathComponent(AutomaticBackupCoordinator.tempFilename)
 			try? FileManager.default.removeItem(at: tempURL)
 
-			let accounts = AccountManager.shared.accounts
-			let backupURL = try await BackupManager.exportBackup(accounts: accounts)
+			let hasSettings = BackupManager.settingsStore.eligibleKeys.contains { BackupManager.settingsStore.object(forKey: $0) != nil }
+			let backupURL = try await BackupManager.exportBackup(includeSettings: includeSettings && hasSettings)
 			defer { try? FileManager.default.removeItem(at: backupURL) }
 
 			try FileManager.default.copyItem(at: backupURL, to: tempURL)
@@ -180,14 +192,16 @@ final class AutomaticBackupManager {
 					try? FileManager.default.removeItem(at: folderURL.appendingPathComponent(fileToRemove))
 				}
 			}
+			return true
 		} catch {
 			recordFailure(error.localizedDescription)
+			return false
 		}
 	}
 
 	private func estimatedDatabaseSize() -> Int64 {
-		guard let account = AccountManager.shared.defaultAccount else { return 10 * 1024 * 1024 }
-		let dbPath = account.dataFolder.appendingPathComponent("DB.sqlite3").path
+		let account = AccountManager.shared.defaultAccount
+		let dbPath = (account.dataFolder as NSString).appendingPathComponent("DB.sqlite3")
 		let attrs = try? FileManager.default.attributesOfItem(atPath: dbPath)
 		return (attrs?[.size] as? NSNumber)?.int64Value ?? 10 * 1024 * 1024
 	}

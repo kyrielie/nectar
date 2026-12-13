@@ -188,38 +188,43 @@ struct AO3WorkInfoSheet: View {
 	var body: some View {
 		NavigationStack {
 			List {
-				headerSection
-				if let statusMessage = model.statusMessage {
-					Section {
-						Text(statusMessage)
-							.font(.footnote)
-							.foregroundStyle(.secondary)
-					}
-				}
-				if isAO3Work {
-					if let series = article.series, !series.isEmpty {
-						seriesSection(series)
-					}
-					if let summaryText = cleanedSummary(article.summary), !summaryText.isEmpty {
-						Section("Summary") {
-							Text(summaryText)
-								.font(.subheadline)
-								.textSelection(.enabled)
+				Group {
+					headerSection
+					if let statusMessage = model.statusMessage {
+						Section {
+							Text(statusMessage)
+								.font(.footnote)
+								.foregroundStyle(.secondary)
 						}
 					}
-					actionsSection
-					if hasAnyTagsOrMetadata {
-						tagsSection
+					if isAO3Work {
+						if let series = article.series, !series.isEmpty {
+							seriesSection(series)
+						}
+						if let summaryText = cleanedSummary(article.summary), !summaryText.isEmpty {
+							Section("Summary") {
+								Text(summaryText)
+									.font(.subheadline)
+									.textSelection(.enabled)
+							}
+						}
+						actionsSection
+						if hasAnyTagsOrMetadata {
+							tagsSection
+						}
+						if hasAnyStatsOrReadingState {
+							statsAndProgressSection
+						}
+					} else {
+						nonAO3FallbackSection
+						actionsSection
 					}
-					if hasAnyStatsOrReadingState {
-						statsAndProgressSection
-					}
-				} else {
-					nonAO3FallbackSection
-					actionsSection
 				}
+				.surfacePaletteRowBackground()
 			}
 			.listStyle(.insetGrouped)
+			.surfacePaletteListBackground()
+			.surfacePaletteNavigationBar()
 			.navigationTitle("Work Info")
 			.navigationBarTitleDisplayMode(.inline)
 			.toolbar {

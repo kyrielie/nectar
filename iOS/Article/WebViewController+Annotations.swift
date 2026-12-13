@@ -440,8 +440,19 @@ extension WebViewController {
 				updatedAt: now
 			)
 
+			let workTitle = article.title
+			let bookKey = article.bookKey.isEmpty ? nil : article.bookKey
 			Task {
 				await account.saveAnnotation(annotation)
+				ActivityHistoryRecorder.recordAnnotation(
+					annotationID: annotation.annotationID,
+					workID: annotation.articleID,
+					bookKey: bookKey,
+					action: "created",
+					excerpt: String(annotation.quoteExact.prefix(120)),
+					hasNote: annotation.note != nil,
+					title: workTitle
+				)
 			}
 		}
 	}
@@ -537,6 +548,17 @@ extension WebViewController {
 		}
 		if noteChanged {
 			await account.updateAnnotationNote(annotationID: annotation.annotationID, note: note)
+		}
+		if colorChanged || noteChanged {
+			ActivityHistoryRecorder.recordAnnotation(
+				annotationID: annotation.annotationID,
+				workID: annotation.articleID,
+				bookKey: article?.bookKey.isEmpty == false ? article?.bookKey : annotation.bookKey,
+				action: "updated",
+				excerpt: String(annotation.quoteExact.prefix(120)),
+				hasNote: note != nil,
+				title: article?.title
+			)
 		}
 	}
 
@@ -665,9 +687,20 @@ extension WebViewController {
 	}
 
 	private func deleteAnnotation(_ annotation: Annotation, account: Account) {
+		let workTitle = article?.title
+		let bookKey = article?.bookKey.isEmpty == false ? article?.bookKey : annotation.bookKey
 		Task {
 			await revertOrUnwrapAnnotationDOM(annotation)
 			await account.deleteAnnotation(annotationID: annotation.annotationID)
+			ActivityHistoryRecorder.recordAnnotation(
+				annotationID: annotation.annotationID,
+				workID: annotation.articleID,
+				bookKey: bookKey,
+				action: "deleted",
+				excerpt: String(annotation.quoteExact.prefix(120)),
+				hasNote: annotation.note != nil,
+				title: workTitle
+			)
 		}
 	}
 

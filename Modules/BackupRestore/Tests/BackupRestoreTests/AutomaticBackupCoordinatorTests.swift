@@ -45,5 +45,41 @@ final class AutomaticBackupCoordinatorTests: XCTestCase {
 		XCTAssertTrue(AutomaticBackupCoordinator.isDue(lastBackupDate: nil, schedule: .daily, now: now))
 		XCTAssertFalse(AutomaticBackupCoordinator.isDue(lastBackupDate: now.addingTimeInterval(-3600), schedule: .daily, now: now))
 		XCTAssertTrue(AutomaticBackupCoordinator.isDue(lastBackupDate: now.addingTimeInterval(-90_000), schedule: .daily, now: now))
+		XCTAssertFalse(AutomaticBackupCoordinator.isDue(lastBackupDate: now.addingTimeInterval(-2 * 86_400), schedule: .everyThreeDays, now: now))
+		XCTAssertTrue(AutomaticBackupCoordinator.isDue(lastBackupDate: now.addingTimeInterval(-3 * 86_400), schedule: .everyThreeDays, now: now))
+		XCTAssertFalse(AutomaticBackupCoordinator.isDue(lastBackupDate: now.addingTimeInterval(-6 * 86_400), schedule: .weekly, now: now))
+		XCTAssertTrue(AutomaticBackupCoordinator.isDue(lastBackupDate: now.addingTimeInterval(-7 * 86_400), schedule: .weekly, now: now))
+	}
+
+	func testOverwriteLatestAndNonBackupFilesAreNeverPruned() {
+		let files = [
+			"notes.txt",
+			"ManualBackup-2026-12-01.zip",
+			"Nectar-AutoBackup.zip",
+			"Nectar-AutoBackup-2026-12-01.zip",
+			"Nectar-AutoBackup-2026-12-02.zip",
+			"Nectar-AutoBackup-2026-12-03.zip",
+			"Nectar-AutoBackup-2026-12-04.zip",
+			"Nectar-AutoBackup-2026-12-05.zip",
+			"Nectar-AutoBackup-2026-12-06.zip"
+		]
+		XCTAssertEqual(AutomaticBackupCoordinator.filesToPrune(existingFilenames: files, mode: .overwriteLatest), [])
+
+		let pruned = AutomaticBackupCoordinator.filesToPrune(existingFilenames: files, mode: .keepLast5)
+		XCTAssertEqual(pruned, ["Nectar-AutoBackup-2026-12-01.zip"])
+		XCTAssertFalse(pruned.contains("notes.txt"))
+		XCTAssertFalse(pruned.contains("ManualBackup-2026-12-01.zip"))
+		XCTAssertFalse(pruned.contains("Nectar-AutoBackup.zip"))
+	}
+
+	func testKeepLast10Pruning() {
+		let files = (1...13).map { String(format: "Nectar-AutoBackup-2026-12-%02d.zip", $0) }
+		let pruned = AutomaticBackupCoordinator.filesToPrune(existingFilenames: files, mode: .keepLast10)
+		XCTAssertEqual(pruned.count, 3)
+		XCTAssertEqual(pruned, [
+			"Nectar-AutoBackup-2026-12-03.zip",
+			"Nectar-AutoBackup-2026-12-02.zip",
+			"Nectar-AutoBackup-2026-12-01.zip"
+		])
 	}
 }

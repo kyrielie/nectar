@@ -132,7 +132,15 @@ final class ShareViewController: UIViewController {
 			code: code,
 			userInfo: [NSLocalizedDescriptionKey: message]
 		)
-		extensionContext?.cancelRequest(withError: error)
+		let alert = UIAlertController(
+			title: NSLocalizedString("Unable to Share", comment: "Share Extension error alert title"),
+			message: message,
+			preferredStyle: .alert
+		)
+		alert.addAction(UIAlertAction(title: NSLocalizedString("OK", comment: "OK"), style: .default) { [weak self] _ in
+			self?.extensionContext?.cancelRequest(withError: error)
+		})
+		present(alert, animated: true)
 	}
 
 	/// Opens the containing Nectar app via `UIApplication.open(_:options:completionHandler:)`

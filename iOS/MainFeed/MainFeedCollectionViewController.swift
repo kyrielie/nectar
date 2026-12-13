@@ -1127,23 +1127,27 @@ extension MainFeedCollectionViewController {
 				menuElements.append(UIMenu(title: "", options: .displayInline, children: [inspectorAction]))
 			}
 
-			var pageActions = [UIAction]()
-			if let copyFeedPageAction = self.copyFeedPageAction(indexPath: indexPath) {
-				pageActions.append(copyFeedPageAction)
-			}
-			if let copyHomePageAction = self.copyHomePageAction(indexPath: indexPath) {
-				pageActions.append(copyHomePageAction)
-			}
-			if !pageActions.isEmpty {
-				menuElements.append(UIMenu(title: "", options: .displayInline, children: pageActions))
-			}
-
 			if let markAllAction = self.markAllAsReadAction(indexPath: indexPath) {
 				menuElements.append(UIMenu(title: "", options: .displayInline, children: [markAllAction]))
 			}
 
+			var shareAndCopyActions = [UIAction]()
+			if let copyFeedPageAction = self.copyFeedPageAction(indexPath: indexPath) {
+				shareAndCopyActions.append(copyFeedPageAction)
+			}
+			if let copyHomePageAction = self.copyHomePageAction(indexPath: indexPath) {
+				shareAndCopyActions.append(copyHomePageAction)
+			}
 			if let exportAction = self.exportArticlesAction(indexPath: indexPath) {
-				menuElements.append(UIMenu(title: "", options: .displayInline, children: [exportAction]))
+				shareAndCopyActions.append(exportAction)
+			}
+			if !shareAndCopyActions.isEmpty {
+				let shareCopyMenu = UIMenu(
+					title: NSLocalizedString("Share & Copy…", comment: "Sidebar shelf menu: submenu for copying URLs and exporting works"),
+					image: UIImage(systemName: "square.and.arrow.up"),
+					children: shareAndCopyActions
+				)
+				menuElements.append(UIMenu(title: "", options: .displayInline, children: [shareCopyMenu]))
 			}
 
 			if includeDeleteRename {

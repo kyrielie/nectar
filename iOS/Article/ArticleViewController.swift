@@ -941,11 +941,6 @@ final class ArticleViewController: UIViewController, SurfacePaletteNavigationBar
 			// how the top bar already behaves via rightBarButtonItems()
 			// just above.
 			toolbarItems = bottomToolbarItems()
-			// applySurfacePaletteNavigationBarAppearance() intentionally no
-			// longer runs from here -- see surfaceTintDidChange(_:) below.
-			// Left commented, not deleted, so the "before" behavior this patch
-			// changes is visible in the diff/blame rather than silently gone:
-			// applySurfacePaletteNavigationBarAppearance()
 		}
 	}
 

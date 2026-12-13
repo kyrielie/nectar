@@ -31,6 +31,14 @@ extension WebViewController: UIContextMenuInteractionDelegate {
 	private func buildContextMenu() -> UIMenu {
 		var menus = [UIMenu]()
 
+		var toggleActions = [UIAction]()
+		if let action = toggleReadAction() {
+			toggleActions.append(action)
+		}
+		toggleActions.append(toggleStarredAction())
+		toggleActions.append(toggleLovedAction())
+		menus.append(UIMenu(title: "", options: .displayInline, preferredElementSize: .small, children: toggleActions))
+
 		var navActions = [UIAction]()
 		if let action = prevArticleAction() {
 			navActions.append(action)
@@ -38,32 +46,28 @@ extension WebViewController: UIContextMenuInteractionDelegate {
 		if let action = nextArticleAction() {
 			navActions.append(action)
 		}
+		if let action = nextUnreadArticleAction() {
+			navActions.append(action)
+		}
 		if !navActions.isEmpty {
 			menus.append(UIMenu(title: "", options: .displayInline, children: navActions))
 		}
 
-		var toggleActions = [UIAction]()
-		if let action = toggleReadAction() {
-			toggleActions.append(action)
-		}
-		toggleActions.append(toggleStarredAction())
-		toggleActions.append(toggleLovedAction())
-		menus.append(UIMenu(title: "", options: .displayInline, children: toggleActions))
-
-		if let action = nextUnreadArticleAction() {
-			menus.append(UIMenu(title: "", options: .displayInline, children: [action]))
-		}
-
+		var workActions = [UIMenuElement]()
 		if let action = checkForUpdatesAction() {
-			menus.append(UIMenu(title: "", options: .displayInline, children: [action]))
+			workActions.append(action)
 		}
-
+		workActions.append(shareAction())
 		let ignoreMenuActions = ignoreActions()
 		if !ignoreMenuActions.isEmpty {
-			menus.append(UIMenu(title: "", options: .displayInline, children: ignoreMenuActions))
+			workActions.append(UIMenu(
+				title: NSLocalizedString("Ignore…", comment: "Reader context menu: submenu for ignoring work or author"),
+				image: UIImage(systemName: "eye.slash"),
+				options: .destructive,
+				children: ignoreMenuActions
+			))
 		}
-
-		menus.append(UIMenu(title: "", options: .displayInline, children: [shareAction()]))
+		menus.append(UIMenu(title: "", options: .displayInline, children: workActions))
 
 		return UIMenu(title: "", children: menus)
 	}

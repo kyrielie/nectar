@@ -4,37 +4,35 @@
 //
 
 import XCTest
+import Articles
 import RSDatabase
+import RSDatabaseObjC
 @testable import ArticlesDatabase
 
+@MainActor
 final class ActivityEventsTableTests: XCTestCase {
 	private var tempDir: URL!
 	private var dbPath: String!
+	private var articlesDB: ArticlesDatabase!
 	private var queue: DatabaseQueue!
 
 	override func setUpWithError() throws {
 		tempDir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
 		try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
 		dbPath = tempDir.appendingPathComponent("DB.sqlite3").path
+		articlesDB = ArticlesDatabase(databaseFilePath: dbPath, accountID: "test", retentionStyle: .feedBased)
 		queue = DatabaseQueue(databasePath: dbPath)
-		queue.runInDatabase { databaseResult in
-			guard case .success(let database) = databaseResult else {
-				XCTFail("Failed to open database")
-				return
-			}
-			database.executeStatements(ArticlesDatabase.tableCreationStatements)
-		}
 	}
 
 	override func tearDownWithError() throws {
 		queue = nil
+		articlesDB = nil
 		try? FileManager.default.removeItem(at: tempDir)
 	}
 
 	func testInsertAndPaginateEvents() {
 		let now = Date()
-		queue.runInDatabase { result in
-			guard case .success(let db) = result else { return XCTFail("Failed to open database") }
+		queue.runInDatabaseSync { db in
 			for i in 0..<5 {
 				let event = ActivityEvent(
 					kind: i % 2 == 0 ? .statusChange : .search,
@@ -62,8 +60,7 @@ final class ActivityEventsTableTests: XCTestCase {
 
 	func testSessionCoalescingWithinTwoMinutes() {
 		let t0 = Date(timeIntervalSince1970: 1_700_000_000)
-		queue.runInDatabase { result in
-			guard case .success(let db) = result else { return XCTFail("Failed to open database") }
+		queue.runInDatabaseSync { db in
 			ActivityEventsTable.upsertOrCoalesceSession(
 				workID: "w1",
 				bookKey: "bk1",
@@ -108,13 +105,13 @@ final class ActivityEventsTableTests: XCTestCase {
 	func testImportV7BackupIntoV8Database() throws {
 		let v7Path = tempDir.appendingPathComponent("v7_backup.sqlite3").path
 		let v7Queue = DatabaseQueue(databasePath: v7Path)
-		v7Queue.runInDatabase { result in
-			guard case .success(let db) = result else { return XCTFail("Failed to open database") }
+		v7Queue.runInDatabaseSync { db in
 			db.executeStatements("""
 			CREATE TABLE works (workID TEXT NOT NULL PRIMARY KEY, uniqueID TEXT NOT NULL, title TEXT, contentText TEXT, markdown TEXT, url TEXT, externalURL TEXT, summary TEXT, imageURL TEXT, bannerImageURL TEXT, datePublished DATE, dateModified DATE, searchRowID INTEGER, authors TEXT, wordCount INTEGER, chapterCurrent INTEGER, chapterTotal INTEGER, isComplete BOOL, fandoms TEXT, relationships TEXT, characters TEXT, ratings TEXT, warnings TEXT, categories TEXT, additionalTags TEXT, series TEXT, commentCount INTEGER, kudosCount INTEGER, bookmarkCount INTEGER, hitCount INTEGER, isRestricted BOOL, language TEXT, collections TEXT, dateBookmarked DATE, lastPrefaceFetchDate DATE, isAmbrosiaItem BOOL NOT NULL DEFAULT 0, bookKey TEXT NOT NULL, firstAddedAt DATE NOT NULL DEFAULT 0, pendingUpdateDetectedAt DATE, wordCountRegressionFlaggedAt DATE, ao3ConfirmedMissingAt DATE);
 			CREATE TABLE workContent (workID TEXT NOT NULL PRIMARY KEY, contentBytes INTEGER NOT NULL DEFAULT 0, pendingUpdateBytes INTEGER NOT NULL DEFAULT 0, contentHTML BLOB, pendingUpdateContentHTML BLOB);
 			CREATE TABLE workState (workID TEXT NOT NULL PRIMARY KEY, read BOOL NOT NULL DEFAULT 0, starred BOOL NOT NULL DEFAULT 0, loved BOOL NOT NULL DEFAULT 0, scrollPosition REAL NOT NULL DEFAULT 0, readingProgress REAL, lastOpenedAt DATE, updatedAt DATE NOT NULL DEFAULT 0, kudosAttemptedAt DATE, kudosAttemptedAuthenticated BOOL NOT NULL DEFAULT 0);
 			CREATE TABLE shelfMemberships (feedID TEXT NOT NULL, workID TEXT NOT NULL, dateAdded DATE NOT NULL DEFAULT 0, sourceUniqueID TEXT, isAmbrosiaSource BOOL NOT NULL DEFAULT 0, PRIMARY KEY (feedID, workID));
+			CREATE TABLE annotations (annotationID TEXT NOT NULL PRIMARY KEY, articleID TEXT NOT NULL, bookKey TEXT, quoteExact TEXT NOT NULL, quotePrefix TEXT NOT NULL DEFAULT '', quoteSuffix TEXT NOT NULL DEFAULT '', rootSelector TEXT NOT NULL DEFAULT '.articleBody', startOffset INTEGER NOT NULL, endOffset INTEGER NOT NULL, color TEXT NOT NULL DEFAULT 'yellow', note TEXT, createdAt DATE NOT NULL, updatedAt DATE NOT NULL, orphanedAt DATE, lastReanchoredAt DATE, chapterTitle TEXT, hasHighlight BOOL NOT NULL DEFAULT 1, originalText TEXT, replacementText TEXT);
 			INSERT INTO works (workID, uniqueID, title, bookKey) VALUES ('w-v7', 'u-v7', 'V7 Fic', 'bk-v7');
 			INSERT INTO workState (workID, read, starred, loved, updatedAt) VALUES ('w-v7', 1, 1, 0, 1700000000);
 			""")
@@ -122,8 +119,7 @@ final class ActivityEventsTableTests: XCTestCase {
 
 		try BackupSQLiteImportTable.importBackup(backupDatabasePath: v7Path, queue: queue)
 
-		queue.runInDatabase { result in
-			guard case .success(let db) = result else { return XCTFail("Failed to open database") }
+		queue.runInDatabaseSync { db in
 			guard let rs = db.executeQuery("SELECT read, starred, readAt, starredAt, lovedAt FROM workState WHERE workID = 'w-v7';", withArgumentsIn: []) else {
 				return XCTFail("Failed to query workState")
 			}
@@ -134,6 +130,169 @@ final class ActivityEventsTableTests: XCTestCase {
 			XCTAssertEqual(rs.double(forColumn: "readAt"), 1_700_000_000, accuracy: 0.1)
 			XCTAssertEqual(rs.double(forColumn: "starredAt"), 1_700_000_000, accuracy: 0.1)
 			XCTAssertTrue(rs.columnIsNull("lovedAt"))
+		}
+	}
+
+	func testImportV6BackupIntoV8Database() throws {
+		let v6Path = tempDir.appendingPathComponent("v6_backup.sqlite3").path
+		let v6Queue = DatabaseQueue(databasePath: v6Path)
+		v6Queue.runInDatabaseSync { db in
+			db.executeStatements("""
+			CREATE TABLE works (workID TEXT NOT NULL PRIMARY KEY, uniqueID TEXT NOT NULL, title TEXT, contentHTML TEXT, contentText TEXT, markdown TEXT, url TEXT, externalURL TEXT, summary TEXT, imageURL TEXT, bannerImageURL TEXT, datePublished DATE, dateModified DATE, searchRowID INTEGER, authors TEXT, wordCount INTEGER, chapterCurrent INTEGER, chapterTotal INTEGER, isComplete BOOL, fandoms TEXT, relationships TEXT, characters TEXT, ratings TEXT, warnings TEXT, categories TEXT, additionalTags TEXT, series TEXT, commentCount INTEGER, kudosCount INTEGER, bookmarkCount INTEGER, hitCount INTEGER, isRestricted BOOL, language TEXT, collections TEXT, dateBookmarked DATE, lastPrefaceFetchDate DATE, isAmbrosiaItem BOOL NOT NULL DEFAULT 0, bookKey TEXT NOT NULL, firstAddedAt DATE NOT NULL DEFAULT 0, pendingUpdateContentHTML TEXT, pendingUpdateDetectedAt DATE, wordCountRegressionFlaggedAt DATE, ao3ConfirmedMissingAt DATE);
+			CREATE TABLE workState (workID TEXT NOT NULL PRIMARY KEY, read BOOL NOT NULL DEFAULT 0, starred BOOL NOT NULL DEFAULT 0, loved BOOL NOT NULL DEFAULT 0, scrollPosition REAL NOT NULL DEFAULT 0, readingProgress REAL, lastOpenedAt DATE, updatedAt DATE NOT NULL DEFAULT 0, kudosAttemptedAt DATE, kudosAttemptedAuthenticated BOOL NOT NULL DEFAULT 0);
+			CREATE TABLE shelfMemberships (feedID TEXT NOT NULL, workID TEXT NOT NULL, dateAdded DATE NOT NULL DEFAULT 0, sourceUniqueID TEXT, isAmbrosiaSource BOOL NOT NULL DEFAULT 0, PRIMARY KEY (feedID, workID));
+			CREATE TABLE annotations (annotationID TEXT NOT NULL PRIMARY KEY, articleID TEXT NOT NULL, bookKey TEXT, quoteExact TEXT NOT NULL, quotePrefix TEXT NOT NULL DEFAULT '', quoteSuffix TEXT NOT NULL DEFAULT '', rootSelector TEXT NOT NULL DEFAULT '.articleBody', startOffset INTEGER NOT NULL, endOffset INTEGER NOT NULL, color TEXT NOT NULL DEFAULT 'yellow', note TEXT, createdAt DATE NOT NULL, updatedAt DATE NOT NULL, orphanedAt DATE, lastReanchoredAt DATE, chapterTitle TEXT, hasHighlight BOOL NOT NULL DEFAULT 1, originalText TEXT, replacementText TEXT);
+			INSERT INTO works (workID, uniqueID, title, contentHTML, bookKey) VALUES ('w-v6', 'u-v6', 'V6 Fic', '<p>Hello v6</p>', 'bk-v6');
+			INSERT INTO workState (workID, read, starred, loved, updatedAt) VALUES ('w-v6', 1, 0, 1, 1700001234);
+			""")
+		}
+
+		try BackupSQLiteImportTable.importBackup(backupDatabasePath: v6Path, queue: queue)
+
+		queue.runInDatabaseSync { db in
+			guard let rs = db.executeQuery("SELECT read, starred, loved, readAt, starredAt, lovedAt FROM workState WHERE workID = 'w-v6';", withArgumentsIn: []) else {
+				return XCTFail("Failed to query workState")
+			}
+			defer { rs.close() }
+			XCTAssertTrue(rs.next())
+			XCTAssertTrue(rs.bool(forColumn: "read"))
+			XCTAssertFalse(rs.bool(forColumn: "starred"))
+			XCTAssertTrue(rs.bool(forColumn: "loved"))
+			XCTAssertEqual(rs.double(forColumn: "readAt"), 1_700_001_234, accuracy: 0.1)
+			XCTAssertTrue(rs.columnIsNull("starredAt"))
+			XCTAssertEqual(rs.double(forColumn: "lovedAt"), 1_700_001_234, accuracy: 0.1)
+		}
+	}
+
+	func testImportV8BackupPreservesActivityEventsAndTimestamps() throws {
+		let v8Path = tempDir.appendingPathComponent("v8_backup.sqlite3").path
+		_ = ArticlesDatabase(databaseFilePath: v8Path, accountID: "backup", retentionStyle: .feedBased)
+		let v8Queue = DatabaseQueue(databasePath: v8Path)
+		v8Queue.runInDatabaseSync { db in
+			db.executeStatements("""
+			INSERT INTO works (workID, uniqueID, title, bookKey) VALUES ('w-v8', 'u-v8', 'V8 Fic', 'bk-v8');
+			INSERT INTO workState (workID, read, starred, loved, updatedAt, readAt, starredAt, lovedAt) VALUES ('w-v8', 1, 1, 0, 1700005000, 1700001000, 1700002000, NULL);
+			""")
+			let ev = ActivityEvent(
+				eventID: "ev-v8-1",
+				kind: .statusChange,
+				workID: "w-v8",
+				bookKey: "bk-v8",
+				occurredAt: Date(timeIntervalSince1970: 1_700_002_000),
+				payload: .statusChange(key: "starred", value: true, title: "V8 Fic", author: nil)
+			)
+			ActivityEventsTable.insertEvent(ev, in: db)
+		}
+
+		try BackupSQLiteImportTable.importBackup(backupDatabasePath: v8Path, queue: queue)
+
+		queue.runInDatabaseSync { db in
+			guard let rs = db.executeQuery("SELECT readAt, starredAt, lovedAt FROM workState WHERE workID = 'w-v8';", withArgumentsIn: []) else {
+				return XCTFail("Failed to query workState")
+			}
+			defer { rs.close() }
+			XCTAssertTrue(rs.next())
+			XCTAssertEqual(rs.double(forColumn: "readAt"), 1_700_001_000, accuracy: 0.1)
+			XCTAssertEqual(rs.double(forColumn: "starredAt"), 1_700_002_000, accuracy: 0.1)
+			XCTAssertTrue(rs.columnIsNull("lovedAt"))
+
+			let events = ActivityEventsTable.fetchEvents(workID: "w-v8", bookKey: "bk-v8", in: db)
+			XCTAssertEqual(events.count, 1)
+			XCTAssertEqual(events[0].eventID, "ev-v8-1")
+		}
+	}
+
+	func testStatusesTableRecordsDiffOnlyStatusChangesAndTimestamps() {
+		let statusesTable = StatusesTable(queue: queue)
+		queue.runInDatabaseSync { db in
+			db.executeStatements("""
+			INSERT INTO works (workID, uniqueID, title, bookKey) VALUES ('w-diff-1', 'u-diff-1', 'Diff One', 'bk-diff-1');
+			INSERT INTO works (workID, uniqueID, title, bookKey) VALUES ('w-diff-2', 'u-diff-2', 'Diff Two', 'bk-diff-2');
+			INSERT INTO workState (workID, read, starred, loved, updatedAt) VALUES ('w-diff-1', 1, 0, 0, 1700000000);
+			INSERT INTO workState (workID, read, starred, loved, updatedAt) VALUES ('w-diff-2', 0, 0, 0, 1700000000);
+			""")
+
+			// Mark both read=true: only w-diff-2 actually changes.
+			_ = statusesTable.mark(Set(["w-diff-1", "w-diff-2"]), .read, true, db)
+			// Repeat with identical flag: 0 rows should change.
+			_ = statusesTable.mark(Set(["w-diff-1", "w-diff-2"]), .read, true, db)
+
+			let events = ActivityEventsTable.fetchEvents(kind: .statusChange, limit: 20, in: db)
+			XCTAssertEqual(events.count, 1)
+			XCTAssertEqual(events.first?.workID, "w-diff-2")
+
+			guard let rs = db.executeQuery("SELECT readAt FROM workState WHERE workID = 'w-diff-2';", withArgumentsIn: []) else {
+				return XCTFail("Failed to query readAt")
+			}
+			defer { rs.close() }
+			XCTAssertTrue(rs.next())
+			XCTAssertFalse(rs.columnIsNull("readAt"))
+		}
+	}
+
+	func testSearchHistoryCapAndClearOperations() {
+		let baseDate = Date(timeIntervalSince1970: 1_700_000_000)
+		queue.runInDatabaseSync { db in
+			for i in 0..<5 {
+				let search = ActivityEvent(
+					kind: .search,
+					occurredAt: baseDate.addingTimeInterval(TimeInterval(i * 60)),
+					payload: .search(query: "query \(i)", filterSummary: nil, resultCount: i)
+				)
+				ActivityEventsTable.insertEvent(search, in: db)
+				ActivityEventsTable.pruneSearchEvents(keepingNewest: 3, in: db)
+			}
+			let searches = ActivityEventsTable.fetchEvents(kind: .search, limit: 10, in: db)
+			XCTAssertEqual(searches.count, 3)
+
+			let oldImport = ActivityEvent(
+				kind: .import,
+				occurredAt: baseDate.addingTimeInterval(-86_400 * 120),
+				payload: .import(source: "epub", title: "Old Book", author: nil)
+			)
+			ActivityEventsTable.insertEvent(oldImport, in: db)
+
+			ActivityEventsTable.clearSearchHistory(in: db)
+			XCTAssertEqual(ActivityEventsTable.fetchEvents(kind: .search, limit: 10, in: db).count, 0)
+			XCTAssertEqual(ActivityEventsTable.fetchEvents(kind: .import, limit: 10, in: db).count, 1)
+
+			ActivityEventsTable.clearEventsOlderThan(baseDate.addingTimeInterval(-86_400 * 30), in: db)
+			XCTAssertEqual(ActivityEventsTable.fetchEvents(limit: 10, in: db).count, 0)
+		}
+	}
+
+	func testSessionDoesNotCoalesceBeyondTwoMinutes() {
+		let t0 = Date(timeIntervalSince1970: 1_700_000_000)
+		queue.runInDatabaseSync { db in
+			ActivityEventsTable.upsertOrCoalesceSession(
+				workID: "w-sep",
+				bookKey: "bk-sep",
+				occurredAt: t0,
+				endedAt: t0.addingTimeInterval(60),
+				percentStart: 0.1,
+				percentEnd: 0.2,
+				wordsReadDelta: 400,
+				activeSecondsDelta: 60,
+				title: "Separate",
+				author: nil,
+				in: db
+			)
+			// 5 minutes after endedAt (t0 + 60 + 300)
+			ActivityEventsTable.upsertOrCoalesceSession(
+				workID: "w-sep",
+				bookKey: "bk-sep",
+				occurredAt: t0.addingTimeInterval(360),
+				endedAt: t0.addingTimeInterval(420),
+				percentStart: 0.2,
+				percentEnd: 0.3,
+				wordsReadDelta: 300,
+				activeSecondsDelta: 60,
+				title: "Separate",
+				author: nil,
+				in: db
+			)
+			let events = ActivityEventsTable.fetchEvents(workID: "w-sep", bookKey: "bk-sep", in: db)
+			XCTAssertEqual(events.count, 2)
 		}
 	}
 }

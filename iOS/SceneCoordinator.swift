@@ -1451,6 +1451,8 @@ struct SidebarItemNode: Hashable, Sendable {
 
 			lastSearchString = searchString
 			lastSearchScope = searchScope
+			let scopeLabel = searchScope == .global ? "All Works" : "Current Shelf"
+			ActivityHistoryRecorder.recordSearch(query: searchString, filterSummary: scopeLabel, resultCount: articles.count)
 		}
 
 	}

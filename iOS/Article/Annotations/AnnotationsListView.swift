@@ -846,8 +846,22 @@ struct AnnotationsListView: View {
 			)
 		}
 		bookSections.removeAll { $0.chapterGroups.isEmpty }
+		let workTitle = bookSections.first { section in
+			section.chapterGroups.contains { group in
+				group.rows.contains { $0.annotation.annotationID == annotation.annotationID }
+			}
+		}?.title
 		Task {
 			await account.deleteAnnotation(annotationID: annotation.annotationID)
+			ActivityHistoryRecorder.recordAnnotation(
+				annotationID: annotation.annotationID,
+				workID: annotation.articleID,
+				bookKey: annotation.bookKey,
+				action: "deleted",
+				excerpt: String(annotation.quoteExact.prefix(120)),
+				hasNote: annotation.note != nil,
+				title: workTitle
+			)
 		}
 	}
 }

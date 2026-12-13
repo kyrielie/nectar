@@ -142,7 +142,7 @@ struct AO3WorksNeedingAttentionView: View {
 					}
 				}
 			} label: {
-				Label(NSLocalizedString("Export EPUB", comment: "Works Needing Attention: export EPUB"), systemImage: "square.and.arrow.up")
+				Label(NSLocalizedString("Export as EPUB", comment: "Works Needing Attention: export EPUB"), systemImage: "book.pages")
 			}
 			Button(NSLocalizedString("Clear Content", comment: "Clear Content button"), role: .destructive) {
 				rowPendingClear = row

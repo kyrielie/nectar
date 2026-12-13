@@ -61,6 +61,7 @@ final class WidgetSnapshotWriter {
 	private var writeGeneration: UInt64 = 0
 	private var observerTokens: [NSObjectProtocol] = []
 	private var isObserving = false
+	private var backgroundFlushTaskID: UIBackgroundTaskIdentifier = .invalid
 
 	init(
 		debounceNanoseconds: UInt64 = 8_000_000_000,
@@ -131,6 +132,13 @@ final class WidgetSnapshotWriter {
 		) { [weak self] _ in
 			guard let self else { return }
 			Task { @MainActor in
+				self.endBackgroundFlushTask()
+				self.backgroundFlushTaskID = UIApplication.shared.beginBackgroundTask(withName: "WidgetSnapshotFlush") { [weak self] in
+					Task { @MainActor in
+						self?.endBackgroundFlushTask()
+					}
+				}
+				defer { self.endBackgroundFlushTask() }
 				if self.hasPendingWrite || self.lastWrittenSnapshot == nil {
 					await self.flushNow()
 				} else if self.hasPendingStyleWrite {
@@ -139,6 +147,13 @@ final class WidgetSnapshotWriter {
 			}
 		}
 		observerTokens.append(backgroundToken)
+	}
+
+	private func endBackgroundFlushTask() {
+		guard backgroundFlushTaskID != .invalid else { return }
+		let id = backgroundFlushTaskID
+		backgroundFlushTaskID = .invalid
+		UIApplication.shared.endBackgroundTask(id)
 	}
 
 	func scheduleWrite(affectedKinds: [String]? = nil) {
@@ -198,7 +213,7 @@ final class WidgetSnapshotWriter {
 		}
 		let updated = base.withTheme(buildThemeSnapshot())
 		guard generation == writeGeneration else { return }
-		writeCanonicalSnapshot(updated, affectedKinds: kindsToReload, force: force, expectedGeneration: generation)
+		await writeCanonicalSnapshot(updated, affectedKinds: kindsToReload, force: force, expectedGeneration: generation)
 	}
 
 	/// Drains pending interactive toggles written by `NectarWidgets` into `ArticlesDatabase`
@@ -277,11 +292,11 @@ final class WidgetSnapshotWriter {
 		PerformanceSignposts.end("WidgetSnapshotBuild", signpost)
 
 		guard generation == writeGeneration else { return }
-		writeCanonicalSnapshot(snapshot, affectedKinds: kindsToReload, force: force, expectedGeneration: generation)
+		await writeCanonicalSnapshot(snapshot, affectedKinds: kindsToReload, force: force, expectedGeneration: generation)
 	}
 
-	func writeSnapshot(_ snapshot: WidgetSnapshot, affectedKinds: [String]? = nil, force: Bool = false) {
-		writeCanonicalSnapshot(snapshot, affectedKinds: affectedKinds, force: force)
+	func writeSnapshot(_ snapshot: WidgetSnapshot, affectedKinds: [String]? = nil, force: Bool = false) async {
+		await writeCanonicalSnapshot(snapshot, affectedKinds: affectedKinds, force: force)
 	}
 
 	private func writeCanonicalSnapshot(
@@ -289,28 +304,44 @@ final class WidgetSnapshotWriter {
 		affectedKinds: [String]? = nil,
 		force: Bool = false,
 		expectedGeneration: UInt64? = nil
-	) {
+	) async {
 		if let expectedGeneration, expectedGeneration != writeGeneration {
 			return
 		}
-		let hash = Self.contentHash(for: snapshot)
-		if !force, hash == lastContentHash {
-			return
-		}
-		lastContentHash = hash
-		lastWrittenSnapshot = snapshot
-
-		if !Platform.isRunningUnitTests {
+		let previousHash = lastContentHash
+		let shouldPersist = !Platform.isRunningUnitTests
+		let outcome: (hash: String, didWrite: Bool, saveError: Error?) = await Task.detached(priority: .utility) {
+			let hash = Self.contentHash(for: snapshot)
+			if !force, hash == previousHash {
+				return (hash, false, nil)
+			}
+			guard shouldPersist else {
+				return (hash, true, nil)
+			}
 			do {
 				try WidgetSnapshotStore.save(snapshot)
+				return (hash, true, nil)
 			} catch {
-				ErrorLogNotification.post(
-					sourceName: "Widgets",
-					sourceID: .widgets,
-					operation: "Saving widget snapshot",
-					error: error
-				)
+				return (hash, true, error)
 			}
+		}.value
+
+		if let expectedGeneration, expectedGeneration != writeGeneration {
+			return
+		}
+		guard outcome.didWrite else {
+			return
+		}
+		lastContentHash = outcome.hash
+		lastWrittenSnapshot = snapshot
+
+		if let error = outcome.saveError {
+			ErrorLogNotification.post(
+				sourceName: "Widgets",
+				sourceID: .widgets,
+				operation: "Saving widget snapshot",
+				error: error
+			)
 		}
 		onReloadTimelines(affectedKinds)
 	}

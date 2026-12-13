@@ -6,6 +6,7 @@
 import UIKit
 import SwiftUI
 import Account
+import ActivityLog
 import AO3Kit
 import RSWeb
 
@@ -379,17 +380,27 @@ final class SmartAddViewModel: ObservableObject {
 				worksImportStatus = .expandingSeries(processed: 0, total: seriesIDs.count)
 			}
 
-			let result = await account.importAO3Items(
-				workLinks: workLinks,
-				seriesIDs: seriesIDs,
-				resolvedWorkMetadata: resolvedWorkMetadata,
-				destination: destination,
-				expandSeries: true,
-				fetchMetadataInBackground: false,
-				onSeriesProcessed: { [weak self] processed, total in
-					self?.worksImportStatus = .expandingSeries(processed: processed, total: total)
+			// swiftlint:disable:next multiple_closures_with_trailing_closure
+			let result = await ActivityLog.shared.logActivity(
+				owner: .app,
+				kind: .importAO3Links,
+				detail: fallbackShelfName,
+				successMessage: { importResult in
+					"\(importResult.newWorkCount) new, \(importResult.existingWorkCount) existing"
 				}
-			)
+			) {
+				await account.importAO3Items(
+					workLinks: workLinks,
+					seriesIDs: seriesIDs,
+					resolvedWorkMetadata: resolvedWorkMetadata,
+					destination: destination,
+					expandSeries: true,
+					fetchMetadataInBackground: false,
+					onSeriesProcessed: { [weak self] processed, total in
+						self?.worksImportStatus = .expandingSeries(processed: processed, total: total)
+					}
+				)
+			}
 
 			importedWorkCount = result.newWorkCount
 			importedExistingWorkCount = result.existingWorkCount
@@ -402,6 +413,15 @@ final class SmartAddViewModel: ObservableObject {
 
 			if let feed = result.feed {
 				AppDefaults.shared.lastImportManualShelfFeedID = feed.feedID
+			}
+			if result.newWorkCount > 0 || result.importedSeriesCount > 0 {
+				ActivityHistoryRecorder.recordImport(
+					source: "Smart Add",
+					workID: nil,
+					bookKey: nil,
+					title: result.feed?.nameForDisplay ?? fallbackShelfName,
+					author: nil
+				)
 			}
 
 			if !result.unprocessedSeriesIDs.isEmpty {

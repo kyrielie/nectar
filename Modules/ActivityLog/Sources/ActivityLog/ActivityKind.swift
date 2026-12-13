@@ -58,6 +58,8 @@ public enum ActivityKind: Sendable, Hashable {
 	case fetchAO3Chapter(workID: String)
 	case skipAO3SeriesFetch(bookKey: String)
 	case leaveAO3Kudos(workID: String)
+	case importAO3Links
+	case exportEPUB(title: String)
 
 	/// Localized description for activity kinds that don't carry a URL to display separately.
 	/// Returns nil for the URL-bearing cases — each caller renders its own primary + URL form.
@@ -109,7 +111,9 @@ public enum ActivityKind: Sendable, Hashable {
 			return NSLocalizedString("Exporting backup", bundle: .module, comment: "Activity kind")
 		case .importBackup:
 			return NSLocalizedString("Restoring from backup", bundle: .module, comment: "Activity kind")
-		case .refreshFeedContent, .findFeed, .fetchFeedCandidate, .downloadFeedImage, .downloadFavicon, .downloadAvatar, .downloadHTMLMetadata, .fetchAO3Chapter, .skipAO3SeriesFetch, .leaveAO3Kudos:
+		case .importAO3Links:
+			return NSLocalizedString("Importing AO3 links", bundle: .module, comment: "Activity kind")
+		case .refreshFeedContent, .findFeed, .fetchFeedCandidate, .downloadFeedImage, .downloadFavicon, .downloadAvatar, .downloadHTMLMetadata, .fetchAO3Chapter, .skipAO3SeriesFetch, .leaveAO3Kudos, .exportEPUB:
 			return nil
 		}
 	}
@@ -151,6 +155,9 @@ public enum ActivityKind: Sendable, Hashable {
 		case .leaveAO3Kudos(let workID):
 			let format = NSLocalizedString("Leaving AO3 kudos for work %@", bundle: .module, comment: "Activity kind — posting a kudos to AO3 — %@ is the AO3 work id")
 			return String(format: format, workID)
+		case .exportEPUB(let title):
+			let format = NSLocalizedString("Exporting EPUB: %@", bundle: .module, comment: "Activity kind - exporting an EPUB - %@ is the work title")
+			return String(format: format, detail ?? title)
 		default:
 			return ""
 		}

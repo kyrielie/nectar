@@ -1770,3 +1770,62 @@ public enum FetchType {
 		return lhs === rhs
 	}
 }
+
+// MARK: - Activity Events
+
+public extension Account {
+
+	func insertActivityEvent(_ event: ActivityEvent) {
+		database.insertActivityEvent(event)
+	}
+
+	func insertSearchEvent(_ event: ActivityEvent, keepingNewest limit: Int = 500) {
+		database.insertSearchEvent(event, keepingNewest: limit)
+	}
+
+	func upsertOrCoalesceSessionEvent(
+		workID: String,
+		bookKey: String?,
+		occurredAt: Date,
+		endedAt: Date,
+		percentStart: Double?,
+		percentEnd: Double?,
+		wordsReadDelta: Int,
+		activeSecondsDelta: Int,
+		title: String?,
+		author: String?
+	) {
+		database.upsertOrCoalesceSessionEvent(
+			workID: workID,
+			bookKey: bookKey,
+			occurredAt: occurredAt,
+			endedAt: endedAt,
+			percentStart: percentStart,
+			percentEnd: percentEnd,
+			wordsReadDelta: wordsReadDelta,
+			activeSecondsDelta: activeSecondsDelta,
+			title: title,
+			author: author
+		)
+	}
+
+	func fetchActivityEventsAsync(
+		kind: ActivityEventKind? = nil,
+		beforeDate: Date? = nil,
+		limit: Int = 50
+	) async -> [ActivityEvent] {
+		await database.fetchActivityEventsAsync(kind: kind, beforeDate: beforeDate, limit: limit)
+	}
+
+	func clearSearchHistory() {
+		database.clearSearchHistory()
+	}
+
+	func clearActivityEventsOlderThan(_ date: Date) {
+		database.clearActivityEventsOlderThan(date)
+	}
+
+	func clearAllActivityEvents() {
+		database.clearAllActivityEvents()
+	}
+}
