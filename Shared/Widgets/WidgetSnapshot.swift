@@ -26,16 +26,75 @@ public enum WidgetAppGroup {
 	public static let heatmapWeekCount = 16
 	public static let heatmapDayCount = heatmapWeekCount * 7
 
+	private static let cachedGroupIdentifier: String = resolveActiveGroupIdentifier()
+
 	/// Resolves the active App Group identifier from `ALTAppGroups` in `Info.plist`
-	/// (which AltStore and SideStore automatically rewrite during re-signing),
-	/// falling back to `group.com.kyrielie.nectar` for Xcode-signed builds.
+	/// (which AltStore and SideStore rewrite during re-signing), falling back to
+	/// `com.apple.security.application-groups` in `embedded.mobileprovision` if a
+	/// signer granted a group without updating `ALTAppGroups`, and finally to
+	/// `group.com.kyrielie.nectar` for Xcode-signed builds.
 	public static var resolvedGroupIdentifier: String {
-		if let groups = Bundle.main.object(forInfoDictionaryKey: "ALTAppGroups") as? [String],
-		   let first = groups.first,
-		   !first.isEmpty {
-			return first
+		cachedGroupIdentifier
+	}
+
+	private static func resolveActiveGroupIdentifier() -> String {
+		let altGroups = (Bundle.main.object(forInfoDictionaryKey: "ALTAppGroups") as? [String] ?? [])
+			.filter { !$0.isEmpty }
+		for group in altGroups {
+			if FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group) != nil {
+				return group
+			}
 		}
-		return defaultIdentifier
+
+		let profileCandidates = provisioningProfileApplicationGroups()
+		for group in profileCandidates {
+			if FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group) != nil {
+				return group
+			}
+		}
+
+		return altGroups.first ?? defaultIdentifier
+	}
+
+	private static func provisioningProfileApplicationGroups() -> [String] {
+		var urls: [URL] = []
+		if let ownProfile = Bundle.main.url(forResource: "embedded", withExtension: "mobileprovision") {
+			urls.append(ownProfile)
+		}
+		// App extensions live at <App>.app/PlugIns/<Ext>.appex; fall back to the host app's profile.
+		let hostProfile = Bundle.main.bundleURL
+			.deletingLastPathComponent()
+			.deletingLastPathComponent()
+			.appendingPathComponent("embedded.mobileprovision")
+		if !urls.contains(hostProfile) {
+			urls.append(hostProfile)
+		}
+
+		for url in urls {
+			if let data = try? Data(contentsOf: url) {
+				let groups = parseApplicationGroups(fromProvisioningProfileData: data)
+				if !groups.isEmpty {
+					return groups
+				}
+			}
+		}
+		return []
+	}
+
+	static func parseApplicationGroups(fromProvisioningProfileData data: Data) -> [String] {
+		let startMarker = Data("<plist".utf8)
+		let endMarker = Data("</plist>".utf8)
+		guard let startRange = data.range(of: startMarker),
+			  let endRange = data.range(of: endMarker, in: startRange.lowerBound..<data.endIndex) else {
+			return []
+		}
+		let plistData = data[startRange.lowerBound..<endRange.upperBound]
+		guard let plist = try? PropertyListSerialization.propertyList(from: plistData, format: nil) as? [String: Any],
+			  let entitlements = plist["Entitlements"] as? [String: Any],
+			  let groups = entitlements["com.apple.security.application-groups"] as? [String] else {
+			return []
+		}
+		return groups.filter { !$0.isEmpty }.sorted()
 	}
 
 	public static var containerURL: URL? {

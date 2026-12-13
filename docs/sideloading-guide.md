@@ -89,3 +89,19 @@ during archiving itself -- the archive already contains a validly-signed
   `project.pbxproj` for hardcoded `DEVELOPMENT_TEAM = ...` lines under the
   target's build configurations -- these override the xcconfig include and
   may need a manual find-and-replace.
+
+## SideStore & AltStore (Widgets and App Groups)
+
+- `scripts/release-local.sh` and `.github/workflows/release.yml` run
+  `scripts/ad-hoc-sign-app.sh` after archiving with `CODE_SIGNING_ALLOWED=NO`.
+  This embeds `com.apple.security.application-groups` (`group.com.kyrielie.nectar`)
+  into both `Nectar.app` and `PlugIns/NectarWidgets.appex` via ad-hoc `codesign`
+  so SideStore and AltStore detect the capability during re-signing, provision
+  a team-scoped App Group, and rewrite `ALTAppGroups` in `Info.plist`.
+- When installing in SideStore or AltStore, choose **Keep App Extensions** so
+  both `NectarWidgets` and `NectarShareExtension` are registered. On a free
+  Apple ID (10 App IDs per 7 days), Nectar plus both extensions uses 3 App IDs.
+- If **Settings -> Appearance -> Widgets -> Sync & Diagnostics** shows
+  `group.com.kyrielie.nectar (Unavailable)` after updating over an older install
+  that did not have extensions or embedded entitlements, uninstall Nectar and
+  reinstall the freshly built IPA cleanly with **Keep App Extensions**.

@@ -149,6 +149,7 @@
 		54B7EBBC21C412633F9CB21E /* ActivityHistoryView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1E3692A958BC6AC5FACC4B0A /* ActivityHistoryView.swift */; };
 		54E3671DDF7D1F4A5D174088 /* ArticleIgnoreActions.swift in Sources */ = {isa = PBXBuildFile; fileRef = 39D89D53C58192E20CFA55D3 /* ArticleIgnoreActions.swift */; };
 		552B82F21BD112138E8EAA63 /* AO3Kit in Frameworks */ = {isa = PBXBuildFile; productRef = 5F4C0852D0E91F5C04D5CDB8 /* AO3Kit */; };
+		55D404E1E08684AD37781E11 /* ActivityLog in Frameworks */ = {isa = PBXBuildFile; productRef = 3D0F4C23C85BFA722122594F /* ActivityLog */; };
 		5623CC063ADFC775FA3A1B4E /* Articles in Frameworks */ = {isa = PBXBuildFile; productRef = D34FA5E60B8151B92073CAE0 /* Articles */; };
 		566CF32D39E1EF9D5FCF70F4 /* MainTimelineCellData.swift in Sources */ = {isa = PBXBuildFile; fileRef = 06EBDDA41D63CE3D2FF87785 /* MainTimelineCellData.swift */; };
 		56C085BF505E0780B366E035 /* Account in Frameworks */ = {isa = PBXBuildFile; productRef = 48ED867E9337AD663BC9862D /* Account */; };
@@ -943,6 +944,7 @@
 				8E2DB29898C94930ECBB0C78 /* BackupRestore in Frameworks */,
 				132C989032738769AC8473A2 /* ReadingStats in Frameworks */,
 				BB6DF70B0DCD064D7C23DF90 /* ReadingTime in Frameworks */,
+				55D404E1E08684AD37781E11 /* ActivityLog in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -1904,6 +1906,7 @@
 				A6B4C43B3E3CF9FF9E5CA296 /* BackupRestore */,
 				125E8E91D7D25AAAD7801690 /* ReadingStats */,
 				571A8BE4EDE76C0198642CC9 /* ReadingTime */,
+				3D0F4C23C85BFA722122594F /* ActivityLog */,
 			);
 			productName = "Nectar-iOSTests";
 			productReference = 8F85897E4F6D1161866E1071 /* Nectar-iOSTests.xctest */;
@@ -2936,6 +2939,10 @@
 			isa = XCSwiftPackageProductDependency;
 			package = FCA08C32C59E8998BC5DFEE9 /* XCRemoteSwiftPackageReference "SwiftSoup" */;
 			productName = SwiftSoup;
+		};
+		3D0F4C23C85BFA722122594F /* ActivityLog */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = ActivityLog;
 		};
 		40131DFE6A1ECE44B23AD284 /* ArticleTheming */ = {
 			isa = XCSwiftPackageProductDependency;

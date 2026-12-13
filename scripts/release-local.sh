@@ -215,6 +215,7 @@ log_ok "Built iOS app bundle: $APP_PATH"
 log_info "Packaging unsigned IPA into $IPA_PATH..."
 mkdir -p "$PAYLOAD_DIR/Payload"
 cp -R "$APP_PATH" "$PAYLOAD_DIR/Payload/"
+"$REPO_ROOT/scripts/ad-hoc-sign-app.sh" "$PAYLOAD_DIR/Payload/$(basename "$APP_PATH")"
 rm -f "$IPA_PATH"
 (cd "$PAYLOAD_DIR" && zip -qr "$IPA_PATH" "Payload")
 log_ok "Created IPA: $(du -sh "$IPA_PATH" | cut -f1)"

@@ -62,6 +62,7 @@ final class WidgetSnapshotWriter {
 	private var observerTokens: [NSObjectProtocol] = []
 	private var isObserving = false
 	private var backgroundFlushTaskID: UIBackgroundTaskIdentifier = .invalid
+	private var hasLoggedUnavailableContainer = false
 
 	init(
 		debounceNanoseconds: UInt64 = 8_000_000_000,
@@ -219,6 +220,9 @@ final class WidgetSnapshotWriter {
 	/// Drains pending interactive toggles written by `NectarWidgets` into `ArticlesDatabase`
 	/// via `Account.markArticles`, then flushes a fresh canonical snapshot if any actions ran.
 	func drainPendingActionsAndRefreshIfNeeded() async {
+		guard WidgetAppGroup.containerURL != nil else {
+			return
+		}
 		let extensionErrors = WidgetSnapshotStore.drainErrors()
 		for record in extensionErrors {
 			let error = NSError(
@@ -310,6 +314,25 @@ final class WidgetSnapshotWriter {
 		}
 		let previousHash = lastContentHash
 		let shouldPersist = !Platform.isRunningUnitTests
+		if shouldPersist && WidgetAppGroup.containerURL == nil {
+			if !hasLoggedUnavailableContainer {
+				hasLoggedUnavailableContainer = true
+				let error = NSError(
+					domain: "com.kyrielie.nectar.widgets",
+					code: 1,
+					userInfo: [
+						NSLocalizedDescriptionKey: "Widget App Group container is unavailable for \(WidgetAppGroup.resolvedGroupIdentifier)."
+					]
+				)
+				ErrorLogNotification.post(
+					sourceName: "Widgets",
+					sourceID: .widgets,
+					operation: "Saving widget snapshot",
+					error: error
+				)
+			}
+			return
+		}
 		let outcome: (hash: String, didWrite: Bool, saveError: Error?) = await Task.detached(priority: .utility) {
 			let hash = Self.contentHash(for: snapshot)
 			if !force, hash == previousHash {

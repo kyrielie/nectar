@@ -147,4 +147,29 @@ final class WidgetSnapshotTests: XCTestCase {
 		await writer.writeSnapshot(sameContentLaterTimestamp, force: true)
 		XCTAssertEqual(reloadCount, 2)
 	}
+
+	func testParseApplicationGroupsFromProvisioningProfileData() {
+		let sampleProfile = Data("""
+		BINARY_CMS_HEADER
+		<?xml version="1.0" encoding="UTF-8"?>
+		<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+		<plist version="1.0">
+		<dict>
+			<key>Entitlements</key>
+			<dict>
+				<key>com.apple.security.application-groups</key>
+				<array>
+					<string>group.com.kyrielie.nectar.TEAM123</string>
+					<string>group.com.kyrielie.nectar.ALT</string>
+				</array>
+			</dict>
+		</dict>
+		</plist>
+		BINARY_CMS_FOOTER
+		""".utf8)
+
+		let groups = WidgetAppGroup.parseApplicationGroups(fromProvisioningProfileData: sampleProfile)
+		XCTAssertEqual(groups, ["group.com.kyrielie.nectar.ALT", "group.com.kyrielie.nectar.TEAM123"])
+		XCTAssertEqual(WidgetAppGroup.parseApplicationGroups(fromProvisioningProfileData: Data("not a profile".utf8)), [])
+	}
 }

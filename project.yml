@@ -263,6 +263,7 @@ targets:
       - package: BackupRestore
       - package: ReadingStats
       - package: ReadingTime
+      - package: ActivityLog
     configFiles:
       Debug: xcconfig/NetNewsWire_iOSTests_target.xcconfig
       Release: xcconfig/NetNewsWire_iOSTests_target.xcconfig

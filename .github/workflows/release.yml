@@ -230,6 +230,7 @@ jobs:
           rm -rf "$payload_dir" "$ipa_path"
           mkdir -p "$payload_dir"
           cp -R "$app_path" "$payload_dir/"
+          ./scripts/ad-hoc-sign-app.sh "$payload_dir/$(basename "$app_path")"
 
           (cd "${RUNNER_TEMP}" && zip -qr "$(basename "$ipa_path")" "Payload")
 
