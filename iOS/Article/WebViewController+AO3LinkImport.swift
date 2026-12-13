@@ -159,11 +159,25 @@ extension WebViewController {
 			guard let self else { return }
 			let banner = Self.directImportBannerMessage(for: link, result: result, shelfName: shelfName)
 			if !banner.isError {
+				var recordedWorkID: String?
+				var recordedBookKey: String?
+				var recordedTitle = link.canonicalURLString
+				if case .work(let id, _) = link,
+				   let bookKey = AO3Link.workBookKey(forWorkID: id) {
+					recordedBookKey = bookKey
+					let matches = await account.fetchArticlesAsync(bookKeys: [bookKey])
+					if let imported = AO3ArticleLinkImportPolicy.preferredExistingArticle(from: matches, preferredFeedID: shelf.feedID) {
+						recordedWorkID = imported.articleID
+						if let title = imported.title, !title.isEmpty {
+							recordedTitle = title
+						}
+					}
+				}
 				ActivityHistoryRecorder.recordImport(
 					source: "ao3_link",
-					workID: nil,
-					bookKey: nil,
-					title: link.canonicalURLString,
+					workID: recordedWorkID,
+					bookKey: recordedBookKey,
+					title: recordedTitle,
 					author: shelfName
 				)
 			}

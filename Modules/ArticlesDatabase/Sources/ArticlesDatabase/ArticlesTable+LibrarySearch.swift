@@ -36,6 +36,7 @@ extension ArticlesTable {
 		feedIDs: Set<String>,
 		scopedFandoms: Set<String> = [],
 		includeHidden: Bool = false,
+		sortOrder: TagSuggestionSortOrder = .mostCommon,
 		_ completion: @escaping @Sendable ([TagSuggestion]) -> Void
 	) {
 		queue.runInDatabase { database in
@@ -46,6 +47,7 @@ extension ArticlesTable {
 				feedIDs: feedIDs,
 				scopedFandoms: scopedFandoms,
 				includeHidden: includeHidden,
+				sortOrder: sortOrder,
 				database
 			)
 			DispatchQueue.main.async {
@@ -161,6 +163,7 @@ extension ArticlesTable {
 		feedIDs: Set<String>,
 		scopedFandoms: Set<String> = [],
 		includeHidden: Bool = false,
+		sortOrder: TagSuggestionSortOrder = .mostCommon,
 		_ database: FMDatabase
 	) -> [TagSuggestion] {
 		guard limit > 0,
@@ -208,7 +211,7 @@ extension ArticlesTable {
 		\(statusesJoin)
 		where \(whereClauses.joined(separator: " and "))
 		group by t.tagID
-		order by articleCount desc, t.name asc
+		order by \(sortOrder.sqlOrderByClause)
 		limit ?;
 		"""
 

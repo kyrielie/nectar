@@ -8,14 +8,10 @@
 //  this app. See the feature's own implementation plan, "Settings
 //  screen" for the five sections below and their ordering.
 //
-//  The Edit History section links into AnnotationsListView with
-//  scope: .everything, same entry point AnnotationsSettingsView's own
-//  "All Highlights" row already uses -- now the combined "This
-//  book"/"All" tabbed viewer described in the plan's "Consolidated
-//  viewer" section (AnnotationsListView itself grew the tab switcher;
-//  no separate screen was needed). Opened from here with no book in
-//  context, so it only ever offers the All tab -- see
-//  AnnotationsListView.showsTabSwitcher.
+//  Automatic dynamic text replacement runs ephemerally at chapter
+//  render time without creating Annotation database rows, so this
+//  screen is decoupled from AnnotationsListView and Edit History
+//  (manual passage text edits remain under Annotations).
 //
 //  The Reader-insert names section's "per-work override" entry point
 //  is a NavigationLink to TextReplacementPerWorkOverrideView, shown
@@ -26,8 +22,6 @@
 //
 
 import SwiftUI
-import Account
-import Articles
 import AnnotationsKit
 
 @MainActor private final class TextReplacementSettingsModel: ObservableObject {
@@ -41,7 +35,6 @@ import AnnotationsKit
 			AppDefaults.shared.textReplacementCustomTable = customTable
 		}
 	}
-	@Published var editHistoryCount: Int?
 
 	init() {
 		self.readerInsertTable = AppDefaults.shared.textReplacementReaderInsertTable
@@ -51,8 +44,6 @@ import AnnotationsKit
 
 struct TextReplacementSettingsView: View {
 
-	var onDeleteAnnotation: ((_ annotation: Annotation) -> Void)?
-	var onNavigateToAnnotation: (_ annotation: Annotation, _ account: Account) -> Void
 	var currentWork: (bookKey: String, title: String)?
 
 	@AppStorage(AppDefaults.Key.textReplacementApplyAutomatically) private var applyAutomatically = true
@@ -60,10 +51,6 @@ struct TextReplacementSettingsView: View {
 	@AppStorage(AppDefaults.Key.textReplacementQuoteConversionEnabled) private var quoteConversionEnabled = false
 
 	@StateObject private var model = TextReplacementSettingsModel()
-
-	private var primaryAccount: Account? {
-		AccountManager.shared.sortedAccounts.first
-	}
 
 	var body: some View {
 		Form {
@@ -73,7 +60,7 @@ struct TextReplacementSettingsView: View {
 					Text("Apply Automatically on Open", comment: "Text replacement settings: master toggle label")
 				}
 			} footer: {
-				Text("Original text is never changed -- every replacement below is reviewable and reversible in Edit History.", comment: "Text replacement settings: non-destructive guarantee footer")
+				Text("Applied dynamically when you open a chapter. Original text is never modified, and automatic rules do not create annotations.", comment: "Text replacement settings: non-destructive guarantee footer")
 			}
 
 			Section {
@@ -113,42 +100,12 @@ struct TextReplacementSettingsView: View {
 				Text("Your own find-and-replace pairs, for anything the typo table above doesn't cover.", comment: "Text replacement settings: custom rules section footer")
 			}
 
-			Section {
-				if let primaryAccount {
-					NavigationLink {
-						AnnotationsListView(
-							account: primaryAccount,
-							scope: .everything,
-							onDeleteAnnotation: onDeleteAnnotation,
-							onNavigateToAnnotation: { annotation in
-								onNavigateToAnnotation(annotation, primaryAccount)
-							}
-						)
-					} label: {
-						LabeledContent {
-							if let editHistoryCount = model.editHistoryCount {
-								Text("\(editHistoryCount)", comment: "Text replacement settings: edit history count")
-									.foregroundStyle(.secondary)
-							}
-						} label: {
-							Text("Edit History", comment: "Text replacement settings: edit history row label")
-						}
-					}
-				}
-			} header: {
-				Text("Edit History", comment: "Text replacement settings: edit history section header")
-			}
 			}
 			.surfacePaletteRowBackground()
 		}
 		.surfacePaletteListBackground()
 		.navigationTitle(Text("Text Replacement", comment: "Text replacement settings navigation title"))
 		.navigationBarTitleDisplayMode(.inline)
-		.task {
-			guard let primaryAccount else { return }
-			let all = await primaryAccount.fetchAllAnnotations()
-			model.editHistoryCount = all.filter { $0.originalText != nil }.count
-		}
 	}
 
 	/// One row per rule: two text fields ("Find" / "Replace With"),

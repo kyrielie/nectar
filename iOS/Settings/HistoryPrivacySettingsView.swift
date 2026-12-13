@@ -9,6 +9,8 @@ import Account
 
 struct HistoryPrivacySettingsView: View {
 	var onOpenWork: ((String) -> Void)?
+	var onOpenAnnotation: ((String, String) -> Void)?
+	var onRunSearch: ((String, String?) -> Void)?
 
 	@AppStorage(ActivityEventsTable.recordActivityKey) private var recordActivity = true
 	@AppStorage(ActivityEventsTable.recordSearchKey) private var recordSearch = true
@@ -19,7 +21,11 @@ struct HistoryPrivacySettingsView: View {
 			Group {
 				Section {
 					NavigationLink("View Activity History") {
-						ActivityHistoryView(onOpenWork: onOpenWork)
+						ActivityHistoryView(
+							onOpenWork: onOpenWork,
+							onOpenAnnotation: onOpenAnnotation,
+							onRunSearch: onRunSearch
+						)
 					}
 				}
 

@@ -341,6 +341,7 @@ private struct IgnoredWorksListView: View {
 }
 
 private struct TagBlocklistPickerView: View {
+	@Environment(\.dismiss) private var dismiss
 
 	let category: ArticleTagCategory
 	let rules: [TagIgnoreRule]
@@ -351,6 +352,7 @@ private struct TagBlocklistPickerView: View {
 	@State private var filterText = ""
 	@State private var suggestions = [TagSuggestion]()
 	@State private var suggestionLimit = 40
+	@State private var sortOrder: TagSuggestionSortOrder = .mostCommon
 	@State private var pendingAddValue: String?
 	@State private var pendingImpact: TagIgnoreImpact?
 
@@ -494,11 +496,34 @@ private struct TagBlocklistPickerView: View {
 		.surfacePaletteListBackground()
 		.navigationTitle(category.filterDisplayTitle)
 		.navigationBarTitleDisplayMode(.inline)
+		.toolbar {
+			if category != .title {
+				ToolbarItem(placement: .primaryAction) {
+					Menu {
+						Picker("Sort Suggestions", selection: $sortOrder) {
+							ForEach(TagSuggestionSortOrder.allCases, id: \.self) { order in
+								Text(order.displayTitle).tag(order)
+							}
+						}
+					} label: {
+						Label("Sort", systemImage: "arrow.up.arrow.down")
+					}
+				}
+			}
+			ToolbarItem(placement: .confirmationAction) {
+				Button("Done") {
+					dismiss()
+				}
+			}
+		}
 		.searchable(text: $filterText, placement: .navigationBarDrawer(displayMode: .always), prompt: "Filter \(category.filterDisplayTitle.lowercased())")
 		.onChange(of: filterText) { _ in
 			suggestionLimit = 40
 		}
-		.task(id: "\(filterText)|\(suggestionLimit)") {
+		.onChange(of: sortOrder) { _ in
+			suggestionLimit = 40
+		}
+		.task(id: "\(filterText)|\(suggestionLimit)|\(sortOrder.rawValue)") {
 			guard category != .title else {
 				suggestions = []
 				return
@@ -507,7 +532,8 @@ private struct TagBlocklistPickerView: View {
 				category: category,
 				prefix: filterText,
 				limit: suggestionLimit,
-				includeHidden: true
+				includeHidden: true,
+				sortOrder: sortOrder
 			)
 		}
 		.confirmationDialog(

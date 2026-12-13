@@ -774,3 +774,44 @@ private actor AttemptCounter {
 		return count
 	}
 }
+
+extension SmartAddAndInspectorTests {
+	@Test("ShelfInspectorViewModel 3-way sort mode, AO3 URL length validation, and fetched page range formatting")
+	func shelfInspectorThreeWaySortAndHelpers() throws {
+		let account = try makeTestAccount()
+		let ao3URL = "https://archiveofourown.org/works?work_search%5Bsort_column%5D=kudos_count&tag_id=Original+Work"
+		let settings = account.feedSettings(feedURL: ao3URL, feedID: "test-ao3-sort")
+		let feed = Feed(account: account, url: ao3URL, settings: settings)
+		let vm = ShelfInspectorViewModel(feed: feed, coordinator: nil)
+
+		#expect(vm.supportsURLInferredSort == true)
+		#expect(vm.sortMode == .fromURL)
+		#expect(vm.resolvedSortSummary == "Kudos (Most First)")
+
+		vm.sortMode = .global
+		vm.applySortSelection()
+		#expect(feed.timelineSortMode == .global)
+		#expect(feed.timelineSortFieldRawValue == Feed.globalSortSentinel)
+
+		vm.sortMode = .custom
+		vm.sortField = .wordCount
+		vm.sortDirection = .orderedAscending
+		vm.applySortSelection()
+		#expect(feed.timelineSortMode == .custom)
+		#expect(feed.timelineSortField == .wordCount)
+		#expect(feed.timelineSortDirection == .orderedAscending)
+
+		vm.sortMode = .fromURL
+		vm.applySortSelection()
+		#expect(feed.timelineSortMode == .fromURL)
+		#expect(feed.timelineSortFieldRawValue == nil)
+
+		let oversized = "https://archiveofourown.org/works?work_search[query]=" + String(repeating: "a", count: 4100)
+		let validation = vm.validateURL(oversized)
+		#expect(validation.isValid == false)
+		#expect(validation.isAO3Host == true)
+
+		#expect(ShelfInspectorViewModel.formatFetchedPages([], totalPages: nil) == "None fetched yet")
+		#expect(ShelfInspectorViewModel.formatFetchedPages([1, 2, 3, 5], totalPages: 4280) == "Pages 1-3, 5 of 4,280")
+	}
+}

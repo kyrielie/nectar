@@ -400,9 +400,15 @@ private extension AO3SearchResultsFetcher {
 /// requests are checked at all. This type makes no assumption about
 /// length; it only inspects the title of a response it is handed.
 public enum AO3FilterFallbackPage {
-	private static let fallbackTitle = "Latest Works | Archive of Our Own"
+	private static let fallbackTitles: Set<String> = [
+		"Latest Works",
+		"Latest Works | Archive of Our Own"
+	]
 
 	public static func isFallbackPage(pageTitle: String?) -> Bool {
-		pageTitle == fallbackTitle
+		guard let pageTitle else {
+			return false
+		}
+		return fallbackTitles.contains(pageTitle)
 	}
 }

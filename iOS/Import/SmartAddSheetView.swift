@@ -332,7 +332,7 @@ struct SmartAddSheetView: View {
 					isSelected: model.selectedLiveShelfIDs.contains(candidate.id),
 					title: Binding(
 						get: { model.shelfTitles[candidate.id] ?? candidate.suggestedTitle },
-						set: { model.shelfTitles[candidate.id] = $0 }
+						set: { model.setShelfTitle($0, for: candidate) }
 					),
 					isAO3SignedIn: model.isAO3SignedIn,
 					onToggle: {

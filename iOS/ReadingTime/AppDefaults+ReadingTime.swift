@@ -53,12 +53,19 @@ extension AppDefaults {
 
 	var readingTimeEnabled: Bool {
 		get { AppDefaults.bool(for: Key.readingTimeEnabled) }
-		set { AppDefaults.setBool(for: Key.readingTimeEnabled, newValue) }
+		set {
+			guard readingTimeEnabled != newValue else { return }
+			AppDefaults.setBool(for: Key.readingTimeEnabled, newValue)
+			NotificationCenter.default.post(name: .readingTimeSettingsDidChange, object: self)
+		}
 	}
 
 	var readingTimeDailyLimitMinutesByWeekday: [Int: Int] {
 		get { AppDefaults.decode([Int: Int].self, key: Key.readingTimeDailyLimitMinutesByWeekday, default: [:]) }
-		set { AppDefaults.encode(newValue, key: Key.readingTimeDailyLimitMinutesByWeekday) }
+		set {
+			AppDefaults.encode(newValue, key: Key.readingTimeDailyLimitMinutesByWeekday)
+			NotificationCenter.default.post(name: .readingTimeSettingsDidChange, object: self)
+		}
 	}
 
 	func readingTimeDailyLimitMinutes(for weekday: Int) -> Int {
@@ -77,12 +84,20 @@ extension AppDefaults {
 	/// Default true preserves the pre-existing always-on behavior.
 	var readingTimeDailyLimitEnabled: Bool {
 		get { AppDefaults.bool(for: Key.readingTimeDailyLimitEnabled) }
-		set { AppDefaults.setBool(for: Key.readingTimeDailyLimitEnabled, newValue) }
+		set {
+			guard readingTimeDailyLimitEnabled != newValue else { return }
+			AppDefaults.setBool(for: Key.readingTimeDailyLimitEnabled, newValue)
+			NotificationCenter.default.post(name: .readingTimeSettingsDidChange, object: self)
+		}
 	}
 
 	var readingTimeBedtimeEnabled: Bool {
 		get { AppDefaults.bool(for: Key.readingTimeBedtimeEnabled) }
-		set { AppDefaults.setBool(for: Key.readingTimeBedtimeEnabled, newValue) }
+		set {
+			guard readingTimeBedtimeEnabled != newValue else { return }
+			AppDefaults.setBool(for: Key.readingTimeBedtimeEnabled, newValue)
+			NotificationCenter.default.post(name: .readingTimeSettingsDidChange, object: self)
+		}
 	}
 
 	var readingTimeBedtimeStartMinutesFromMidnight: Int {
@@ -93,6 +108,7 @@ extension AppDefaults {
 				AppDefaults.setInt(for: Key.readingTimeBedtimeEndMinutesFromMidnight, (newValue + ReadingTimeCalendar.maxBedtimeWindowSpanMinutes) % 1440)
 			}
 			AppDefaults.setInt(for: Key.readingTimeBedtimeStartMinutesFromMidnight, newValue)
+			NotificationCenter.default.post(name: .readingTimeSettingsDidChange, object: self)
 		}
 	}
 
@@ -104,6 +120,7 @@ extension AppDefaults {
 				AppDefaults.setInt(for: Key.readingTimeBedtimeStartMinutesFromMidnight, ((newValue - ReadingTimeCalendar.maxBedtimeWindowSpanMinutes) % 1440 + 1440) % 1440)
 			}
 			AppDefaults.setInt(for: Key.readingTimeBedtimeEndMinutesFromMidnight, newValue)
+			NotificationCenter.default.post(name: .readingTimeSettingsDidChange, object: self)
 		}
 	}
 

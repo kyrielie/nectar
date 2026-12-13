@@ -35,6 +35,7 @@ struct ShelfInspectorView: View {
 
 	@State private var isShowingIconPicker = false
 	@State private var isShowingFolderPicker = false
+	@State private var didCopyURL = false
 
 	init(feed: Feed, coordinator: SceneCoordinator?) {
 		_model = StateObject(wrappedValue: ShelfInspectorViewModel(feed: feed, coordinator: coordinator))
@@ -64,10 +65,8 @@ struct ShelfInspectorView: View {
 			.sheet(isPresented: $isShowingFolderPicker) {
 				folderPickerSheet
 			}
-			.alert("Edit Shelf URL", isPresented: $model.isEditingURL) {
-				editURLAlertActions
-			} message: {
-				Text("Changing this URL keeps all existing works and reading progress on this shelf.")
+			.sheet(isPresented: $model.isEditingURL) {
+				EditShelfURLSheet(model: model)
 			}
 			.alert("Notifications Disabled", isPresented: $model.showNotificationDeniedAlert) {
 				notificationDeniedActions
@@ -95,14 +94,18 @@ struct ShelfInspectorView: View {
 
 	private var inspectorForm: some View {
 		Form {
-			headerSection
-			organizationSection
-			sortOrderSection
-			sourceSection
-			if model.feed.isAO3SearchResultsFeed {
+			heroHeaderSection
+			quickActionSection
+			if model.isRateLimited, let resumeDate = model.rateLimitResumeDate {
+				rateLimitBannerSection(resumeDate: resumeDate)
+			}
+			organizationAndSortSection
+			if model.isAO3ListingShelf {
 				ao3PagesSection
 			}
-			detailsAndDeleteSection
+			sourceSection
+			diagnosticsSection
+			dangerZoneSection
 		}
 		.surfacePaletteListBackground()
 	}
@@ -113,7 +116,7 @@ struct ShelfInspectorView: View {
 				get: { model.customIcon },
 				set: { model.updateCustomIcon($0) }
 			),
-			supportsAO3Mark: true,
+			supportsAO3Mark: model.isAO3ListingShelf,
 			fallbackIcon: model.defaultPreviewIcon
 		)
 	}
@@ -137,19 +140,6 @@ struct ShelfInspectorView: View {
 	}
 
 	@ViewBuilder
-	private var editURLAlertActions: some View {
-		TextField("URL", text: $model.editedURLString)
-			.textInputAutocapitalization(.never)
-			.autocorrectionDisabled()
-		Button("Cancel", role: .cancel) {
-			model.editedURLString = model.feed.url
-		}
-		Button("Save") {
-			model.commitEditedURL()
-		}
-	}
-
-	@ViewBuilder
 	private var notificationDeniedActions: some View {
 		Button("Open Settings") {
 			if let url = URL(string: UIApplication.openSettingsURLString) {
@@ -169,40 +159,156 @@ struct ShelfInspectorView: View {
 		Button("Cancel", role: .cancel) {}
 	}
 
-	private var headerSection: some View {
+	// MARK: - Hero Header
+
+	private var heroHeaderSection: some View {
 		Section {
-			HStack {
-				Spacer()
+			VStack(spacing: 10) {
 				Button {
 					isShowingIconPicker = true
 				} label: {
 					ZStack(alignment: .bottomTrailing) {
 						ShelfIconPreview(icon: model.customIcon, fallback: model.defaultPreviewIcon)
-							.frame(width: 56, height: 56)
-							.background(Color.secondary.opacity(0.12))
-							.clipShape(RoundedRectangle(cornerRadius: 12))
+							.frame(width: 68, height: 68)
+							.background(surfaceObserver?.settingsCellBackground ?? Color(uiColor: .secondarySystemGroupedBackground))
+							.clipShape(RoundedRectangle(cornerRadius: 16))
 						Image(systemName: "pencil.circle.fill")
 							.font(.title3)
 							.foregroundStyle(.tint)
-							.background(Circle().fill(surfaceObserver?.settingsBackground ?? Color(uiColor: .systemBackground)))
+							.background(Circle().fill(surfaceObserver?.settingsBackground ?? Color(uiColor: .systemGroupedBackground)))
 							.offset(x: 4, y: 4)
 					}
 				}
 				.buttonStyle(.plain)
-				Spacer()
-			}
-			.listRowBackground(Color.clear)
 
-			TextField("Shelf Name", text: $model.name)
-				.onSubmit {
-					model.commitNameIfChanged()
+				TextField("Shelf Name", text: $model.name)
+					.font(.title3.weight(.bold))
+					.multilineTextAlignment(.center)
+					.onSubmit {
+						model.commitNameIfChanged()
+					}
+
+				HStack(spacing: 6) {
+					Text(model.shelfTypeDisplayName)
+						.font(.caption.weight(.semibold))
+						.foregroundStyle(.secondary)
+						.padding(.horizontal, 10)
+						.padding(.vertical, 4)
+						.background(Color.secondary.opacity(0.12))
+						.clipShape(Capsule())
+
+					if let workCount = model.workCount {
+						Text("\(workCount) \(workCount == 1 ? "Work" : "Works")")
+							.font(.caption.weight(.semibold))
+							.foregroundStyle(.secondary)
+							.padding(.horizontal, 10)
+							.padding(.vertical, 4)
+							.background(Color.secondary.opacity(0.12))
+							.clipShape(Capsule())
+					}
 				}
-				.surfacePaletteRowBackground()
+			}
+			.frame(maxWidth: .infinity)
+			.padding(.vertical, 4)
+			.listRowBackground(Color.clear)
 		}
 	}
 
-	private var organizationSection: some View {
-		Section("Organization") {
+	// MARK: - Quick Actions
+
+	@ViewBuilder
+	private var quickActionSection: some View {
+		if !model.feed.isManualImportShelf {
+			Section {
+				HStack(spacing: 10) {
+					if model.isRSSOrAtomShelf {
+						quickActionTile(
+							title: model.isRefreshing ? "Refreshing..." : "Refresh",
+							systemImage: "arrow.clockwise",
+							isDisabled: model.isRefreshing
+						) {
+							Task {
+								await model.refreshNow()
+							}
+						}
+					}
+
+					if let browserURL = model.openInBrowserURL {
+						quickActionTile(
+							title: AO3Link.isAO3Host(browserURL) ? "Open on AO3" : "Open Web",
+							systemImage: "safari",
+							isDisabled: false
+						) {
+							let presenter = model.coordinator?.rootSplitViewController.topmostPresentedViewController
+							InAppLinkRouter.open(browserURL, from: presenter, mode: .respectSetting, tryUniversalLinks: true)
+						}
+					}
+
+					quickActionTile(
+						title: didCopyURL ? "Copied" : "Copy URL",
+						systemImage: didCopyURL ? "checkmark" : "doc.on.doc",
+						isDisabled: false
+					) {
+						UIPasteboard.general.string = model.feed.url
+						didCopyURL = true
+						Task { @MainActor in
+							try? await Task.sleep(nanoseconds: 1_500_000_000)
+							didCopyURL = false
+						}
+					}
+				}
+				.listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0))
+				.listRowBackground(Color.clear)
+			}
+		}
+	}
+
+	private func quickActionTile(
+		title: String,
+		systemImage: String,
+		isDisabled: Bool,
+		action: @escaping () -> Void
+	) -> some View {
+		Button(action: action) {
+			VStack(spacing: 6) {
+				Image(systemName: systemImage)
+					.font(.body.weight(.semibold))
+				Text(title)
+					.font(.caption.weight(.semibold))
+					.lineLimit(1)
+			}
+			.frame(maxWidth: .infinity)
+			.padding(.vertical, 12)
+			.background(surfaceObserver?.settingsCellBackground ?? Color(uiColor: .secondarySystemGroupedBackground))
+			.clipShape(RoundedRectangle(cornerRadius: 12))
+		}
+		.buttonStyle(.plain)
+		.foregroundStyle(.tint)
+		.disabled(isDisabled)
+		.opacity(isDisabled ? 0.5 : 1)
+	}
+
+	// MARK: - Rate Limit Banner
+
+	private func rateLimitBannerSection(resumeDate: Date) -> some View {
+		Section {
+			VStack(alignment: .leading, spacing: 3) {
+				Text("AO3 Rate Limit Active (HTTP 429)")
+					.font(.subheadline.weight(.semibold))
+					.foregroundStyle(.orange)
+				Text("Cooldown ends at \(resumeDate.formatted(date: .omitted, time: .shortened)). Page fetching will resume after cooldown.")
+					.font(.footnote)
+					.foregroundStyle(.secondary)
+			}
+			.padding(.vertical, 2)
+		}
+		.listRowBackground(Color.orange.opacity(0.12))
+	}
+
+	// MARK: - Organization & Display
+
+	private var organizationAndSortSection: some View {
+		Section("Organization & Display") {
 			Button {
 				isShowingFolderPicker = true
 			} label: {
@@ -217,28 +323,26 @@ struct ShelfInspectorView: View {
 						.foregroundStyle(.tertiary)
 				}
 			}
-		}
-		.surfacePaletteRowBackground()
-	}
 
-	private var containerDisplayName: String {
-		if let folder = model.selectedContainer as? Folder {
-			return folder.nameForDisplay
-		}
-		return FolderRowLabel.topLevel(accountName: model.feed.account?.nameForDisplay ?? "Library")
-	}
+			VStack(alignment: .leading, spacing: 8) {
+				Text("Timeline Sort")
+					.font(.body)
 
-	private var sortOrderSection: some View {
-		Section("Timeline Sort Order") {
-			Picker("Sort Mode", selection: $model.usesCustomSort) {
-				Text("Global Default (\(AppDefaults.shared.timelineSortField.displayName))").tag(false)
-				Text("Custom").tag(true)
+				Picker("Timeline Sort", selection: $model.sortMode) {
+					if model.supportsURLInferredSort {
+						Text("From URL").tag(Feed.TimelineSortMode.fromURL)
+					}
+					Text("Global").tag(Feed.TimelineSortMode.global)
+					Text("Custom").tag(Feed.TimelineSortMode.custom)
+				}
+				.pickerStyle(.segmented)
+				.onChange(of: model.sortMode) { _ in
+					model.applySortSelection()
+				}
 			}
-			.onChange(of: model.usesCustomSort) { _ in
-				model.applySortSelection()
-			}
+			.padding(.vertical, 2)
 
-			if model.usesCustomSort {
+			if model.sortMode == .custom {
 				Picker("Sort By", selection: $model.sortField) {
 					ForEach(ArticleSorter.SortField.allCases, id: \.self) { field in
 						Text(field.displayName).tag(field)
@@ -255,104 +359,53 @@ struct ShelfInspectorView: View {
 				.onChange(of: model.sortDirection) { _ in
 					model.applySortSelection()
 				}
+			} else {
+				Text(model.resolvedSortSummary)
+					.font(.subheadline.weight(.medium))
+					.foregroundStyle(model.sortMode == .fromURL ? Color.accentColor : Color.secondary)
 			}
 		}
 		.surfacePaletteRowBackground()
 	}
 
-	@ViewBuilder
-	private var sourceSection: some View {
-		if model.feed.isManualImportShelf {
-			Section("Source & Updates") {
-				Text("Manual shelf. Works are added via Add Links or moved from other shelves and don't refresh automatically.")
-					.font(.footnote)
-					.foregroundStyle(.secondary)
-			}
-			.surfacePaletteRowBackground()
-		} else {
-			Section("Source & Updates") {
-				VStack(alignment: .leading, spacing: 4) {
-					Text("Address")
-						.font(.caption)
-						.foregroundStyle(.secondary)
-					Text(model.feed.url)
-						.font(.footnote)
-						.textSelection(.enabled)
-				}
-				.contextMenu {
-					Button("Copy Link") {
-						UIPasteboard.general.string = model.feed.url
-					}
-				}
-
-				Button("Edit URL…") {
-					model.editedURLString = model.feed.url
-					model.isEditingURL = true
-				}
-
-				if let browserURL = model.openInBrowserURL {
-					Button(AO3Link.isAO3Host(browserURL) ? "Open on AO3" : "Open in Browser") {
-						let presenter = model.coordinator?.rootSplitViewController.topmostPresentedViewController
-						InAppLinkRouter.open(browserURL, from: presenter, mode: .respectSetting, tryUniversalLinks: true)
-					}
-				}
-
-				Button {
-					Task {
-						await model.refreshNow()
-					}
-				} label: {
-					HStack {
-						Text("Refresh Shelf Now")
-						Spacer()
-						if model.isRefreshing {
-							ProgressView()
-						}
-					}
-				}
-				.disabled(model.isRefreshing)
-
-				Toggle(
-					"Notify About New Works",
-					isOn: Binding(
-						get: { model.notificationsEnabled },
-						set: { model.setNotificationsEnabled($0) }
-					)
-				)
-			}
-			.surfacePaletteRowBackground()
+	private var containerDisplayName: String {
+		if let folder = model.selectedContainer as? Folder {
+			return folder.nameForDisplay
 		}
+		return FolderRowLabel.topLevel(accountName: model.feed.account?.nameForDisplay ?? "Library")
 	}
+
+	// MARK: - AO3 Pages
 
 	private var ao3PagesSection: some View {
 		Section {
-			if model.fetchedAO3Pages.isEmpty {
-				Text("Fetched: none yet")
-					.font(.subheadline)
-					.foregroundStyle(.secondary)
-			} else {
-				let list = model.fetchedAO3Pages.map(String.init).joined(separator: ", ")
-				let suffix = model.totalAO3Pages.map { " (\($0) pages total)" } ?? ""
-				Text("Fetched: \(list)\(suffix)")
-					.font(.subheadline)
-					.foregroundStyle(.secondary)
-			}
+			LabeledContent("Fetched", value: model.formattedFetchedPages)
 
-			HStack {
-				TextField("Page", text: $model.ao3PageInput)
+			HStack(spacing: 10) {
+				TextField("1-5000", text: $model.ao3PageInput)
 					.keyboardType(.numberPad)
 					.textFieldStyle(.roundedBorder)
-					.frame(width: 72)
+					.frame(width: 86)
 					.onChange(of: model.ao3PageInput) { _ in
 						model.ao3PageError = nil
 					}
-				Button("Fetch") {
+
+				Button {
 					model.fetchAO3Page()
+				} label: {
+					HStack {
+						Spacer()
+						if model.isFetchingAO3Page {
+							ProgressView()
+						} else {
+							Text("Fetch Page")
+								.fontWeight(.semibold)
+						}
+						Spacer()
+					}
 				}
-				.disabled(model.isFetchingAO3Page || (Int(model.ao3PageInput) ?? 0) <= 0)
-				if model.isFetchingAO3Page {
-					ProgressView()
-				}
+				.buttonStyle(.borderedProminent)
+				.disabled(model.isFetchingAO3Page || model.isRateLimited || (Int(model.ao3PageInput) ?? 0) <= 0)
 			}
 
 			if let error = model.ao3PageError {
@@ -363,29 +416,157 @@ struct ShelfInspectorView: View {
 		} header: {
 			Text("AO3 Pages")
 		} footer: {
-			Text("Fetched pages are additive. Refetching a page adds any new works and never removes existing ones.")
+			Text("Fetching a page is additive and never removes existing works. Fetch page 1 to check for newly posted works, or enter any page up to 5,000.")
 		}
 		.surfacePaletteRowBackground()
 	}
 
-	private var detailsAndDeleteSection: some View {
-		Section("Details") {
+	// MARK: - Source
+
+	@ViewBuilder
+	private var sourceSection: some View {
+		if model.feed.isManualImportShelf {
+			Section("Source") {
+				Text("Manual shelf. Works are added via Add Links or moved from other shelves and do not auto-refresh.")
+					.font(.footnote)
+					.foregroundStyle(.secondary)
+			}
+			.surfacePaletteRowBackground()
+		} else {
+			Section(model.isRSSOrAtomShelf ? "Source & Notifications" : "Source") {
+				Text(model.feed.url)
+					.font(.system(.footnote, design: .monospaced))
+					.foregroundStyle(.secondary)
+					.textSelection(.enabled)
+
+				Button {
+					model.editedURLString = model.feed.url
+					model.isEditingURL = true
+				} label: {
+					HStack {
+						Text("Edit Shelf URL...")
+						Spacer()
+						Image(systemName: "chevron.right")
+							.font(.caption)
+							.foregroundStyle(.tertiary)
+					}
+				}
+
+				if model.isRSSOrAtomShelf {
+					Toggle(
+						"Notify About New Works",
+						isOn: Binding(
+							get: { model.notificationsEnabled },
+							set: { model.setNotificationsEnabled($0) }
+						)
+					)
+				}
+			}
+			.surfacePaletteRowBackground()
+		}
+	}
+
+	// MARK: - Diagnostics & Danger Zone
+
+	private var diagnosticsSection: some View {
+		Section("Diagnostics") {
 			LabeledContent("Type", value: model.shelfTypeDisplayName)
 			if let workCount = model.workCount {
 				LabeledContent("Works", value: "\(workCount)")
 			}
-			if let lastCheck = model.feed.lastCheckDate {
-				LabeledContent("Last Checked", value: lastCheck.formatted(date: .abbreviated, time: .shortened))
+			if let lastDate = model.feed.lastCheckDate, !model.feed.isManualImportShelf {
+				let label = model.isAO3ListingShelf ? "Last Fetched" : "Last Checked"
+				LabeledContent(label, value: lastDate.formatted(date: .abbreviated, time: .shortened))
 			}
-			if let status = model.feed.lastResponseCode {
-				LabeledContent("Last HTTP Status", value: "\(status)")
-			}
-
-			Button("Delete Shelf", role: .destructive) {
-				model.prepareDelete()
+			if let statusText = model.formattedLastHTTPStatus {
+				LabeledContent("Last HTTP Status", value: statusText)
 			}
 		}
 		.surfacePaletteRowBackground()
+	}
+
+	private var dangerZoneSection: some View {
+		Section {
+			Button("Delete Shelf", role: .destructive) {
+				model.prepareDelete()
+			}
+			.frame(maxWidth: .infinity, alignment: .center)
+		}
+		.surfacePaletteRowBackground()
+	}
+}
+
+// MARK: - Dedicated Edit Shelf URL Sheet
+
+private struct EditShelfURLSheet: View {
+	@ObservedObject var model: ShelfInspectorViewModel
+	@Environment(\.dismiss) private var dismiss
+
+	private var validation: ShelfInspectorViewModel.URLValidationResult {
+		model.validateURL(model.editedURLString)
+	}
+
+	private var canSave: Bool {
+		validation.isValid && model.editedURLString.trimmingCharacters(in: .whitespacesAndNewlines) != model.feed.url
+	}
+
+	var body: some View {
+		NavigationStack {
+			Form {
+				Section {
+					TextEditor(text: $model.editedURLString)
+						.font(.system(.footnote, design: .monospaced))
+						.textInputAutocapitalization(.never)
+						.autocorrectionDisabled()
+						.frame(minHeight: 110)
+
+					HStack {
+						if let error = validation.errorMessage {
+							Text(error)
+								.font(.caption)
+								.foregroundStyle(.red)
+						} else {
+							Text("Valid URL")
+								.font(.caption)
+								.foregroundStyle(.secondary)
+						}
+						Spacer()
+						if validation.isAO3Host {
+							Text("\(validation.utf8ByteCount.formatted()) / \(AO3FilterURLLength.limit.formatted()) bytes")
+								.font(.caption)
+								.foregroundStyle(validation.utf8ByteCount > AO3FilterURLLength.limit ? .red : .secondary)
+						}
+					}
+
+					if let sortLabel = validation.detectedSortLabel {
+						LabeledContent("URL Sort Order", value: sortLabel)
+							.font(.subheadline)
+					}
+				} footer: {
+					Text("Changing this URL keeps all existing works and reading progress on this shelf.")
+				}
+				.surfacePaletteRowBackground()
+			}
+			.surfacePaletteListBackground()
+			.navigationTitle("Edit Shelf URL")
+			.navigationBarTitleDisplayMode(.inline)
+			.toolbar {
+				ToolbarItem(placement: .cancellationAction) {
+					Button("Cancel") {
+						model.editedURLString = model.feed.url
+						dismiss()
+					}
+				}
+				ToolbarItem(placement: .confirmationAction) {
+					Button("Save") {
+						model.commitEditedURL()
+						dismiss()
+					}
+					.disabled(!canSave)
+				}
+			}
+		}
+		.surfacePaletteModalSheet()
 	}
 }
 

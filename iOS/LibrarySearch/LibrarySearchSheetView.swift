@@ -363,6 +363,7 @@ struct LibrarySearchSheetView: View {
 }
 
 private struct LibraryTagPickerView: View {
+	@Environment(\.dismiss) private var dismiss
 
 	let title: String
 	let category: ArticleTagCategory
@@ -371,6 +372,7 @@ private struct LibraryTagPickerView: View {
 
 	@State private var filterText = ""
 	@State private var suggestions = [TagSuggestion]()
+	@State private var sortOrder: TagSuggestionSortOrder = .mostCommon
 
 	private var suggestionsHeaderTitle: String {
 		let trimmed = filterText.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -448,13 +450,32 @@ private struct LibraryTagPickerView: View {
 		.surfacePaletteNavigationBar()
 		.navigationTitle(title)
 		.navigationBarTitleDisplayMode(.inline)
+		.toolbar {
+			ToolbarItem(placement: .primaryAction) {
+				Menu {
+					Picker("Sort Suggestions", selection: $sortOrder) {
+						ForEach(TagSuggestionSortOrder.allCases, id: \.self) { order in
+							Text(order.displayTitle).tag(order)
+						}
+					}
+				} label: {
+					Label("Sort", systemImage: "arrow.up.arrow.down")
+				}
+			}
+			ToolbarItem(placement: .confirmationAction) {
+				Button("Done") {
+					dismiss()
+				}
+			}
+		}
 		.searchable(text: $filterText, placement: .navigationBarDrawer(displayMode: .always), prompt: "Filter \(title.lowercased())")
-		.task(id: "\(filterText)|\(scopedFandoms.sorted().joined(separator: "\u{0000}"))") {
+		.task(id: "\(filterText)|\(sortOrder.rawValue)|\(scopedFandoms.sorted().joined(separator: "\u{0000}"))") {
 			suggestions = await AccountManager.shared.fetchTagSuggestionsAsync(
 				category: category,
 				prefix: filterText,
 				limit: 40,
-				scopedFandoms: scopedFandoms
+				scopedFandoms: scopedFandoms,
+				sortOrder: sortOrder
 			)
 		}
 	}

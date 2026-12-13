@@ -27,12 +27,14 @@ enum WidgetDeepLinkRouter {
 		switch host {
 		case "article":
 			guard let articleID = pathParts.first, !articleID.isEmpty else { return nil }
-			let annotationID = queryItems.first(where: { $0.name == "annotation" })?.value
+			let rawAnnotation = queryItems.first(where: { $0.name == "annotation" })?.value?.trimmingCharacters(in: .whitespacesAndNewlines)
+			let annotationID = (rawAnnotation?.isEmpty == false) ? rawAnnotation : nil
 			return .article(articleID: articleID, annotationID: annotationID)
 		case "stats":
 			return .stats
 		case "search":
-			let tag = queryItems.first(where: { $0.name == "tag" })?.value
+			let rawTag = queryItems.first(where: { $0.name == "tag" })?.value?.trimmingCharacters(in: .whitespacesAndNewlines)
+			let tag = (rawTag?.isEmpty == false) ? rawTag : nil
 			return .search(tag: tag)
 		case "random-tbr":
 			return .randomTBR
@@ -50,12 +52,12 @@ enum WidgetDeepLinkRouter {
 		case .stats:
 			coordinator.showReadingStats()
 
-		case .search:
-			coordinator.showSearch()
+		case .search(let tag):
+			coordinator.showSearch(query: tag, scope: .global)
 
-		case .article(let articleID, _):
+		case .article(let articleID, let annotationID):
 			Task { @MainActor in
-				await openArticle(articleID: articleID, coordinator: coordinator)
+				await openArticle(articleID: articleID, annotationID: annotationID, coordinator: coordinator)
 			}
 
 		case .randomTBR:
@@ -67,13 +69,17 @@ enum WidgetDeepLinkRouter {
 		return true
 	}
 
-	private static func openArticle(articleID: String, coordinator: SceneCoordinator) async {
+	private static func openArticle(articleID: String, annotationID: String?, coordinator: SceneCoordinator) async {
 		if articleID.hasPrefix("sample-") {
 			await WidgetSnapshotWriter.shared.flushNow(force: true)
 			return
 		}
 		for account in AccountManager.shared.activeAccounts {
-			if await coordinator.selectArticleDirectly(articleID, account: account) {
+			if await coordinator.openArticleAndNavigateToAnnotation(
+				articleID: articleID,
+				annotationID: annotationID,
+				account: account
+			) {
 				return
 			}
 		}
@@ -94,6 +100,7 @@ enum WidgetDeepLinkRouter {
 			if WidgetSnapshotWriter.shared.lastWrittenSnapshot == nil && WidgetSnapshotStore.load() == nil {
 				await WidgetSnapshotWriter.shared.flushNow(force: true)
 			}
+			coordinator.showReadLaterShelf()
 			return
 		}
 		_ = await coordinator.selectArticleDirectly(pick.1.articleID, account: pick.0)

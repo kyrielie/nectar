@@ -98,13 +98,23 @@ extension AppDefaults {
 	/// Optional annual reading goal (works completed per calendar year). `0` means unset.
 	var readingGoalTargetWorks: Int {
 		get { max(0, AppDefaults.int(for: Key.readingGoalTargetWorks)) }
-		set { AppDefaults.setInt(for: Key.readingGoalTargetWorks, max(0, newValue)) }
+		set {
+			let clamped = max(0, newValue)
+			guard readingGoalTargetWorks != clamped else { return }
+			AppDefaults.setInt(for: Key.readingGoalTargetWorks, clamped)
+			NotificationCenter.default.post(name: .readingGoalDidChange, object: self)
+		}
 	}
 
 	/// Optional annual reading goal (words read per calendar year). `0` means unset.
 	var readingGoalTargetWords: Int {
 		get { max(0, AppDefaults.int(for: Key.readingGoalTargetWords)) }
-		set { AppDefaults.setInt(for: Key.readingGoalTargetWords, max(0, newValue)) }
+		set {
+			let clamped = max(0, newValue)
+			guard readingGoalTargetWords != clamped else { return }
+			AppDefaults.setInt(for: Key.readingGoalTargetWords, clamped)
+			NotificationCenter.default.post(name: .readingGoalDidChange, object: self)
+		}
 	}
 
 	/// Wipes all recorded reading-stats data -- the daily history the

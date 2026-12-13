@@ -197,15 +197,65 @@ final class SettingsHostingController: UIHostingController<AnyView> {}
 
 	func openArticleFromSettings(articleID: String, accountID: String) {
 		guard let host = hostingController,
-			  let rootSplit = presentingParentController as? RootSplitViewController,
-			  let account = AccountManager.shared.existingAccount(accountID: accountID) else {
+			  let rootSplit = presentingParentController as? RootSplitViewController else {
 			return
 		}
 		let coordinator = rootSplit.coordinator
+		let preferredAccount = AccountManager.shared.existingAccount(accountID: accountID)
 		host.dismiss(animated: true) {
-			Task {
-				await coordinator?.selectArticleDirectly(articleID, account: account)
+			Task { @MainActor in
+				if let preferredAccount,
+				   await coordinator?.selectArticleDirectly(articleID, account: preferredAccount) == true {
+					return
+				}
+				for account in AccountManager.shared.activeAccounts where account.accountID != preferredAccount?.accountID {
+					if await coordinator?.selectArticleDirectly(articleID, account: account) == true {
+						return
+					}
+				}
 			}
+		}
+	}
+
+	func openAnnotationFromSettings(articleID: String, annotationID: String, accountID: String) {
+		guard let host = hostingController,
+			  let rootSplit = presentingParentController as? RootSplitViewController else {
+			return
+		}
+		let coordinator = rootSplit.coordinator
+		let preferredAccount = AccountManager.shared.existingAccount(accountID: accountID)
+		host.dismiss(animated: true) {
+			Task { @MainActor in
+				if let preferredAccount,
+				   await coordinator?.openArticleAndNavigateToAnnotation(
+					articleID: articleID,
+					annotationID: annotationID,
+					account: preferredAccount
+				   ) == true {
+					return
+				}
+				for account in AccountManager.shared.activeAccounts where account.accountID != preferredAccount?.accountID {
+					if await coordinator?.openArticleAndNavigateToAnnotation(
+						articleID: articleID,
+						annotationID: annotationID,
+						account: account
+					) == true {
+						return
+					}
+				}
+			}
+		}
+	}
+
+	func runSearchFromSettings(query: String, filterSummary: String?) {
+		guard let host = hostingController,
+			  let rootSplit = presentingParentController as? RootSplitViewController else {
+			return
+		}
+		let coordinator = rootSplit.coordinator
+		let scope = ActivityHistoryRowAction.searchScope(for: filterSummary)
+		host.dismiss(animated: true) {
+			coordinator?.showSearch(query: query, scope: scope)
 		}
 	}
 
@@ -1052,12 +1102,6 @@ struct SettingsView: View {
 			)
 		case .textReplacement:
 			TextReplacementSettingsView(
-				onDeleteAnnotation: { annotation in
-					actions.revertAnnotationDOMIfCurrentlyOpen(annotation)
-				},
-				onNavigateToAnnotation: { annotation, account in
-					actions.navigateToAnnotationFromSettings(annotation, account: account)
-				},
 				currentWork: actions.currentWorkForTextReplacementOverride
 			)
 		case .readingTime:
@@ -1065,9 +1109,21 @@ struct SettingsView: View {
 		case .readingStats:
 			ReadingStatsView()
 		case .activityHistory:
-			ActivityHistoryView(onOpenWork: { workID in
-				actions.openArticleFromSettings(articleID: workID, accountID: AccountManager.shared.defaultAccount.accountID)
-			})
+			ActivityHistoryView(
+				onOpenWork: { workID in
+					actions.openArticleFromSettings(articleID: workID, accountID: AccountManager.shared.defaultAccount.accountID)
+				},
+				onOpenAnnotation: { workID, annotationID in
+					actions.openAnnotationFromSettings(
+						articleID: workID,
+						annotationID: annotationID,
+						accountID: AccountManager.shared.defaultAccount.accountID
+					)
+				},
+				onRunSearch: { query, filterSummary in
+					actions.runSearchFromSettings(query: query, filterSummary: filterSummary)
+				}
+			)
 		case .colorPalette:
 			ColorPaletteSettingsView()
 		case .accentColor:
@@ -1100,9 +1156,21 @@ struct SettingsView: View {
 		case .automaticBackups:
 			AutomaticBackupSettingsView()
 		case .historyPrivacy:
-			HistoryPrivacySettingsView(onOpenWork: { workID in
-				actions.openArticleFromSettings(articleID: workID, accountID: AccountManager.shared.defaultAccount.accountID)
-			})
+			HistoryPrivacySettingsView(
+				onOpenWork: { workID in
+					actions.openArticleFromSettings(articleID: workID, accountID: AccountManager.shared.defaultAccount.accountID)
+				},
+				onOpenAnnotation: { workID, annotationID in
+					actions.openAnnotationFromSettings(
+						articleID: workID,
+						annotationID: annotationID,
+						accountID: AccountManager.shared.defaultAccount.accountID
+					)
+				},
+				onRunSearch: { query, filterSummary in
+					actions.runSearchFromSettings(query: query, filterSummary: filterSummary)
+				}
+			)
 		case .about:
 			AboutView()
 		}

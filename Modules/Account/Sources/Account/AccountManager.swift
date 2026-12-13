@@ -482,7 +482,8 @@ import ActivityLog
 		prefix: String,
 		limit: Int = 25,
 		scopedFandoms: Set<String> = [],
-		includeHidden: Bool = false
+		includeHidden: Bool = false,
+		sortOrder: TagSuggestionSortOrder = .mostCommon
 	) async -> [TagSuggestion] {
 		precondition(Thread.isMainThread)
 		guard activeAccounts.count > 0 else {
@@ -495,7 +496,8 @@ import ActivityLog
 				prefix: prefix,
 				limit: limit,
 				scopedFandoms: scopedFandoms,
-				includeHidden: includeHidden
+				includeHidden: includeHidden,
+				sortOrder: sortOrder
 			)
 			for suggestion in suggestions {
 				let key = "\(suggestion.category.rawValue)\u{0000}\(suggestion.name)"
@@ -508,12 +510,7 @@ import ActivityLog
 		}
 		return countsByKey.values
 			.map { TagSuggestion(name: $0.name, category: $0.category, articleCount: $0.count) }
-			.sorted {
-				if $0.articleCount != $1.articleCount {
-					return $0.articleCount > $1.articleCount
-				}
-				return $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending
-			}
+			.sorted { sortOrder.sortsBefore($0, $1) }
 			.prefix(limit)
 			.map { $0 }
 	}

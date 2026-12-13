@@ -116,35 +116,67 @@ private struct ReadingInsightsWidgetView: View {
 
     private func goalAndHeatmapSection(compact: Bool) -> some View {
         let today = entry.snapshot.today
-        let progress = today.goalTarget > 0 ? min(1.0, Double(today.goalCompleted) / Double(today.goalTarget)) : 0
+        let isNone = today.goalKind == .none
+        let progress = isNone ? 0.0 : today.goalProgress
         let ringSize: CGFloat = compact ? 60 : 66
+
+        let primaryLabel: String
+        let targetLabel: String?
+        let captionLabel: String
+        switch today.goalKind {
+        case .none:
+            primaryLabel = "Off"
+            targetLabel = nil
+            captionLabel = "No Goal"
+        case .works:
+            primaryLabel = "\(today.goalCompleted)"
+            targetLabel = "of \(today.goalTarget)"
+            captionLabel = "Works Goal"
+        case .words:
+            primaryLabel = WordCountFormatting.compactGoal(today.goalCompleted)
+            targetLabel = "of \(WordCountFormatting.compactGoal(today.goalTarget))"
+            captionLabel = "Words Goal"
+        }
 
         return HStack(spacing: 14) {
             VStack(spacing: 5) {
                 ZStack {
-                    Circle()
-                        .stroke(Color(widgetHex: palette.progressTrackHex).opacity(palette.progressTrackOpacity), lineWidth: 6.5)
-                    Circle()
-                        .trim(from: 0, to: progress)
-                        .stroke(Color(widgetHex: palette.accentHex), style: StrokeStyle(lineWidth: 6.5, lineCap: .round))
-                        .rotationEffect(.degrees(-90))
-                        .widgetAccentable()
+                    if isNone {
+                        Circle()
+                            .stroke(
+                                Color(widgetHex: palette.progressTrackHex).opacity(palette.progressTrackOpacity),
+                                style: StrokeStyle(lineWidth: 6.5, dash: [4, 4])
+                            )
+                    } else {
+                        Circle()
+                            .stroke(Color(widgetHex: palette.progressTrackHex).opacity(palette.progressTrackOpacity), lineWidth: 6.5)
+                        Circle()
+                            .trim(from: 0, to: progress)
+                            .stroke(Color(widgetHex: palette.accentHex), style: StrokeStyle(lineWidth: 6.5, lineCap: .round))
+                            .rotationEffect(.degrees(-90))
+                            .widgetAccentable()
+                    }
                     VStack(spacing: 0) {
-                        Text("\(today.goalCompleted)")
-                            .font(.system(size: compact ? 15.5 : 17, weight: .bold, design: .monospaced))
+                        Text(primaryLabel)
+                            .font(.system(size: isNone ? (compact ? 12.5 : 13.5) : (compact ? 14 : 15), weight: .bold, design: .monospaced))
                             .monospacedDigit()
-                            .foregroundStyle(Color(widgetHex: palette.primaryTextHex))
-                        if today.goalTarget > 0 {
-                            Text("of \(today.goalTarget)")
-                                .font(.system(size: 9, design: .monospaced))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.65)
+                            .foregroundStyle(Color(widgetHex: isNone ? palette.secondaryTextHex : palette.primaryTextHex))
+                        if let targetLabel {
+                            Text(targetLabel)
+                                .font(.system(size: 8.5, design: .monospaced))
                                 .monospacedDigit()
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.7)
                                 .foregroundStyle(Color(widgetHex: palette.secondaryTextHex))
                         }
                     }
+                    .padding(.horizontal, 6)
                 }
                 .frame(width: ringSize, height: ringSize)
 
-                Text("Reading Goal")
+                Text(captionLabel)
                     .font(.system(size: 9.5, weight: .semibold))
                     .foregroundStyle(Color(widgetHex: palette.secondaryTextHex))
             }

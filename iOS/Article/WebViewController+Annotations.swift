@@ -148,16 +148,12 @@ extension WebViewController {
 		applyHighlightPaletteColors()
 	}
 
-	/// First-run rule-driven text replacement (categories 1 and 3; see
-	/// docs/annotations.md, "Storage shape"). Applies the typo table, reader-insert
-	/// table and custom rules to the article's canonical text, writing one edit row
-	/// (`hasHighlight = false`) per match through the same pipeline saveTextEdit uses.
+	/// Dynamic render-time text replacement. Applies the typo table, reader-insert
+	/// table (with per-work overrides), custom rules, and optional quote conversion
+	/// ephemerally to the live DOM without writing Annotation rows to SQLite.
 	///
-	/// "First time" is detected by absence: if any edit row with `hasHighlight == false`
-	/// and a non-nil `originalText` exists, this already ran (or a person reverted a row
-	/// that is still reviewable in Edit History). Re-running would duplicate matches or
-	/// resurrect a reverted one, so it only runs when that set is empty. Called before
-	/// loadAndRenderAnnotations() on every load so new matches render the same load.
+	/// Runs after loadAndRenderAnnotations() on every chapter load so saved
+	/// highlight anchors resolve against unmodified text before ephemeral swaps.
 	@MainActor
 	func applyTextReplacementRulesIfNeeded() async {
 		guard AppDefaults.shared.textReplacementApplyAutomatically else { return }

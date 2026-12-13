@@ -7,7 +7,7 @@ Nectar ships an iOS WidgetKit extension (`NectarWidgets`) ported from Ambrosia's
 `NectarWidgetsBundle` registers seven widgets:
 
 1. **Currently Reading** (`com.kyrielie.nectar.widgets.currently-reading`): In-progress works sorted by last opened, with progress bars and direct deep links into the reader.
-2. **Daily Reading** (`com.kyrielie.nectar.widgets.daily-reading`): Today's words read, reading streak, annual reading goal progress (`ReadingGoalMath`), and 16-week activity heatmap (`WidgetHeatmapLayout`).
+2. **Daily Reading** (`com.kyrielie.nectar.widgets.daily-reading`): Today's active reading time, words read, streak, annual reading goal progress (`WidgetReadingGoalKind` + `ReadingGoalMath` with compact `WordCountFormatting.compactGoal` formatting and an explicit "No Goal" empty state), and optional Reading Time remaining allowance / lockout status (daily limit, bedtime, or recurring break).
 3. **Reading Insights** (`com.kyrielie.nectar.widgets.reading-insights`): Top fandoms, top tags, completion ratio, and romantic vs. platonic ship breakdown.
 4. **Plain Sentence** (`com.kyrielie.nectar.widgets.plain-sentence`): Rotates through highlights, summaries, or reader quotes with configurable paper style, font, alignment, text size, and interactive Next/Shuffle/Like/Star controls.
 5. **Read Later** (`com.kyrielie.nectar.widgets.read-later`): Rotates through starred/read-later works with interactive Next/Shuffle and Star toggle controls.
@@ -24,7 +24,7 @@ Nectar ships an iOS WidgetKit extension (`NectarWidgets`) ported from Ambrosia's
 
 `WidgetSnapshotWriter` (`iOS/Widgets/WidgetSnapshotWriter.swift`) runs on `@MainActor` inside the host app:
 
-- **Debouncing:** 8-second debounce for data changes (`.AccountDidDownloadArticles`, `.StatusesDidChange`), 300ms debounce for style-only changes (`.accentColorDidChange`, `.highlightPaletteDidChange`), and immediate flush on `.appDidGoToBackground`.
+- **Debouncing:** 8-second debounce for library data changes (`.AccountDidDownloadArticles`, `.StatusesDidChange`), 300ms debounce for style-only changes (`.accentColorDidChange`, `.highlightPaletteDidChange`), zero-SQLite stats-only refreshes (`flushTodayStatsOnly`) debounced at 8 seconds for `.readingStatsDidChange` / `.readingTimeUsageDidChange` and 500ms for `.readingGoalDidChange`, `.readingTimeSettingsDidChange`, `.readingTimeLimitReached`, and `.readingTimeEnforcementDidClear`, plus immediate flush on `.appDidGoToBackground`.
 - **Hash deduplication:** Computes a SHA-256 hash of the canonical snapshot ignoring `generatedAt` and skips redundant disk writes and `WidgetCenter.shared.reloadTimelines` calls. A monotonic `writeGeneration` counter drops stale async builds.
 - **Rating ceiling & blocklist enforcement:** `WidgetRatingCeiling` (General, Teen, Mature, Explicit) and tag blocklist rules are enforced at snapshot build time before writing to disk, so filtered works never reach widget timelines.
 

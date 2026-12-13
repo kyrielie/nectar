@@ -158,9 +158,14 @@ public enum AO3SearchResultsExtractor {
 			return nil
 		}
 		var text = flattenedText(titleElement).trimmingCharacters(in: .whitespacesAndNewlines)
-		let suffix = " - Works | Archive of Our Own"
-		if text.hasSuffix(suffix) {
+		let suffixes = [
+			" - Works | Archive of Our Own",
+			" | Archive of Our Own",
+			" [Archive of Our Own]"
+		]
+		for suffix in suffixes where text.hasSuffix(suffix) {
 			text.removeLast(suffix.count)
+			break
 		}
 		text = text.trimmingCharacters(in: .whitespacesAndNewlines)
 		return text.isEmpty ? nil : text

@@ -1085,7 +1085,8 @@ public struct StalledWorkInfo: Sendable, Equatable, Hashable {
 		limit: Int = 25,
 		feedIDs: Set<String>,
 		scopedFandoms: Set<String> = [],
-		includeHidden: Bool = false
+		includeHidden: Bool = false,
+		sortOrder: TagSuggestionSortOrder = .mostCommon
 	) async -> [TagSuggestion] {
 		await withCheckedContinuation { continuation in
 			articlesTable.fetchTagSuggestionsAsync(
@@ -1094,7 +1095,8 @@ public struct StalledWorkInfo: Sendable, Equatable, Hashable {
 				limit: limit,
 				feedIDs: feedIDs,
 				scopedFandoms: scopedFandoms,
-				includeHidden: includeHidden
+				includeHidden: includeHidden,
+				sortOrder: sortOrder
 			) { suggestions in
 				continuation.resume(returning: suggestions)
 			}

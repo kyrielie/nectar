@@ -513,13 +513,9 @@ public enum AO3Link {
 		}
 		switch kind {
 		case .tag(let raw):
-			return raw.replacingOccurrences(of: "*s*", with: "/")
-				.replacingOccurrences(of: "*a*", with: "&")
-				.replacingOccurrences(of: "*d*", with: ".")
-				.replacingOccurrences(of: "*q*", with: "?")
-				.replacingOccurrences(of: "*h*", with: "#")
+			return decodeAO3TagSlug(raw)
 		case .search:
-			return "AO3 Search"
+			return suggestedSearchDisplayTitle(for: url) ?? "AO3 Search"
 		case .author(let name):
 			return "\(name) — Works"
 		case .bookmarks(let name):
@@ -534,6 +530,119 @@ public enum AO3Link {
 			return "AO3 Series \(id)"
 		case .nativeFeed:
 			return "AO3 Feed"
+		}
+	}
+
+	// MARK: - Timeline Sort Inference
+
+	public enum AO3SortColumn: Hashable, Sendable {
+		case author
+		case title
+		case datePosted
+		case dateUpdated
+		case dateBookmarked
+		case wordCount
+		case hits
+		case kudos
+		case comments
+		case bookmarks
+	}
+
+	public enum AO3SortDirection: Hashable, Sendable {
+		case ascending
+		case descending
+	}
+
+	public struct AO3InferredSort: Hashable, Sendable {
+		public let column: AO3SortColumn
+		public let direction: AO3SortDirection
+
+		public init(column: AO3SortColumn, direction: AO3SortDirection) {
+			self.column = column
+			self.direction = direction
+		}
+	}
+
+	/// Infers the timeline sort order encoded in an AO3 HTML listing URL's
+	/// query parameters (`work_search[sort_column]`, `bookmark_search[sort_column]`,
+	/// and optional `work_search[sort_direction]`).
+	///
+	/// Returns `nil` for non-AO3 URLs, native `.atom`/`.rss` feeds, or
+	/// `best_match` (which has no local relevance score). When an AO3 listing
+	/// URL omits `sort_column`, returns AO3's own listing default
+	/// (`dateBookmarked` descending for bookmarks; `dateUpdated` descending for
+	/// work listings).
+	public static func inferredSortOrder(for url: URL) -> AO3InferredSort? {
+		guard let kind = listingKind(for: url), kind != .nativeFeed else {
+			return nil
+		}
+
+		let isBookmarks: Bool
+		if case .bookmarks = kind {
+			isBookmarks = true
+		} else {
+			isBookmarks = false
+		}
+
+		let queryItems = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
+		func queryValue(_ name: String) -> String? {
+			queryItems.first(where: { $0.name == name })?.value?.trimmingCharacters(in: .whitespacesAndNewlines)
+		}
+
+		let rawColumn: String?
+		if isBookmarks {
+			rawColumn = queryValue("bookmark_search[sort_column]") ?? queryValue("work_search[sort_column]")
+		} else {
+			rawColumn = queryValue("work_search[sort_column]")
+		}
+
+		let rawDirection = (
+			queryValue("work_search[sort_direction]") ?? queryValue("bookmark_search[sort_direction]")
+		)?.lowercased()
+
+		let explicitDirection: AO3SortDirection?
+		switch rawDirection {
+		case "asc":
+			explicitDirection = .ascending
+		case "desc":
+			explicitDirection = .descending
+		default:
+			explicitDirection = nil
+		}
+
+		guard let columnKey = rawColumn, !columnKey.isEmpty else {
+			if isBookmarks {
+				return AO3InferredSort(column: .dateBookmarked, direction: explicitDirection ?? .descending)
+			}
+			return AO3InferredSort(column: .dateUpdated, direction: explicitDirection ?? .descending)
+		}
+
+		switch columnKey {
+		case "authors_to_sort_on":
+			return AO3InferredSort(column: .author, direction: explicitDirection ?? .ascending)
+		case "title_to_sort_on":
+			return AO3InferredSort(column: .title, direction: explicitDirection ?? .ascending)
+		case "created_at":
+			if isBookmarks {
+				return AO3InferredSort(column: .dateBookmarked, direction: explicitDirection ?? .descending)
+			}
+			return AO3InferredSort(column: .datePosted, direction: explicitDirection ?? .descending)
+		case "revised_at", "bookmarkable_date":
+			return AO3InferredSort(column: .dateUpdated, direction: explicitDirection ?? .descending)
+		case "word_count":
+			return AO3InferredSort(column: .wordCount, direction: explicitDirection ?? .descending)
+		case "hits":
+			return AO3InferredSort(column: .hits, direction: explicitDirection ?? .descending)
+		case "kudos_count":
+			return AO3InferredSort(column: .kudos, direction: explicitDirection ?? .descending)
+		case "comments_count":
+			return AO3InferredSort(column: .comments, direction: explicitDirection ?? .descending)
+		case "bookmarks_count":
+			return AO3InferredSort(column: .bookmarks, direction: explicitDirection ?? .descending)
+		case "best_match":
+			return nil
+		default:
+			return nil
 		}
 	}
 
@@ -580,6 +689,41 @@ public enum AO3Link {
 			return false
 		}
 		return queryItems.contains { $0.name == "show" && $0.value == "to-read" }
+	}
+
+	private static func decodeAO3TagSlug(_ raw: String) -> String {
+		raw.replacingOccurrences(of: "*s*", with: "/")
+			.replacingOccurrences(of: "*a*", with: "&")
+			.replacingOccurrences(of: "*d*", with: ".")
+			.replacingOccurrences(of: "*q*", with: "?")
+			.replacingOccurrences(of: "*h*", with: "#")
+	}
+
+	private static func suggestedSearchDisplayTitle(for url: URL) -> String? {
+		guard let queryItems = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems else {
+			return nil
+		}
+		func cleanedValue(_ name: String) -> String? {
+			guard let raw = queryItems.first(where: { $0.name == name })?.value else {
+				return nil
+			}
+			let decoded = decodeAO3TagSlug(raw.replacingOccurrences(of: "+", with: " "))
+				.trimmingCharacters(in: .whitespacesAndNewlines)
+			return decoded.isEmpty ? nil : decoded
+		}
+		if let tagID = cleanedValue("tag_id") {
+			return tagID
+		}
+		if let query = cleanedValue("work_search[query]") {
+			return "Search: \(query)"
+		}
+		if let otherTags = cleanedValue("work_search[other_tag_names]") {
+			let firstTag = otherTags.split(separator: ",").first.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) } ?? otherTags
+			if !firstTag.isEmpty {
+				return firstTag
+			}
+		}
+		return nil
 	}
 
 	private static func trimmingTrailingSlash(_ path: String) -> String {

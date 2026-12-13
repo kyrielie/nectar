@@ -7,8 +7,41 @@ import SwiftUI
 import ArticlesDatabase
 import Account
 
+enum ActivityHistoryRowAction: Equatable {
+	case openAnnotation(workID: String, annotationID: String)
+	case openWork(workID: String)
+	case runSearch(query: String, filterSummary: String?)
+
+	static func resolve(for event: ActivityEvent) -> ActivityHistoryRowAction? {
+		switch event.payload {
+		case .annotation(let annotationID, _, _, _, _):
+			guard let workID = event.workID, !workID.isEmpty else { return nil }
+			if !annotationID.isEmpty {
+				return .openAnnotation(workID: workID, annotationID: annotationID)
+			}
+			return .openWork(workID: workID)
+		case .search(let query, let filterSummary, _):
+			let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+			guard !trimmed.isEmpty else { return nil }
+			return .runSearch(query: trimmed, filterSummary: filterSummary)
+		default:
+			guard let workID = event.workID, !workID.isEmpty else { return nil }
+			return .openWork(workID: workID)
+		}
+	}
+
+	static func searchScope(for filterSummary: String?) -> SearchScope {
+		if filterSummary == "Current Shelf" {
+			return .timeline
+		}
+		return .global
+	}
+}
+
 struct ActivityHistoryView: View {
 	var onOpenWork: ((String) -> Void)?
+	var onOpenAnnotation: ((String, String) -> Void)?
+	var onRunSearch: ((String, String?) -> Void)?
 
 	@State private var events: [ActivityEvent] = []
 	@State private var selectedKind: ActivityEventKind?
@@ -62,16 +95,38 @@ struct ActivityHistoryView: View {
 
 	@ViewBuilder
 	private func rowView(for event: ActivityEvent) -> some View {
-		if let workID = event.workID, let onOpenWork {
+		if let handler = tapHandler(for: event) {
 			Button {
-				onOpenWork(workID)
+				handler()
 			} label: {
-				ActivityEventRow(event: event)
+				ActivityEventRow(event: event, showsDisclosure: true)
 					.contentShape(Rectangle())
 			}
 			.buttonStyle(.plain)
 		} else {
-			ActivityEventRow(event: event)
+			ActivityEventRow(event: event, showsDisclosure: false)
+		}
+	}
+
+	private func tapHandler(for event: ActivityEvent) -> (() -> Void)? {
+		guard let action = ActivityHistoryRowAction.resolve(for: event) else {
+			return nil
+		}
+		switch action {
+		case .openAnnotation(let workID, let annotationID):
+			if let onOpenAnnotation {
+				return { onOpenAnnotation(workID, annotationID) }
+			}
+			if let onOpenWork {
+				return { onOpenWork(workID) }
+			}
+			return nil
+		case .openWork(let workID):
+			guard let onOpenWork else { return nil }
+			return { onOpenWork(workID) }
+		case .runSearch(let query, let filterSummary):
+			guard let onRunSearch else { return nil }
+			return { onRunSearch(query, filterSummary) }
 		}
 	}
 
@@ -127,23 +182,31 @@ struct ActivityHistoryView: View {
 
 struct ActivityEventRow: View {
 	let event: ActivityEvent
+	var showsDisclosure: Bool = false
 
 	var body: some View {
-		VStack(alignment: .leading, spacing: 4) {
-			Text(summaryTitle)
-				.font(.body)
-				.foregroundStyle(.primary)
-				.lineLimit(2)
-			HStack {
-				if let subtitle = summarySubtitle {
-					Text(subtitle)
-						.font(.caption)
-						.foregroundStyle(.secondary)
-						.lineLimit(1)
+		HStack(alignment: .center, spacing: 8) {
+			VStack(alignment: .leading, spacing: 4) {
+				Text(summaryTitle)
+					.font(.body)
+					.foregroundStyle(.primary)
+					.lineLimit(2)
+				HStack {
+					if let subtitle = summarySubtitle {
+						Text(subtitle)
+							.font(.caption)
+							.foregroundStyle(.secondary)
+							.lineLimit(1)
+					}
+					Spacer()
+					Text(event.occurredAt, style: .relative)
+						.font(.caption2)
+						.foregroundStyle(.tertiary)
 				}
-				Spacer()
-				Text(event.occurredAt, style: .relative)
-					.font(.caption2)
+			}
+			if showsDisclosure {
+				Image(systemName: "chevron.right")
+					.font(.caption2.weight(.semibold))
 					.foregroundStyle(.tertiary)
 			}
 		}

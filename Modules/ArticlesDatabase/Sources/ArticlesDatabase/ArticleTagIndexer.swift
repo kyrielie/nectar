@@ -25,6 +25,52 @@ public enum ArticleTagCategory: String, Codable, Sendable, CaseIterable, Hashabl
 	case work
 }
 
+public enum TagSuggestionSortOrder: String, CaseIterable, Sendable, Hashable {
+	case mostCommon
+	case leastCommon
+	case alphabetical
+
+	public var displayTitle: String {
+		switch self {
+		case .mostCommon: return "Most Common"
+		case .leastCommon: return "Least Common"
+		case .alphabetical: return "Alphabetical"
+		}
+	}
+
+	public var sqlOrderByClause: String {
+		switch self {
+		case .mostCommon:
+			return "articleCount desc, lower(t.name) asc"
+		case .leastCommon:
+			return "articleCount asc, lower(t.name) asc"
+		case .alphabetical:
+			return "lower(t.name) asc, articleCount desc"
+		}
+	}
+
+	public func sortsBefore(_ lhs: TagSuggestion, _ rhs: TagSuggestion) -> Bool {
+		switch self {
+		case .mostCommon:
+			if lhs.articleCount != rhs.articleCount {
+				return lhs.articleCount > rhs.articleCount
+			}
+			return lhs.name.localizedCaseInsensitiveCompare(rhs.name) == .orderedAscending
+		case .leastCommon:
+			if lhs.articleCount != rhs.articleCount {
+				return lhs.articleCount < rhs.articleCount
+			}
+			return lhs.name.localizedCaseInsensitiveCompare(rhs.name) == .orderedAscending
+		case .alphabetical:
+			let cmp = lhs.name.localizedCaseInsensitiveCompare(rhs.name)
+			if cmp != .orderedSame {
+				return cmp == .orderedAscending
+			}
+			return lhs.articleCount > rhs.articleCount
+		}
+	}
+}
+
 public struct TagSuggestion: Sendable, Hashable, Identifiable {
 	public var id: String { "\(category.rawValue):\(name)" }
 	public let name: String

@@ -182,4 +182,62 @@ struct LibrarySearchTests {
 		let noOrphanLanguages = await db.fetchAvailableLanguagesAsync(feedIDs: [], includeOrphanedWorks: false)
 		#expect(noOrphanLanguages.isEmpty)
 	}
+
+	@Test("fetchTagSuggestionsAsync supports mostCommon, leastCommon, and alphabetical ordering")
+	func tagSuggestionsSortOrders() async throws {
+		let db = TestFixtures.makeDatabase()
+		let items = [
+			TestFixtures.makeParsedItem(
+				uniqueID: "sort-1",
+				feedURL: "https://archiveofourown.org/works/8101",
+				title: "Sort Work 1",
+				contentHTML: "<p>Body 1</p>",
+				tags: Set(["Zebra Trope", "Alpha Trope"])
+			),
+			TestFixtures.makeParsedItem(
+				uniqueID: "sort-2",
+				feedURL: "https://archiveofourown.org/works/8102",
+				title: "Sort Work 2",
+				contentHTML: "<p>Body 2</p>",
+				tags: Set(["Zebra Trope", "Middle Trope"])
+			),
+			TestFixtures.makeParsedItem(
+				uniqueID: "sort-3",
+				feedURL: "https://archiveofourown.org/works/8103",
+				title: "Sort Work 3",
+				contentHTML: "<p>Body 3</p>",
+				tags: Set(["Zebra Trope", "Middle Trope"])
+			)
+		]
+		_ = await db.updateAsync(parsedItems: Set(items), feedID: Self.feedID, deleteOlder: false)
+		db.articlesTable.indexUnindexedArticles()
+		try await TestFixtures.waitForIndexing(db, workID: TestFixtures.workID(feedID: Self.feedID, uniqueID: "sort-3"))
+
+		let mostCommon = await db.fetchTagSuggestionsAsync(
+			category: .freeform,
+			prefix: "",
+			limit: 10,
+			feedIDs: [Self.feedID],
+			sortOrder: .mostCommon
+		)
+		#expect(mostCommon.map(\.name) == ["Zebra Trope", "Middle Trope", "Alpha Trope"])
+
+		let leastCommon = await db.fetchTagSuggestionsAsync(
+			category: .freeform,
+			prefix: "",
+			limit: 10,
+			feedIDs: [Self.feedID],
+			sortOrder: .leastCommon
+		)
+		#expect(leastCommon.map(\.name) == ["Alpha Trope", "Middle Trope", "Zebra Trope"])
+
+		let alphabetical = await db.fetchTagSuggestionsAsync(
+			category: .freeform,
+			prefix: "",
+			limit: 10,
+			feedIDs: [Self.feedID],
+			sortOrder: .alphabetical
+		)
+		#expect(alphabetical.map(\.name) == ["Alpha Trope", "Middle Trope", "Zebra Trope"])
+	}
 }

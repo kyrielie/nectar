@@ -49,7 +49,8 @@ enum TestFixtures {
 		collections: [ParsedCollectionEntry]? = nil,
 		chapterCurrent: Int? = nil,
 		chapterTotal: Int? = nil,
-		isComplete: Bool? = nil
+		isComplete: Bool? = nil,
+		tags: Set<String>? = nil
 	) -> ParsedItem {
 		ParsedItem(
 			syncServiceID: nil,
@@ -68,7 +69,7 @@ enum TestFixtures {
 			datePublished: datePublished,
 			dateModified: dateModified,
 			authors: nil,
-			tags: nil,
+			tags: tags,
 			attachments: nil,
 			isAmbrosiaItem: isAmbrosiaItem,
 			wordCount: wordCount,

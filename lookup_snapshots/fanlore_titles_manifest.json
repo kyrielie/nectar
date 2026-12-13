@@ -1,0 +1,11 @@
+{
+  "schema_version": 1,
+  "source": "Fanlore",
+  "api_url": "https://fanlore.org/w/api.php",
+  "snapshot_date": "2026-12-13",
+  "generated_at": "2026-12-13T21:23:39Z",
+  "filename": "fanlore_titles_2026-12-13.tsv.gz",
+  "raw_page_count": 154003,
+  "index_entry_count": 143850,
+  "compressed_bytes": 1721137
+}

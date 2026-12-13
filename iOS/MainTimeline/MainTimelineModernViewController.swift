@@ -396,10 +396,23 @@ final class MainTimelineModernViewController: UIViewController, UndoableCommandR
 		}
 	}
 
-	func showSearchAll() {
+	func showSearchAll(query: String? = nil, scope: SearchScope = .global) {
+		let scopeIndex = (scope == .global) ? 1 : 0
 		navigationItem.searchController?.isActive = true
-		navigationItem.searchController?.searchBar.selectedScopeButtonIndex = 1
-		navigationItem.searchController?.searchBar.becomeFirstResponder()
+		navigationItem.searchController?.searchBar.selectedScopeButtonIndex = scopeIndex
+		let trimmed = query?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+		if !trimmed.isEmpty {
+			navigationItem.searchController?.searchBar.text = trimmed
+			coordinator?.beginSearching()
+			searchArticles(trimmed, scope)
+			if trimmed.count >= 3 {
+				navigationItem.searchController?.searchBar.resignFirstResponder()
+			} else {
+				navigationItem.searchController?.searchBar.becomeFirstResponder()
+			}
+		} else {
+			navigationItem.searchController?.searchBar.becomeFirstResponder()
+		}
 	}
 
 	func focus() {

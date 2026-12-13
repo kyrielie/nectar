@@ -10,9 +10,18 @@ import Account
 import Articles
 import AO3Kit
 import Images
+import RSWeb
 
 @MainActor
 final class ShelfInspectorViewModel: ObservableObject {
+
+	struct URLValidationResult: Equatable {
+		let isValid: Bool
+		let errorMessage: String?
+		let utf8ByteCount: Int
+		let isAO3Host: Bool
+		let detectedSortLabel: String?
+	}
 
 	let feed: Feed
 	weak var coordinator: SceneCoordinator?
@@ -20,13 +29,14 @@ final class ShelfInspectorViewModel: ObservableObject {
 	@Published var name: String
 	@Published var customIcon: CustomIcon?
 	@Published var selectedContainer: Container?
-	@Published var usesCustomSort: Bool
+	@Published var sortMode: Feed.TimelineSortMode
 	@Published var sortField: ArticleSorter.SortField
 	@Published var sortDirection: ComparisonResult
 	@Published var notificationsEnabled: Bool
 	@Published var notificationAuthStatus: UNAuthorizationStatus = .notDetermined
 	@Published var workCount: Int?
 	@Published var isRefreshing: Bool = false
+	@Published var rateLimitResumeDate: Date?
 
 	@Published var ao3PageInput: String = ""
 	@Published var isFetchingAO3Page: Bool = false
@@ -44,7 +54,66 @@ final class ShelfInspectorViewModel: ObservableObject {
 	@Published var pendingChallengedPage: Int?
 
 	nonisolated(unsafe) private var feedSettingObserver: NSObjectProtocol?
+	nonisolated(unsafe) private var rateLimitObserver: NSObjectProtocol?
 	private var activeTasks: [Task<Void, Never>] = []
+
+	var usesCustomSort: Bool {
+		get { sortMode == .custom }
+		set {
+			if newValue {
+				sortMode = .custom
+			} else {
+				sortMode = feed.supportsURLInferredSort ? .fromURL : .global
+			}
+		}
+	}
+
+	var isAO3ListingShelf: Bool {
+		feed.isAO3SearchResultsFeed
+	}
+
+	var isRSSOrAtomShelf: Bool {
+		!feed.isManualImportShelf && !isAO3ListingShelf
+	}
+
+	var supportsURLInferredSort: Bool {
+		feed.supportsURLInferredSort
+	}
+
+	var isRateLimited: Bool {
+		guard isAO3ListingShelf, let resume = rateLimitResumeDate else { return false }
+		return resume > Date()
+	}
+
+	var resolvedSortSummary: String {
+		switch sortMode {
+		case .fromURL:
+			if let inferred = feed.inferredTimelineSort {
+				return Self.formatSortSummary(field: inferred.field, direction: inferred.direction)
+			}
+			return Self.formatSortSummary(
+				field: AppDefaults.shared.timelineSortField,
+				direction: AppDefaults.shared.timelineSortDirection
+			)
+		case .global:
+			return Self.formatSortSummary(
+				field: AppDefaults.shared.timelineSortField,
+				direction: AppDefaults.shared.timelineSortDirection
+			)
+		case .custom:
+			return Self.formatSortSummary(field: sortField, direction: sortDirection)
+		}
+	}
+
+	var formattedFetchedPages: String {
+		Self.formatFetchedPages(fetchedAO3Pages, totalPages: totalAO3Pages)
+	}
+
+	var formattedLastHTTPStatus: String? {
+		guard isRSSOrAtomShelf, let code = feed.lastResponseCode else { return nil }
+		let phrase = HTTPURLResponse.localizedString(forStatusCode: code)
+		return "\(code) \(phrase.capitalized)"
+	}
 
 	init(feed: Feed, coordinator: SceneCoordinator?) {
 		self.feed = feed
@@ -52,17 +121,37 @@ final class ShelfInspectorViewModel: ObservableObject {
 		self.name = feed.nameForDisplay
 		self.customIcon = feed.customIcon
 		self.selectedContainer = feed.account?.existingContainers(withFeed: feed).first ?? feed.account
-		self.usesCustomSort = feed.hasCustomSortOrder
-		self.sortField = feed.timelineSortField ?? AppDefaults.shared.timelineSortField
-		self.sortDirection = feed.timelineSortDirection ?? AppDefaults.shared.timelineSortDirection
+		let initialMode = feed.timelineSortMode
+		self.sortMode = initialMode
+		if let customField = feed.timelineSortField {
+			self.sortField = customField
+		} else if let inferred = feed.inferredTimelineSort {
+			self.sortField = inferred.field
+		} else {
+			self.sortField = AppDefaults.shared.timelineSortField
+		}
+		if let customDir = feed.timelineSortDirection {
+			self.sortDirection = customDir
+		} else if let inferred = feed.inferredTimelineSort {
+			self.sortDirection = inferred.direction
+		} else {
+			self.sortDirection = AppDefaults.shared.timelineSortDirection
+		}
 		self.notificationsEnabled = feed.newArticleNotificationsEnabled
 		self.fetchedAO3Pages = (feed.ao3SearchFetchedPages ?? []).sorted()
 		self.totalAO3Pages = feed.ao3SearchTotalPages
 		self.editedURLString = feed.url
+		self.rateLimitResumeDate = AO3RateLimit.activeResumeDate()
 
 		feedSettingObserver = NotificationCenter.default.addObserver(forName: .feedSettingDidChange, object: feed, queue: .main) { [weak self] _ in
 			MainActor.assumeIsolated {
 				self?.refreshAO3PagesFromFeed()
+			}
+		}
+
+		rateLimitObserver = NotificationCenter.default.addObserver(forName: .hostRateLimitDidChange, object: nil, queue: .main) { [weak self] _ in
+			Task { @MainActor in
+				self?.rateLimitResumeDate = AO3RateLimit.activeResumeDate()
 			}
 		}
 	}
@@ -70,6 +159,9 @@ final class ShelfInspectorViewModel: ObservableObject {
 	deinit {
 		if let feedSettingObserver {
 			NotificationCenter.default.removeObserver(feedSettingObserver)
+		}
+		if let rateLimitObserver {
+			NotificationCenter.default.removeObserver(rateLimitObserver)
 		}
 		for task in activeTasks {
 			task.cancel()
@@ -112,6 +204,7 @@ final class ShelfInspectorViewModel: ObservableObject {
 
 	func onAppear() {
 		refreshNotificationStatus()
+		rateLimitResumeDate = AO3RateLimit.activeResumeDate()
 		let task = Task { [weak self] in
 			guard let self, let count = await self.feed.account?.fetchWorkCountAsync(for: self.feed) else { return }
 			guard !Task.isCancelled else { return }
@@ -147,11 +240,13 @@ final class ShelfInspectorViewModel: ObservableObject {
 	}
 
 	func applySortSelection() {
-		if usesCustomSort {
-			feed.timelineSortField = sortField
-			feed.timelineSortDirection = sortDirection
-		} else {
-			feed.resetSortOrderToDefault()
+		switch sortMode {
+		case .fromURL:
+			feed.setTimelineSortMode(.fromURL)
+		case .global:
+			feed.setTimelineSortMode(.global)
+		case .custom:
+			feed.setTimelineSortMode(.custom, customField: sortField, customDirection: sortDirection)
 		}
 	}
 
@@ -189,18 +284,74 @@ final class ShelfInspectorViewModel: ObservableObject {
 		}
 	}
 
-	func commitEditedURL() {
-		let trimmed = editedURLString.trimmingCharacters(in: .whitespacesAndNewlines)
+	func validateURL(_ raw: String) -> URLValidationResult {
+		let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+		let byteCount = trimmed.utf8.count
 		guard !trimmed.isEmpty,
 		      let url = URL(string: trimmed),
 		      let scheme = url.scheme?.lowercased(),
 		      scheme == "http" || scheme == "https",
-		      url.host?.isEmpty == false,
-		      trimmed != feed.url else {
+		      url.host?.isEmpty == false else {
+			return URLValidationResult(
+				isValid: false,
+				errorMessage: NSLocalizedString("Enter a valid http:// or https:// URL.", comment: "Edit shelf URL validation"),
+				utf8ByteCount: byteCount,
+				isAO3Host: false,
+				detectedSortLabel: nil
+			)
+		}
+
+		let isAO3 = AO3Link.isAO3Host(url)
+		if isAO3 && AO3FilterURLLength.exceedsLimit(url) {
+			return URLValidationResult(
+				isValid: false,
+				errorMessage: NSLocalizedString("Exceeds AO3's 4,096-byte filter URL limit.", comment: "Edit shelf URL AO3 length validation"),
+				utf8ByteCount: byteCount,
+				isAO3Host: true,
+				detectedSortLabel: nil
+			)
+		}
+
+		let detectedLabel: String?
+		if let inferred = AO3Link.inferredSortOrder(for: url) {
+			let field: ArticleSorter.SortField
+			switch inferred.column {
+			case .author: field = .author
+			case .title: field = .title
+			case .datePosted, .dateUpdated: field = .date
+			case .dateBookmarked: field = .dateBookmarked
+			case .wordCount: field = .wordCount
+			case .hits: field = .hitCount
+			case .kudos: field = .kudosCount
+			case .comments: field = .commentCount
+			case .bookmarks: field = .bookmarkCount
+			}
+			let dir: ComparisonResult = inferred.direction == .ascending ? .orderedAscending : .orderedDescending
+			detectedLabel = Self.formatSortSummary(field: field, direction: dir)
+		} else {
+			detectedLabel = nil
+		}
+
+		return URLValidationResult(
+			isValid: true,
+			errorMessage: nil,
+			utf8ByteCount: byteCount,
+			isAO3Host: isAO3,
+			detectedSortLabel: detectedLabel
+		)
+	}
+
+	func commitEditedURL() {
+		let trimmed = editedURLString.trimmingCharacters(in: .whitespacesAndNewlines)
+		let validation = validateURL(trimmed)
+		guard validation.isValid, trimmed != feed.url else {
 			editedURLString = feed.url
 			return
 		}
 		feed.account?.repointFeed(feed, to: trimmed)
+		if sortMode == .fromURL && !feed.supportsURLInferredSort {
+			sortMode = .global
+		}
 		let task = Task { [weak self] in
 			guard let self else { return }
 			await self.feed.account?.refreshFeed(self.feed)
@@ -209,7 +360,7 @@ final class ShelfInspectorViewModel: ObservableObject {
 	}
 
 	func refreshNow() async {
-		guard !isRefreshing, let account = feed.account else { return }
+		guard !isRefreshing, isRSSOrAtomShelf, let account = feed.account else { return }
 		isRefreshing = true
 		await account.refreshFeed(feed)
 		workCount = await account.fetchWorkCountAsync(for: feed)
@@ -240,7 +391,9 @@ final class ShelfInspectorViewModel: ObservableObject {
 			self.isFetchingAO3Page = false
 			switch outcome {
 			case .loaded, .noResults:
+				self.feed.lastCheckDate = Date()
 				self.ao3PageInput = ""
+				self.workCount = await account.fetchWorkCountAsync(for: self.feed)
 			case .cloudflareChallenge(let challengedURL):
 				self.challengedAO3URL = challengedURL
 				self.pendingChallengedPage = page
@@ -275,9 +428,11 @@ final class ShelfInspectorViewModel: ObservableObject {
 			self.isFetchingAO3Page = false
 			switch outcome {
 			case .imported, .noResults:
+				self.feed.lastCheckDate = Date()
 				self.ao3PageInput = ""
 				self.challengedAO3URL = nil
 				self.pendingChallengedPage = nil
+				self.workCount = await account.fetchWorkCountAsync(for: self.feed)
 			case .cancelled:
 				break
 			case .needsVerification:
@@ -306,5 +461,35 @@ final class ShelfInspectorViewModel: ObservableObject {
 		let container = account.existingContainers(withFeed: feed).first ?? account
 		account.removeFeed(feed, from: container) { _ in }
 		dismiss()
+	}
+
+	nonisolated static func formatSortSummary(field: ArticleSorter.SortField, direction: ComparisonResult) -> String {
+		let dirLabel = direction == .orderedAscending ? field.ascendingLabel : field.descendingLabel
+		return "\(field.displayName) (\(dirLabel))"
+	}
+
+	nonisolated static func formatFetchedPages(_ pages: [Int], totalPages: Int?) -> String {
+		let sorted = Array(Set(pages)).sorted()
+		guard !sorted.isEmpty else {
+			return NSLocalizedString("None fetched yet", comment: "AO3 pages: none")
+		}
+		var ranges: [String] = []
+		var start = sorted[0]
+		var prev = sorted[0]
+		for page in sorted.dropFirst() {
+			if page == prev + 1 {
+				prev = page
+			} else {
+				ranges.append(start == prev ? "\(start)" : "\(start)-\(prev)")
+				start = page
+				prev = page
+			}
+		}
+		ranges.append(start == prev ? "\(start)" : "\(start)-\(prev)")
+		let joined = ranges.joined(separator: ", ")
+		if let totalPages {
+			return "Pages \(joined) of \(totalPages.formatted())"
+		}
+		return "Pages \(joined)"
 	}
 }

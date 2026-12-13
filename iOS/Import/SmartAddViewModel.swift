@@ -7,6 +7,7 @@ import UIKit
 import SwiftUI
 import Account
 import ActivityLog
+import Articles
 import AO3Kit
 import RSWeb
 
@@ -55,6 +56,7 @@ final class SmartAddViewModel: ObservableObject {
 	@Published var selectedIgnoredIDs: Set<String> = []
 
 	@Published var shelfTitles: [String: String] = [:]
+	private(set) var userEditedShelfTitleIDs: Set<String> = []
 
 	@Published var useExistingShelf: Bool = false
 	@Published var selectedExistingShelf: Feed?
@@ -415,12 +417,30 @@ final class SmartAddViewModel: ObservableObject {
 				AppDefaults.shared.lastImportManualShelfFeedID = feed.feedID
 			}
 			if result.newWorkCount > 0 || result.importedSeriesCount > 0 {
+				var recordedWorkID: String?
+				var recordedBookKey: String?
+				var recordedTitle = result.feed?.nameForDisplay ?? fallbackShelfName
+				var recordedAuthor: String?
+				if workLinks.count == 1, seriesIDs.isEmpty,
+				   let singleWork = workLinks.first,
+				   let bookKey = AO3Link.workBookKey(forWorkID: singleWork.ao3WorkID) {
+					recordedBookKey = bookKey
+					let matches = await account.fetchArticlesAsync(bookKeys: [bookKey])
+					let imported = matches.first(where: { $0.feedID == result.feed?.feedID }) ?? matches.first
+					if let imported {
+						recordedWorkID = imported.articleID
+						if let title = imported.title, !title.isEmpty {
+							recordedTitle = title
+						}
+						recordedAuthor = result.feed?.nameForDisplay ?? fallbackShelfName
+					}
+				}
 				ActivityHistoryRecorder.recordImport(
 					source: "Smart Add",
-					workID: nil,
-					bookKey: nil,
-					title: result.feed?.nameForDisplay ?? fallbackShelfName,
-					author: nil
+					workID: recordedWorkID,
+					bookKey: recordedBookKey,
+					title: recordedTitle,
+					author: recordedAuthor
 				)
 			}
 
@@ -467,11 +487,13 @@ final class SmartAddViewModel: ObservableObject {
 				)
 			}
 			let titlesSnapshot = shelfTitles
+			let editedTitleIDsSnapshot = userEditedShelfTitleIDs
 			let accountRef = account
 			liveShelvesTask = Task { @MainActor [weak self] in
 				let finalResults = await SmartAddImportCoordinator.createLiveShelvesSerially(
 					candidates: liveCandidates,
 					titles: titlesSnapshot,
+					userEditedTitleIDs: editedTitleIDsSnapshot,
 					containers: [:],
 					icons: [:],
 					account: accountRef
@@ -729,6 +751,16 @@ final class SmartAddViewModel: ObservableObject {
 
 		for candidate in parsed.liveShelves where shelfTitles[candidate.id] == nil {
 			shelfTitles[candidate.id] = candidate.suggestedTitle
+		}
+	}
+
+	func setShelfTitle(_ title: String, for candidate: LinkTriageParser.LiveShelfCandidate) {
+		shelfTitles[candidate.id] = title
+		let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
+		if trimmed.isEmpty || trimmed == candidate.suggestedTitle {
+			userEditedShelfTitleIDs.remove(candidate.id)
+		} else {
+			userEditedShelfTitleIDs.insert(candidate.id)
 		}
 	}
 }

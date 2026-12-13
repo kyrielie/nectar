@@ -10,6 +10,7 @@ import CryptoKit
 import ErrorLog
 import Foundation
 import ReadingStats
+import ReadingTime
 import RSCore
 import UIKit
 import WidgetKit
@@ -46,9 +47,11 @@ final class WidgetSnapshotWriter {
 
 	var hasPendingWrite: Bool { debounceTask != nil }
 	var hasPendingStyleWrite: Bool { styleDebounceTask != nil }
+	var hasPendingStatsWrite: Bool { statsDebounceTask != nil }
 
 	private let debounceNanoseconds: UInt64
 	private let styleDebounceNanoseconds: UInt64
+	private let statsDebounceNanoseconds: UInt64
 	private let onReloadTimelines: ([String]?) -> Void
 	private var debounceTask: Task<Void, Never>?
 	private var pendingKinds: Set<String> = []
@@ -56,6 +59,9 @@ final class WidgetSnapshotWriter {
 	private var styleDebounceTask: Task<Void, Never>?
 	private var pendingStyleKinds: Set<String> = []
 	private var reloadAllStylePending = false
+	private var statsDebounceTask: Task<Void, Never>?
+	private var pendingStatsKinds: Set<String> = []
+	private var reloadAllStatsPending = false
 	private var lastContentHash: String?
 	private(set) var lastWrittenSnapshot: WidgetSnapshot?
 	private var writeGeneration: UInt64 = 0
@@ -67,10 +73,12 @@ final class WidgetSnapshotWriter {
 	init(
 		debounceNanoseconds: UInt64 = 8_000_000_000,
 		styleDebounceNanoseconds: UInt64 = 300_000_000,
+		statsDebounceNanoseconds: UInt64 = 500_000_000,
 		onReloadTimelines: (([String]?) -> Void)? = nil
 	) {
 		self.debounceNanoseconds = debounceNanoseconds
 		self.styleDebounceNanoseconds = styleDebounceNanoseconds
+		self.statsDebounceNanoseconds = statsDebounceNanoseconds
 		self.onReloadTimelines = onReloadTimelines ?? { kinds in
 			if let kinds, !kinds.isEmpty {
 				for kind in kinds {
@@ -126,6 +134,28 @@ final class WidgetSnapshotWriter {
 			observerTokens.append(token)
 		}
 
+		let statsRoutes: [(Notification.Name, [String], UInt64)] = [
+			(.readingStatsDidChange, [WidgetKindID.dailyReading, WidgetKindID.readingInsights], debounceNanoseconds),
+			(.readingTimeUsageDidChange, [WidgetKindID.dailyReading], debounceNanoseconds),
+			(.readingGoalDidChange, [WidgetKindID.dailyReading, WidgetKindID.readingInsights], statsDebounceNanoseconds),
+			(.readingTimeSettingsDidChange, [WidgetKindID.dailyReading], statsDebounceNanoseconds),
+			(.readingTimeLimitReached, [WidgetKindID.dailyReading], statsDebounceNanoseconds),
+			(.readingTimeEnforcementDidClear, [WidgetKindID.dailyReading], statsDebounceNanoseconds)
+		]
+		for (name, kinds, delay) in statsRoutes {
+			let token = NotificationCenter.default.addObserver(
+				forName: name,
+				object: nil,
+				queue: .main
+			) { [weak self] _ in
+				guard let self else { return }
+				Task { @MainActor in
+					self.scheduleStatsRefresh(affectedKinds: kinds, debounceNanoseconds: delay)
+				}
+			}
+			observerTokens.append(token)
+		}
+
 		let backgroundToken = NotificationCenter.default.addObserver(
 			forName: .appDidGoToBackground,
 			object: nil,
@@ -142,8 +172,13 @@ final class WidgetSnapshotWriter {
 				defer { self.endBackgroundFlushTask() }
 				if self.hasPendingWrite || self.lastWrittenSnapshot == nil {
 					await self.flushNow()
-				} else if self.hasPendingStyleWrite {
-					await self.flushStyleOnly()
+				} else {
+					if self.hasPendingStatsWrite {
+						await self.flushTodayStatsOnly()
+					}
+					if self.hasPendingStyleWrite {
+						await self.flushStyleOnly()
+					}
 				}
 			}
 		}
@@ -213,6 +248,49 @@ final class WidgetSnapshotWriter {
 			return
 		}
 		let updated = base.withTheme(buildThemeSnapshot())
+		guard generation == writeGeneration else { return }
+		await writeCanonicalSnapshot(updated, affectedKinds: kindsToReload, force: force, expectedGeneration: generation)
+	}
+
+	func scheduleStatsRefresh(affectedKinds: [String]? = nil, debounceNanoseconds: UInt64? = nil) {
+		if let affectedKinds {
+			pendingStatsKinds.formUnion(affectedKinds)
+		} else {
+			reloadAllStatsPending = true
+		}
+		let delay = debounceNanoseconds ?? self.debounceNanoseconds
+		statsDebounceTask?.cancel()
+		statsDebounceTask = Task { @MainActor [weak self] in
+			do {
+				try await Task.sleep(nanoseconds: delay)
+			} catch {
+				return
+			}
+			guard let self, !Task.isCancelled else { return }
+			self.statsDebounceTask = nil
+			let kinds = self.reloadAllStatsPending ? nil : Array(self.pendingStatsKinds)
+			await self.flushTodayStatsOnly(affectedKinds: kinds)
+		}
+	}
+
+	/// Rewrites only `snapshot.today` and `snapshot.insights` on the cached snapshot with zero SQLite queries.
+	func flushTodayStatsOnly(affectedKinds: [String]? = nil, force: Bool = false) async {
+		statsDebounceTask?.cancel()
+		statsDebounceTask = nil
+		let generation = writeGeneration
+
+		let kindsToReload = reloadAllStatsPending
+			? nil
+			: (affectedKinds ?? (pendingStatsKinds.isEmpty ? nil : Array(pendingStatsKinds)))
+		pendingStatsKinds.removeAll()
+		reloadAllStatsPending = false
+
+		guard let base = lastWrittenSnapshot ?? WidgetSnapshotStore.load() else {
+			await flushNow(affectedKinds: kindsToReload, force: force)
+			return
+		}
+		let (todayStats, insights) = buildReadingStatsSnapshot(now: Date(), calendar: .current)
+		let updated = base.withTodayStats(todayStats, insights: insights)
 		guard generation == writeGeneration else { return }
 		await writeCanonicalSnapshot(updated, affectedKinds: kindsToReload, force: force, expectedGeneration: generation)
 	}
@@ -535,23 +613,43 @@ final class WidgetSnapshotWriter {
 		let currentYear = calendar.component(.year, from: now)
 		let currentYearData = yearly.first(where: { $0.year == currentYear })?.data
 
-		let goalTarget = defaults.readingGoalTargetWorks > 0
-			? defaults.readingGoalTargetWorks
-			: defaults.readingGoalTargetWords
-		let goalCompleted: Int
-		if defaults.readingGoalTargetWorks > 0 {
-			let completedKeys = history.values.reduce(into: Set<String>()) { $0.formUnion($1.completedBookKeys) }
-			goalCompleted = completedKeys.count
-		} else {
-			goalCompleted = currentYearData?.total ?? 0
-		}
+		let resolvedGoal = Self.resolveReadingGoal(
+			targetWorks: defaults.readingGoalTargetWorks,
+			targetWords: defaults.readingGoalTargetWords,
+			history: history,
+			currentYearWords: currentYearData?.total ?? 0,
+			currentYear: currentYear
+		)
+
+		let weekday = calendar.component(.weekday, from: now)
+		let resolvedReadingTime = Self.resolveReadingTime(
+			enabled: defaults.readingTimeEnabled,
+			dailyLimitEnabled: defaults.readingTimeDailyLimitEnabled,
+			dailyLimitMinutes: defaults.readingTimeDailyLimitMinutes(for: weekday),
+			bedtimeEnabled: defaults.readingTimeBedtimeEnabled,
+			bedtimeStartMinutesFromMidnight: defaults.readingTimeBedtimeStartMinutesFromMidnight,
+			bedtimeEndMinutesFromMidnight: defaults.readingTimeBedtimeEndMinutesFromMidnight,
+			usedTodaySeconds: defaults.readingTimeMinutesUsedTodaySeconds,
+			usageDate: defaults.readingTimeUsageDate,
+			recurringBreakEndDate: defaults.readingTimeRecurringBreakEndDate,
+			now: now,
+			calendar: calendar
+		)
 
 		let todayStats = WidgetTodayStats(
 			activeMinutes: (todayEntry?.secondsActive ?? 0) / 60,
 			wordsRead: todayEntry?.wordsRead ?? dailyWords[todayKey] ?? 0,
 			currentStreakDays: streaks.current,
-			goalCompleted: goalCompleted,
-			goalTarget: goalTarget
+			goalKind: resolvedGoal.kind,
+			goalCompleted: resolvedGoal.completed,
+			goalTarget: resolvedGoal.target,
+			goalProgress: resolvedGoal.progress,
+			readingTimeEnabled: resolvedReadingTime.enabled,
+			readingTimeUsedMinutes: resolvedReadingTime.usedMinutes,
+			readingTimeDailyLimitMinutes: resolvedReadingTime.dailyLimitMinutes,
+			readingTimeRemainingMinutes: resolvedReadingTime.remainingMinutes,
+			readingTimeLockout: resolvedReadingTime.lockout,
+			bedtimeEndMinutesFromMidnight: resolvedReadingTime.bedtimeEndMinutesFromMidnight
 		)
 
 		let heatmapDays = Self.buildHeatmapDays(dailyWords: dailyWords, now: now, calendar: calendar)
@@ -652,6 +750,121 @@ final class WidgetSnapshotWriter {
 	}
 
 	// MARK: - Pure Static Helpers (Unit-Testable)
+
+	struct ResolvedReadingGoal: Equatable, Sendable {
+		let kind: WidgetReadingGoalKind
+		let completed: Int
+		let target: Int
+		let progress: Double
+	}
+
+	struct ResolvedReadingTime: Equatable, Sendable {
+		let enabled: Bool
+		let usedMinutes: Int
+		let dailyLimitMinutes: Int?
+		let remainingMinutes: Int?
+		let lockout: WidgetReadingTimeLockoutReason
+		let bedtimeEndMinutesFromMidnight: Int?
+	}
+
+	static func resolveReadingGoal(
+		targetWorks: Int,
+		targetWords: Int,
+		history: [String: ReadingStatsDailyEntry],
+		currentYearWords: Int,
+		currentYear: Int
+	) -> ResolvedReadingGoal {
+		if targetWorks > 0 {
+			let yearPrefix = "\(currentYear)-"
+			let completedKeys = history.reduce(into: Set<String>()) { result, pair in
+				guard pair.key.hasPrefix(yearPrefix) else { return }
+				result.formUnion(pair.value.completedBookKeys)
+			}
+			let completed = completedKeys.count
+			return ResolvedReadingGoal(
+				kind: .works,
+				completed: completed,
+				target: targetWorks,
+				progress: ReadingGoalMath.progress(completed: completed, target: targetWorks)
+			)
+		}
+		if targetWords > 0 {
+			let completed = max(0, currentYearWords)
+			return ResolvedReadingGoal(
+				kind: .words,
+				completed: completed,
+				target: targetWords,
+				progress: ReadingGoalMath.progress(completed: completed, target: targetWords)
+			)
+		}
+		return ResolvedReadingGoal(kind: .none, completed: 0, target: 0, progress: 0.0)
+	}
+
+	static func resolveReadingTime(
+		enabled: Bool,
+		dailyLimitEnabled: Bool,
+		dailyLimitMinutes: Int,
+		bedtimeEnabled: Bool,
+		bedtimeStartMinutesFromMidnight: Int,
+		bedtimeEndMinutesFromMidnight: Int,
+		usedTodaySeconds: Int,
+		usageDate: Date?,
+		recurringBreakEndDate: Date?,
+		now: Date,
+		calendar: Calendar = .current
+	) -> ResolvedReadingTime {
+		guard enabled else {
+			return ResolvedReadingTime(
+				enabled: false,
+				usedMinutes: 0,
+				dailyLimitMinutes: nil,
+				remainingMinutes: nil,
+				lockout: .none,
+				bedtimeEndMinutesFromMidnight: nil
+			)
+		}
+
+		let effectiveUsedSeconds: Int
+		if let usageDate, !ReadingTimeCalendar.isSameUsageDay(usageDate, now, calendar: calendar) {
+			effectiveUsedSeconds = 0
+		} else {
+			effectiveUsedSeconds = max(0, usedTodaySeconds)
+		}
+
+		let usedMinutes = effectiveUsedSeconds / 60
+		let limitMinutes: Int? = dailyLimitEnabled ? max(1, dailyLimitMinutes) : nil
+		let remainingMinutes: Int? = limitMinutes.map { max(0, $0 - usedMinutes) }
+
+		let limitReached = dailyLimitEnabled && effectiveUsedSeconds >= max(1, dailyLimitMinutes) * 60
+		let bedtimeReached = bedtimeEnabled && ReadingTimeCalendar.isWithinBedtimeWindow(
+			now,
+			startMinutes: bedtimeStartMinutesFromMidnight,
+			endMinutes: bedtimeEndMinutesFromMidnight,
+			calendar: calendar
+		)
+		let recurringBreakActive = recurringBreakEndDate.map { $0 > now } ?? false
+
+		let lockout: WidgetReadingTimeLockoutReason
+		switch (limitReached, bedtimeReached) {
+		case (true, true):
+			lockout = .limitAndBedtime
+		case (true, false):
+			lockout = .dailyLimit
+		case (false, true):
+			lockout = .bedtime
+		case (false, false):
+			lockout = recurringBreakActive ? .recurringBreak : .none
+		}
+
+		return ResolvedReadingTime(
+			enabled: true,
+			usedMinutes: usedMinutes,
+			dailyLimitMinutes: limitMinutes,
+			remainingMinutes: remainingMinutes,
+			lockout: lockout,
+			bedtimeEndMinutesFromMidnight: bedtimeReached ? bedtimeEndMinutesFromMidnight : nil
+		)
+	}
 
 	static func deduplicatedArticles(_ articles: [Article]) -> [Article] {
 		var seen = Set<String>()

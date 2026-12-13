@@ -50,6 +50,7 @@ final class SmartAddImportCoordinator {
 	static func createLiveShelvesSerially(
 		candidates: [LinkTriageParser.LiveShelfCandidate],
 		titles: [String: String],
+		userEditedTitleIDs: Set<String>? = nil,
 		containers: [String: Container],
 		icons: [String: CustomIcon?],
 		account: Account,
@@ -81,10 +82,19 @@ final class SmartAddImportCoordinator {
 			}
 
 			let container = containers[candidate.id] ?? account
-			let title = titles[candidate.id]?.trimmingCharacters(in: .whitespacesAndNewlines)
-			let effectiveTitle = (title?.isEmpty == false) ? title : candidate.suggestedTitle
+			let trimmedTitle = titles[candidate.id]?.trimmingCharacters(in: .whitespacesAndNewlines)
+			let explicitEditedName: String?
+			if let userEditedTitleIDs {
+				if userEditedTitleIDs.contains(candidate.id), let trimmedTitle, !trimmedTitle.isEmpty {
+					explicitEditedName = trimmedTitle
+				} else {
+					explicitEditedName = nil
+				}
+			} else {
+				explicitEditedName = (trimmedTitle?.isEmpty == false) ? trimmedTitle : candidate.suggestedTitle
+			}
 
-			let activityDetail = effectiveTitle ?? candidate.url.absoluteString
+			let activityDetail = explicitEditedName ?? candidate.suggestedTitle
 			do {
 				let feed: Feed = try await ActivityLog.shared.logActivity(
 					owner: .app,
@@ -94,13 +104,16 @@ final class SmartAddImportCoordinator {
 					try await withCheckedThrowingContinuation { continuation in
 						account.createFeed(
 							url: candidate.url.absoluteString,
-							name: effectiveTitle,
+							name: explicitEditedName,
 							container: container,
 							validateFeed: true
 						) { result in
 							continuation.resume(with: result)
 						}
 					}
+				}
+				if feed.editedName == nil, feed.name?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true {
+					feed.name = candidate.suggestedTitle
 				}
 				if let icon = icons[candidate.id].flatMap({ $0 }) {
 					feed.customIcon = icon
@@ -112,7 +125,7 @@ final class SmartAddImportCoordinator {
 					title: feed.nameForDisplay,
 					author: nil
 				)
-				results[index].outcome = .subscribed(feed)
+				results[index] = LiveShelfResult(id: candidate.id, url: candidate.url, title: feed.nameForDisplay, outcome: .subscribed(feed))
 			} catch {
 				if let resumeDate = AO3RateLimit.activeResumeDate(), resumeDate > Date() {
 					results[index].outcome = .pausedForRateLimit(resumeDate)

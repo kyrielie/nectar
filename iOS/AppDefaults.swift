@@ -315,6 +315,8 @@ extension Notification.Name {
 	public static let readingTimeBreakReached = Notification.Name("ReadingTimeBreakReachedNotification")
 	public static let readingTimeBreakDidClear = Notification.Name("ReadingTimeBreakDidClearNotification")
 	public static let readingStatsDidChange = Notification.Name("ReadingStatsDidChangeNotification")
+	public static let readingGoalDidChange = Notification.Name("ReadingGoalDidChangeNotification")
+	public static let readingTimeSettingsDidChange = Notification.Name("ReadingTimeSettingsDidChangeNotification")
 }
 
 final class AppDefaults: Sendable {

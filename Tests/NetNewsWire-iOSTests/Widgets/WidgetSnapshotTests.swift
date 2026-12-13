@@ -3,6 +3,7 @@
 //  Nectar-iOSTests
 //
 
+import ReadingStats
 import XCTest
 @testable import Nectar
 
@@ -88,6 +89,75 @@ final class WidgetSnapshotTests: XCTestCase {
 		XCTAssertEqual(WordCountFormatting.label(850), "850 words")
 	}
 
+	func testWordCountFormattingCompactGoal() {
+		XCTAssertEqual(WordCountFormatting.compactGoal(0), "0")
+		XCTAssertEqual(WordCountFormatting.compactGoal(850), "850")
+		XCTAssertEqual(WordCountFormatting.compactGoal(1_000), "1k")
+		XCTAssertEqual(WordCountFormatting.compactGoal(12_300), "12.3k")
+		XCTAssertEqual(WordCountFormatting.compactGoal(25_000), "25k")
+		XCTAssertEqual(WordCountFormatting.compactGoal(450_000), "450k")
+		XCTAssertEqual(WordCountFormatting.compactGoal(999_500), "1M")
+		XCTAssertEqual(WordCountFormatting.compactGoal(1_200_000), "1.2M")
+		XCTAssertEqual(WordCountFormatting.compactGoal(2_000_000), "2M")
+		XCTAssertEqual(WordCountFormatting.compactGoal(10_000_000), "10M")
+	}
+
+	func testWidgetTodayStatsLegacyDecodeDefaults() throws {
+		let noGoalJSON = Data("""
+		{
+			"activeMinutes": 30,
+			"wordsRead": 4200,
+			"currentStreakDays": 4,
+			"goalCompleted": 1842390,
+			"goalTarget": 0
+		}
+		""".utf8)
+		let decodedNoGoal = try JSONDecoder().decode(WidgetTodayStats.self, from: noGoalJSON)
+		XCTAssertEqual(decodedNoGoal.goalKind, .none)
+		XCTAssertEqual(decodedNoGoal.goalCompleted, 0)
+		XCTAssertEqual(decodedNoGoal.goalTarget, 0)
+		XCTAssertEqual(decodedNoGoal.goalProgress, 0.0, accuracy: 0.0001)
+		XCTAssertFalse(decodedNoGoal.readingTimeEnabled)
+		XCTAssertEqual(decodedNoGoal.readingTimeLockout, .none)
+		XCTAssertNil(decodedNoGoal.readingTimeDailyLimitMinutes)
+
+		let wordsGoalJSON = Data("""
+		{
+			"activeMinutes": 45,
+			"wordsRead": 9000,
+			"currentStreakDays": 8,
+			"goalCompleted": 500000,
+			"goalTarget": 1000000
+		}
+		""".utf8)
+		let decodedWordsGoal = try JSONDecoder().decode(WidgetTodayStats.self, from: wordsGoalJSON)
+		XCTAssertEqual(decodedWordsGoal.goalKind, .words)
+		XCTAssertEqual(decodedWordsGoal.goalCompleted, 500_000)
+		XCTAssertEqual(decodedWordsGoal.goalTarget, 1_000_000)
+		XCTAssertEqual(decodedWordsGoal.goalProgress, 0.5, accuracy: 0.0001)
+	}
+
+	func testWidgetTodayStatsFullRoundTripWithReadingTime() throws {
+		let stats = WidgetTodayStats(
+			activeMinutes: 42,
+			wordsRead: 12_400,
+			currentStreakDays: 14,
+			goalKind: .words,
+			goalCompleted: 1_200_000,
+			goalTarget: 2_000_000,
+			goalProgress: 0.6,
+			readingTimeEnabled: true,
+			readingTimeUsedMinutes: 42,
+			readingTimeDailyLimitMinutes: 120,
+			readingTimeRemainingMinutes: 78,
+			readingTimeLockout: .bedtime,
+			bedtimeEndMinutesFromMidnight: 420
+		)
+		let data = try JSONEncoder().encode(stats)
+		let decoded = try JSONDecoder().decode(WidgetTodayStats.self, from: data)
+		XCTAssertEqual(decoded, stats)
+	}
+
 	func testErrorLogRecordsDrainAndCapsAtFifty() throws {
 		let tempDir = FileManager.default.temporaryDirectory
 			.appendingPathComponent("WidgetErrorLogTests-\(UUID().uuidString)", isDirectory: true)
@@ -171,5 +241,218 @@ final class WidgetSnapshotTests: XCTestCase {
 		let groups = WidgetAppGroup.parseApplicationGroups(fromProvisioningProfileData: sampleProfile)
 		XCTAssertEqual(groups, ["group.com.kyrielie.nectar.ALT", "group.com.kyrielie.nectar.TEAM123"])
 		XCTAssertEqual(WidgetAppGroup.parseApplicationGroups(fromProvisioningProfileData: Data("not a profile".utf8)), [])
+	}
+
+	func testParseApplicationGroupsFromExecutableData() {
+		let plist = Data("""
+		<?xml version="1.0" encoding="UTF-8"?>
+		<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+		<plist version="1.0">
+		<dict>
+			<key>com.apple.security.application-groups</key>
+			<array>
+				<string>group.com.kyrielie.nectar.TEAM123</string>
+				<string>group.com.kyrielie.nectar.ALT</string>
+			</array>
+		</dict>
+		</plist>
+		""".utf8)
+		let totalLength = UInt32(8 + plist.count)
+		var binary = Data("MACHO_PREFIX".utf8)
+		// False-positive magic with invalid length should be skipped safely.
+		binary.append(contentsOf: [0xfa, 0xde, 0x71, 0x71, 0x00, 0x00, 0x00, 0x04])
+		binary.append(contentsOf: [0xfa, 0xde, 0x71, 0x71])
+		var bigEndianLength = totalLength.bigEndian
+		withUnsafeBytes(of: &bigEndianLength) { binary.append(contentsOf: $0) }
+		binary.append(plist)
+		binary.append(contentsOf: Data("MACHO_SUFFIX".utf8))
+
+		let groups = WidgetAppGroup.parseApplicationGroups(fromExecutableData: binary)
+		XCTAssertEqual(groups, ["group.com.kyrielie.nectar.ALT", "group.com.kyrielie.nectar.TEAM123"])
+		XCTAssertEqual(WidgetAppGroup.parseApplicationGroups(fromExecutableData: Data("no entitlements".utf8)), [])
+	}
+
+	@MainActor
+	func testResolveReadingGoalMatrix() {
+		let history: [String: ReadingStatsDailyEntry] = [
+			"2025-12-30": ReadingStatsDailyEntry(wordsRead: 5_000, secondsActive: 600, completedBookKeys: ["ao3:old"]),
+			"2026-01-10": ReadingStatsDailyEntry(wordsRead: 10_000, secondsActive: 1_200, completedBookKeys: ["ao3:1", "ao3:2"]),
+			"2026-01-12": ReadingStatsDailyEntry(wordsRead: 8_000, secondsActive: 900, completedBookKeys: ["ao3:2", "ao3:3"])
+		]
+
+		// No goal configured must not leak currentYearWords
+		let noneGoal = WidgetSnapshotWriter.resolveReadingGoal(
+			targetWorks: 0,
+			targetWords: 0,
+			history: history,
+			currentYearWords: 1_842_390,
+			currentYear: 2026
+		)
+		XCTAssertEqual(noneGoal.kind, .none)
+		XCTAssertEqual(noneGoal.completed, 0)
+		XCTAssertEqual(noneGoal.target, 0)
+		XCTAssertEqual(noneGoal.progress, 0.0, accuracy: 0.0001)
+
+		// Works goal takes precedence over words goal and ignores prior year entries
+		let worksGoal = WidgetSnapshotWriter.resolveReadingGoal(
+			targetWorks: 10,
+			targetWords: 1_000_000,
+			history: history,
+			currentYearWords: 600_000,
+			currentYear: 2026
+		)
+		XCTAssertEqual(worksGoal.kind, .works)
+		XCTAssertEqual(worksGoal.completed, 3)
+		XCTAssertEqual(worksGoal.target, 10)
+		XCTAssertEqual(worksGoal.progress, ReadingGoalMath.progress(completed: 3, target: 10), accuracy: 0.0001)
+
+		// Words goal uses currentYearWords and clamps at 1.0 via ReadingGoalMath
+		let wordsGoal = WidgetSnapshotWriter.resolveReadingGoal(
+			targetWorks: 0,
+			targetWords: 2_000_000,
+			history: history,
+			currentYearWords: 1_200_000,
+			currentYear: 2026
+		)
+		XCTAssertEqual(wordsGoal.kind, .words)
+		XCTAssertEqual(wordsGoal.completed, 1_200_000)
+		XCTAssertEqual(wordsGoal.target, 2_000_000)
+		XCTAssertEqual(wordsGoal.progress, ReadingGoalMath.progress(completed: 1_200_000, target: 2_000_000), accuracy: 0.0001)
+	}
+
+	@MainActor
+	func testResolveReadingTimeStatesAndRollover() throws {
+		var calendar = Calendar(identifier: .gregorian)
+		calendar.timeZone = try XCTUnwrap(TimeZone(secondsFromGMT: 0))
+		let now = try XCTUnwrap(calendar.date(from: DateComponents(year: 2026, month: 12, day: 13, hour: 23, minute: 15)))
+		let yesterday = try XCTUnwrap(calendar.date(byAdding: .day, value: -1, to: now))
+
+		// Disabled returns clean empty status
+		let disabled = WidgetSnapshotWriter.resolveReadingTime(
+			enabled: false,
+			dailyLimitEnabled: true,
+			dailyLimitMinutes: 120,
+			bedtimeEnabled: true,
+			bedtimeStartMinutesFromMidnight: 22 * 60 + 30,
+			bedtimeEndMinutesFromMidnight: 7 * 60,
+			usedTodaySeconds: 7_200,
+			usageDate: now,
+			recurringBreakEndDate: nil,
+			now: now,
+			calendar: calendar
+		)
+		XCTAssertFalse(disabled.enabled)
+		XCTAssertEqual(disabled.lockout, .none)
+		XCTAssertNil(disabled.dailyLimitMinutes)
+
+		// Active limit with remaining minutes
+		let active = WidgetSnapshotWriter.resolveReadingTime(
+			enabled: true,
+			dailyLimitEnabled: true,
+			dailyLimitMinutes: 120,
+			bedtimeEnabled: false,
+			bedtimeStartMinutesFromMidnight: 22 * 60 + 30,
+			bedtimeEndMinutesFromMidnight: 7 * 60,
+			usedTodaySeconds: 42 * 60,
+			usageDate: now,
+			recurringBreakEndDate: nil,
+			now: now,
+			calendar: calendar
+		)
+		XCTAssertTrue(active.enabled)
+		XCTAssertEqual(active.usedMinutes, 42)
+		XCTAssertEqual(active.dailyLimitMinutes, 120)
+		XCTAssertEqual(active.remainingMinutes, 78)
+		XCTAssertEqual(active.lockout, .none)
+
+		// Prior-day usageDate resets used minutes before rollover
+		let rolledOver = WidgetSnapshotWriter.resolveReadingTime(
+			enabled: true,
+			dailyLimitEnabled: true,
+			dailyLimitMinutes: 120,
+			bedtimeEnabled: false,
+			bedtimeStartMinutesFromMidnight: 22 * 60 + 30,
+			bedtimeEndMinutesFromMidnight: 7 * 60,
+			usedTodaySeconds: 7_200,
+			usageDate: yesterday,
+			recurringBreakEndDate: nil,
+			now: now,
+			calendar: calendar
+		)
+		XCTAssertEqual(rolledOver.usedMinutes, 0)
+		XCTAssertEqual(rolledOver.remainingMinutes, 120)
+		XCTAssertEqual(rolledOver.lockout, .none)
+
+		// Midnight-wrapping bedtime + daily limit combined lockout
+		let bothLocked = WidgetSnapshotWriter.resolveReadingTime(
+			enabled: true,
+			dailyLimitEnabled: true,
+			dailyLimitMinutes: 120,
+			bedtimeEnabled: true,
+			bedtimeStartMinutesFromMidnight: 22 * 60 + 30,
+			bedtimeEndMinutesFromMidnight: 7 * 60,
+			usedTodaySeconds: 120 * 60,
+			usageDate: now,
+			recurringBreakEndDate: now.addingTimeInterval(300),
+			now: now,
+			calendar: calendar
+		)
+		XCTAssertEqual(bothLocked.lockout, .limitAndBedtime)
+		XCTAssertEqual(bothLocked.bedtimeEndMinutesFromMidnight, 420)
+
+		// Recurring break lockout when neither limit nor bedtime is active
+		let breakActive = WidgetSnapshotWriter.resolveReadingTime(
+			enabled: true,
+			dailyLimitEnabled: false,
+			dailyLimitMinutes: 120,
+			bedtimeEnabled: false,
+			bedtimeStartMinutesFromMidnight: 22 * 60 + 30,
+			bedtimeEndMinutesFromMidnight: 7 * 60,
+			usedTodaySeconds: 600,
+			usageDate: now,
+			recurringBreakEndDate: now.addingTimeInterval(300),
+			now: now,
+			calendar: calendar
+		)
+		XCTAssertEqual(breakActive.lockout, .recurringBreak)
+	}
+
+	@MainActor
+	func testFlushTodayStatsOnlyUpdatesAndDeduplicates() async {
+		var reloadedKinds: [[String]?] = []
+		let writer = WidgetSnapshotWriter(
+			debounceNanoseconds: 1_000_000,
+			styleDebounceNanoseconds: 1_000_000,
+			statsDebounceNanoseconds: 1_000_000,
+			onReloadTimelines: { kinds in reloadedKinds.append(kinds) }
+		)
+
+		await writer.writeSnapshot(.placeholder)
+		XCTAssertEqual(reloadedKinds.count, 1)
+
+		let kinds = [WidgetKindID.dailyReading, WidgetKindID.readingInsights]
+		await writer.flushTodayStatsOnly(affectedKinds: kinds)
+		let countAfterFirstFlush = reloadedKinds.count
+		// A second flush with unchanged stats/reading-time defaults must deduplicate by content hash.
+		await writer.flushTodayStatsOnly(affectedKinds: kinds)
+		XCTAssertEqual(reloadedKinds.count, countAfterFirstFlush)
+	}
+
+	func testGoalAndReadingTimeSettingsPostNotifications() {
+		let defaults = AppDefaults.shared
+		let originalGoalWords = defaults.readingGoalTargetWords
+		let originalReadingTimeEnabled = defaults.readingTimeEnabled
+		defer {
+			defaults.readingGoalTargetWords = originalGoalWords
+			defaults.readingTimeEnabled = originalReadingTimeEnabled
+		}
+
+		let goalExpectation = expectation(forNotification: .readingGoalDidChange, object: defaults)
+		defaults.readingGoalTargetWords = originalGoalWords == 500_000 ? 750_000 : 500_000
+		wait(for: [goalExpectation], timeout: 1.0)
+
+		let readingTimeExpectation = expectation(forNotification: .readingTimeSettingsDidChange, object: defaults)
+		defaults.readingTimeEnabled = !originalReadingTimeEnabled
+		wait(for: [readingTimeExpectation], timeout: 1.0)
 	}
 }

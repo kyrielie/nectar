@@ -38,4 +38,18 @@ final class WidgetDeepLinkRouterTests: XCTestCase {
 		let emptyArticle = try XCTUnwrap(URL(string: "nectar://article"))
 		XCTAssertNil(WidgetDeepLinkRouter.parse(emptyArticle))
 	}
+
+	func testNormalizesBlankQueryParametersToNil() throws {
+		let blankTag = try XCTUnwrap(URL(string: "nectar://search?tag=%20%20"))
+		XCTAssertEqual(WidgetDeepLinkRouter.parse(blankTag), .search(tag: nil))
+
+		let bareSearch = try XCTUnwrap(URL(string: "nectar://search"))
+		XCTAssertEqual(WidgetDeepLinkRouter.parse(bareSearch), .search(tag: nil))
+
+		let blankAnnotation = try XCTUnwrap(URL(string: "nectar://article/abc123?annotation=%20"))
+		XCTAssertEqual(WidgetDeepLinkRouter.parse(blankAnnotation), .article(articleID: "abc123", annotationID: nil))
+
+		let paddedTag = try XCTUnwrap(URL(string: "nectar://search?tag=%20Found%20Family%20"))
+		XCTAssertEqual(WidgetDeepLinkRouter.parse(paddedTag), .search(tag: "Found Family"))
+	}
 }

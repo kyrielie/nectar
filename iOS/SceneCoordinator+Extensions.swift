@@ -681,8 +681,10 @@ extension SceneCoordinator {
 			}
 		} else {
 			let activeFeed = timelineFeed as? Feed
-			let effectiveSortField = activeFeed?.timelineSortField ?? sortField
-			let effectiveSortDirection = activeFeed?.timelineSortDirection ?? sortDirection
+			let (effectiveSortField, effectiveSortDirection) = activeFeed?.effectiveTimelineSort(
+				globalField: sortField,
+				globalDirection: sortDirection
+			) ?? (sortField, sortDirection)
 			sortedArticles = Array(unsortedArticles).sorted(by: effectiveSortField, sortDirection: effectiveSortDirection, groupByFeed: groupByFeed)
 		}
 		replaceArticles(with: sortedArticles, animated: animated)
@@ -1097,5 +1099,84 @@ extension SceneCoordinator {
 			self?.selectFeed(feed)
 		}
 		rootSplitViewController.topmostPresentedViewController.present(hosting, animated: true)
+	}
+
+	func navigateToTimeline() {
+		if currentArticle == nil && articles.count > 0 {
+			selectArticle(articles[0])
+		}
+		mainTimelineViewController?.focus()
+	}
+
+	func navigateToDetail() {
+		articleViewController?.focus()
+	}
+
+	func selectArticleInCurrentFeed(_ articleID: String) {
+		guard let article = articles.first(where: { $0.articleID == articleID }) else {
+			Self.logger.debug("SceneCoordinator: selectArticleInCurrentFeed did not find articleID=\(articleID, privacy: .public) in self.articles (count=\(self.articles.count))")
+			return
+		}
+		selectArticle(article)
+	}
+
+	/// Inline-series-navigation plan, Phase 4d (revised): switches straight
+	/// to `articleID` in the article reader -- no visible detour through the
+	/// timeline first.
+	///
+	/// This replaces an earlier `navigateToTimelineAndSelectArticle`, which
+	/// called `selectArticle(nil)` (pop to timeline) before re-selecting the
+	/// real target once it was fetched. That produced a visible flash back
+	/// to the timeline before the new article opened, most noticeable on
+	/// `.previous`, since a cache hit there tends to complete fast enough
+	/// for the flash to actually register before the re-select lands.
+	/// `selectArticle(_:)` itself never pops to the timeline for a non-nil
+	/// article -- it goes straight to `rootSplitViewController.show(.secondary)`
+	/// -- so the flash was entirely a side effect of that intermediate nil
+	/// step, not something `selectArticle` requires.
+	///
+	/// The old flow also routed selection through `self.articles`, which is
+	/// scoped to whatever feed/filter the timeline happens to be showing --
+	/// a freshly-imported series-nav target might not be in it (wrong feed,
+	/// or filtered out by the current read-status/sort settings), which is
+	/// what the old `timelineFeed == nil` guard and 1.5s fallback existed
+	/// to work around. Fetching the article directly from the account by ID
+	/// sidesteps that dependency entirely: no timeline-feed race to guard
+	/// against, since this never asks the timeline for anything.
+	///
+	/// `queueFetchAndMergeArticles()` is still kicked off so the timeline
+	/// list reflects the new article whenever the person does return to it,
+	/// but selection itself doesn't wait on that.
+	@discardableResult
+	func selectArticleDirectly(_ articleID: String, account: Account) async -> Bool {
+		let fetchedArticles = await account.fetchArticlesAsync(.articleIDs([articleID]))
+		guard let article = fetchedArticles.first(where: { $0.articleID == articleID }) else {
+			Self.logger.debug("SceneCoordinator: selectArticleDirectly did not find articleID=\(articleID, privacy: .public) in account after fetch")
+			return false
+		}
+		selectArticle(article)
+		queueFetchAndMergeArticles()
+		return true
+	}
+
+	@discardableResult
+	func openArticleAndNavigateToAnnotation(articleID: String, annotationID: String?, account: Account) async -> Bool {
+		let alreadyOpen = currentArticleViewController?.article?.articleID == articleID
+		if !alreadyOpen {
+			let selected = await selectArticleDirectly(articleID, account: account)
+			guard selected else { return false }
+		}
+		if let annotationID, !annotationID.isEmpty {
+			let annotations = await account.fetchAnnotations(forArticleID: articleID)
+			if let annotation = annotations.first(where: { $0.annotationID == annotationID }) {
+				currentArticleViewController?.navigateToAnnotation(
+					annotation,
+					account: account,
+					popAfterNavigating: false,
+					waitForPageLoad: !alreadyOpen
+				)
+			}
+		}
+		return true
 	}
 }

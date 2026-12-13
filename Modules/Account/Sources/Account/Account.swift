@@ -1004,7 +1004,8 @@ public enum FetchType {
 		prefix: String,
 		limit: Int = 25,
 		scopedFandoms: Set<String> = [],
-		includeHidden: Bool = false
+		includeHidden: Bool = false,
+		sortOrder: TagSuggestionSortOrder = .mostCommon
 	) async -> [TagSuggestion] {
 		await database.fetchTagSuggestionsAsync(
 			category: category,
@@ -1012,7 +1013,8 @@ public enum FetchType {
 			limit: limit,
 			feedIDs: flattenedFeedsIDs,
 			scopedFandoms: scopedFandoms,
-			includeHidden: includeHidden
+			includeHidden: includeHidden,
+			sortOrder: sortOrder
 		)
 	}
 

@@ -46,6 +46,13 @@ public enum WidgetAppGroup {
 			}
 		}
 
+		let executableCandidates = executableApplicationGroups()
+		for group in executableCandidates {
+			if FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group) != nil {
+				return group
+			}
+		}
+
 		let profileCandidates = provisioningProfileApplicationGroups()
 		for group in profileCandidates {
 			if FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group) != nil {
@@ -54,6 +61,45 @@ public enum WidgetAppGroup {
 		}
 
 		return altGroups.first ?? defaultIdentifier
+	}
+
+	private static func executableApplicationGroups() -> [String] {
+		guard let executableURL = Bundle.main.executableURL,
+			  let data = try? Data(contentsOf: executableURL) else {
+			return []
+		}
+		return parseApplicationGroups(fromExecutableData: data)
+	}
+
+	static func parseApplicationGroups(fromExecutableData data: Data) -> [String] {
+		let magic = Data([0xfa, 0xde, 0x71, 0x71])
+		var searchStart = data.startIndex
+		while let magicRange = data.range(of: magic, in: searchStart..<data.endIndex) {
+			let headerStart = magicRange.lowerBound
+			let lengthStart = data.index(headerStart, offsetBy: 4)
+			guard lengthStart <= data.endIndex,
+				  data.distance(from: headerStart, to: data.endIndex) >= 8 else {
+				break
+			}
+			let payloadStart = data.index(headerStart, offsetBy: 8)
+			let length = data[lengthStart..<payloadStart].reduce(UInt32(0)) { ($0 << 8) | UInt32($1) }
+			let totalLength = Int(length)
+			if totalLength > 8,
+			   totalLength < 1_048_576,
+			   data.distance(from: headerStart, to: data.endIndex) >= totalLength {
+				let payloadEnd = data.index(headerStart, offsetBy: totalLength)
+				let plistData = data[payloadStart..<payloadEnd]
+				if let plist = try? PropertyListSerialization.propertyList(from: plistData, format: nil) as? [String: Any],
+				   let groups = plist["com.apple.security.application-groups"] as? [String] {
+					let filtered = groups.filter { !$0.isEmpty }.sorted()
+					if !filtered.isEmpty {
+						return filtered
+					}
+				}
+			}
+			searchStart = lengthStart
+		}
+		return []
 	}
 
 	private static func provisioningProfileApplicationGroups() -> [String] {
@@ -519,6 +565,26 @@ public struct WidgetSnapshot: Codable, Equatable, Sendable {
 		)
 	}
 
+	public func withTodayStats(
+		_ newToday: WidgetTodayStats,
+		insights newInsights: WidgetInsightsSnapshot,
+		generatedAt: Date = Date()
+	) -> WidgetSnapshot {
+		WidgetSnapshot(
+			schemaVersion: schemaVersion,
+			generatedAt: generatedAt,
+			libraryName: libraryName,
+			theme: theme,
+			today: newToday,
+			currentlyReading: currentlyReading,
+			insights: newInsights,
+			sentences: sentences,
+			readLaterPool: readLaterPool,
+			freeformTags: freeformTags,
+			anniversaryWorksByMonthDay: anniversaryWorksByMonthDay
+		)
+	}
+
 	public static let placeholder = WidgetSnapshot(
 		schemaVersion: 1,
 		generatedAt: Date(timeIntervalSince1970: 0),
@@ -528,8 +594,10 @@ public struct WidgetSnapshot: Codable, Equatable, Sendable {
 			activeMinutes: 42,
 			wordsRead: 12_400,
 			currentStreakDays: 7,
+			goalKind: .works,
 			goalCompleted: 14,
-			goalTarget: 24
+			goalTarget: 24,
+			goalProgress: 14.0 / 24.0
 		),
 		currentlyReading: [
 			WidgetWorkItem(
@@ -732,25 +800,117 @@ public struct WidgetThemeSnapshot: Codable, Equatable, Sendable {
 	)
 }
 
+public enum WidgetReadingGoalKind: String, Codable, Equatable, Sendable {
+	case none
+	case works
+	case words
+}
+
+public enum WidgetReadingTimeLockoutReason: String, Codable, Equatable, Sendable {
+	case none
+	case dailyLimit
+	case bedtime
+	case limitAndBedtime
+	case recurringBreak
+}
+
 public struct WidgetTodayStats: Codable, Equatable, Sendable {
 	public let activeMinutes: Int
 	public let wordsRead: Int
 	public let currentStreakDays: Int
+	public let goalKind: WidgetReadingGoalKind
 	public let goalCompleted: Int
 	public let goalTarget: Int
+	/// Pre-computed via `ReadingGoalMath.progress(completed:target:)` in `WidgetSnapshotWriter`.
+	public let goalProgress: Double
+	public let readingTimeEnabled: Bool
+	public let readingTimeUsedMinutes: Int
+	public let readingTimeDailyLimitMinutes: Int?
+	public let readingTimeRemainingMinutes: Int?
+	public let readingTimeLockout: WidgetReadingTimeLockoutReason
+	public let bedtimeEndMinutesFromMidnight: Int?
 
 	public init(
 		activeMinutes: Int,
 		wordsRead: Int,
 		currentStreakDays: Int,
+		goalKind: WidgetReadingGoalKind? = nil,
 		goalCompleted: Int,
-		goalTarget: Int
+		goalTarget: Int,
+		goalProgress: Double? = nil,
+		readingTimeEnabled: Bool = false,
+		readingTimeUsedMinutes: Int = 0,
+		readingTimeDailyLimitMinutes: Int? = nil,
+		readingTimeRemainingMinutes: Int? = nil,
+		readingTimeLockout: WidgetReadingTimeLockoutReason = .none,
+		bedtimeEndMinutesFromMidnight: Int? = nil
 	) {
+		let resolvedKind = goalKind ?? Self.inferredGoalKind(forTarget: goalTarget)
 		self.activeMinutes = activeMinutes
 		self.wordsRead = wordsRead
 		self.currentStreakDays = currentStreakDays
-		self.goalCompleted = goalCompleted
-		self.goalTarget = goalTarget
+		self.goalKind = resolvedKind
+		self.goalCompleted = resolvedKind == .none ? 0 : max(0, goalCompleted)
+		self.goalTarget = resolvedKind == .none ? 0 : max(0, goalTarget)
+		if let goalProgress {
+			self.goalProgress = resolvedKind == .none ? 0.0 : min(1.0, max(0.0, goalProgress))
+		} else if resolvedKind != .none, goalTarget > 0 {
+			self.goalProgress = min(1.0, Double(max(0, goalCompleted)) / Double(goalTarget))
+		} else {
+			self.goalProgress = 0.0
+		}
+		self.readingTimeEnabled = readingTimeEnabled
+		self.readingTimeUsedMinutes = max(0, readingTimeUsedMinutes)
+		self.readingTimeDailyLimitMinutes = readingTimeDailyLimitMinutes
+		self.readingTimeRemainingMinutes = readingTimeRemainingMinutes
+		self.readingTimeLockout = readingTimeLockout
+		self.bedtimeEndMinutesFromMidnight = bedtimeEndMinutesFromMidnight
+	}
+
+	enum CodingKeys: String, CodingKey {
+		case activeMinutes, wordsRead, currentStreakDays
+		case goalKind, goalCompleted, goalTarget, goalProgress
+		case readingTimeEnabled, readingTimeUsedMinutes
+		case readingTimeDailyLimitMinutes, readingTimeRemainingMinutes
+		case readingTimeLockout, bedtimeEndMinutesFromMidnight
+	}
+
+	public init(from decoder: Decoder) throws {
+		let container = try decoder.container(keyedBy: CodingKeys.self)
+		let activeMinutes = try container.decode(Int.self, forKey: .activeMinutes)
+		let wordsRead = try container.decode(Int.self, forKey: .wordsRead)
+		let currentStreakDays = try container.decode(Int.self, forKey: .currentStreakDays)
+		let goalCompleted = try container.decode(Int.self, forKey: .goalCompleted)
+		let goalTarget = try container.decode(Int.self, forKey: .goalTarget)
+		let decodedKind = try container.decodeIfPresent(WidgetReadingGoalKind.self, forKey: .goalKind)
+		let decodedProgress = try container.decodeIfPresent(Double.self, forKey: .goalProgress)
+		let readingTimeEnabled = try container.decodeIfPresent(Bool.self, forKey: .readingTimeEnabled) ?? false
+		let readingTimeUsedMinutes = try container.decodeIfPresent(Int.self, forKey: .readingTimeUsedMinutes) ?? 0
+		let readingTimeDailyLimitMinutes = try container.decodeIfPresent(Int.self, forKey: .readingTimeDailyLimitMinutes)
+		let readingTimeRemainingMinutes = try container.decodeIfPresent(Int.self, forKey: .readingTimeRemainingMinutes)
+		let readingTimeLockout = try container.decodeIfPresent(WidgetReadingTimeLockoutReason.self, forKey: .readingTimeLockout) ?? .none
+		let bedtimeEndMinutesFromMidnight = try container.decodeIfPresent(Int.self, forKey: .bedtimeEndMinutesFromMidnight)
+
+		self.init(
+			activeMinutes: activeMinutes,
+			wordsRead: wordsRead,
+			currentStreakDays: currentStreakDays,
+			goalKind: decodedKind,
+			goalCompleted: goalCompleted,
+			goalTarget: goalTarget,
+			goalProgress: decodedProgress,
+			readingTimeEnabled: readingTimeEnabled,
+			readingTimeUsedMinutes: readingTimeUsedMinutes,
+			readingTimeDailyLimitMinutes: readingTimeDailyLimitMinutes,
+			readingTimeRemainingMinutes: readingTimeRemainingMinutes,
+			readingTimeLockout: readingTimeLockout,
+			bedtimeEndMinutesFromMidnight: bedtimeEndMinutesFromMidnight
+		)
+	}
+
+	private static func inferredGoalKind(forTarget target: Int) -> WidgetReadingGoalKind {
+		guard target > 0 else { return .none }
+		return target <= 1_000 ? .works : .words
 	}
 }
 
