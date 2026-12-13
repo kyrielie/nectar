@@ -409,3 +409,9 @@ python3 scripts/nectar_backup_to_epub.py /path/to/NectarBackup.zip -o ~/Document
 
 - After merging `workContent` from either a Schema v6 or Schema v7 backup, `BackupSQLiteImportTable.normalizeLegacyTextWorkContent` checks for any rows where `typeof(contentHTML) = 'text'` or `typeof(pendingUpdateContentHTML) = 'text'`, re-compresses them into raw LZFSE `BLOB`s, recalculates `contentBytes` / `pendingUpdateBytes`, and removes empty `workContent` rows.
 - `BackupSQLiteIntegrityTests` verifies both Schema v7 round-trip restore (including FTS5 rebuild) and legacy Schema v6 text/Base64 restore normalization against `DatabaseIntegrityVerifier`.
+
+## Automatic Backups (`AutomaticBackupManager`)
+
+- **`AutomaticBackupManager`** (`iOS/Import/AutomaticBackupManager.swift`) schedules background backups via `BGProcessingTaskRequest` (`com.kyrielie.nectar.auto-backup`, `requiresNetworkConnectivity = false`, `requiresExternalPower` when `DB.sqlite3` > 100 MB) and runs foreground catch-up (`runForegroundCatchUpIfNeeded()`) when overdue.
+- **Destination & retention:** Writes to a security-scoped folder bookmark chosen in **`AutomaticBackupSettingsView`** (`iOS/Settings/AutomaticBackupSettingsView.swift`, reached via `SettingsRow.automaticBackups`), validates free disk space and the written zip header (`AutomaticBackupCoordinator`), replaces or moves the archive atomically, and prunes old files according to `AutomaticBackupRetentionMode`.
+- **Settings & state:** Persisted in `UserDefaults.standard` (`automaticBackupEnabled`, `automaticBackupFolderBookmark`, `automaticBackupFolderName`, `automaticBackupSchedule`, `automaticBackupRetention`, `automaticBackupIncludeSettings`, `automaticBackupLastDate`, `automaticBackupLastSize`, `automaticBackupLastFailure`). Failures post to `ErrorLogNotification` under `"Backup & Restore"`.

@@ -47,6 +47,7 @@ task**, not this whole index cover-to-cover.
 - **Settings screen, any toggle, or "does setting X exist"** → `settings-screen.md` (main screen) **and** `ao3-authenticated-reading.md` (the separate AO3 account screen — easy to miss)
 - **Reading Time limits / bedtime lockout / enforcement overlay** → `reading-time.md`
 - **Reading Stats (words/time tracking, streaks, annual goals)** → `reading-stats.md`
+- **Activity History & Privacy (reading sessions, searches, imports, annotations)** → `activity-history.md`
 - **Home Screen & Lock Screen Widgets (`NectarWidgets`, App Group snapshots, pending actions, `nectar://widget/...` deep links)** → `widgets.md`
 - **UI vocabulary (Shelf/Chapter/Work/Library) vs. the underlying Feed/Article code vocabulary, or wording for a new user-facing string** → `terminology.md`
 - **Full device backup / restore, the Backup settings section, and backup size optimization** → `backup-restore.md`, `backup-size-optimization-plan.md`
@@ -141,7 +142,7 @@ it's trusted by default. Specifically:
 | `TagIgnoreEvaluator`, `TagBlacklistView`, the reader's "Ignore This Work"/"Ignore Author" actions (`ArticleIgnoreActions`, shared by the full-screen context menu and the `ToolbarFunction.ignore` toolbar item), `AO3SummaryExtractor` call sites in `RSSItem`/`AtomParser`, AO3 RSS/Atom subscription wiring | `ao3-direct-feed-ingestion.md` |
 | `FeedSettings.ao3SearchFetchedPages`/`.ao3SearchTotalPages`, `AO3SearchResultsPaginator.nextPageToFetch`/`.validate`/`.fetchSpecificPage`, `AO3SearchResultsImporter.importFetchedPage`, `AO3FilterURLLength`, `AO3FilterFallbackPage`, `SmartAddSheetView`'s long-URL block, `AO3SearchResultsFetchCoordinator.presentSolverAndRetry`'s `updatesFeedName` parameter, `ShelfInspectorView`'s AO3 Pages section | `ao3-arbitrary-page-fetch.md` |
 | `SmartAddSheetView`, `SmartAddViewModel`, `SmartAddRowViews`, `SmartAddImportCoordinator`, `AO3LightweightMetadataFetcher`, `AO3SeriesListingFetcher`, `AO3ImportedWorkParsedItem`, `LinkTriageParser` | `smart-add-sheet.md` |
-| The AO3 HTML extractors themselves (`Modules/AO3Kit/Sources/AO3Kit/`) | `ao3-feeds.md` |
+| The AO3 HTML extractors themselves (`Modules/AO3Kit/Sources/AO3Kit/`), `SeriesGapAnalyzer` | `ao3-feeds.md` |
 | `Feed.repoint(to:)`, `collectionKeyIndex`, `rewriteAmbrosiaJSONFeedURLs` | `feed-repointing.md` |
 | `LocalAccountRefresher.feedShouldBeSkipped`, `BGTaskScheduler`/`backgroundRefreshDeadline`, `LastOpenedFeedDelegate` | `refresh-throttling.md` |
 | `WebViewController`'s scroll-position tracking, `ReadingProgressEvaluator`/`ReadingProgressSample`, the completion threshold, `BookStateTable` reading-progress fields, `articleWindowScrollY` | `reading-progress.md` |
@@ -170,7 +171,8 @@ it's trusted by default. Specifically:
 | `ReadingStatsTracker`, `ReadingStatsView`, `ReadingGoalMath`, how completed works are counted | `reading-stats.md` |
 | `NectarWidgets`, `Shared/Widgets/`, `WidgetSnapshotWriter`, `WidgetPreferences`, `WidgetDeepLinkRouter`, `WidgetSettingsView` | `widgets.md` (and `module-layout.md`, `backup-restore.md` if keys change) |
 | Any new or renamed user-facing string, or a decision about which vocabulary (UI vs. code) a screen should use | `terminology.md` |
-| `BackupManager`, `BackupRestoreCoordinator`, `BackupIgnoreList`, `IgnoreList.json`, the backup zip's file layout, `scripts/nectar_backup_to_epub.py`, backup size optimization planning | `backup-restore.md`, `backup-size-optimization-plan.md` |
+| `BackupManager`, `BackupRestoreCoordinator`, `BackupIgnoreList`, `IgnoreList.json`, the backup zip's file layout, `scripts/nectar_backup_to_epub.py`, backup size optimization planning, `AutomaticBackupManager`, `AutomaticBackupSettingsView` | `backup-restore.md`, `backup-size-optimization-plan.md` |
+| `ActivityHistoryRecorder`, `ActivityHistoryView`, `ActivityEventsTable`, `HistoryPrivacySettingsView` | `activity-history.md`, `database.md`, `settings-screen.md` |
 | `EPUB3Generator`, `ShareEPUBActivity` | `epub-export.md` |
 | `GuideOverlayView`, `GuideContent`, `HelpRow.guide` | `guide.md` |
 | `HTMLMetadata`/favicon extraction | `metadata-extraction.md` |

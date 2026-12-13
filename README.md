@@ -78,6 +78,7 @@ Nectar is a fork of [NetNewsWire](https://github.com/Ranchero-Software/NetNewsWi
 - **Text replacement** - Fix typos and grammar mistakes, replace Y/N with name.
 - **Reading Time and Reading Stats** - Limit yourself and track reading habits.
 - **Backup and Restore** - Export your full library, settings, and reading history to a `.zip` and restore or merge it later, on this device or another.
+- **Widgets** — Home Screen & Lock Screen widgets for reading stats, current book, and quick actions.
 
 ## Installation
 
@@ -92,7 +93,7 @@ Nectar isn't on the App Store — it's distributed as an unsigned IPA you sidelo
    https://kyrielie.github.io/nectar/source.json
    ```
 
-3. Install **Nectar** from the source. AltStore will surface new releases here automatically going forward.
+3. Install **Nectar** from the source. When **SideStore** or **AltStore** asks about app extensions, choose **Keep App Extensions** so **Widgets** work. On a free Apple ID (10 App IDs per 7 days), Nectar plus Widgets uses 2 App IDs. AltStore/SideStore will surface new releases here automatically going forward.
 
 *You can only install 3 sideloaded apps by default. Use [LiveContainer](https://github.com/LiveContainer/LiveContainer) to install additional apps.*
 

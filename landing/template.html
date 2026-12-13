@@ -265,7 +265,7 @@ footer a{color:var(--gold-ink)}
 <div class="head"><h2>Install</h2><p>{{install_sub}}</p></div>
 <div class="steps">
 <div class="step"><h3>Get AltStore</h3><p>Install AltStore or SideStore and pair it with your Apple ID. AltStore Classic needs a computer running AltServer.</p></div>
-<div class="step"><h3>Add the source</h3><p>Open AltStore, add Nectar's source, then install Nectar from it. New releases appear there automatically.</p>
+<div class="step"><h3>Add the source</h3><p>Open AltStore or SideStore, add Nectar's source, and install Nectar. Choose <strong>Keep App Extensions</strong> when prompted so Widgets work.</p>
 <div class="src"><code id="srcurl">{{source_url}}</code><button type="button" id="copy">Copy</button></div></div>
 <div class="step"><h3>Read</h3><p>Paste an AO3 search link as a feed and open a work.</p></div>
 </div>
@@ -275,6 +275,7 @@ footer a{color:var(--gold-ink)}
 <!--/?install_step_images-->
 <div class="cta" style="justify-content:center;margin-top:28px"><a class="btn" href="{{alt_url}}">Add to AltStore</a><a class="btn alt" href="{{repo_url}}/releases/latest">Download the IPA</a></div>
 <div class="trouble faq">
+<details><summary>Widgets are missing after installing</summary><div class="a">When SideStore or AltStore asks whether to keep or remove app extensions during installation, choose <strong>Keep App Extensions</strong> so Nectar's Widgets extension is registered. On a free Apple ID (10 App IDs per 7 days), Nectar plus Widgets uses 2 App IDs.</div></details>
 <details><summary>It stopped opening after a week</summary><div class="a">With a free Apple ID, a sideloaded app's signature expires after about 7 days. If you installed with Sideloadly, reinstall the same IPA and it opens again, with no rebuild needed. A paid Apple Developer account extends this to a year.</div></details>
 <details><summary>I can't install a fourth sideloaded app</summary><div class="a">By default you can only install 3 sideloaded apps. <a href="https://github.com/LiveContainer/LiveContainer">LiveContainer</a> lets you install more.</div></details>
 <details><summary>I would rather not use AltStore</summary><div class="a">Sideloadly also works. Download <code>Nectar-unsigned.ipa</code> from the <a href="{{repo_url}}/releases/latest">latest release</a>, drag it into Sideloadly, and sign in with your Apple ID. You can also build it yourself from source; the README has the steps.</div></details>

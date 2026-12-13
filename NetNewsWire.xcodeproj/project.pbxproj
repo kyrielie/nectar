@@ -25,7 +25,6 @@
 		0C5AF2E75B08D93EDAE126F4 /* AO3SettingsModelTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 051601A1A7AC84C267B13A2E /* AO3SettingsModelTests.swift */; };
 		0C6467D9230E7951F9DD34FF /* ReadingTime in Embed Frameworks */ = {isa = PBXBuildFile; productRef = 79C8F3244CE8608A7E090B33 /* ReadingTime */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
 		0F8D8B20D2DE5CD11032F899 /* ReadingMonthlyChartCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = E3426B9DD64AAFF018957570 /* ReadingMonthlyChartCard.swift */; };
-		0FB80AE2E349977999147798 /* ShareExtensionHandoff.swift in Sources */ = {isa = PBXBuildFile; fileRef = 219B480C33C1019F9958FA15 /* ShareExtensionHandoff.swift */; };
 		1061FE66DEF18D0B9C2C54E1 /* TagBlacklistView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E347B1098BC570F720798F5C /* TagBlacklistView.swift */; };
 		107E5EF06F2AB15102DA6497 /* AboutView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AAEAF0FF77BBE87180FB32D9 /* AboutView.swift */; };
 		10ADFDA2D6AB049326667DB8 /* ManualShelfPickerSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 981CFCEC927AC51D834BFA2B /* ManualShelfPickerSheet.swift */; };
@@ -94,6 +93,7 @@
 		3695CCD6157FA11548D9A3E3 /* newsfoot.js in Resources */ = {isa = PBXBuildFile; fileRef = F69991CA984B6577E16A688F /* newsfoot.js */; };
 		377466D911E1E4C732D2B091 /* ReadingTimeTrackerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3340D912EE16E027B3DAFE7E /* ReadingTimeTrackerTests.swift */; };
 		3794822BA15D8FBB601EFE92 /* AppChrome in Embed Frameworks */ = {isa = PBXBuildFile; productRef = 0A32AA61B8ADF2C2BAA2F1DF /* AppChrome */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
+		38115C213019AED11CCAA948 /* ActivityHistoryActionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D8B22225EE67B651DE696C90 /* ActivityHistoryActionTests.swift */; };
 		3818C422A26DF784706465AF /* ArticleThemeImportHardeningTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1122B391581268477DE65794 /* ArticleThemeImportHardeningTests.swift */; };
 		381C99747FFEE3F2077FB6FA /* TimelineCustomizerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 36C406D91636D9505DA384F3 /* TimelineCustomizerView.swift */; };
 		382A1CE309ED0F96123FD613 /* PlainSentenceWidget.swift in Sources */ = {isa = PBXBuildFile; fileRef = 53B211988C9F6B0581EAF465 /* PlainSentenceWidget.swift */; };
@@ -255,13 +255,11 @@
 		936CB8899595CF4F5690375C /* InAppLinkRouter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200DB19324B375742A9EEF5D /* InAppLinkRouter.swift */; };
 		93AFAB40AB12A96166D79C68 /* ds9-promenade-life.atom in Resources */ = {isa = PBXBuildFile; fileRef = B20CCF1A6383977754454265 /* ds9-promenade-life.atom */; };
 		93B229C79AFA636B5FBFFB87 /* VibrantButton.swift in Sources */ = {isa = PBXBuildFile; fileRef = E4DABD7FB5DCD099429D9D7F /* VibrantButton.swift */; };
-		93C43E5E3BB8F3B887EE2225 /* NectarShareExtension.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 360E4ADED197069AC7010412 /* NectarShareExtension.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		96CF9BAF1ACBA5558374885B /* AO3SettingsModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8F808BD1BB3D3D09DAA7D140 /* AO3SettingsModel.swift */; };
 		96DFE385B2B481A0F7004FB2 /* OPMLExporter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A13AEFC9D91E846755FB351 /* OPMLExporter.swift */; };
 		971275980638C825FC88BCE8 /* WidgetTagList.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA1A027DA0BC2CC8245E24F1 /* WidgetTagList.swift */; };
 		97763F8132C8394059EB710D /* FolderRowLabel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 21974F1DB2A09E657ADB9270 /* FolderRowLabel.swift */; };
 		978426390BA6669C0BB3B12A /* ArticleStringFormatterTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 519B2851D7C3139062F7EEA0 /* ArticleStringFormatterTests.swift */; };
-		9792CD591F7734E9C0FC34A3 /* ShareViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 11579E275AA2A4FFC3D15BF3 /* ShareViewController.swift */; };
 		984E0EAB531C7F6FB4086738 /* MainTimelineCellLayout.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8AD1F1DEE29D5AC5F3AF3280 /* MainTimelineCellLayout.swift */; };
 		98BC845741A08E17054497C3 /* ShareEPUBActivity.swift in Sources */ = {isa = PBXBuildFile; fileRef = E75F2E0226D23F7E4CAB46FA /* ShareEPUBActivity.swift */; };
 		98CFFD3E273890E57EEB014F /* AccountNotificationInspectorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = FE60AD3DFCB945E8A8E31218 /* AccountNotificationInspectorView.swift */; };
@@ -462,13 +460,6 @@
 			remoteGlobalIDString = E918341AC3D5C53E25D90D02;
 			remoteInfo = "Nectar-iOS";
 		};
-		EEFD61553EC26F7E6FF9F917 /* PBXContainerItemProxy */ = {
-			isa = PBXContainerItemProxy;
-			containerPortal = 747B40C4C0277A7D6272F0F1 /* Project object */;
-			proxyType = 1;
-			remoteGlobalIDString = 920B8C4172B9F57D42D6E921;
-			remoteInfo = NectarShareExtension;
-		};
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXCopyFilesBuildPhase section */
@@ -478,7 +469,6 @@
 			dstPath = "";
 			dstSubfolderSpec = 13;
 			files = (
-				93C43E5E3BB8F3B887EE2225 /* NectarShareExtension.appex in Embed Foundation Extensions */,
 				9048709305AFEE021D533E0E /* NectarWidgets.appex in Embed Foundation Extensions */,
 			);
 			name = "Embed Foundation Extensions";
@@ -543,7 +533,6 @@
 		108C9610E408E3D80E40596C /* AO3AuthenticatedWebViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AO3AuthenticatedWebViewController.swift; sourceTree = "<group>"; };
 		110FA7FA5A10A599860574EA /* AccentColorTableViewControllerSelectionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccentColorTableViewControllerSelectionTests.swift; sourceTree = "<group>"; };
 		1122B391581268477DE65794 /* ArticleThemeImportHardeningTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ArticleThemeImportHardeningTests.swift; sourceTree = "<group>"; };
-		11579E275AA2A4FFC3D15BF3 /* ShareViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShareViewController.swift; sourceTree = "<group>"; };
 		138A81C39C635A84A3FBA3C2 /* PseudoFeed.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PseudoFeed.swift; sourceTree = "<group>"; };
 		1484FB6CF599B1895A4E24DF /* RSDatabase */ = {isa = PBXFileReference; lastKnownFileType = folder; name = RSDatabase; path = Modules/RSDatabase; sourceTree = SOURCE_ROOT; };
 		1492F3BDE22209B00305ED51 /* Account */ = {isa = PBXFileReference; lastKnownFileType = folder; name = Account; path = Modules/Account; sourceTree = SOURCE_ROOT; };
@@ -604,7 +593,6 @@
 		3472ABAEE5785D58F471F949 /* ImageScrollView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ImageScrollView.swift; sourceTree = "<group>"; };
 		34759252066D0B0C0065C514 /* Nectar_Widgets_target.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Nectar_Widgets_target.xcconfig; sourceTree = "<group>"; };
 		348AFE324D0D8A687F842FCA /* ArticleThemeColorProbeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ArticleThemeColorProbeTests.swift; sourceTree = "<group>"; };
-		360E4ADED197069AC7010412 /* NectarShareExtension.appex */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = "wrapper.app-extension"; path = NectarShareExtension.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		36C406D91636D9505DA384F3 /* TimelineCustomizerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TimelineCustomizerView.swift; sourceTree = "<group>"; };
 		36DEAEE0BE816E70A138FC68 /* MainFeedCollectionViewCell.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MainFeedCollectionViewCell.swift; sourceTree = "<group>"; };
 		3709870629029D80A92F0623 /* ReadingStatsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReadingStatsView.swift; sourceTree = "<group>"; };
@@ -835,7 +823,6 @@
 		CE7B385B4739A467A0605726 /* ReadingStatsModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReadingStatsModel.swift; sourceTree = "<group>"; };
 		CED4820CFD26F80D070C3C09 /* ActivityHistoryRecorder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ActivityHistoryRecorder.swift; sourceTree = "<group>"; };
 		CF226A5ECF752BAE9EED574B /* ArticleSorter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ArticleSorter.swift; sourceTree = "<group>"; };
-		CF3B18948CEA8576751121DE /* Nectar_ShareExtension_target.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Nectar_ShareExtension_target.xcconfig; sourceTree = "<group>"; };
 		D03066581767A9B50AABA4F7 /* WidgetIntents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WidgetIntents.swift; sourceTree = "<group>"; };
 		D03FA655E91A7DA58F5D44E0 /* AO3ChallengeSolverViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AO3ChallengeSolverViewController.swift; sourceTree = "<group>"; };
 		D133E112B098068EC5B50D35 /* ArticleViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ArticleViewController.swift; sourceTree = "<group>"; };
@@ -857,6 +844,7 @@
 		D752DED32BB72CE4EC8CC912 /* AppIntents.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = AppIntents.framework; path = System/Library/Frameworks/AppIntents.framework; sourceTree = SDKROOT; };
 		D8087938A4CC439F478FC172 /* CurrentActivityViewModelTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CurrentActivityViewModelTests.swift; sourceTree = "<group>"; };
 		D81416A39A507647F03FCD60 /* AppDefaults+FolderIcons.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AppDefaults+FolderIcons.swift"; sourceTree = "<group>"; };
+		D8B22225EE67B651DE696C90 /* ActivityHistoryActionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ActivityHistoryActionTests.swift; sourceTree = "<group>"; };
 		D98FEEC37A686C5E1E9746E3 /* SFSafariViewController+Extras.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = "SFSafariViewController+Extras.m"; sourceTree = "<group>"; };
 		D9ED8B2D1EC72D8E210E59B3 /* NectarWidgets.appex */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = "wrapper.app-extension"; path = NectarWidgets.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		DB79A313A40374F5270E6874 /* ReadingTime */ = {isa = PBXFileReference; lastKnownFileType = folder; name = ReadingTime; path = Modules/ReadingTime; sourceTree = SOURCE_ROOT; };
@@ -1166,14 +1154,6 @@
 			path = ReadingProgress;
 			sourceTree = "<group>";
 		};
-		3820EA1799C669AA63F9F877 /* ShareExtension */ = {
-			isa = PBXGroup;
-			children = (
-				11579E275AA2A4FFC3D15BF3 /* ShareViewController.swift */,
-			);
-			path = ShareExtension;
-			sourceTree = "<group>";
-		};
 		3A50E9486CF209158AE02420 /* ActivityLog */ = {
 			isa = PBXGroup;
 			children = (
@@ -1188,7 +1168,6 @@
 				85804202280B7C468DCBA3E8 /* Nectar-iOS.app */,
 				8F85897E4F6D1161866E1071 /* Nectar-iOSTests.xctest */,
 				6CEB4B24C22250067B3D9463 /* Nectar-iOSUITests.xctest */,
-				360E4ADED197069AC7010412 /* NectarShareExtension.appex */,
 				D9ED8B2D1EC72D8E210E59B3 /* NectarWidgets.appex */,
 			);
 			name = Products;
@@ -1230,6 +1209,7 @@
 			children = (
 				D6ACAC362F96FA3FE13CE52E /* AccentColorAssetsResolutionTests.swift */,
 				110FA7FA5A10A599860574EA /* AccentColorTableViewControllerSelectionTests.swift */,
+				D8B22225EE67B651DE696C90 /* ActivityHistoryActionTests.swift */,
 				C8A6E7B6A2FCD1F653F1FE71 /* ActivityItemSourceTests.swift */,
 				F7680740D9BB29783FB6B7F2 /* AlphabetIndexViewLetterExtractionTests.swift */,
 				4BD441DE55365D95E252A9CF /* AnnotationCSVExporterTests.swift */,
@@ -1719,7 +1699,6 @@
 				0F30BE7C1C474067385BBA22 /* NectarWidgets */,
 				AF15F42AD3179CB9560F5692 /* Packages */,
 				B0CAB01EFBAF9246A442239E /* Shared */,
-				3820EA1799C669AA63F9F877 /* ShareExtension */,
 				100650007283C84C586621E0 /* Tests */,
 				D1A3D3DAC4A43E778B0FB717 /* xcconfig */,
 				2D81A2B0A74A45947B7E42EF /* Frameworks */,
@@ -1753,7 +1732,6 @@
 		D1A3D3DAC4A43E778B0FB717 /* xcconfig */ = {
 			isa = PBXGroup;
 			children = (
-				CF3B18948CEA8576751121DE /* Nectar_ShareExtension_target.xcconfig */,
 				34759252066D0B0C0065C514 /* Nectar_Widgets_target.xcconfig */,
 				F50CDE01CE4DEBC6423447C0 /* NetNewsWire_iOSapp_target.xcconfig */,
 				607005E5D40B83ABFA83A77B /* NetNewsWire_iOSTests_target.xcconfig */,
@@ -1948,23 +1926,6 @@
 			productReference = D9ED8B2D1EC72D8E210E59B3 /* NectarWidgets.appex */;
 			productType = "com.apple.product-type.app-extension";
 		};
-		920B8C4172B9F57D42D6E921 /* NectarShareExtension */ = {
-			isa = PBXNativeTarget;
-			buildConfigurationList = 0684F6FFC204DBC8C90A9DE9 /* Build configuration list for PBXNativeTarget "NectarShareExtension" */;
-			buildPhases = (
-				ED8B15F24A8FD623336F63E3 /* Sources */,
-			);
-			buildRules = (
-			);
-			dependencies = (
-			);
-			name = NectarShareExtension;
-			packageProductDependencies = (
-			);
-			productName = NectarShareExtension;
-			productReference = 360E4ADED197069AC7010412 /* NectarShareExtension.appex */;
-			productType = "com.apple.product-type.app-extension";
-		};
 		E918341AC3D5C53E25D90D02 /* Nectar-iOS */ = {
 			isa = PBXNativeTarget;
 			buildConfigurationList = 5E11B34511481F0B9433AE66 /* Build configuration list for PBXNativeTarget "Nectar-iOS" */;
@@ -1979,7 +1940,6 @@
 			buildRules = (
 			);
 			dependencies = (
-				9547D7533D2872C81D23006E /* PBXTargetDependency */,
 				FADE914B5354160D168D5038 /* PBXTargetDependency */,
 			);
 			name = "Nectar-iOS";
@@ -2030,10 +1990,6 @@
 						TestTargetID = E918341AC3D5C53E25D90D02;
 					};
 					8B6076F55F97D0ABE3C68172 = {
-						DevelopmentTeam = S35M3D45Z9;
-						ProvisioningStyle = Automatic;
-					};
-					920B8C4172B9F57D42D6E921 = {
 						DevelopmentTeam = S35M3D45Z9;
 						ProvisioningStyle = Automatic;
 					};
@@ -2088,7 +2044,6 @@
 			projectRoot = "";
 			targets = (
 				E918341AC3D5C53E25D90D02 /* Nectar-iOS */,
-				920B8C4172B9F57D42D6E921 /* NectarShareExtension */,
 				8B6076F55F97D0ABE3C68172 /* NectarWidgets */,
 				71E4DF0D7156CA167F27D7F2 /* Nectar-iOSTests */,
 				7F4C68FB1F9E1D0EEED80FDF /* Nectar-iOSUITests */,
@@ -2418,6 +2373,7 @@
 				F7ED7EF464C94C2867119E7D /* AO3WorksNeedingAttentionViewModelTests.swift in Sources */,
 				6483B100DB8F2C96D7D114E9 /* AccentColorAssetsResolutionTests.swift in Sources */,
 				BC6BBF8CA91C7AC3A39FE473 /* AccentColorTableViewControllerSelectionTests.swift in Sources */,
+				38115C213019AED11CCAA948 /* ActivityHistoryActionTests.swift in Sources */,
 				E5559C48B3DCA17AFE420F34 /* ActivityItemSourceTests.swift in Sources */,
 				A6D0FD1671F4402C52EE65B3 /* AlphabetIndexViewLetterExtractionTests.swift in Sources */,
 				85240EF87A627D9879337CD8 /* AnnotationCSVExporterTests.swift in Sources */,
@@ -2525,15 +2481,6 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
-		ED8B15F24A8FD623336F63E3 /* Sources */ = {
-			isa = PBXSourcesBuildPhase;
-			buildActionMask = 2147483647;
-			files = (
-				0FB80AE2E349977999147798 /* ShareExtensionHandoff.swift in Sources */,
-				9792CD591F7734E9C0FC34A3 /* ShareViewController.swift in Sources */,
-			);
-			runOnlyForDeploymentPostprocessing = 0;
-		};
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
@@ -2546,11 +2493,6 @@
 			isa = PBXTargetDependency;
 			target = E918341AC3D5C53E25D90D02 /* Nectar-iOS */;
 			targetProxy = AAA1BF900D9467E9BE7A3B7F /* PBXContainerItemProxy */;
-		};
-		9547D7533D2872C81D23006E /* PBXTargetDependency */ = {
-			isa = PBXTargetDependency;
-			target = 920B8C4172B9F57D42D6E921 /* NectarShareExtension */;
-			targetProxy = EEFD61553EC26F7E6FF9F917 /* PBXContainerItemProxy */;
 		};
 		FADE914B5354160D168D5038 /* PBXTargetDependency */ = {
 			isa = PBXTargetDependency;
@@ -2607,19 +2549,6 @@
 				SDKROOT = iphoneos;
 			};
 			name = Debug;
-		};
-		46FC74A0C55F93621786DA1C /* Release */ = {
-			isa = XCBuildConfiguration;
-			baseConfigurationReference = CF3B18948CEA8576751121DE /* Nectar_ShareExtension_target.xcconfig */;
-			buildSettings = {
-				CODE_SIGN_IDENTITY = "Apple Development";
-				CODE_SIGN_STYLE = Automatic;
-				DEVELOPMENT_TEAM = S35M3D45Z9;
-				INFOPLIST_FILE = ShareExtension/Info.plist;
-				PRODUCT_BUNDLE_IDENTIFIER = com.kyrielie.nectar.ShareExtension;
-				PROVISIONING_PROFILE_SPECIFIER = "";
-			};
-			name = Release;
 		};
 		4AE6B60F795528A0EC46905C /* Debug */ = {
 			isa = XCBuildConfiguration;
@@ -2716,31 +2645,9 @@
 			};
 			name = Release;
 		};
-		FEE0E3AF139AD06F3E6369B1 /* Debug */ = {
-			isa = XCBuildConfiguration;
-			baseConfigurationReference = CF3B18948CEA8576751121DE /* Nectar_ShareExtension_target.xcconfig */;
-			buildSettings = {
-				CODE_SIGN_IDENTITY = "Apple Development";
-				CODE_SIGN_STYLE = Automatic;
-				DEVELOPMENT_TEAM = S35M3D45Z9;
-				INFOPLIST_FILE = ShareExtension/Info.plist;
-				PRODUCT_BUNDLE_IDENTIFIER = com.kyrielie.nectar.ShareExtension;
-				PROVISIONING_PROFILE_SPECIFIER = "";
-			};
-			name = Debug;
-		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
-		0684F6FFC204DBC8C90A9DE9 /* Build configuration list for PBXNativeTarget "NectarShareExtension" */ = {
-			isa = XCConfigurationList;
-			buildConfigurations = (
-				FEE0E3AF139AD06F3E6369B1 /* Debug */,
-				46FC74A0C55F93621786DA1C /* Release */,
-			);
-			defaultConfigurationIsVisible = 0;
-			defaultConfigurationName = Debug;
-		};
 		23792989CB31F09D85D8D343 /* Build configuration list for PBXNativeTarget "Nectar-iOSUITests" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (

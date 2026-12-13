@@ -99,8 +99,10 @@ during archiving itself -- the archive already contains a validly-signed
   so SideStore and AltStore detect the capability during re-signing, provision
   a team-scoped App Group, and rewrite `ALTAppGroups` in `Info.plist`.
 - When installing in SideStore or AltStore, choose **Keep App Extensions** so
-  both `NectarWidgets` and `NectarShareExtension` are registered. On a free
-  Apple ID (10 App IDs per 7 days), Nectar plus both extensions uses 3 App IDs.
+  **Widgets** (`NectarWidgets`) is registered and works properly. On a free
+  Apple ID (10 App IDs per 7 days), Nectar plus `NectarWidgets` uses 2 App IDs.
+  (`NectarShareExtension` exists in `ShareExtension/` in the repo but is
+  currently unbundled from `project.yml` so it does not consume a third App ID.)
 - If **Settings -> Appearance -> Widgets -> Sync & Diagnostics** shows
   `group.com.kyrielie.nectar (Unavailable)` after updating over an older install
   that did not have extensions or embedded entitlements, uninstall Nectar and

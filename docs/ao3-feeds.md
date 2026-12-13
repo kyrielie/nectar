@@ -43,6 +43,11 @@ cases, into actual behavioral disagreement) across the extractor files:
 `AO3IgnoreList` (see below) does not use these helpers: it matches on
 `ParsedItem` fields (the work ID and the author URLs), not on HTML.
 
+`SeriesGapAnalyzer` (`Modules/AO3Kit/Sources/AO3Kit/SeriesGapAnalyzer.swift`)
+inspects a series's local works and produces a `SeriesGapReport` identifying
+present, hidden, and missing part indices (`SeriesGapItem`) along with
+`targetDownloadURLs` for missing works or the canonical series page.
+
 ## `AO3SummaryExtractor` — tag/user Atom feed entries
 
 AO3's tag-subscription and user-subscription Atom feeds render each work's

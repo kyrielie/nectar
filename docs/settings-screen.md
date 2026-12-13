@@ -104,6 +104,19 @@ Export, `.troubleshooting`, `.help`) plus `.searchable` (backed by
   `backup-restore.md` for the full export/import/merge behavior; this
   entry is only about the row's presence and wiring, same scope as every
   other bullet above.
+- **`.automaticBackups`**: pushes `AutomaticBackupSettingsView`
+  (`iOS/Settings/AutomaticBackupSettingsView.swift`), which configures
+  `AutomaticBackupManager` (destination folder bookmark, schedule,
+  retention mode, include-settings toggle, and manual/last-run status;
+  see `backup-restore.md`).
+- **`.historyPrivacy`**: pushes `HistoryPrivacySettingsView`
+  (`iOS/Settings/HistoryPrivacySettingsView.swift`), which links to
+  `ActivityHistoryView`, toggles activity/search recording, and exposes
+  search/90-day/all-history clear actions (see `activity-history.md`).
+- **`.widgets`**: pushes `WidgetSettingsView`
+  (`iOS/Settings/WidgetSettingsView.swift`) for Home Screen & Lock
+  Screen widget preferences and App Group sync diagnostics (see
+  `widgets.md`).
 
 ## Settings living entirely outside this screen
 
