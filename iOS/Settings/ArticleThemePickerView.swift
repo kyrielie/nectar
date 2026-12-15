@@ -7,24 +7,21 @@
 //
 
 import SwiftUI
+import UIKit
 import UniformTypeIdentifiers
 import ArticleTheming
 import HexColor
 
 struct ArticleThemePickerView: View {
 
-	@Environment(\.dismiss) private var dismiss
 	@Environment(\.surfacePaletteObserver) private var surfaceObserver
 
 	@State private var searchText = ""
 	@State private var isImporterPresented = false
-	@State private var refreshToggle = false
+	@State private var selectedThemeName: String = ArticleThemesManager.shared.currentThemeName
+	@State private var allThemeNames: [String] = ArticleThemePickerView.loadAllThemeNames()
 
-	private var currentThemeName: String {
-		ArticleThemesManager.shared.currentThemeName
-	}
-
-	private var allThemeNames: [String] {
+	private static func loadAllThemeNames() -> [String] {
 		var seen = Set<String>()
 		return ([ArticleTheme.defaultTheme.name] + ArticleThemesManager.shared.themeNames)
 			.filter { $0 != ArticleThemesManager.defaultThemeName && seen.insert($0).inserted }
@@ -89,18 +86,22 @@ struct ArticleThemePickerView: View {
 			guard case .success(let url) = result else { return }
 			ArticleThemeImporter.importThemeFromPicker(url: url)
 		}
+		.onAppear {
+			selectedThemeName = ArticleThemesManager.shared.currentThemeName
+			allThemeNames = Self.loadAllThemeNames()
+		}
 		.onReceive(NotificationCenter.default.publisher(for: .ArticleThemeNamesDidChangeNotification)) { _ in
-			refreshToggle.toggle()
+			allThemeNames = Self.loadAllThemeNames()
 		}
 		.onReceive(NotificationCenter.default.publisher(for: .CurrentArticleThemeDidChangeNotification)) { _ in
-			refreshToggle.toggle()
+			selectedThemeName = ArticleThemesManager.shared.currentThemeName
 		}
 	}
 
 	// MARK: - Row Rendering
 
 	private func themeRow(for name: String) -> some View {
-		let isSelected = name == currentThemeName
+		let isSelected = name == selectedThemeName
 		let theme = ArticleThemesManager.shared.articleThemeWithThemeName(name)
 		let colors = theme.map { ArticleThemeColorStore.colors(for: $0) }
 		let hasDarkMode = colors?.hasDarkModeVariant ?? false
@@ -114,6 +115,7 @@ struct ArticleThemePickerView: View {
 			isSelected: isSelected,
 			tint: surfaceObserver?.accentColor ?? .accentColor
 		) {
+			selectedThemeName = name
 			ArticleThemesManager.shared.currentThemeName = name
 		} leading: {
 			if let colors {

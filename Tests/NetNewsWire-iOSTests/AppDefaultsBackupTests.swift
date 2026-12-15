@@ -174,6 +174,8 @@ import Testing
 			AppDefaults.Key.lastRefresh,
 			AppDefaults.Key.selectedArticle,
 			AppDefaults.Key.selectedSidebarItem,
+			AppDefaults.Key.lastOpenedSmartShelf,
+			AppDefaults.Key.lastOpenedArticleIDsByShelf,
 			AppDefaults.Key.hideReadFeeds,
 			AppDefaults.Key.expandedContainers,
 			AppDefaults.Key.smartFeedsHidingReadArticles,
@@ -225,7 +227,8 @@ import Testing
 		let excluded: Set<String> = [
 			AppDefaults.Key.firstRunDate, AppDefaults.Key.lastImageCacheFlushDate,
 			AppDefaults.Key.lastRefresh, AppDefaults.Key.selectedArticle,
-			AppDefaults.Key.selectedSidebarItem, AppDefaults.Key.hideReadFeeds,
+			AppDefaults.Key.selectedSidebarItem, AppDefaults.Key.lastOpenedSmartShelf,
+			AppDefaults.Key.lastOpenedArticleIDsByShelf, AppDefaults.Key.hideReadFeeds,
 			AppDefaults.Key.expandedContainers, AppDefaults.Key.smartFeedsHidingReadArticles,
 			AppDefaults.Key.feedsHidingReadArticles, AppDefaults.Key.foldersShowingReadArticles,
 			AppDefaults.Key.splitViewPreferredDisplayMode,
@@ -267,6 +270,8 @@ import Testing
 		#expect(store.object(forKey: "ao3PrefaceRefetchInterval") as? String == AO3PrefaceRefetchInterval.daily.rawValue)
 		AmbrosiaTransferFormatPreference.current = .sqlite
 		#expect(store.object(forKey: "ambrosiaTransferFormat") as? String == AmbrosiaTransferFormat.sqlite.rawValue)
+		FullTextSearchPreference.isEnabled = false
+		#expect(store.object(forKey: "fullTextSearchEnabled") as? Bool == false)
 	}
 
 	@Test func appGroupKeysAreNeverAlsoAppDefaultsKeys() {
@@ -312,6 +317,8 @@ import Testing
 		#expect(store.object(forKey: "widget.sentenceAlignment") as? String == WidgetSentenceAlignment.center.rawValue)
 		WidgetPreferences.sentenceTextSize = .large
 		#expect(store.object(forKey: "widget.sentenceTextSize") as? String == WidgetSentenceTextSize.large.rawValue)
+		WidgetPreferences.tagPillStyle = .ambrosiaTinted
+		#expect(store.object(forKey: "widget.tagPillStyle") as? String == WidgetTagPillStyle.ambrosiaTinted.rawValue)
 	}
 
 	@Test func widgetBackupKeysAreNeverAlsoAppDefaultsKeys() {
@@ -336,7 +343,8 @@ import Testing
 			(.toolbarConfigurationDidChange, nil),
 			(.CurrentArticleThemeDidChangeNotification, nil),
 			(.readingStatsDidChange, nil),
-			(.readingTimeUsageDidChange, nil)
+			(.readingTimeUsageDidChange, nil),
+			(.fullTextSearchSettingDidChange, nil)
 		]
 
 		let tokens = expectedFilters.map { name, object in
@@ -461,7 +469,84 @@ import Testing
 		defer { AccountManager.shared.deleteAccount(destAccount) }
 
 		AppDefaults.shared.timelineSortDirection = .orderedDescending
-		_ = try await BackupManager.importBackup(from: zipURL, includeSettings: false)
+		var hookCalled = false
+		_ = try await BackupManager.importBackup(from: zipURL, includeSettings: false, onSettingsRestored: {
+			hookCalled = true
+		})
+		#expect(!hookCalled)
 		#expect(AppDefaults.shared.timelineSortDirection == .orderedDescending)
+	}
+
+	@MainActor
+	@Test func importBackupReconcilesFullTextSearchInBothDirections() async throws {
+		let sharedFolderName = "onmymac_fts_reconcile_\(UUID().uuidString)"
+		let sourceRoot = FileManager.default.temporaryDirectory.appendingPathComponent("BackupFTS-Src-\(UUID().uuidString)", isDirectory: true)
+		let destRoot = FileManager.default.temporaryDirectory.appendingPathComponent("BackupFTS-Dst-\(UUID().uuidString)", isDirectory: true)
+		let sourceFolder = sourceRoot.appendingPathComponent(sharedFolderName, isDirectory: true)
+		let destFolder = destRoot.appendingPathComponent(sharedFolderName, isDirectory: true)
+		try FileManager.default.createDirectory(at: sourceFolder, withIntermediateDirectories: true)
+		try FileManager.default.createDirectory(at: destFolder, withIntermediateDirectories: true)
+		defer {
+			try? FileManager.default.removeItem(at: sourceRoot)
+			try? FileManager.default.removeItem(at: destRoot)
+		}
+
+		let originalFTS = FullTextSearchPreference.isEnabled
+		defer { FullTextSearchPreference.isEnabled = originalFTS }
+
+		// Export backup with FTS OFF.
+		FullTextSearchPreference.isEnabled = false
+		let srcAccountOff = Account(dataFolder: sourceFolder.path, type: .onMyMac, accountID: "src-off-\(UUID().uuidString)")
+		AccountManager.shared.testOnly_registerAccount(srcAccountOff)
+		let zipWithFTSOff = try await BackupManager.exportBackup(includeSettings: true)
+		defer { try? FileManager.default.removeItem(at: zipWithFTSOff) }
+		AccountManager.shared.deleteAccount(srcAccountOff)
+
+		// Export backup with FTS ON.
+		FullTextSearchPreference.isEnabled = true
+		try FileManager.default.createDirectory(at: sourceFolder, withIntermediateDirectories: true)
+		let srcAccountOn = Account(dataFolder: sourceFolder.path, type: .onMyMac, accountID: "src-on-\(UUID().uuidString)")
+		AccountManager.shared.testOnly_registerAccount(srcAccountOn)
+		let zipWithFTSOn = try await BackupManager.exportBackup(includeSettings: true)
+		defer { try? FileManager.default.removeItem(at: zipWithFTSOn) }
+		AccountManager.shared.deleteAccount(srcAccountOn)
+
+		// Start destination account with FTS ON.
+		FullTextSearchPreference.isEnabled = true
+		let destAccount = Account(dataFolder: destFolder.path, type: .onMyMac, accountID: "dst-fts-\(UUID().uuidString)")
+		AccountManager.shared.testOnly_registerAccount(destAccount)
+		defer { AccountManager.shared.deleteAccount(destAccount) }
+		#expect(await destAccount.fetchFTSIndexStatusAsync().isTablePresent)
+
+		// ON -> OFF restore drops search table and updates in-memory flag.
+		_ = try await BackupManager.importBackup(from: zipWithFTSOff, includeSettings: true) {
+			await AccountManager.shared.reconcileFullTextSearchSettingAsync()
+		}
+		#expect(!FullTextSearchPreference.isEnabled)
+		#expect(!destAccount.isFTSEnabled)
+		#expect(!(await destAccount.fetchFTSIndexStatusAsync().isTablePresent))
+
+		// OFF -> ON restore recreates search table and updates in-memory flag.
+		_ = try await BackupManager.importBackup(from: zipWithFTSOn, includeSettings: true) {
+			await AccountManager.shared.reconcileFullTextSearchSettingAsync()
+		}
+		#expect(FullTextSearchPreference.isEnabled)
+		#expect(destAccount.isFTSEnabled)
+		#expect(await destAccount.fetchFTSIndexStatusAsync().isTablePresent)
+	}
+
+	@Test("hapticsEnabled defaults to true, persists toggling, and is backed up")
+	func hapticsEnabledDefaultsTrueAndIsBackedUp() {
+		let previous = AppDefaults.shared.hapticsEnabled
+		defer { AppDefaults.shared.hapticsEnabled = previous }
+
+		#expect(AppDefaults.backupEligibleKeys.contains(AppDefaults.Key.hapticsEnabled))
+		AppDefaults.store.removeObject(forKey: AppDefaults.Key.hapticsEnabled)
+		#expect(AppDefaults.shared.hapticsEnabled)
+
+		AppDefaults.shared.hapticsEnabled = false
+		#expect(!AppDefaults.shared.hapticsEnabled)
+		AppDefaults.shared.hapticsEnabled = true
+		#expect(AppDefaults.shared.hapticsEnabled)
 	}
 }

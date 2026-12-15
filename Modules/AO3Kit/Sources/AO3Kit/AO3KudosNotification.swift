@@ -29,4 +29,6 @@ public struct AO3KudosUserInfoKey {
 
 	public static let articleID = "articleID" // String value
 	public static let workID = "workID" // String value
+	public static let alreadyKudosed = "alreadyKudosed" // Bool value
+	public static let message = "message" // String value
 }

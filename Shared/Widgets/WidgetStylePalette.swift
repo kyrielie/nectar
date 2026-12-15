@@ -44,6 +44,7 @@ public struct WidgetStylePalette: Equatable, Sendable {
     public let readerFontFamily: String
     public let badgeRoleHexes: [String: String]
     public let badgeStyleIsTinted: Bool
+    public let tagPillStyle: WidgetTagPillStyle
 
     public static func resolve(
         style: WidgetStyle,
@@ -85,7 +86,8 @@ public struct WidgetStylePalette: Equatable, Sendable {
                 readerForegroundHex: isDark ? theme.readerFgDarkHex : theme.readerFgLightHex,
                 readerFontFamily: theme.readerFontFamily,
                 badgeRoleHexes: theme.badgeRoleHexes,
-                badgeStyleIsTinted: theme.badgeStyleIsTinted
+                badgeStyleIsTinted: theme.badgeStyleIsTinted,
+                tagPillStyle: theme.tagPillStyle
             )
 
         case .ao3:
@@ -116,7 +118,8 @@ public struct WidgetStylePalette: Equatable, Sendable {
                 readerForegroundHex: isDark ? "#EEEEEE" : "#1A1A1A",
                 readerFontFamily: theme.readerFontFamily,
                 badgeRoleHexes: theme.badgeRoleHexes,
-                badgeStyleIsTinted: theme.badgeStyleIsTinted
+                badgeStyleIsTinted: theme.badgeStyleIsTinted,
+                tagPillStyle: theme.tagPillStyle
             )
 
         case .glassy:
@@ -146,7 +149,8 @@ public struct WidgetStylePalette: Equatable, Sendable {
                 readerForegroundHex: isDark ? "#FFFFFF" : "#111111",
                 readerFontFamily: theme.readerFontFamily,
                 badgeRoleHexes: theme.badgeRoleHexes,
-                badgeStyleIsTinted: theme.badgeStyleIsTinted
+                badgeStyleIsTinted: theme.badgeStyleIsTinted,
+                tagPillStyle: theme.tagPillStyle
             )
 
         case .vibrant:
@@ -176,7 +180,8 @@ public struct WidgetStylePalette: Equatable, Sendable {
                 readerForegroundHex: fullColor ? "#FFFFFF" : (isDark ? "#FFFFFF" : "#1D1D1F"),
                 readerFontFamily: theme.readerFontFamily,
                 badgeRoleHexes: theme.badgeRoleHexes,
-                badgeStyleIsTinted: theme.badgeStyleIsTinted
+                badgeStyleIsTinted: theme.badgeStyleIsTinted,
+                tagPillStyle: theme.tagPillStyle
             )
         }
     }

@@ -336,7 +336,9 @@ private struct IgnoredWorksListView: View {
 		.surfacePaletteListBackground()
 		.navigationTitle("Ignored Works")
 		.navigationBarTitleDisplayMode(.inline)
-		.searchable(text: $searchText, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search ignored works")
+		.safeAreaInset(edge: .top, spacing: 0) {
+			InlineFilterBar(text: $searchText, prompt: "Search ignored works")
+		}
 	}
 }
 
@@ -516,7 +518,9 @@ private struct TagBlocklistPickerView: View {
 				}
 			}
 		}
-		.searchable(text: $filterText, placement: .navigationBarDrawer(displayMode: .always), prompt: "Filter \(category.filterDisplayTitle.lowercased())")
+		.safeAreaInset(edge: .top, spacing: 0) {
+			InlineFilterBar(text: $filterText, prompt: "Filter \(category.filterDisplayTitle.lowercased())")
+		}
 		.onChange(of: filterText) { _ in
 			suggestionLimit = 40
 		}

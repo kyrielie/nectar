@@ -446,12 +446,14 @@ final class SmartAddViewModel: ObservableObject {
 
 			if !result.unprocessedSeriesIDs.isEmpty {
 				refreshRateLimitState()
-				worksImportStatus = .rateLimited(
+				Haptics.notification(.warning)
+			worksImportStatus = .rateLimited(
 					unprocessedSeries: result.unprocessedSeriesIDs.count,
 					resumeDate: AO3RateLimit.activeResumeDate()
 				)
 			} else {
-				worksImportStatus = .done(
+				Haptics.notification(.success)
+			worksImportStatus = .done(
 					newWorks: result.newWorkCount,
 					existingWorks: result.existingWorkCount,
 					seriesProcessed: result.importedSeriesCount
@@ -538,11 +540,13 @@ final class SmartAddViewModel: ObservableObject {
 
 		if !result.unprocessedSeriesIDs.isEmpty {
 			refreshRateLimitState()
+			Haptics.notification(.warning)
 			worksImportStatus = .rateLimited(
 				unprocessedSeries: result.unprocessedSeriesIDs.count,
 				resumeDate: AO3RateLimit.activeResumeDate()
 			)
 		} else {
+			Haptics.notification(.success)
 			worksImportStatus = .done(
 				newWorks: importedWorkCount,
 				existingWorks: importedExistingWorkCount,

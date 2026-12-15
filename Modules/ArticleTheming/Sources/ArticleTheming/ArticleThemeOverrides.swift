@@ -236,7 +236,7 @@ public struct ArticleThemeOverrides: Codable, Equatable, Sendable {
 
 	/// Prose, summary and notes links only. Preface tag links, series links and the
 	/// title/header links are excluded by construction: there is no bare `a` selector.
-	private static let proseLinkExclusions = ":not(#ao3Preface a):not(#ao3SyntheticPreface a):not(#ao3SeriesFooter a)"
+	private static let proseLinkExclusions = ":not(#ao3Preface a):not(#ao3SyntheticPreface a):not(#ao3SeriesFooter a):not(.ao3ChapterCommentBox a)"
 	private static var proseLinkSelectors: String {
 		["", ":link", ":visited"].map { ".articleBody a\($0)\(proseLinkExclusions)" }.joined(separator: ", ")
 	}

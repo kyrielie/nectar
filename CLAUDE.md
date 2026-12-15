@@ -72,7 +72,7 @@ codebase moves faster than docs do. See "Keeping this current" below.
 
 Like Ambrosia, Nectar uses a **local Apple Silicon machine testing and release workflow** instead of relying on GitHub Actions macOS runners (avoiding runner queue stalls, timeouts, and unreliability):
 
-- **Local test runner:** `./test.sh` (SwiftLint + unit tests). Supports `-q/--quiet`, `--no-lint`, `--lint-only`, `--filter PATTERN`.
+- **Local test runner:** `./test.sh` (SwiftLint + unit tests). Supports `-q/--quiet`, `--no-lint`, `--lint-only`, `--filter PATTERN`. For automated/agent runs, prefer `./test.sh -q` and read `testresults.txt` (falling back to `/tmp/nectar-test-output.log` or `/tmp/nectar-js-test-output.log` only if a failure needs fuller context).
 - **Local release:** `./scripts/release-local.sh <version>` (or via `release.sh local <version>` from `macos-app-release`).
   - Pre-flight test & lint validation
   - iOS archive build & unsigned `.ipa` packaging (`dist/Nectar-unsigned.ipa` + SHA-256)

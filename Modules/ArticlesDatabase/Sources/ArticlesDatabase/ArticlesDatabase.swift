@@ -297,13 +297,13 @@ public struct StalledWorkInfo: Sendable, Equatable, Hashable {
 	/// before creating any v7 tables so incompatible data is left untouched.
 	nonisolated private static let currentSchemaVersion: UInt32 = 7
 
-	public init(databaseFilePath: String, accountID: String, retentionStyle: RetentionStyle) {
+	public init(databaseFilePath: String, accountID: String, retentionStyle: RetentionStyle, isFTSEnabled: Bool = true) {
 		Self.logger.debug("Articles Database init \(accountID, privacy: .public)")
 
 		self.databasePath = databaseFilePath
 		let queue = DatabaseQueue(databasePath: databaseFilePath)
 		self.queue = queue
-		self.articlesTable = ArticlesTable(name: DatabaseTableName.articles, accountID: accountID, queue: queue, retentionStyle: retentionStyle)
+		self.articlesTable = ArticlesTable(name: DatabaseTableName.articles, accountID: accountID, queue: queue, retentionStyle: retentionStyle, isFTSEnabled: isFTSEnabled)
 		self.retentionStyle = retentionStyle
 		self.accountID = accountID
 
@@ -325,6 +325,7 @@ public struct StalledWorkInfo: Sendable, Equatable, Hashable {
 		self.unsupportedLegacySchemaVersion = nil
 
 		queue.runCreateStatements(ArticlesDatabase.tableCreationStatements)
+		nonisolated(unsafe) var searchTablePresent = false
 		queue.runInDatabaseSync { database in
 			Self.logger.debug("ArticlesDatabase: checking schema version \(accountID, privacy: .public)")
 
@@ -335,10 +336,23 @@ public struct StalledWorkInfo: Sendable, Equatable, Hashable {
 			} else {
 				ArticleTagIndexer.backfillNormalizedNames(in: database)
 			}
+			searchTablePresent = ArticlesTable.searchTableExists(in: database)
+			if isFTSEnabled && !searchTablePresent {
+				database.executeStatements(ArticlesDatabase.searchTableCreationStatements)
+				database.executeStatements("UPDATE works SET searchRowID = NULL;")
+				searchTablePresent = true
+			}
 		}
 
-		DispatchQueue.main.async {
-			self.articlesTable.indexUnindexedArticles()
+		if isFTSEnabled {
+			DispatchQueue.main.async {
+				self.articlesTable.indexUnindexedArticles()
+			}
+		} else if searchTablePresent {
+			// Reconcile asynchronously so dropping FTS never blocks launch.
+			queue.runInTransaction { database in
+				database.executeStatements(ArticlesDatabase.searchTableDropStatements)
+			}
 		}
 	}
 
@@ -1588,7 +1602,18 @@ public struct StalledWorkInfo: Sendable, Equatable, Hashable {
 
 extension ArticlesDatabase {
 
-	nonisolated static let searchTableCreationStatement = "CREATE VIRTUAL TABLE if not EXISTS search using fts5(title, body);"
+	nonisolated static let searchTableCreationStatement = "CREATE VIRTUAL TABLE IF NOT EXISTS search USING fts5(title, body, tokenize='unicode61 remove_diacritics 2');"
+
+	nonisolated static let searchTableCreationStatements = """
+	\(searchTableCreationStatement)
+	CREATE TRIGGER IF NOT EXISTS works_after_delete_trigger_delete_search_text AFTER DELETE ON works BEGIN DELETE FROM search WHERE rowid = OLD.searchRowID; END;
+	"""
+
+	nonisolated static let searchTableDropStatements = """
+	DROP TRIGGER IF EXISTS works_after_delete_trigger_delete_search_text;
+	DROP TABLE IF EXISTS search;
+	"""
+
 }
 
 // MARK: - Private
@@ -1738,10 +1763,6 @@ private extension ArticlesDatabase {
 
 	CREATE INDEX IF NOT EXISTS annotations_articleID_index ON annotations(articleID);
 	CREATE INDEX IF NOT EXISTS annotations_bookKey_index ON annotations(bookKey);
-
-	\(searchTableCreationStatement)
-
-	CREATE TRIGGER IF NOT EXISTS works_after_delete_trigger_delete_search_text AFTER DELETE ON works BEGIN DELETE FROM search WHERE rowid = OLD.searchRowID; END;
 
 	CREATE TRIGGER IF NOT EXISTS works_after_delete_trigger_delete_work_content AFTER DELETE ON works BEGIN DELETE FROM workContent WHERE workID = OLD.workID; END;
 	"""

@@ -41,6 +41,20 @@ import Account
 		}
 	}
 
+	@Published var showChapterCommentLinksInReader: Bool {
+		didSet {
+			guard oldValue != showChapterCommentLinksInReader else { return }
+			AppDefaults.shared.showChapterCommentLinksInReader = showChapterCommentLinksInReader
+		}
+	}
+
+	@Published var includeChapterCommentLinksInEPUB: Bool {
+		didSet {
+			guard oldValue != includeChapterCommentLinksInEPUB else { return }
+			AppDefaults.shared.includeChapterCommentLinksInEPUB = includeChapterCommentLinksInEPUB
+		}
+	}
+
 	@Published var isAmbrosiaUpdatesEnabled: Bool {
 		didSet {
 			guard oldValue != isAmbrosiaUpdatesEnabled else { return }
@@ -91,6 +105,8 @@ import Account
 		self.challengeCapturedAt = challengeCapturedAt()
 		self.refetchInterval = AO3PrefaceRefetchPreference.current
 		self.isKudosOnLikeEnabled = AO3KudosOnLikePreference.isEnabled
+		self.showChapterCommentLinksInReader = AppDefaults.shared.showChapterCommentLinksInReader
+		self.includeChapterCommentLinksInEPUB = AppDefaults.shared.includeChapterCommentLinksInEPUB
 		self.isAmbrosiaUpdatesEnabled = AmbrosiaAO3NetworkPreference.updatesEnabled
 		self.isPrefetchNewWorksEnabled = AO3PrefetchNewWorksPreference.isEnabled
 

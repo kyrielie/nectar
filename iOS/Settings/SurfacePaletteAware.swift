@@ -223,7 +223,10 @@ struct SettingsSelectionRow<Leading: View>: View {
 	}
 
 	var body: some View {
-		Button(action: action) {
+		Button {
+			Haptics.selection()
+			action()
+		} label: {
 			HStack(spacing: 12) {
 				leading()
 				VStack(alignment: .leading, spacing: 2) {
@@ -244,7 +247,6 @@ struct SettingsSelectionRow<Leading: View>: View {
 			}
 			.contentShape(Rectangle())
 		}
-		.buttonStyle(.plain)
 		.accessibilityAddTraits(isSelected ? .isSelected : [])
 	}
 }

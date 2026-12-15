@@ -86,3 +86,11 @@ immediately without the typewriter timer or dot-width animation. The close
 button uses the adaptive `GuideTheme.boxCream` surface with a `GuideTheme.boxBorder`
 stroke and a 44pt minimum hit target so icon contrast holds in both Light and
 Dark Mode.
+
+## Interactive Guided Tour & Temporary Sample Work
+
+`GuideOverlayView` is driven by `GuideTourCoordinator` mounted on `RootSplitViewController` (after dismissing Settings) so the tour stays visible while navigating `SceneCoordinator` across **Shelves → Timeline → Reader**:
+
+- **Temporary sample work (`GuideSampleWork`):** Seeds an offline 2-chapter sample work in a temporary shelf (`nectar-guide://sample-shelf`) so every screen has live content even on an empty library. `ReadingStatsTracker` ignores `GuideSampleWork.isSampleArticle(_:)`, and `GuideSampleWork.cleanupSampleWork(in:)` deletes the sample work, any annotations made during the tour, and the temporary shelf on finish/close (with a crash-safe startup sweep in `AppDelegate`).
+- **Live spotlight cutouts (`GuideAnchorRegistry`):** `MainFeedCollectionViewController`, `MainTimelineModernViewController`, and `ArticleViewController` register live UI anchors (`GuideAnchorID`). `GuideOverlayView` draws a rounded `evenOdd` cutout + accent ring over the active control and flips the dialogue box between top and bottom placement so it never covers the spotlighted control.
+- **Editable copy (`GuideContent.swift`):** All tour step titles, bodies, act labels, and sample work prose live in `iOS/Settings/GuideContent.swift`.

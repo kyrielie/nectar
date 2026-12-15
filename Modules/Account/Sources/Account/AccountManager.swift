@@ -278,6 +278,12 @@ import ActivityLog
 		}
 	}
 
+	public func reconcileFullTextSearchSettingAsync() async {
+		for account in accounts {
+			await account.reconcileFullTextSearchSettingAsync()
+		}
+	}
+
 	public func resumeAll() {
 		isSuspended = false
 		for account in accounts {

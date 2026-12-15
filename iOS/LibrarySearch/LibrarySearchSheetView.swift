@@ -10,6 +10,7 @@
 import SwiftUI
 import Account
 import ArticlesDatabase
+import AO3Kit
 
 enum LibraryTagSelectionState {
 	case clear
@@ -66,22 +67,40 @@ struct LibrarySearchSheetView: View {
 		self.onCancel = onCancel
 	}
 
+	@State private var isFTSEnabled = FullTextSearchPreference.isEnabled
+
 	private var scopedFandoms: Set<String> {
 		state.includedTags[.fandom] ?? []
+	}
+
+	private var displayedSortBinding: Binding<LibrarySearchSort> {
+		Binding(
+			get: { (!isFTSEnabled && state.sort == .relevance) ? .dateModified : state.sort },
+			set: { state.sort = $0 }
+		)
 	}
 
 	var body: some View {
 		NavigationStack {
 			Form {
 				Group {
-				Section("Search Text") {
-					TextField("Title, text, or keywords (3+ chars)", text: $state.query)
+				Section {
+					TextField(
+						isFTSEnabled ? "Title, text, or keywords (3+ chars)" : "Title, summary, or author (3+ chars)",
+						text: $state.query
+					)
 						.textInputAutocapitalization(.never)
 						.autocorrectionDisabled()
 						.submitLabel(.search)
 						.onSubmit {
 							runSearchIfReady()
 						}
+				} header: {
+					Text("Search Text")
+				} footer: {
+					if !isFTSEnabled {
+						Text("Full-text body search is off. You can re-enable it in Settings → Library Stats & Storage.")
+					}
 				}
 
 				Section {
@@ -148,8 +167,10 @@ struct LibrarySearchSheetView: View {
 				}
 
 				Section {
-					Picker("Sort By", selection: $state.sort) {
-						Text("Best Match").tag(LibrarySearchSort.relevance)
+					Picker("Sort By", selection: displayedSortBinding) {
+						if isFTSEnabled {
+							Text("Best Match").tag(LibrarySearchSort.relevance)
+						}
 						Text("Date Updated").tag(LibrarySearchSort.dateModified)
 						Text("Date Published").tag(LibrarySearchSort.datePublished)
 						Text("Word Count").tag(LibrarySearchSort.wordCount)
@@ -192,11 +213,25 @@ struct LibrarySearchSheetView: View {
 				.surfacePaletteRowBackground()
 			}
 			.surfacePaletteListBackground()
+			.onReceive(NotificationCenter.default.publisher(for: .fullTextSearchSettingDidChange)) { _ in
+				isFTSEnabled = FullTextSearchPreference.isEnabled
+			}
 			.navigationTitle(editingSavedSearch == nil ? "Search Library" : "Edit Saved Search")
 			.navigationBarTitleDisplayMode(.inline)
 			.toolbar {
 				ToolbarItem(placement: .cancellationAction) {
 					Button("Cancel", action: onCancel)
+				}
+				ToolbarItem(placement: .primaryAction) {
+					Button {
+						if saveName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+							saveName = defaultSavedSearchName()
+						}
+						showingSavePrompt = true
+					} label: {
+						Label(editingSavedSearch == nil ? "Save Search" : "Update Saved Search", systemImage: "bookmark")
+					}
+					.disabled(!state.hasExecutableCriteria)
 				}
 				ToolbarItem(placement: .confirmationAction) {
 					Button("Search") {
@@ -468,7 +503,9 @@ private struct LibraryTagPickerView: View {
 				}
 			}
 		}
-		.searchable(text: $filterText, placement: .navigationBarDrawer(displayMode: .always), prompt: "Filter \(title.lowercased())")
+		.safeAreaInset(edge: .top, spacing: 0) {
+			InlineFilterBar(text: $filterText, prompt: "Filter \(title.lowercased())")
+		}
 		.task(id: "\(filterText)|\(sortOrder.rawValue)|\(scopedFandoms.sorted().joined(separator: "\u{0000}"))") {
 			suggestions = await AccountManager.shared.fetchTagSuggestionsAsync(
 				category: category,
@@ -580,5 +617,56 @@ struct TagChipFlowLayout: Layout {
 			rows.append(currentRow)
 		}
 		return rows
+	}
+}
+
+struct InlineFilterBar: View {
+	@Binding var text: String
+	let prompt: String
+	@FocusState private var isFocused: Bool
+
+	var body: some View {
+		HStack(spacing: 8) {
+			HStack(spacing: 6) {
+				Image(systemName: "magnifyingglass")
+					.foregroundStyle(.secondary)
+				TextField(prompt, text: $text)
+					.focused($isFocused)
+					.textInputAutocapitalization(.never)
+					.autocorrectionDisabled()
+					.submitLabel(.done)
+					.onSubmit {
+						isFocused = false
+					}
+				if !text.isEmpty {
+					Button {
+						text = ""
+					} label: {
+						Image(systemName: "xmark.circle.fill")
+							.foregroundStyle(.secondary)
+					}
+					.buttonStyle(.plain)
+					.accessibilityLabel(NSLocalizedString("Clear filter", comment: "Clear filter text"))
+				}
+			}
+			.padding(.horizontal, 10)
+			.padding(.vertical, 8)
+			.background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+
+			if isFocused {
+				Button(NSLocalizedString("Done", comment: "Dismiss filter keyboard")) {
+					isFocused = false
+				}
+				.font(.body.weight(.medium))
+				.transition(.move(edge: .trailing).combined(with: .opacity))
+			}
+		}
+		.padding(.horizontal, 16)
+		.padding(.vertical, 8)
+		.background(.bar)
+		.overlay(alignment: .bottom) {
+			Divider()
+		}
+		.animation(.snappy(duration: 0.2), value: isFocused)
 	}
 }

@@ -14,6 +14,7 @@ import Images
 	var height: CGFloat { get }
 	var unreadIndicatorRect: CGRect { get }
 	var starRect: CGRect { get }
+	var indicatorRects: [CGRect] { get }
 	var iconImageRect: CGRect { get }
 	var titleRect: CGRect { get }
 	var progressRect: CGRect { get }
@@ -48,6 +49,29 @@ extension MainTimelineCellLayout {
 		r.origin.x = floor(point.x - ((MainTimelineDefaultCellLayout.starDimension - MainTimelineDefaultCellLayout.unreadCircleDimension) / 2.0))
 		r.origin.y = point.y + 3
 		return r
+	}
+
+	static func rectsForIndicators(_ cellData: MainTimelineCellData, _ point: CGPoint) -> [CGRect] {
+		let indicators = cellData.activeIndicators
+		guard !indicators.isEmpty else { return [] }
+		let columnCenterX = point.x + (MainTimelineDefaultCellLayout.unreadCircleDimension / 2.0)
+		let spacing: CGFloat = 4
+		var y = point.y + 4
+		var rects: [CGRect] = []
+		rects.reserveCapacity(indicators.count)
+		for kind in indicators {
+			let dim: CGFloat
+			switch kind {
+			case .lastOpened: dim = 12
+			case .unread: dim = 10
+			case .starred, .loved: dim = 13
+			}
+			let x = floor(columnCenterX - (dim / 2.0))
+			let r = CGRect(x: x, y: y, width: dim, height: dim)
+			rects.append(r)
+			y = r.maxY + spacing
+		}
+		return rects
 	}
 
 	static func rectForIconView(_ point: CGPoint, iconSize: IconSize) -> CGRect {
@@ -225,6 +249,7 @@ struct MainTimelineDefaultCellLayout: MainTimelineCellLayout {
 	let height: CGFloat
 	let unreadIndicatorRect: CGRect
 	let starRect: CGRect
+	let indicatorRects: [CGRect]
 	let iconImageRect: CGRect
 	let titleRect: CGRect
 	let progressRect: CGRect
@@ -243,6 +268,7 @@ struct MainTimelineDefaultCellLayout: MainTimelineCellLayout {
 
 		self.unreadIndicatorRect = Self.rectForUnreadIndicator(currentPoint)
 		self.starRect = Self.rectForStar(currentPoint)
+		self.indicatorRects = Self.rectsForIndicators(cellData, currentPoint)
 
 		currentPoint.x += Self.unreadCircleDimension + Self.unreadCircleMarginRight
 
@@ -294,7 +320,7 @@ struct MainTimelineDefaultCellLayout: MainTimelineCellLayout {
 		let feedNameWidth = textAreaWidth - (Self.feedRightMargin + self.dateRect.size.width)
 		self.feedNameRect = Self.rectForFeedName(cellData, currentPoint, feedNameWidth)
 
-		self.height = [self.iconImageRect, self.feedNameRect].maxY() + Self.cellPadding.bottom
+		self.height = max([self.iconImageRect, self.feedNameRect].maxY(), self.indicatorRects.maxY()) + Self.cellPadding.bottom
 	}
 
 	static func rectForDate(_ cellData: MainTimelineCellData, _ point: CGPoint, _ textAreaWidth: CGFloat) -> CGRect {
@@ -314,6 +340,7 @@ struct MainTimelineAccessibilityCellLayout: MainTimelineCellLayout {
 	let height: CGFloat
 	let unreadIndicatorRect: CGRect
 	let starRect: CGRect
+	let indicatorRects: [CGRect]
 	let iconImageRect: CGRect
 	let titleRect: CGRect
 	let progressRect: CGRect
@@ -332,6 +359,7 @@ struct MainTimelineAccessibilityCellLayout: MainTimelineCellLayout {
 
 		self.unreadIndicatorRect = Self.rectForUnreadIndicator(currentPoint)
 		self.starRect = Self.rectForStar(currentPoint)
+		self.indicatorRects = Self.rectsForIndicators(cellData, currentPoint)
 
 		currentPoint.x += MainTimelineDefaultCellLayout.unreadCircleDimension + MainTimelineDefaultCellLayout.unreadCircleMarginRight
 
@@ -381,7 +409,7 @@ struct MainTimelineAccessibilityCellLayout: MainTimelineCellLayout {
 
 		self.dateRect = Self.rectForDate(cellData, currentPoint, textAreaWidth)
 
-		self.height = self.dateRect.maxY + MainTimelineDefaultCellLayout.cellPadding.bottom
+		self.height = max(self.dateRect.maxY, self.indicatorRects.maxY()) + MainTimelineDefaultCellLayout.cellPadding.bottom
 	}
 
 	static func rectForDate(_ cellData: MainTimelineCellData, _ point: CGPoint, _ textAreaWidth: CGFloat) -> CGRect {

@@ -420,6 +420,7 @@ extension WebViewController {
 				return
 			}
 
+			Haptics.impact(.light)
 			let now = Date()
 			let annotation = Annotation(
 				annotationID: selector.annotationID,

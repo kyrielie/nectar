@@ -116,13 +116,14 @@ enum DatabaseIntegrityVerifier {
 				JOIN works w ON w.workID = a.articleID
 				WHERE a.bookKey IS NOT NULL AND w.bookKey IS NOT NULL AND a.bookKey != w.bookKey;
 				""")
-			let unindexedWorks = singleInt(database, sql: """
+			let ftsTableExists = ArticlesTable.searchTableExists(in: database)
+			let unindexedWorks = ftsTableExists ? singleInt(database, sql: """
 				SELECT COUNT(*) FROM works WHERE searchRowID IS NULL;
-				""")
-			let danglingSearch = singleInt(database, sql: """
+				""") : 0
+			let danglingSearch = ftsTableExists ? singleInt(database, sql: """
 				SELECT COUNT(*) FROM search s
 				WHERE NOT EXISTS (SELECT 1 FROM works w WHERE w.searchRowID = s.rowid);
-				""")
+				""") : 0
 			let orphanTags = singleInt(database, sql: """
 				SELECT COUNT(*) FROM article_tags at
 				LEFT JOIN works w ON w.workID = at.articleID

@@ -719,6 +719,68 @@ struct SidebarItemNode: Hashable, Sendable {
 		}
 	}
 
+	/// Dismisses any presented modal (Settings, Reading Stats, Library Search, inspectors)
+	/// and ends active inline search so a widget deep link lands on a clean navigation stack.
+	func prepareForExternalRoute() async {
+		if isSearching {
+			mainTimelineViewController?.hideSearch()
+		}
+		if rootSplitViewController.presentedViewController != nil {
+			await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+				rootSplitViewController.dismiss(animated: false) {
+					continuation.resume()
+				}
+			}
+		}
+	}
+
+	/// Opens a structured Library Search timeline filtered to a single AO3 freeform tag
+	/// rather than falling back to FTS5 title/body search.
+	func showTagSearch(tag: String) {
+		let trimmed = tag.trimmingCharacters(in: .whitespacesAndNewlines)
+		guard !trimmed.isEmpty else {
+			showSearch(query: nil, scope: .global)
+			return
+		}
+		var state = LibrarySearchState()
+		state.includeTag(trimmed, category: .freeform)
+		currentFeedIndexPath = nil
+		mainFeedCollectionViewController.updateFeedSelection(animations: [])
+		activityManager.invalidateSelecting()
+		rootSplitViewController.show(.supplementary)
+		setTimelineFeed(SmartFeed(delegate: LibrarySearchFeedDelegate(state: state)), animated: true)
+	}
+
+	/// Ensures a sensible backing timeline is loaded in the supplementary column before
+	/// pushing a work from a widget so tapping Back returns to the work's shelf or the
+	/// last-opened smart shelf rather than a blank or unrelated screen.
+	func ensureBackingTimeline(for article: Article) async {
+		if timelineFeed != nil, articles.contains(where: { $0.articleID == article.articleID }) {
+			return
+		}
+
+		let targetItem: SidebarItem?
+		if let feed = article.feed, indexPathFor(feed as AnyObject) != nil {
+			targetItem = feed
+		} else if let lastSmartID = AppDefaults.shared.lastOpenedSmartShelf,
+		          let node = nodeFor(sidebarItemID: lastSmartID),
+		          let smartItem = node.representedObject as? SidebarItem {
+			targetItem = smartItem
+		} else {
+			markExpanded(SmartFeedsController.shared)
+			targetItem = SmartFeedsController.shared.starredFeed
+		}
+
+		guard let targetItem else { return }
+		await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+			ensureFeedIsAvailableToSelect(targetItem) {
+				self.selectFeed(targetItem, deselectArticle: false) {
+					continuation.resume()
+				}
+			}
+		}
+	}
+
 	// MARK: Notifications
 
 	@objc func unreadCountDidInitialize(_ notification: Notification) {
@@ -1052,6 +1114,7 @@ struct SidebarItemNode: Hashable, Sendable {
 
 	func toggleReadFeedsFilter() {
 		Self.logger.debug("SceneCoordinator: toggleReadFeedsFilter")
+		Haptics.selection()
 
 		let newValue = !isReadFeedsFiltered
 		treeControllerDelegate.isReadFiltered = newValue
@@ -1071,6 +1134,7 @@ struct SidebarItemNode: Hashable, Sendable {
 		guard let sidebarItemID = timelineFeed?.sidebarItemID else {
 			return
 		}
+		Haptics.selection()
 		hidingReadArticlesState.toggleHidingReadArticles(for: sidebarItemID)
 		refreshTimeline(resetScroll: false)
 	}
@@ -1263,6 +1327,9 @@ struct SidebarItemNode: Hashable, Sendable {
 					self.rebuildBackingStores()
 				}
 				AppDefaults.shared.selectedSidebarItem = sidebarItem.sidebarItemID
+				if sidebarItem is SmartFeed, let smartID = sidebarItem.sidebarItemID {
+					AppDefaults.shared.lastOpenedSmartShelf = smartID
+				}
 				completion?()
 			}
 
@@ -1341,6 +1408,14 @@ struct SidebarItemNode: Hashable, Sendable {
 		}
 
 		currentArticle = article
+		if let article, let shelfKey = AppDefaults.shelfKey(for: timelineFeed) {
+			let previousID = AppDefaults.shared.setLastOpenedArticleID(article.articleID, forShelfKey: shelfKey)
+			var affected: Set<String> = [article.articleID]
+			if let previousID {
+				affected.insert(previousID)
+			}
+			mainTimelineViewController?.reconfigureArticles(withIDs: affected)
+		}
 		activityManager.reading(feed: timelineFeed, article: article)
 
 		if article == nil {
@@ -1584,10 +1659,12 @@ struct SidebarItemNode: Hashable, Sendable {
 	}
 
 	func markAllAsRead(_ articles: [Article], completion: (() -> Void)? = nil) {
+		Haptics.impact(.medium)
 		markArticlesWithUndo(articles, statusKey: .read, flag: true, completion: completion)
 	}
 
 	func markAllAsReadInTimeline(completion: (() -> Void)? = nil) {
+		Haptics.impact(.medium)
 		// Previously also set preferredDisplayMode = .twoBesideSecondary and called
 		// show(.primary) here, which forced navigation back to the feed list on every
 		// mark-all-as-read -- nothing about marking articles read should change which
@@ -1698,6 +1775,7 @@ struct SidebarItemNode: Hashable, Sendable {
 		guard !article.status.read || article.isAvailableToMarkUnread else {
 			return
 		}
+		Haptics.impact(.light)
 		markArticlesWithUndo([article], statusKey: .read, flag: !article.status.read)
 	}
 
@@ -1708,6 +1786,7 @@ struct SidebarItemNode: Hashable, Sendable {
 	}
 
 	func toggleStar(_ article: Article) {
+		Haptics.impact(.light)
 		markArticlesWithUndo([article], statusKey: .starred, flag: !article.status.starred)
 	}
 
@@ -1718,6 +1797,7 @@ struct SidebarItemNode: Hashable, Sendable {
 	}
 
 	func toggleLoved(_ article: Article) {
+		Haptics.impact(.medium)
 		markArticlesWithUndo([article], statusKey: .loved, flag: !article.status.loved)
 	}
 
@@ -1769,155 +1849,4 @@ struct SidebarItemNode: Hashable, Sendable {
 		})
 	}
 
-	func showStatusBar() {
-		prefersStatusBarHidden = false
-		UIView.animate(withDuration: 0.15) {
-			self.rootSplitViewController.setNeedsStatusBarAppearanceUpdate()
-		}
-	}
-
-	func hideStatusBar() {
-		prefersStatusBarHidden = true
-		UIView.animate(withDuration: 0.15) {
-			self.rootSplitViewController.setNeedsStatusBarAppearanceUpdate()
-		}
-	}
-
-	func showHomeIndicator() {
-		prefersHomeIndicatorAutoHidden = false
-		rootSplitViewController.setNeedsUpdateOfHomeIndicatorAutoHidden()
-	}
-
-	func hideHomeIndicator() {
-		prefersHomeIndicatorAutoHidden = true
-		rootSplitViewController.setNeedsUpdateOfHomeIndicatorAutoHidden()
-	}
-
-	func showSettings(scrollToArticlesSection: Bool = false) {
-		let settingsController = SettingsView.makeHostingController(
-			presentingParentController: rootSplitViewController,
-			scrollToArticlesSection: scrollToArticlesSection
-		)
-		rootSplitViewController.present(settingsController, animated: true)
-	}
-
-	func showReadingStats() {
-		let hostingController = UIHostingController(rootView: NavigationStack { ReadingStatsView() })
-		if let sheet = hostingController.sheetPresentationController {
-			sheet.detents = [.medium(), .large()]
-			sheet.prefersGrabberVisible = true
-		}
-		rootSplitViewController.present(hostingController, animated: true)
-	}
-
-	func showAccountInspector(for account: Account) {
-		let accountInspectorNavController =
-			UIStoryboard.inspector.instantiateViewController(identifier: "AccountInspectorNavigationViewController") as! UINavigationController
-		let accountInspectorController = accountInspectorNavController.topViewController as! AccountInspectorViewController
-		accountInspectorNavController.modalPresentationStyle = .formSheet
-		accountInspectorNavController.preferredContentSize = AccountInspectorViewController.preferredContentSizeForFormSheetDisplay
-		accountInspectorController.isModal = true
-		accountInspectorController.account = account
-		rootSplitViewController.present(accountInspectorNavController, animated: true)
-	}
-
-	func showNotificationInspector(for account: Account) {
-		let hostingController = UIHostingController(rootView: AccountNotificationInspectorView(account: account))
-		hostingController.modalPresentationStyle = .formSheet
-		rootSplitViewController.present(hostingController, animated: true)
-	}
-
-	func showFeedInspector() {
-		guard let feed = timelineFeed as? Feed ?? currentArticle?.feed else {
-			return
-		}
-		showFeedInspector(for: feed)
-	}
-
-	func showFeedInspector(for feed: Feed) {
-		let hostingController = ShelfInspectorView.makeHostingController(feed: feed, coordinator: self)
-		rootSplitViewController.present(hostingController, animated: true)
-	}
-
-	func showAddFeed(initialFeed: String? = nil, initialFeedName: String? = nil) {
-		selectFeed(nil)
-
-		guard let account = AccountManager.shared.sortedActiveAccounts.first else {
-			return
-		}
-		let hosting = SmartAddSheetView.makeHostingController(account: account, initialText: initialFeed) { [weak self] feed in
-			self?.selectFeed(feed)
-		}
-
-		guard let mainTimelineViewController else {
-			mainFeedCollectionViewController.present(hosting, animated: true)
-			return
-		}
-		mainTimelineViewController.hideSearch {
-			self.mainFeedCollectionViewController.present(hosting, animated: true)
-		}
-	}
-
-	func showAddFolder() {
-		guard let account = AccountManager.shared.sortedActiveAccounts.first else {
-			return
-		}
-		let hosting = UIHostingController(rootView: NewFolderSheetView(initialAccount: account))
-		hosting.modalPresentationStyle = .formSheet
-		mainFeedCollectionViewController.present(hosting, animated: true)
-	}
-
-	func showFullScreenImage(image: UIImage, imageTitle: String?, transitioningDelegate: UIViewControllerTransitioningDelegate) {
-		let imageVC = UIStoryboard.main.instantiateController(ofType: ImageViewController.self)
-		imageVC.image = image
-		imageVC.imageTitle = imageTitle
-		let navController = UINavigationController(rootViewController: imageVC)
-		navController.modalPresentationStyle = .currentContext
-		navController.transitioningDelegate = transitioningDelegate
-		rootSplitViewController.present(navController, animated: true)
-	}
-
-	func homePageURLForFeed(_ indexPath: IndexPath) -> URL? {
-		guard let node = nodeFor(indexPath),
-			let feed = node.representedObject as? Feed,
-			!feed.isManualImportShelf,
-			let urlString = feed.homePageURL ?? Optional(feed.url),
-			let url = URL(string: urlString) else {
-				return nil
-		}
-		return url
-	}
-
-	func showBrowserForCurrentFeed() {
-		if let ip = currentFeedIndexPath, let url = homePageURLForFeed(ip) {
-			InAppLinkRouter.open(url, from: rootSplitViewController, mode: .respectSetting, tryUniversalLinks: true)
-		}
-	}
-
-	func showBrowserForArticle(_ article: Article) {
-		guard let url = article.preferredURL else {
-			return
-		}
-		InAppLinkRouter.open(url, from: rootSplitViewController, mode: .respectSetting, tryUniversalLinks: true)
-	}
-
-	func showBrowserForCurrentArticle() {
-		guard let url = currentArticle?.preferredURL else {
-			return
-		}
-		InAppLinkRouter.open(url, from: rootSplitViewController, mode: .respectSetting, tryUniversalLinks: true)
-	}
-
-	func showInAppBrowser() {
-		if currentArticle != nil {
-			articleViewController?.openInAppBrowser()
-		} else {
-			mainFeedCollectionViewController.openInAppBrowser()
-		}
-	}
-
-	func navigateToFeeds() {
-		mainFeedCollectionViewController?.focus()
-		selectArticle(nil)
-	}
 }

@@ -415,3 +415,10 @@ python3 scripts/nectar_backup_to_epub.py /path/to/NectarBackup.zip -o ~/Document
 - **`AutomaticBackupManager`** (`iOS/Import/AutomaticBackupManager.swift`) schedules background backups via `BGProcessingTaskRequest` (`com.kyrielie.nectar.auto-backup`, `requiresNetworkConnectivity = false`, `requiresExternalPower` when `DB.sqlite3` > 100 MB) and runs foreground catch-up (`runForegroundCatchUpIfNeeded()`) when overdue.
 - **Destination & retention:** Writes to a security-scoped folder bookmark chosen in **`AutomaticBackupSettingsView`** (`iOS/Settings/AutomaticBackupSettingsView.swift`, reached via `SettingsRow.automaticBackups`), validates free disk space and the written zip header (`AutomaticBackupCoordinator`), replaces or moves the archive atomically, and prunes old files according to `AutomaticBackupRetentionMode`.
 - **Settings & state:** Persisted in `UserDefaults.standard` (`automaticBackupEnabled`, `automaticBackupFolderBookmark`, `automaticBackupFolderName`, `automaticBackupSchedule`, `automaticBackupRetention`, `automaticBackupIncludeSettings`, `automaticBackupLastDate`, `automaticBackupLastSize`, `automaticBackupLastFailure`). Failures post to `ErrorLogNotification` under `"Backup & Restore"`.
+
+## Optional Full-Text Search (`fullTextSearchEnabled`)
+
+- `"fullTextSearchEnabled"` (`FullTextSearchPreference`) is included in `AppDefaults.appGroupBackupEligibleKeys` and backed up in `Settings.plist`.
+- `BackupManager.importBackup(from:includeSettings:onSettingsRestored:)` invokes `onSettingsRestored` only when `shouldApplySettings == true`, right after applying `Settings.plist` and before merging accounts.
+- `BackupRestoreCoordinator` passes `AccountManager.shared.reconcileFullTextSearchSettingAsync()`, handling both ON→OFF (`disableFullTextSearchAsync(vacuum: false)`) and OFF→ON (`enableAndRebuildFullTextSearchAsync(runRebuild: false)`, so post-merge `indexUnindexedArticles()` indexes all works in one pass).
+- `AppDefaults.postBackupRestoreNotifications()` posts `.fullTextSearchSettingDidChange` so open Timeline and Library Search views refresh placeholders and sort options.

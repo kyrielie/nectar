@@ -107,10 +107,12 @@ public extension ArticlesDatabase {
 				}
 				let shouldReindexSearch = update.title != nil || update.summary != nil
 				if shouldReindexSearch {
-					database.executeUpdate(
-						"DELETE FROM search WHERE rowid = (SELECT searchRowID FROM works WHERE workID = ?);",
-						withArgumentsIn: [workID]
-					)
+					if ArticlesTable.searchTableExists(in: database) {
+						database.executeUpdate(
+							"DELETE FROM search WHERE rowid = (SELECT searchRowID FROM works WHERE workID = ?);",
+							withArgumentsIn: [workID]
+						)
+					}
 					database.executeUpdate(
 						"UPDATE works SET searchRowID = NULL WHERE workID = ?;",
 						withArgumentsIn: [workID]

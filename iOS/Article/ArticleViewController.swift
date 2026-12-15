@@ -366,6 +366,8 @@ final class ArticleViewController: UIViewController, SurfacePaletteNavigationBar
 		NotificationCenter.default.addObserver(self, selector: #selector(articleThemeDidChange(_:)), name: .CurrentArticleThemeDidChangeNotification, object: nil)
 		NotificationCenter.default.addObserver(self, selector: #selector(articleThemeOverridesDidChange(_:)), name: .articleThemeOverridesDidChange, object: nil)
 		NotificationCenter.default.addObserver(self, selector: #selector(ao3UpdateCheckDidFinish(_:)), name: .ao3UpdateCheckDidFinish, object: nil)
+		NotificationCenter.default.addObserver(self, selector: #selector(ao3KudosDidSucceed(_:)), name: .ao3KudosDidSucceed, object: nil)
+		NotificationCenter.default.addObserver(self, selector: #selector(ao3KudosDidFail(_:)), name: .ao3KudosDidFail, object: nil)
 
 		// The opaque baseline this screen always wants, regardless of
 		// toolbarStyle's scroll-edge behavior, now lives entirely inside
@@ -435,7 +437,32 @@ final class ArticleViewController: UIViewController, SurfacePaletteNavigationBar
 		updateUI()
 	}
 
+	/// Re-applies the current or target article if the embedded WebViewController
+	/// missed the assignment (e.g., before viewDidLoad or after re-entering from a widget).
+	func reloadCurrentArticleIfBlank(_ targetArticle: Article? = nil) {
+		let resolved = targetArticle ?? self.article
+		guard let resolved else { return }
+		loadViewIfNeeded()
+		if self.article != resolved {
+			self.article = resolved
+			return
+		}
+		if let controller = currentWebViewController, controller.article != resolved {
+			controller.setArticle(resolved)
+			if !isPageTransitionInProgress {
+				DispatchQueue.main.async {
+					if !self.isPageTransitionInProgress {
+						self.pageViewController.setViewControllers([controller], direction: .forward, animated: false, completion: nil)
+					}
+				}
+			}
+		}
+	}
+
 	override func viewWillAppear(_ animated: Bool) {
+		if let article = self.article, let controller = currentWebViewController, controller.article != article {
+			controller.setArticle(article)
+		}
 		let hideToolbars = AppDefaults.shared.logicalArticleFullscreenEnabled
 		if hideToolbars {
 			currentWebViewController?.hideBars()
@@ -455,6 +482,7 @@ final class ArticleViewController: UIViewController, SurfacePaletteNavigationBar
 
 	override func viewDidAppear(_ animated: Bool) {
 		super.viewDidAppear(true)
+		registerGuideAnchors()
 		if #available(iOS 26, *) {
 			navigationController?.navigationBar.topItem?.subtitle = nil
 		}
@@ -500,6 +528,39 @@ final class ArticleViewController: UIViewController, SurfacePaletteNavigationBar
 			configureContentPopFailureRequirementIfNeeded(on: parentNavController)
 			configureNavigationBarTapGestureIfNeeded(on: parentNavController)
 		}
+	}
+
+	private func registerGuideAnchors() {
+		GuideAnchorRegistry.shared.register(.readerThemeButton) { [weak self] targetView in
+			guard let self else { return nil }
+			return self.guideRect(forBarButtonItems: [self.themeBarButtonItem, self.themeBottomBarButtonItem], in: targetView)
+		}
+		GuideAnchorRegistry.shared.register(.readerTocButton) { [weak self] targetView in
+			guard let self else { return nil }
+			return self.guideRect(forBarButtonItems: [self.tableOfContentsBarButtonItem, self.tableOfContentsBottomBarButtonItem], in: targetView)
+		}
+		GuideAnchorRegistry.shared.register(.readerBody) { [weak self] targetView in
+			guard let self, self.view.window != nil else { return nil }
+			let safe = self.view.safeAreaLayoutGuide.layoutFrame
+			guard safe.width > 40, safe.height > 80 else { return nil }
+			let spotlightHeight = min(safe.height * 0.44, 300)
+			let rect = CGRect(x: safe.minX + 12, y: safe.minY + 12, width: safe.width - 24, height: spotlightHeight)
+			return self.view.convert(rect, to: targetView)
+		}
+	}
+
+	private func guideRect(forBarButtonItems items: [UIBarButtonItem], in targetView: UIView) -> CGRect? {
+		for item in items {
+			guard let itemView = (item.customView ?? (item.value(forKey: "view") as? UIView)),
+			      itemView.window != nil, !itemView.isHidden, itemView.alpha > 0.01 else {
+				continue
+			}
+			let rect = itemView.convert(itemView.bounds, to: targetView)
+			if !rect.isNull, !rect.isEmpty, rect.intersects(targetView.bounds) {
+				return rect
+			}
+		}
+		return nil
 	}
 
 	override func viewDidDisappear(_ animated: Bool) {
@@ -1156,6 +1217,7 @@ final class ArticleViewController: UIViewController, SurfacePaletteNavigationBar
 	/// AppDefaults.shared.articlePagingSwipeEnabled/articleBackSwipeEnabled,
 	/// unchanged.
 	@objc func toggleGesturesLocked(_ sender: Any) {
+		Haptics.impact(.medium)
 		let newFlag = !coordinator.isArticleGesturesLocked
 		coordinator.isArticleGesturesLocked = newFlag
 		allBarButtonItemInstances(for: .lock).forEach {
@@ -1218,6 +1280,7 @@ final class ArticleViewController: UIViewController, SurfacePaletteNavigationBar
 				return
 			}
 			let tocViewController = TableOfContentsViewController(entries: entries, currentTocIndex: currentTocIndex) { [weak self] tocIndex in
+				Haptics.selection()
 				self?.currentWebViewController?.scrollToHeading(tocIndex: tocIndex)
 				self?.updateUI()
 			}
@@ -1342,6 +1405,50 @@ final class ArticleViewController: UIViewController, SurfacePaletteNavigationBar
 			message: message,
 			style: isError ? .error : .info,
 			systemImage: isError ? nil : "arrow.clockwise.circle.fill",
+			in: view
+		)
+	}
+
+	@objc private func ao3KudosDidSucceed(_ note: Notification) {
+		guard view.window != nil,
+		      presentedViewController == nil,
+		      let articleID = note.userInfo?[AO3KudosUserInfoKey.articleID] as? String,
+		      article?.articleID == articleID else {
+			return
+		}
+		let alreadyKudosed = (note.userInfo?[AO3KudosUserInfoKey.alreadyKudosed] as? Bool) ?? false
+		if alreadyKudosed {
+			Haptics.selection()
+		} else {
+			Haptics.notification(.success)
+		}
+		let message = alreadyKudosed
+			? NSLocalizedString("Already left kudos on AO3", comment: "AO3 kudos banner: already left")
+			: NSLocalizedString("Left kudos on AO3", comment: "AO3 kudos banner: succeeded")
+		notificationBannerPresenter.show(
+			message: message,
+			style: .success,
+			systemImage: "heart.fill",
+			duration: .seconds(2.5),
+			in: view
+		)
+	}
+
+	@objc private func ao3KudosDidFail(_ note: Notification) {
+		guard view.window != nil,
+		      presentedViewController == nil,
+		      let articleID = note.userInfo?[AO3KudosUserInfoKey.articleID] as? String,
+		      article?.articleID == articleID else {
+			return
+		}
+		Haptics.notification(.warning)
+		let rawMessage = (note.userInfo?[AO3KudosUserInfoKey.message] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+		let message = (rawMessage?.isEmpty == false)
+			? rawMessage!
+			: NSLocalizedString("Couldn’t leave kudos on AO3", comment: "AO3 kudos banner: generic failure")
+		notificationBannerPresenter.show(
+			message: message,
+			style: .error,
 			in: view
 		)
 	}

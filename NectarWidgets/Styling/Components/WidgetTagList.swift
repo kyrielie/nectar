@@ -13,12 +13,16 @@ struct WidgetTagPill: View {
     var body: some View {
         let useVibrantWhite = palette.style == .vibrant && palette.renderMode.isFullColor
         let useRoleTint = palette.renderMode.isFullColor && !useVibrantWhite && roleColorHex != nil
+        let isSolidNectar = palette.tagPillStyle == .nectarSolid
 
         let textColor: Color = {
             if useVibrantWhite {
                 return Color.white
             }
             if let hex = roleColorHex, useRoleTint {
+                if isSolidNectar {
+                    return Self.contrastTextColor(forHex: hex)
+                }
                 return Color(widgetHex: hex)
             }
             return Color(widgetHex: palette.secondaryTextHex)
@@ -29,6 +33,9 @@ struct WidgetTagPill: View {
                 return Color.white.opacity(item.role == .freeform ? 0.16 : 0.24)
             }
             if let hex = roleColorHex, useRoleTint {
+                if isSolidNectar {
+                    return Color(widgetHex: hex)
+                }
                 let opacity = palette.badgeStyleIsTinted ? 0.10 : (palette.isDark ? 0.24 : 0.18)
                 return Color(widgetHex: hex).opacity(opacity)
             }
@@ -36,7 +43,7 @@ struct WidgetTagPill: View {
         }()
 
         let borderColor: Color? = {
-            guard palette.badgeStyleIsTinted, useRoleTint, let hex = roleColorHex else {
+            guard !isSolidNectar, palette.badgeStyleIsTinted, useRoleTint, let hex = roleColorHex else {
                 return nil
             }
             return Color(widgetHex: hex).opacity(0.24)
@@ -57,6 +64,19 @@ struct WidgetTagPill: View {
                     Capsule().strokeBorder(borderColor, lineWidth: 0.75)
                 }
             }
+    }
+
+    private static func contrastTextColor(forHex hex: String) -> Color {
+        let cleaned = hex.trimmingCharacters(in: CharacterSet.alphanumerics.inverted)
+        var value: UInt64 = 0
+        guard Scanner(string: cleaned).scanHexInt64(&value), cleaned.count == 6 else {
+            return .white
+        }
+        let r = Double((value >> 16) & 0xFF) / 255.0
+        let g = Double((value >> 8) & 0xFF) / 255.0
+        let b = Double(value & 0xFF) / 255.0
+        let luminance = 0.2126 * r + 0.7152 * g + 0.0722 * b
+        return luminance > 0.62 ? Color(widgetHex: "#1C1C1E") : .white
     }
 }
 

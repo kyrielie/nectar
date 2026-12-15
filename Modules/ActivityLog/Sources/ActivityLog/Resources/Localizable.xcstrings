@@ -67,6 +67,9 @@
     "Exporting backup" : {
       "comment" : "Activity kind"
     },
+    "Exporting EPUB: %@" : {
+      "comment" : "Activity kind - exporting an EPUB - %@ is the work title"
+    },
     "Exporting OPML" : {
       "comment" : "Activity kind",
       "localizations" : {
@@ -148,6 +151,9 @@
           }
         }
       }
+    },
+    "Importing AO3 links" : {
+      "comment" : "Activity kind"
     },
     "Importing OPML" : {
       "comment" : "Activity kind",

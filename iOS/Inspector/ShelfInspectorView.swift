@@ -250,6 +250,7 @@ struct ShelfInspectorView: View {
 						isDisabled: false
 					) {
 						UIPasteboard.general.string = model.feed.url
+						Haptics.notification(.success)
 						didCopyURL = true
 						Task { @MainActor in
 							try? await Task.sleep(nanoseconds: 1_500_000_000)

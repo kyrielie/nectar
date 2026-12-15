@@ -19,7 +19,8 @@ extension AppDefaults: BackupSettingsStoring {
 		"ao3PrefetchNewWorksEnabled", // AO3PrefetchNewWorksPreference
 		"ao3PrefaceRefetchInterval", // AO3PrefaceRefetchPreference
 		"ambrosiaAO3StatsUpdatesEnabled", // AmbrosiaAO3NetworkPreference
-		"ambrosiaTransferFormat" // AmbrosiaTransferFormatPreference
+		"ambrosiaTransferFormat", // AmbrosiaTransferFormatPreference
+		"fullTextSearchEnabled" // FullTextSearchPreference
 	]
 
 	/// Widget configuration preferences stored in `WidgetPreferences.userDefaults`
@@ -37,7 +38,8 @@ extension AppDefaults: BackupSettingsStoring {
 		"widget.sentencePaperStyle",
 		"widget.sentenceFontStyle",
 		"widget.sentenceAlignment",
-		"widget.sentenceTextSize"
+		"widget.sentenceTextSize",
+		"widget.tagPillStyle"
 	]
 
 	var eligibleKeys: [String] {

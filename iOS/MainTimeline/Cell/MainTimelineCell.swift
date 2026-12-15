@@ -29,7 +29,7 @@ final class MainTimelineCell: UICollectionViewCell {
 	private let dateView = MainTimelineCell.singleLineLabel()
 	private let feedNameView = MainTimelineCell.singleLineLabel()
 	private lazy var iconView = IconView()
-	private lazy var indicatorView = IconView()
+	private var indicatorImageViews: [UIImageView] = []
 	private let topSeparator = UIView()
 	private let progressTrackView = UIView()
 	private let progressFillView = UIView()
@@ -52,7 +52,9 @@ final class MainTimelineCell: UICollectionViewCell {
 
 	override func prepareForReuse() {
 		super.prepareForReuse()
-		indicatorView.isHidden = true
+		for view in indicatorImageViews {
+			view.isHidden = true
+		}
 	}
 
 	override func preferredLayoutAttributesFitting(_ layoutAttributes: UICollectionViewLayoutAttributes) -> UICollectionViewLayoutAttributes {
@@ -82,7 +84,9 @@ final class MainTimelineCell: UICollectionViewCell {
 		feedNameView.setFrameIfNotEqual(layout.feedNameRect)
 		dateView.setFrameIfNotEqual(layout.dateRect)
 		iconView.setFrameIfNotEqual(layout.iconImageRect)
-		indicatorView.setFrameIfNotEqual((cellData.starred || cellData.loved) ? layout.starRect : layout.unreadIndicatorRect)
+		for (index, rect) in layout.indicatorRects.enumerated() where index < indicatorImageViews.count {
+			indicatorImageViews[index].setFrameIfNotEqual(rect)
+		}
 		topSeparator.frame = CGRect(x: layout.separatorRect.minX, y: 0, width: layout.separatorRect.width, height: 1.0 / traitCollection.displayScale)
 		layoutProgressFill()
 	}
@@ -200,11 +204,10 @@ private extension MainTimelineCell {
 	func commonInit() {
 		isAccessibilityElement = true
 		topSeparator.backgroundColor = .separator.withAlphaComponent(0.1)
-		for view in [titleView, summaryView, dateView, feedNameView, iconView, indicatorView, topSeparator] {
+		for view in [titleView, summaryView, dateView, feedNameView, iconView, topSeparator] {
 			contentView.addSubview(view)
 			view.isAccessibilityElement = false
 		}
-		indicatorView.isHidden = true
 
 		progressTrackView.backgroundColor = .tertiarySystemFill
 		progressTrackView.layer.cornerRadius = MainTimelineDefaultCellLayout.progressBarHeight / 2
@@ -350,35 +353,57 @@ private extension MainTimelineCell {
 		progressFillView.backgroundColor = Assets.Colors.secondaryAccent
 	}
 
+	func ensureIndicatorViewCount(_ count: Int) {
+		while indicatorImageViews.count < count {
+			let imageView = UIImageView()
+			imageView.contentMode = .scaleAspectFit
+			imageView.isAccessibilityElement = false
+			contentView.addSubview(imageView)
+			indicatorImageViews.append(imageView)
+		}
+		for index in count..<indicatorImageViews.count {
+			indicatorImageViews[index].isHidden = true
+		}
+	}
+
 	func updateIndicatorView() {
-		guard cellData != nil else {
-			indicatorView.isHidden = true
+		guard let cellData else {
+			for view in indicatorImageViews {
+				view.isHidden = true
+			}
 			return
 		}
-		// Priority when an article has more than one of these at once:
-		// Read Later (starred) beats Loved beats Unread. Only one glyph is
-		// ever shown -- this is a single indicator slot, not a stack.
-		if cellData.starred {
-			indicatorView.iconImage = Assets.Images.starredFeed
-			indicatorView.tintColor = indicatorView.iconImage?.preferredColor ?? Assets.Colors.star
-			indicatorView.isHidden = false
-		} else if cellData.loved {
-			indicatorView.iconImage = Assets.Images.lovedFeed
-			indicatorView.tintColor = indicatorView.iconImage?.preferredColor ?? RSColor.systemRed
-			indicatorView.isHidden = false
-		} else if !cellData.read {
-			indicatorView.iconImage = Assets.Images.unreadCellIndicator
-			indicatorView.tintColor = indicatorView.iconImage?.preferredColor ?? Assets.Colors.secondaryAccent
-			indicatorView.isHidden = false
-		} else {
-			indicatorView.isHidden = true
+		let indicators = cellData.activeIndicators
+		ensureIndicatorViewCount(indicators.count)
+		for (index, kind) in indicators.enumerated() {
+			let imageView = indicatorImageViews[index]
+			switch kind {
+			case .lastOpened:
+				let config = UIImage.SymbolConfiguration(pointSize: 10, weight: .bold)
+				imageView.image = UIImage(systemName: "chevron.right", withConfiguration: config)?.withRenderingMode(.alwaysTemplate)
+				imageView.tintColor = Assets.Colors.primaryAccent
+			case .starred:
+				let icon = Assets.Images.starredFeed
+				imageView.image = icon.image.withRenderingMode(.alwaysTemplate)
+				imageView.tintColor = icon.preferredColor ?? Assets.Colors.star
+			case .loved:
+				let icon = Assets.Images.lovedFeed
+				imageView.image = icon.image.withRenderingMode(.alwaysTemplate)
+				imageView.tintColor = icon.preferredColor ?? RSColor.systemRed
+			case .unread:
+				let icon = Assets.Images.unreadCellIndicator
+				imageView.image = icon.image.withRenderingMode(.alwaysTemplate)
+				imageView.tintColor = icon.preferredColor ?? Assets.Colors.secondaryAccent
+			}
+			imageView.isHidden = false
 		}
 	}
 
 	func updateAccessibilityLabel() {
+		let lastOpenedStatus = cellData.isLastOpened ? "\(NSLocalizedString("Last opened", comment: "Last opened")), " : ""
 		let starredStatus = cellData.starred ? "\(NSLocalizedString("Read Later", comment: "Read Later")), " : ""
 		let lovedStatus = cellData.loved ? "\(NSLocalizedString("Loved", comment: "Loved")), " : ""
 		let unreadStatus = cellData.read ? "" : "\(NSLocalizedString("Unread", comment: "Unread")), "
-		accessibilityLabel = starredStatus + lovedStatus + unreadStatus + "\(cellData.feedName), \(cellData.title), \(cellData.summary), \(cellData.dateString)"
+		accessibilityLabel = lastOpenedStatus + starredStatus + lovedStatus + unreadStatus + "\(cellData.feedName), \(cellData.title), \(cellData.summary), \(cellData.dateString)"
 	}
 }

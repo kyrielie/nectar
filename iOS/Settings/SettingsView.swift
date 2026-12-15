@@ -154,8 +154,10 @@ final class SettingsHostingController: UIHostingController<AnyView> {}
 				let zipURL = try await ActivityLog.shared.logActivity(owner: .app, kind: .exportBackup) {
 					try await BackupManager.exportBackup(includeSettings: includeSettings)
 				}
+				Haptics.notification(.success)
 				presentDocumentPicker(for: zipURL, cleanupURL: zipURL.deletingLastPathComponent())
 			} catch {
+				Haptics.notification(.error)
 				ErrorLogNotification.post(sourceName: "Backup", sourceID: .backupRestore, operation: "Exporting backup", error: error)
 				errorAlert = (title: "Backup Error", message: error.localizedDescription)
 			}
@@ -168,11 +170,13 @@ final class SettingsHostingController: UIHostingController<AnyView> {}
 	}
 
 	func presentGuide() {
-		guard let host = hostingController else { return }
-		let guideHosting = UIHostingController(rootView: GuideOverlayView())
-		guideHosting.modalPresentationStyle = .overFullScreen
-		guideHosting.view.backgroundColor = .clear
-		host.present(guideHosting, animated: true)
+		guard let host = hostingController,
+		      let rootSplit = presentingParentController as? RootSplitViewController else {
+			return
+		}
+		host.dismiss(animated: true) {
+			GuideTourCoordinator.shared.start(from: rootSplit)
+		}
 	}
 
 	func dismissAndDiscloseDinosaur(_ dinosaur: DinosaurRow) {
@@ -907,6 +911,13 @@ struct SettingsView: View {
 					Text(NSLocalizedString("Widgets", comment: "Widgets"))
 				} icon: {
 					SettingsIconBadge(systemImage: "square.grid.2x2.fill", color: .teal)
+				}
+			}
+			Toggle(isOn: $model.hapticsEnabled) {
+				Label {
+					Text(NSLocalizedString("Haptic Feedback", comment: "Haptic Feedback toggle"))
+				} icon: {
+					SettingsIconBadge(systemImage: "waveform", color: .purple)
 				}
 			}
 		} header: {

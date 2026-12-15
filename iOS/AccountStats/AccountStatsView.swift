@@ -10,6 +10,7 @@ import UIKit
 import RSCore
 import Account
 import ArticlesDatabase
+import AO3Kit
 
 struct AccountStatsView: View {
 
@@ -25,9 +26,23 @@ struct AccountStatsView: View {
 	@State private var breakdown = StorageBreakdown.empty
 	@State private var reclaimableBytes = 0
 	@State private var didClearBulkSinceVacuum = false
+	@ObservedObject private var maintenanceCoordinator = DatabaseMaintenanceCoordinator.shared
 	@State private var isVacuuming = false
 	@State private var isClearingBulk = false
 	@State private var pendingBulkAction: BulkClearAction?
+	@State private var isFTSEnabled = FullTextSearchPreference.isEnabled
+	@State private var ftsIndexedCount = 0
+	@State private var ftsTotalCount = 0
+	@State private var approximateFTSBytes = 0
+	@State private var isShowingDisableFTSConfirmation = false
+	@State private var insufficientSpaceInfo: InsufficientSpaceInfo?
+	@State private var isBusyWithFTSAction = false
+
+	private struct InsufficientSpaceInfo: Identifiable {
+		let id = UUID()
+		let requiredBytes: Int64
+		let availableBytes: Int64
+	}
 
 	private enum BulkClearAction: Identifiable {
 		case largeOver1MB(count: Int, bytes: Int)
@@ -66,30 +81,87 @@ struct AccountStatsView: View {
 	}
 
 	var body: some View {
+		statsList
+			.surfacePaletteListBackground()
+			.navigationTitle(NSLocalizedString("Library Stats & Storage", comment: "Library Stats & Storage screen title"))
+			.navigationBarTitleDisplayMode(.inline)
+			.toolbar {
+				ToolbarItem(placement: .topBarTrailing) {
+					Button {
+						Task {
+							await refresh()
+						}
+					} label: {
+						Label(NSLocalizedString("Refresh", comment: "Refresh"), systemImage: "arrow.clockwise")
+					}
+					.disabled(isAnyMaintenanceActive)
+				}
+			}
+			.alert(item: $pendingBulkAction) { action in
+				Alert(
+					title: Text(action.title),
+					message: Text(action.message),
+					primaryButton: .destructive(Text("Clear Stored Text")) {
+						runBulkClear(action)
+					},
+					secondaryButton: .cancel()
+				)
+			}
+			.task {
+				await refresh()
+			}
+			.onReceive(NotificationCenter.default.publisher(for: .UserDidAddAccount)) { _ in
+				Task { await refresh() }
+			}
+			.onReceive(NotificationCenter.default.publisher(for: .UserDidDeleteAccount)) { _ in
+				Task { await refresh() }
+			}
+			.onReceive(NotificationCenter.default.publisher(for: .AccountStateDidChange)) { _ in
+				Task { await refresh() }
+			}
+			.onReceive(NotificationCenter.default.publisher(for: .fullTextSearchSettingDidChange)) { _ in
+				isFTSEnabled = FullTextSearchPreference.isEnabled
+				Task { await refreshBreakdown() }
+			}
+			.alert(
+				NSLocalizedString("Remove Full-Text Search Index?", comment: "Disable FTS confirmation title"),
+				isPresented: $isShowingDisableFTSConfirmation
+			) {
+				Button(NSLocalizedString("Remove & Compact", comment: "Disable FTS and vacuum button"), role: .destructive) {
+					disableFTS(vacuum: true)
+				}
+				Button(NSLocalizedString("Remove Without Compacting", comment: "Disable FTS without vacuum button")) {
+					disableFTS(vacuum: false)
+				}
+				Button(NSLocalizedString("Cancel", comment: "Cancel"), role: .cancel) {}
+			} message: {
+				Text(NSLocalizedString("Titles, summaries, and authors will remain searchable. Removing and compacting reclaims free space inside the library database, and you can re-enable full-text indexing anytime.", comment: "Disable FTS confirmation message"))
+			}
+			.alert(
+				NSLocalizedString("Not Enough Free Space", comment: "Insufficient space for vacuum alert title"),
+				isPresented: Binding(
+					get: { insufficientSpaceInfo != nil },
+					set: { if !$0 { insufficientSpaceInfo = nil } }
+				),
+				presenting: insufficientSpaceInfo
+			) { _ in
+				Button(NSLocalizedString("Remove Without Compacting", comment: "Disable FTS without vacuum fallback button")) {
+					insufficientSpaceInfo = nil
+					disableFTS(vacuum: false)
+				}
+				Button(NSLocalizedString("Cancel", comment: "Cancel"), role: .cancel) {
+					insufficientSpaceInfo = nil
+				}
+			} message: { info in
+				Text("Compacting the library database needs about \(Self.formattedSize(Int(info.requiredBytes))) of free space, with \(Self.formattedSize(Int(info.availableBytes))) available. You can remove the search index without compacting now to stop growth immediately, then vacuum later.")
+			}
+	}
+
+	@ViewBuilder
+	private var statsList: some View {
 		List {
-			ForEach(rows, id: \.accountID) { row in
-				Section {
-					ForEach(statItems(databaseSizeBytes: row.databaseSizeBytes, feedCount: row.feedCount, folderCount: row.folderCount, articleCount: row.articleCount, statusesCount: row.statusesCount, unreadCount: row.unreadCount, starredCount: row.starredCount)) { item in
-						statsRow(item, isBold: false)
-					}
-					.foregroundStyle(row.isActive ? AnyShapeStyle(.primary) : AnyShapeStyle(.secondary))
-				} header: {
-					Text(headerTitle(for: row))
-				}
-				.surfacePaletteRowBackground()
-			}
-
-			if let totals, rows.count > 1 {
-				Section {
-					ForEach(statItems(databaseSizeBytes: totals.databaseSizeBytes, feedCount: totals.feedCount, folderCount: totals.folderCount, articleCount: totals.articleCount, statusesCount: totals.statusesCount, unreadCount: totals.unreadCount, starredCount: totals.starredCount)) { item in
-						statsRow(item, isBold: true)
-					}
-				} header: {
-					Text(NSLocalizedString("Totals", comment: "Totals section"))
-				}
-				.surfacePaletteRowBackground()
-			}
-
+			accountStatsSections
+			fullTextSearchSection
 			storageSummaryAndBulkSection
 			vacuumSection
 			largestStoredWorksSection
@@ -99,42 +171,31 @@ struct AccountStatsView: View {
 				helpFooter
 			}
 		}
-		.surfacePaletteListBackground()
-		.navigationTitle(NSLocalizedString("Library Stats & Storage", comment: "Library Stats & Storage screen title"))
-		.navigationBarTitleDisplayMode(.inline)
-		.toolbar {
-			ToolbarItem(placement: .topBarTrailing) {
-				Button {
-					Task {
-						await refresh()
-					}
-				} label: {
-					Label(NSLocalizedString("Refresh", comment: "Refresh"), systemImage: "arrow.clockwise")
+	}
+
+	@ViewBuilder
+	private var accountStatsSections: some View {
+		ForEach(rows, id: \.accountID) { row in
+			Section {
+				ForEach(statItems(databaseSizeBytes: row.databaseSizeBytes, feedCount: row.feedCount, folderCount: row.folderCount, articleCount: row.articleCount, statusesCount: row.statusesCount, unreadCount: row.unreadCount, starredCount: row.starredCount)) { item in
+					statsRow(item, isBold: false)
 				}
-				.disabled(isVacuuming || isClearingBulk)
+				.foregroundStyle(row.isActive ? AnyShapeStyle(.primary) : AnyShapeStyle(.secondary))
+			} header: {
+				Text(headerTitle(for: row))
 			}
+			.surfacePaletteRowBackground()
 		}
-		.alert(item: $pendingBulkAction) { action in
-			Alert(
-				title: Text(action.title),
-				message: Text(action.message),
-				primaryButton: .destructive(Text("Clear Stored Text")) {
-					runBulkClear(action)
-				},
-				secondaryButton: .cancel()
-			)
-		}
-		.task {
-			await refresh()
-		}
-		.onReceive(NotificationCenter.default.publisher(for: .UserDidAddAccount)) { _ in
-			Task { await refresh() }
-		}
-		.onReceive(NotificationCenter.default.publisher(for: .UserDidDeleteAccount)) { _ in
-			Task { await refresh() }
-		}
-		.onReceive(NotificationCenter.default.publisher(for: .AccountStateDidChange)) { _ in
-			Task { await refresh() }
+
+		if let totals, rows.count > 1 {
+			Section {
+				ForEach(statItems(databaseSizeBytes: totals.databaseSizeBytes, feedCount: totals.feedCount, folderCount: totals.folderCount, articleCount: totals.articleCount, statusesCount: totals.statusesCount, unreadCount: totals.unreadCount, starredCount: totals.starredCount)) { item in
+					statsRow(item, isBold: true)
+				}
+			} header: {
+				Text(NSLocalizedString("Totals", comment: "Totals section"))
+			}
+			.surfacePaletteRowBackground()
 		}
 	}
 }
@@ -153,8 +214,66 @@ private extension AccountStatsView {
 		rows.reduce(0) { $0 + $1.databaseSizeBytes }
 	}
 
-	var indexAndMetadataBytes: Int {
-		max(0, totalDatabaseBytes - breakdown.totalStoredTextBytes - reclaimableBytes)
+	var isAnyMaintenanceActive: Bool {
+		isVacuuming || isClearingBulk || isBusyWithFTSAction || maintenanceCoordinator.isMaintenanceInProgress
+	}
+
+	var metadataAndOtherDBsBytes: Int {
+		let ftsDeduction = isFTSEnabled ? approximateFTSBytes : 0
+		return max(0, totalDatabaseBytes - breakdown.totalStoredTextBytes - reclaimableBytes - ftsDeduction)
+	}
+
+	var fullTextSearchSection: some View {
+		Section {
+			Toggle(
+				NSLocalizedString("Index Work Body Text", comment: "Full-text search toggle label"),
+				isOn: Binding(
+					get: { isFTSEnabled },
+					set: { newValue in
+						if newValue {
+							enableAndRebuildFTS()
+						} else {
+							isShowingDisableFTSConfirmation = true
+						}
+					}
+				)
+			)
+			.disabled(isAnyMaintenanceActive)
+
+			if maintenanceCoordinator.isRebuildingFTS {
+				VStack(alignment: .leading, spacing: 6) {
+					ProgressView(
+						value: Double(min(ftsIndexedCount, max(1, ftsTotalCount))),
+						total: Double(max(1, ftsTotalCount))
+					)
+					Text("Indexing \(Self.formattedNumber(ftsIndexedCount)) of \(Self.formattedNumber(ftsTotalCount)) works…")
+						.font(.footnote)
+						.foregroundStyle(.secondary)
+						.monospacedDigit()
+				}
+				.padding(.vertical, 2)
+
+				Button(NSLocalizedString("Pause", comment: "Pause FTS rebuild button")) {
+					pauseFTSRebuild()
+				}
+			} else if isFTSEnabled && ftsTotalCount > 0 && ftsIndexedCount < ftsTotalCount {
+				Button(NSLocalizedString("Resume Indexing", comment: "Resume FTS indexing button")) {
+					enableAndRebuildFTS()
+				}
+				.disabled(isAnyMaintenanceActive)
+			}
+		} header: {
+			Text(NSLocalizedString("Full-Text Search Index", comment: "Full-text search index section header"))
+		} footer: {
+			if maintenanceCoordinator.isRebuildingFTS {
+				Text(NSLocalizedString("Search checks titles, summaries, and authors for works not yet indexed.", comment: "FTS rebuilding footer"))
+			} else if isFTSEnabled {
+				Text("Indexed \(Self.formattedNumber(ftsIndexedCount)) of \(Self.formattedNumber(ftsTotalCount)) works.")
+			} else {
+				Text(NSLocalizedString("Off. Search checks titles, summaries, and authors only.", comment: "FTS off footer"))
+			}
+		}
+		.surfacePaletteRowBackground()
 	}
 
 	var storageSummaryAndBulkSection: some View {
@@ -177,11 +296,21 @@ private extension AccountStatsView {
 				}
 			}
 
+			if isFTSEnabled && approximateFTSBytes > 0 {
+				HStack {
+					Text(NSLocalizedString("Full-Text Search Index", comment: "Approximate FTS index size label"))
+					Spacer()
+					Text("about \(Self.formattedSize(approximateFTSBytes))")
+						.foregroundStyle(.secondary)
+						.monospacedDigit()
+				}
+			}
+
 			if totalDatabaseBytes > 0 {
 				HStack {
-					Text(NSLocalizedString("Search Index, Metadata & Other DBs", comment: "Non-text database overhead label"))
+					Text(NSLocalizedString("Metadata & Other DBs", comment: "Non-text database overhead label"))
 					Spacer()
-					Text(Self.formattedSize(indexAndMetadataBytes))
+					Text(Self.formattedSize(metadataAndOtherDBsBytes))
 						.foregroundStyle(.secondary)
 						.monospacedDigit()
 				}
@@ -209,7 +338,7 @@ private extension AccountStatsView {
 							.monospacedDigit()
 					}
 				}
-				.disabled(isClearingBulk || isVacuuming)
+				.disabled(isAnyMaintenanceActive)
 			}
 
 			if breakdown.readUnprotectedWorksWithTextCount > 0 {
@@ -224,7 +353,7 @@ private extension AccountStatsView {
 							.monospacedDigit()
 					}
 				}
-				.disabled(isClearingBulk || isVacuuming)
+				.disabled(isAnyMaintenanceActive)
 			}
 
 			if breakdown.orphanedWorksWithTextBytes > 0 {
@@ -239,7 +368,7 @@ private extension AccountStatsView {
 							.monospacedDigit()
 					}
 				}
-				.disabled(isClearingBulk || isVacuuming)
+				.disabled(isAnyMaintenanceActive)
 			}
 
 			if breakdown.orphanedWorksCount > 0, let onOpenOrphanedWorksShelf {
@@ -278,7 +407,7 @@ private extension AccountStatsView {
 				vacuum()
 			}
 			.frame(maxWidth: .infinity)
-			.disabled(isVacuuming || isClearingBulk)
+			.disabled(isAnyMaintenanceActive)
 		} footer: {
 			VStack(spacing: 8) {
 				Text(NSLocalizedString("Reclaims free space inside SQLite after clearing stored text and may make databases faster.", comment: "Vacuum explanation"))
@@ -393,11 +522,18 @@ private extension AccountStatsView {
 		var orphanWithTextCount = 0
 		var orphanBytes = 0
 		var totalReclaimableBytes = 0
+		var totalFTSIndexed = 0
+		var totalFTSWorks = 0
+		var totalApproximateFTSBytes = 0
 
 		for account in AccountManager.shared.sortedAccounts {
 			let b = await account.fetchStorageBreakdownAsync()
 			let freelist = await account.fetchDatabaseFreelistInfoAsync()
 			totalReclaimableBytes += freelist.reclaimableBytes
+			let ftsStatus = await account.fetchFTSIndexStatusAsync()
+			totalFTSIndexed += ftsStatus.indexedWorkCount
+			totalFTSWorks += ftsStatus.totalWorkCount
+			totalApproximateFTSBytes += ftsStatus.approximateIndexSizeBytes
 			totalText += b.totalStoredTextBytes
 			pendingBytes += b.pendingUpdateBytes
 			largeCount += b.largeWorksOver1MBCount
@@ -421,6 +557,91 @@ private extension AccountStatsView {
 			orphanedWorksWithTextBytes: orphanBytes
 		)
 		reclaimableBytes = totalReclaimableBytes
+		ftsIndexedCount = totalFTSIndexed
+		ftsTotalCount = totalFTSWorks
+		approximateFTSBytes = totalApproximateFTSBytes
+		isFTSEnabled = FullTextSearchPreference.isEnabled
+	}
+
+	private func disableFTS(vacuum: Bool) {
+		guard !isAnyMaintenanceActive else { return }
+		isBusyWithFTSAction = true
+		Task {
+			defer { isBusyWithFTSAction = false }
+			do {
+				try await maintenanceCoordinator.withMaintenance(
+					kind: .compactAndVacuum,
+					detail: vacuum ? "Removing & compacting search index" : "Removing search index"
+				) {
+					for account in AccountManager.shared.sortedAccounts {
+						try await account.disableFullTextSearchAsync(vacuum: vacuum) {
+							Task { @MainActor in
+								FullTextSearchPreference.isEnabled = false
+								isFTSEnabled = false
+							}
+						}
+					}
+				}
+				FullTextSearchPreference.isEnabled = false
+				isFTSEnabled = false
+				await refresh()
+			} catch let error as FTSDisableError {
+				switch error {
+				case .insufficientDiskSpaceForVacuum(let requiredBytes, let availableBytes):
+					insufficientSpaceInfo = InsufficientSpaceInfo(requiredBytes: requiredBytes, availableBytes: availableBytes)
+				}
+			} catch {
+				// Leave preference unchanged on unexpected failure.
+			}
+		}
+	}
+
+	private func enableAndRebuildFTS() {
+		guard !isAnyMaintenanceActive else { return }
+		FullTextSearchPreference.isEnabled = true
+		isFTSEnabled = true
+		Task {
+			let accounts = AccountManager.shared.sortedAccounts
+			await maintenanceCoordinator.withMaintenance(
+				kind: .ftsRebuild,
+				detail: "Rebuilding full-text search index",
+				onCancel: {
+					Task { @MainActor in
+						for account in AccountManager.shared.sortedAccounts {
+							account.pauseFullTextSearchRebuild()
+						}
+					}
+				},
+				work: {
+				var completedBeforeCurrent = 0
+				var grandTotal = 0
+				for account in accounts {
+					let status = await account.fetchFTSIndexStatusAsync()
+					grandTotal += status.totalWorkCount
+				}
+				ftsTotalCount = grandTotal
+				for account in accounts {
+					let baseOffset = completedBeforeCurrent
+					let totalSnapshot = grandTotal
+					await account.enableAndRebuildFullTextSearchAsync(runRebuild: true) { indexed, _ in
+						Task { @MainActor in
+							ftsIndexedCount = baseOffset + indexed
+							ftsTotalCount = max(totalSnapshot, baseOffset + indexed)
+						}
+					}
+					let afterStatus = await account.fetchFTSIndexStatusAsync()
+					completedBeforeCurrent += afterStatus.indexedWorkCount
+				}
+				}
+			)
+			await refresh()
+		}
+	}
+
+	private func pauseFTSRebuild() {
+		for account in AccountManager.shared.sortedAccounts {
+			account.pauseFullTextSearchRebuild()
+		}
 	}
 
 	private func runBulkClear(_ action: BulkClearAction) {

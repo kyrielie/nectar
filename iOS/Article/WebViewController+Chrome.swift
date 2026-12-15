@@ -227,7 +227,11 @@ extension WebViewController {
 	}
 
 	func showBars(animated: Bool = true) {
+		let wasFullscreen = AppDefaults.shared.articleFullscreenEnabled
 		AppDefaults.shared.articleFullscreenEnabled = false
+		if animated && wasFullscreen {
+			Haptics.impact(.light)
+		}
 		coordinator.showStatusBar()
 		topShowBarsViewConstraint?.constant = 0
 		bottomShowBarsViewConstraint?.constant = 0
@@ -246,7 +250,11 @@ extension WebViewController {
 
 	func hideBars() {
 		if isFullScreenAvailable {
+			let wasFullscreen = AppDefaults.shared.articleFullscreenEnabled
 			AppDefaults.shared.articleFullscreenEnabled = true
+			if !wasFullscreen {
+				Haptics.impact(.light)
+			}
 			coordinator.hideStatusBar()
 			topShowBarsViewConstraint?.constant = -44.0
 			bottomShowBarsViewConstraint?.constant = 44.0

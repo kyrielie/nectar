@@ -416,9 +416,11 @@ enum AmbrosiaSQLiteImportTable {
 					  AND NOT EXISTS (SELECT 1 FROM workContent wc WHERE wc.workID = works.workID AND wc.contentBytes > 0)
 				);
 				"""
-				guard database.executeUpdate(deleteStaleSearchSQL, withArgumentsIn: [workID]) else {
-					resultSet.close()
-					throw AmbrosiaSQLiteImportError.importFailed("item search delete before backfill: \(database.lastErrorMessage() ?? "unknown error")")
+				if ArticlesTable.searchTableExists(in: database) {
+					guard database.executeUpdate(deleteStaleSearchSQL, withArgumentsIn: [workID]) else {
+						resultSet.close()
+						throw AmbrosiaSQLiteImportError.importFailed("item search delete before backfill: \(database.lastErrorMessage() ?? "unknown error")")
+					}
 				}
 				let clearSearchRowSQL = """
 				UPDATE works SET searchRowID = NULL

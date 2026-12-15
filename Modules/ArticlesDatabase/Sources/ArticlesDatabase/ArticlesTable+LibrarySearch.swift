@@ -79,37 +79,47 @@ extension ArticlesTable {
 		let feedFilter = SQLiteIDList.clause(column: "sm.feedID", strings: feedIDs)
 
 		let trimmedQuery = state.query.trimmingCharacters(in: .whitespacesAndNewlines)
-		let sqlSearchString = trimmedQuery.count >= 3 ? sqliteSearchString(with: trimmedQuery) : nil
+		let ftsAvailable = Self.searchTableExists(in: database)
+		let sqlSearchString = (ftsAvailable && trimmedQuery.count >= 3) ? sqliteSearchString(with: trimmedQuery) : nil
+		let metadataFallback = (!ftsAvailable && trimmedQuery.count >= 3) ? Self.metadataTextSearchClause(for: trimmedQuery) : nil
 		let useFTS = sqlSearchString != nil
+		let hasTextCriterion = useFTS || metadataFallback != nil
 
-		// If the user typed >= 3 characters that collapsed to an empty FTS query (e.g. punctuation only)
+		// If the user typed >= 3 characters that collapsed to an empty query (e.g. punctuation only)
 		// and no structured filters are active, return empty rather than scanning everything.
-		if !useFTS && !state.hasActiveFilters {
+		if !hasTextCriterion && !state.hasActiveFilters {
 			return []
 		}
 
-		var whereClauses = [String]()
-		var parameters = [AnyObject]()
-
-		if let sqlSearchString {
-			whereClauses.append("search match ?")
-			parameters.append(sqlSearchString as AnyObject)
-		}
+		var baseWhereClauses = [String]()
+		var baseParameters = [AnyObject]()
 
 		if let feedFilter {
 			if state.includeOrphanedWorks {
-				whereClauses.append("(exists (select 1 from shelfMemberships sm where sm.workID = works.workID and \(feedFilter.sql)) or not exists (select 1 from shelfMemberships sm where sm.workID = works.workID))")
+				baseWhereClauses.append("(exists (select 1 from shelfMemberships sm where sm.workID = works.workID and \(feedFilter.sql)) or not exists (select 1 from shelfMemberships sm where sm.workID = works.workID))")
 			} else {
-				whereClauses.append("exists (select 1 from shelfMemberships sm where sm.workID = works.workID and \(feedFilter.sql))")
+				baseWhereClauses.append("exists (select 1 from shelfMemberships sm where sm.workID = works.workID and \(feedFilter.sql))")
 			}
-			parameters.append(feedFilter.parameter as AnyObject)
+			baseParameters.append(feedFilter.parameter as AnyObject)
 		} else {
-			whereClauses.append("not exists (select 1 from shelfMemberships sm where sm.workID = works.workID)")
+			baseWhereClauses.append("not exists (select 1 from shelfMemberships sm where sm.workID = works.workID)")
 		}
-		whereClauses.append(TagIgnoreEvaluator.visibleArticlePredicateSQL)
+		baseWhereClauses.append(TagIgnoreEvaluator.visibleArticlePredicateSQL)
 
-		appendTagFilterClauses(for: state, whereClauses: &whereClauses, parameters: &parameters)
-		appendScalarFilterClauses(for: state, whereClauses: &whereClauses, parameters: &parameters)
+		appendTagFilterClauses(for: state, whereClauses: &baseWhereClauses, parameters: &baseParameters)
+		appendScalarFilterClauses(for: state, whereClauses: &baseWhereClauses, parameters: &baseParameters)
+
+		var whereClauses = [String]()
+		var parameters = [AnyObject]()
+		if let sqlSearchString {
+			whereClauses.append("search match ?")
+			parameters.append(sqlSearchString as AnyObject)
+		} else if let metadataFallback {
+			whereClauses.append(metadataFallback.sql)
+			parameters.append(contentsOf: metadataFallback.parameters)
+		}
+		whereClauses.append(contentsOf: baseWhereClauses)
+		parameters.append(contentsOf: baseParameters)
 
 		let selectColumns = useFTS
 			? "works.workID, snippet(search, 1, char(30), char(31), '…', 24), snippet(search, 0, char(30), char(31), '…', 24)"
@@ -132,6 +142,7 @@ extension ArticlesTable {
 		}
 
 		var orderedRows = [(articleID: String, snippet: String?)]()
+		var seenArticleIDs = Set<String>()
 		while resultSet.next() {
 			guard let articleID = resultSet.string(forColumnIndex: 0) else {
 				continue
@@ -139,9 +150,35 @@ extension ArticlesTable {
 			let snippet = useFTS
 				? Self.preferredSnippet(bodySnippet: resultSet.string(forColumnIndex: 1), titleSnippet: resultSet.string(forColumnIndex: 2))
 				: nil
-			orderedRows.append((articleID: articleID, snippet: snippet))
+			if seenArticleIDs.insert(articleID).inserted {
+				orderedRows.append((articleID: articleID, snippet: snippet))
+			}
 		}
 		resultSet.close()
+
+		// Partial-index union: when FTS is enabled but unindexed works exist, also check
+		// works.searchRowID IS NULL via metadata LIKE with the same structured filters.
+		if useFTS, orderedRows.count < 500, Self.hasUnindexedWorks(in: database),
+		   let unindexedMetadata = Self.metadataTextSearchClause(for: trimmedQuery) {
+			var fallbackWhere = ["works.searchRowID is null", unindexedMetadata.sql]
+			fallbackWhere.append(contentsOf: baseWhereClauses)
+			var fallbackParams = unindexedMetadata.parameters
+			fallbackParams.append(contentsOf: baseParameters)
+			let fallbackOrder = Self.orderBySQL(for: state.sort, useFTS: false)
+			let fallbackSQL = "select works.workID from works join workState on workState.workID = works.workID where \(fallbackWhere.joined(separator: " and ")) order by \(fallbackOrder) limit 500;"
+			if let fallbackRS = database.executeQuery(fallbackSQL, withArgumentsIn: fallbackParams) {
+				while fallbackRS.next() && orderedRows.count < 500 {
+					if let articleID = fallbackRS.string(forColumnIndex: 0), seenArticleIDs.insert(articleID).inserted {
+						orderedRows.append((articleID: articleID, snippet: nil))
+					}
+				}
+				fallbackRS.close()
+			}
+		}
+
+		if orderedRows.count > 500 {
+			orderedRows = Array(orderedRows.prefix(500))
+		}
 
 		guard let articleIDFilter = SQLiteIDList.clause(column: "works.workID", strings: Set(orderedRows.map(\.articleID))) else {
 			return []

@@ -170,7 +170,7 @@ private struct PlainSentenceWidgetView: View {
                 }
             } else {
                 Spacer()
-                Text("Highlight passages while reading in Nectar to feature them here.")
+                Text("Add works with summaries or highlight passages in Nectar to feature them here.")
                     .font(sentenceFont.swiftUIFont(size: 13))
                     .foregroundStyle(sentenceSecondaryColor)
                 Spacer()

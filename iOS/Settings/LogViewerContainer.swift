@@ -56,6 +56,7 @@ struct LogViewerContainer<Content: View>: View {
 			ToolbarItem(placement: .topBarTrailing) {
 				Button("Copy Contents") {
 					UIPasteboard.general.string = plainText
+					Haptics.notification(.success)
 				}
 				.foregroundStyle(.primary)
 				.disabled(isEmpty)

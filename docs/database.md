@@ -308,6 +308,15 @@ separate `contentText` rewrite; a cleared work keeps its title row only).
 `resolvePendingContentUpdate(accept: false)` leaves the index alone because
 `contentHTML` is unchanged.
 
+#### Optional FTS5 Lifecycle & Metadata Fallback
+
+Full-text indexing is controlled by `FullTextSearchPreference.isEnabled` (default `true`, stored in `NectarAppGroupUserDefaults.store`) and passed into `ArticlesDatabase.init(..., isFTSEnabled:)`.
+
+- **Split schema & guards:** `search` and `works_after_delete_trigger_delete_search_text` live in `ArticlesDatabase.searchTableCreationStatements` and are omitted when FTS is off. All raw `DELETE FROM search` sites (`invalidateSearchIndex`, `ArticlesDatabase+SchemaV6APIs`, `BackupSQLiteImportTable`, `AmbrosiaSQLiteImportTable`) gate on `ArticlesTable.searchTableExists(in: database)`, and `ArticlesTable.indexUnindexedArticles()` enforces a central per-hop lock guard (`isFTSEnabled && !isIndexingPaused && generation == currentGeneration && searchTableExists`).
+- **Tokenizer:** New and rebuilt `search` tables use `tokenize='unicode61 remove_diacritics 2'` (pre-existing tables retain `remove_diacritics 1` until rebuilt).
+- **Disable / Vacuum / Rebuild:** `disableFullTextSearchAsync(vacuum:onDidDrop:)` runs a 2× post-drop live-size disk-space preflight when `vacuum == true` (throwing `FTSDisableError.insufficientDiskSpaceForVacuum` before dropping anything), drops the trigger and `search` table while deferring `UPDATE works SET searchRowID = NULL` to enable/rebuild time, and optionally runs `VACUUM`. `enableAndRebuildFullTextSearchAsync(runRebuild:onProgress:)` recreates the table + trigger, clears stale `searchRowID`s, and indexes in 40-work batches; `pauseFullTextSearchRebuild()` pauses in-memory without dropping indexed rows (auto-resuming on next launch).
+- **Query fallback & partial-index union:** When `search` is absent, both Timeline Search (`fetchArticleSearchMatchesOrdered`) and Library Search (`fetchArticleSearchMatches`) fall back to escaped `LIKE` matching over `works.title`, `works.summary`, and `works.authors` with `snippet = nil`. When `search` exists but unindexed (`searchRowID IS NULL`) rows remain, both paths union FTS5 hits with metadata `LIKE` hits on unindexed rows and apply the 500-row cap after merging.
+
 ### Normalized tags, tag blocklist & faceted library search
 
 `ArticleTagIndexer.swift` maintains normalized `tags(tagID, name, normalizedName, category)` and

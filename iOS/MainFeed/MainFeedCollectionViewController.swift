@@ -144,7 +144,25 @@ final class MainFeedCollectionViewController: UICollectionViewController, Undoab
 
 	override func viewDidAppear(_ animated: Bool) {
 		super.viewDidAppear(animated)
+		registerGuideAnchors()
 		self.deselectIfNeccessary()
+	}
+
+	private func registerGuideAnchors() {
+		GuideAnchorRegistry.shared.register(.addButton, barButtonItem: addNewItemButton)
+		GuideAnchorRegistry.shared.register(.smartShelves) { [weak self] targetView in
+			guard let self, self.collectionView.window != nil else { return nil }
+			let smartCells = self.collectionView.indexPathsForVisibleItems
+				.filter { $0.section == 0 }
+				.compactMap { self.collectionView.cellForItem(at: $0) }
+			guard !smartCells.isEmpty else { return nil }
+			var unionRect = CGRect.null
+			for cell in smartCells {
+				let rect = cell.convert(cell.bounds, to: targetView)
+				unionRect = unionRect.union(rect)
+			}
+			return unionRect.isNull ? nil : unionRect
+		}
 	}
 
 	func deselectIfNeccessary() {
@@ -1277,6 +1295,7 @@ extension MainFeedCollectionViewController {
 		let title = NSLocalizedString("Copy Link", comment: "Command")
 		let action = UIAction(title: title, image: Assets.Images.copy) { _ in
 			UIPasteboard.general.url = url
+			Haptics.notification(.success)
 		}
 		return action
 	}
@@ -1291,6 +1310,7 @@ extension MainFeedCollectionViewController {
 		let title = NSLocalizedString("Copy Link", comment: "Command")
 		let action = UIAlertAction(title: title, style: .default) { _ in
 			UIPasteboard.general.url = url
+			Haptics.notification(.success)
 			completion(true)
 		}
 		return action
@@ -1307,6 +1327,7 @@ extension MainFeedCollectionViewController {
 		let title = NSLocalizedString("Copy Home Page URL", comment: "Command")
 		let action = UIAction(title: title, image: Assets.Images.copy) { _ in
 			UIPasteboard.general.url = url
+			Haptics.notification(.success)
 		}
 		return action
 	}
@@ -1322,6 +1343,7 @@ extension MainFeedCollectionViewController {
 		let title = NSLocalizedString("Copy Home Page URL", comment: "Command")
 		let action = UIAlertAction(title: title, style: .default) { _ in
 			UIPasteboard.general.url = url
+			Haptics.notification(.success)
 			completion(true)
 		}
 		return action
@@ -1728,6 +1750,7 @@ extension MainFeedCollectionViewController {
 			  let deleteCommand = DeleteCommand(nodesToDelete: [deleteNode], undoManager: undoManager, errorHandler: ErrorHandler.present(self)) else {
 			return
 		}
+		Haptics.notification(.warning)
 
 		if let folder = deleteNode.representedObject as? Folder {
 			ActivityManager.cleanUp(folder)

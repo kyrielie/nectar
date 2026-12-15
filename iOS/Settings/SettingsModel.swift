@@ -72,6 +72,16 @@ import AO3Kit
 		}
 	}
 
+	@Published var hapticsEnabled: Bool {
+		didSet {
+			guard oldValue != hapticsEnabled else { return }
+			AppDefaults.shared.hapticsEnabled = hapticsEnabled
+			if hapticsEnabled {
+				Haptics.selection()
+			}
+		}
+	}
+
 	@Published private(set) var isAO3SignedIn: Bool
 	@Published private(set) var ao3HasSessionEnded: Bool
 	@Published private(set) var ao3HasActiveRateLimit: Bool
@@ -90,6 +100,7 @@ import AO3Kit
 		self.disableArticleLinks = AppDefaults.shared.disableArticleLinks
 		self.ao3WorkLinkTapBehavior = AppDefaults.shared.ao3WorkLinkTapBehavior
 		self.showFeedNameInReaderView = AppDefaults.shared.showFeedNameInReaderView
+		self.hapticsEnabled = AppDefaults.shared.hapticsEnabled
 		self.isAO3SignedIn = AO3SessionStore.isSignedIn
 		self.ao3HasSessionEnded = !AO3SessionStore.isSignedIn && AO3SessionStore.lastEnded != nil
 		self.ao3HasActiveRateLimit = AO3RateLimit.activeResumeDate() != nil
@@ -177,6 +188,9 @@ import AO3Kit
 		}
 		if showFeedNameInReaderView != defaults.showFeedNameInReaderView {
 			showFeedNameInReaderView = defaults.showFeedNameInReaderView
+		}
+		if hapticsEnabled != defaults.hapticsEnabled {
+			hapticsEnabled = defaults.hapticsEnabled
 		}
 		isAO3SignedIn = AO3SessionStore.isSignedIn
 		ao3HasSessionEnded = !AO3SessionStore.isSignedIn && AO3SessionStore.lastEnded != nil

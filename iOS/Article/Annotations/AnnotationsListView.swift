@@ -594,12 +594,14 @@ struct AnnotationsListView: View {
 			.contextMenu {
 				Button {
 					UIPasteboard.general.string = copyText(annotation: row.annotation, articleAuthors: row.articleAuthors, link: row.articleLink)
+					Haptics.notification(.success)
 				} label: {
 					Label(NSLocalizedString("Copy Highlight", comment: "Annotations list: copy highlight context menu action"), systemImage: "doc.on.doc")
 				}
 			}
 			.swipeActions(edge: .trailing, allowsFullSwipe: true) {
 				Button(role: .destructive) {
+					Haptics.notification(.warning)
 					delete(row.annotation)
 				} label: {
 					Label(NSLocalizedString("Delete", comment: "Delete button"), systemImage: "trash")

@@ -17,6 +17,7 @@ import RSWeb
 import HTMLMetadata
 import Account
 import Articles
+import ArticlesDatabase
 import Images
 
 final class MainTimelineModernViewController: UIViewController, UndoableCommandRunner, SurfacePaletteNavigationBarAware {
@@ -38,6 +39,12 @@ final class MainTimelineModernViewController: UIViewController, UndoableCommandR
 		style: .plain,
 		target: self,
 		action: #selector(editLibrarySearchFilters(_:))
+	)
+	lazy var saveLibrarySearchButton = UIBarButtonItem(
+		image: UIImage(systemName: "bookmark"),
+		style: .plain,
+		target: self,
+		action: #selector(saveCurrentLibrarySearch(_:))
 	)
 	lazy var nextUnreadButton = UIBarButtonItem(image: Assets.Images.nextUnread, style: .plain, target: self, action: #selector(nextUnread(_:)))
 	var dataSource: UICollectionViewDiffableDataSource<Int, Article>?
@@ -255,6 +262,7 @@ final class MainTimelineModernViewController: UIViewController, UndoableCommandR
 		Self.logger.debug("MainTimelineModernViewController: viewDidAppear")
 
 		super.viewDidAppear(true)
+		registerGuideAnchors()
 		isTimelineViewControllerPending = false
 		if navigationController?.navigationBar.alpha == 0 {
 			UIView.animate(withDuration: 0.5) {
@@ -266,6 +274,21 @@ final class MainTimelineModernViewController: UIViewController, UndoableCommandR
 		if coordinator?.isRootSplitCollapsed ?? true, didPushArticleViewController {
 			didPushArticleViewController = false
 			self.deselectIfNecessary()
+		}
+	}
+
+	private func registerGuideAnchors() {
+		GuideAnchorRegistry.shared.register(.timelineFilter, barButtonItem: filterButton)
+		GuideAnchorRegistry.shared.register(.firstTimelineRow) { [weak self] targetView in
+			guard let self, let collectionView = self.collectionView, collectionView.window != nil else { return nil }
+			if let cell = collectionView.cellForItem(at: IndexPath(item: 0, section: 0)) {
+				return cell.convert(cell.bounds, to: targetView)
+			}
+			let firstVisible = collectionView.indexPathsForVisibleItems
+				.sorted()
+				.first
+				.flatMap { collectionView.cellForItem(at: $0) }
+			return firstVisible.map { $0.convert($0.bounds, to: targetView) }
 		}
 	}
 
@@ -465,6 +488,13 @@ final class MainTimelineModernViewController: UIViewController, UndoableCommandR
 
 	}
 
+	func reconfigureArticles(withIDs articleIDs: Set<String>) {
+		guard !articleIDs.isEmpty, let dataSource else { return }
+		let matches = dataSource.snapshot().itemIdentifiers.filter { articleIDs.contains($0.articleID) }
+		guard !matches.isEmpty else { return }
+		reloadCells(matches)
+	}
+
 	@objc func refreshAccounts(_ sender: Any) {
 		collectionView?.refreshControl?.endRefreshing()
 
@@ -526,6 +556,87 @@ final class MainTimelineModernViewController: UIViewController, UndoableCommandR
 		}
 		let editingSavedSearch = smartFeed.savedSearchID.flatMap { SavedSearchStore.shared.savedSearch(id: $0) }
 		coordinator?.presentLibrarySearch(initialState: state, editingSavedSearch: editingSavedSearch)
+	}
+
+	@objc private func saveCurrentLibrarySearch(_ sender: Any?) {
+		guard let smartFeed = coordinator?.timelineFeed as? SmartFeed,
+			  let state = smartFeed.librarySearchState else {
+			return
+		}
+		let existing = smartFeed.savedSearchID.flatMap { SavedSearchStore.shared.savedSearch(id: $0) }
+		let title = existing == nil
+			? NSLocalizedString("Save Search", comment: "Save Search alert title")
+			: NSLocalizedString("Rename Saved Search", comment: "Rename Saved Search alert title")
+		let alert = UIAlertController(
+			title: title,
+			message: NSLocalizedString("Saved searches appear in the Saved Searches shelf on the main menu.", comment: "Save Search alert message"),
+			preferredStyle: .alert
+		)
+		alert.addTextField { textField in
+			textField.placeholder = NSLocalizedString("Name", comment: "Saved search name placeholder")
+			textField.text = existing?.name ?? LibrarySearchFeedDelegate.displayTitle(for: state)
+			textField.clearButtonMode = .whileEditing
+		}
+		alert.addAction(UIAlertAction(title: NSLocalizedString("Cancel", comment: "Cancel"), style: .cancel))
+		alert.addAction(UIAlertAction(title: NSLocalizedString("Save", comment: "Save"), style: .default) { [weak self] _ in
+			guard let self, let coordinator = self.coordinator else { return }
+			let rawName = alert.textFields?.first?.text?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+			let finalName = rawName.isEmpty ? LibrarySearchFeedDelegate.displayTitle(for: state) : rawName
+			let saved = SavedSearch(
+				id: existing?.id ?? UUID(),
+				name: finalName,
+				state: state,
+				createdAt: existing?.createdAt ?? Date(),
+				updatedAt: Date()
+			)
+			SavedSearchStore.shared.save(saved)
+			coordinator.markExpanded(SavedSearchesController.shared)
+			coordinator.rebuildBackingStores()
+			let savedItemID = SidebarItemIdentifier.smartFeed("\(LibrarySearchFeedDelegate.savedSearchPrefix)\(saved.id.uuidString)")
+			if let node = coordinator.nodeFor(sidebarItemID: savedItemID),
+			   let indexPath = coordinator.indexPathFor(node) {
+				coordinator.selectSidebarItem(indexPath: indexPath)
+			} else {
+				coordinator.setTimelineFeed(SmartFeed(delegate: LibrarySearchFeedDelegate(savedSearch: saved)), animated: true)
+			}
+		})
+		present(alert, animated: true)
+	}
+
+	private func updateLibrarySearchTitleMenu(for smartFeed: SmartFeed?) {
+		guard let smartFeed, let state = smartFeed.librarySearchState else {
+			navigationItem.titleMenuProvider = nil
+			return
+		}
+		let isSaved = smartFeed.savedSearchID != nil
+		navigationItem.titleMenuProvider = { [weak self] _ in
+			var actions: [UIAction] = [
+				UIAction(
+					title: NSLocalizedString("Edit Search Filters…", comment: "Edit Search Filters menu action"),
+					image: UIImage(systemName: "slider.horizontal.3")
+				) { [weak self] _ in
+					self?.editLibrarySearchFilters(self as Any)
+				},
+				UIAction(
+					title: isSaved
+						? NSLocalizedString("Rename Saved Search…", comment: "Rename Saved Search menu action")
+						: NSLocalizedString("Save Search…", comment: "Save Search menu action"),
+					image: UIImage(systemName: "bookmark")
+				) { [weak self] _ in
+					self?.saveCurrentLibrarySearch(nil)
+				}
+			]
+			if state.hasActiveFilters {
+				actions.append(UIAction(
+					title: NSLocalizedString("New Blank Search…", comment: "Reset Search menu action"),
+					image: UIImage(systemName: "arrow.counterclockwise"),
+					attributes: .destructive
+				) { [weak self] _ in
+					self?.coordinator?.presentLibrarySearch()
+				})
+			}
+			return UIMenu(children: actions)
+		}
 	}
 
 	func markAllAsReadInTimeline() {
@@ -792,6 +903,7 @@ extension MainTimelineModernViewController {
 		NotificationCenter.default.addObserver(self, selector: #selector(timelineIconSizeDidChange(_:)), name: .timelineIconSizeDidChange, object: nil)
 		NotificationCenter.default.addObserver(self, selector: #selector(timelineNumberOfLinesDidChange(_:)), name: .timelineNumberOfLinesDidChange, object: nil)
 		NotificationCenter.default.addObserver(self, selector: #selector(timelineTagDisplayModeDidChange(_:)), name: .timelineTagDisplayModeDidChange, object: nil)
+		NotificationCenter.default.addObserver(self, selector: #selector(timelineIndicatorsDidChange(_:)), name: .timelineIndicatorsDidChange, object: nil)
 		NotificationCenter.default.addObserver(self, selector: #selector(badgeColorModeDidChange(_:)), name: .badgeColorModeDidChange, object: nil)
 		NotificationCenter.default.addObserver(self, selector: #selector(accentColorDidChange(_:)), name: .accentColorDidChange, object: nil)
 		// Bug fix: this collection view's background was never set from
@@ -807,6 +919,9 @@ extension MainTimelineModernViewController {
 		NotificationCenter.default.addObserver(self, selector: #selector(willEnterForeground(_:)), name: UIApplication.willEnterForegroundNotification, object: nil)
 		NotificationCenter.default.addObserver(self, selector: #selector(handleLowMemory(_:)), name: .lowMemory, object: nil)
 		NotificationCenter.default.addObserver(self, selector: #selector(handleLowMemory(_:)), name: .appDidGoToBackground, object: nil)
+		NotificationCenter.default.addObserver(self, selector: #selector(fullTextSearchSettingDidChange(_:)), name: .fullTextSearchSettingDidChange, object: nil)
+		NotificationCenter.default.addObserver(self, selector: #selector(ao3KudosDidSucceed(_:)), name: .ao3KudosDidSucceed, object: nil)
+		NotificationCenter.default.addObserver(self, selector: #selector(ao3KudosDidFail(_:)), name: .ao3KudosDidFail, object: nil)
 	}
 
 	func configureSearchController() {
@@ -815,7 +930,7 @@ extension MainTimelineModernViewController {
 		searchController.searchResultsUpdater = self
 		searchController.obscuresBackgroundDuringPresentation = false
 		searchController.searchBar.delegate = self
-		searchController.searchBar.placeholder = NSLocalizedString("Search Works", comment: "Search Articles")
+		updateSearchBarPlaceholder()
 		searchController.searchBar.scopeButtonTitles = [
 			NSLocalizedString("Here", comment: "Here"),
 			NSLocalizedString("All Works", comment: "All Articles")
@@ -831,6 +946,60 @@ extension MainTimelineModernViewController {
 				navigationItem.searchBarPlacementAllowsExternalIntegration = true
 			}
 		}
+	}
+
+	private func updateSearchBarPlaceholder() {
+		if FullTextSearchPreference.isEnabled {
+			searchController.searchBar.placeholder = NSLocalizedString("Search Works", comment: "Search Articles")
+		} else {
+			searchController.searchBar.placeholder = NSLocalizedString("Search Titles & Summaries", comment: "Search titles and summaries when full-text search is off")
+		}
+	}
+
+	@objc private func fullTextSearchSettingDidChange(_ note: Notification) {
+		updateSearchBarPlaceholder()
+	}
+
+	@objc private func ao3KudosDidSucceed(_ note: Notification) {
+		guard view.window != nil,
+		      presentedViewController == nil,
+		      navigationController?.topViewController === self else {
+			return
+		}
+		let alreadyKudosed = (note.userInfo?[AO3KudosUserInfoKey.alreadyKudosed] as? Bool) ?? false
+		if alreadyKudosed {
+			Haptics.selection()
+		} else {
+			Haptics.notification(.success)
+		}
+		let message = alreadyKudosed
+			? NSLocalizedString("Already left kudos on AO3", comment: "AO3 kudos banner: already left")
+			: NSLocalizedString("Left kudos on AO3", comment: "AO3 kudos banner: succeeded")
+		notificationBannerPresenter.show(
+			message: message,
+			style: .success,
+			systemImage: "heart.fill",
+			duration: .seconds(2.5),
+			in: view
+		)
+	}
+
+	@objc private func ao3KudosDidFail(_ note: Notification) {
+		guard view.window != nil,
+		      presentedViewController == nil,
+		      navigationController?.topViewController === self else {
+			return
+		}
+		Haptics.notification(.warning)
+		let rawMessage = (note.userInfo?[AO3KudosUserInfoKey.message] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+		let message = (rawMessage?.isEmpty == false)
+			? rawMessage!
+			: NSLocalizedString("Couldn’t leave kudos on AO3", comment: "AO3 kudos banner: generic failure")
+		notificationBannerPresenter.show(
+			message: message,
+			style: .error,
+			in: view
+		)
 	}
 
 	func configureCollectionView(_ dataSource: UICollectionViewDiffableDataSource<Int, Article>) {
@@ -986,7 +1155,9 @@ extension MainTimelineModernViewController {
 		let showFeedNames = coordinator?.showFeedNames ?? ShowFeedName.none
 		let showIcon = showIcons && iconImage != nil
 		let searchSnippet = (coordinator?.timelineFeed as? SmartFeed)?.searchSnippetsByBookKey[article.bookKey]
-		let cellData = MainTimelineCellData(article: article, showFeedName: showFeedNames, feedName: ArticleFeedNaming.displayName(for: article, timelineFeed: coordinator?.timelineFeed), byline: article.byline(), iconImage: iconImage, showIcon: showIcon, numberOfLines: numberOfTextLines, iconSize: iconSize, tagDisplayMode: tagDisplayMode, searchSnippet: searchSnippet)
+		let shelfKey = AppDefaults.shelfKey(for: coordinator?.timelineFeed)
+		let isLastOpened = shelfKey.flatMap { AppDefaults.shared.lastOpenedArticleID(forShelfKey: $0) } == article.articleID
+		let cellData = MainTimelineCellData(article: article, showFeedName: showFeedNames, feedName: ArticleFeedNaming.displayName(for: article, timelineFeed: coordinator?.timelineFeed), byline: article.byline(), iconImage: iconImage, showIcon: showIcon, numberOfLines: numberOfTextLines, iconSize: iconSize, tagDisplayMode: tagDisplayMode, searchSnippet: searchSnippet, isLastOpened: isLastOpened)
 		return cellData
 	}
 
@@ -1033,11 +1204,18 @@ extension MainTimelineModernViewController {
 			rightItems.append(filterButton)
 		}
 		if isLibrarySearch {
-			librarySearchFilterButton.tintColor = Assets.Colors.primaryAccent
-			librarySearchFilterButton.accLabelText = NSLocalizedString("Edit Search Filters", comment: "Edit Search Filters")
-			rightItems.append(librarySearchFilterButton)
+			if smartFeed?.savedSearchID == nil {
+				saveLibrarySearchButton.tintColor = Assets.Colors.primaryAccent
+				saveLibrarySearchButton.accLabelText = NSLocalizedString("Save Search", comment: "Save Search")
+				rightItems.append(saveLibrarySearchButton)
+			} else {
+				librarySearchFilterButton.tintColor = Assets.Colors.primaryAccent
+				librarySearchFilterButton.accLabelText = NSLocalizedString("Edit Search Filters", comment: "Edit Search Filters")
+				rightItems.append(librarySearchFilterButton)
+			}
 		}
 		navigationItem.rightBarButtonItems = rightItems.isEmpty ? nil : rightItems
+		updateLibrarySearchTitleMenu(for: isLibrarySearch ? smartFeed : nil)
 
 		if isReadArticlesFiltered {
 			filterButton.tintColor = Assets.Colors.primaryAccent

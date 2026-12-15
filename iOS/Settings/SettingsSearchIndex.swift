@@ -60,7 +60,7 @@ enum SettingsSearchIndex {
 			id: "ao3-account",
 			title: NSLocalizedString("Archive of Our Own Account", comment: "AO3 account row"),
 			breadcrumb: ["Archive of Our Own"],
-			keywords: ["ao3", "login", "sign in", "session", "kudos", "cloudflare", "verification", "ignore", "attention"],
+			keywords: ["ao3", "login", "sign in", "session", "kudos", "comment", "chapter comments", "epub", "cloudflare", "verification", "ignore", "attention"],
 			systemImage: "person.crop.circle.fill",
 			badgeColor: .red,
 			destination: .ao3Account
@@ -217,6 +217,14 @@ enum SettingsSearchIndex {
 			badgeColor: .teal,
 			destination: .widgets
 		),
+		SettingsSearchItem(
+			id: "appearance-haptics",
+			title: NSLocalizedString("Haptic Feedback", comment: "Haptic Feedback toggle"),
+			breadcrumb: ["Appearance"],
+			keywords: ["haptics", "vibration", "taptic", "feedback"],
+			systemImage: "waveform",
+			badgeColor: .purple
+		),
 
 		// Troubleshooting
 		SettingsSearchItem(
@@ -250,7 +258,7 @@ enum SettingsSearchIndex {
 			id: "troubleshooting-stats",
 			title: NSLocalizedString("Library Stats & Storage", comment: "Library Stats & Storage"),
 			breadcrumb: ["Troubleshooting"],
-			keywords: ["database", "vacuum", "feeds", "works", "size", "storage", "manage", "cache", "html", "space", "orphaned"],
+			keywords: ["database", "vacuum", "feeds", "works", "size", "storage", "manage", "cache", "html", "space", "orphaned", "full-text", "fts", "search index"],
 			systemImage: "internaldrive.fill",
 			badgeColor: .gray,
 			destination: .accountStats

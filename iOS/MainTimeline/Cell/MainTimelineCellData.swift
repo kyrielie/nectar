@@ -17,6 +17,13 @@ import Images
 /// color convention for fandom the way there is for rating/warning/category,
 /// and picking arbitrary per-fandom colors would read as meaningful when it
 /// isn't (or collide once a timeline mixes many fandoms).
+enum TimelineIndicatorKind: Equatable, Sendable {
+	case lastOpened
+	case unread
+	case starred
+	case loved
+}
+
 enum BadgeCategory: Sendable {
 	case rating
 	case warning
@@ -43,6 +50,31 @@ enum BadgeCategory: Sendable {
 	let read: Bool
 	let starred: Bool
 	let loved: Bool
+	let isLastOpened: Bool
+	let indicatorMode: TimelineStatusIndicatorMode
+	let showLastOpenedIndicator: Bool
+
+	var activeIndicators: [TimelineIndicatorKind] {
+		var result: [TimelineIndicatorKind] = []
+		if showLastOpenedIndicator && isLastOpened {
+			result.append(.lastOpened)
+		}
+		switch indicatorMode {
+		case .single:
+			if starred {
+				result.append(.starred)
+			} else if loved {
+				result.append(.loved)
+			} else if !read {
+				result.append(.unread)
+			}
+		case .stacked:
+			if !read { result.append(.unread) }
+			if starred { result.append(.starred) }
+			if loved { result.append(.loved) }
+		}
+		return result
+	}
 	let numberOfLines: Int
 	let iconSize: IconSize
 	let tagDisplayMode: TagDisplayMode
@@ -167,7 +199,7 @@ enum BadgeCategory: Sendable {
 		return badges
 	}
 
-	init(article: Article, showFeedName: ShowFeedName, feedName: String?, byline: String?, iconImage: IconImage?, showIcon: Bool, numberOfLines: Int, iconSize: IconSize, tagDisplayMode: TagDisplayMode, searchSnippet: String? = nil) {
+	init(article: Article, showFeedName: ShowFeedName, feedName: String?, byline: String?, iconImage: IconImage?, showIcon: Bool, numberOfLines: Int, iconSize: IconSize, tagDisplayMode: TagDisplayMode, searchSnippet: String? = nil, isLastOpened: Bool = false, indicatorMode: TimelineStatusIndicatorMode = AppDefaults.shared.timelineStatusIndicatorMode, showLastOpenedIndicator: Bool = AppDefaults.shared.timelineShowLastOpenedIndicator) {
 
 		self.accountID = article.accountID
 		self.articleID = article.articleID
@@ -211,6 +243,9 @@ enum BadgeCategory: Sendable {
 		self.read = article.status.read
 		self.starred = article.status.starred
 		self.loved = article.status.loved
+		self.isLastOpened = isLastOpened
+		self.indicatorMode = indicatorMode
+		self.showLastOpenedIndicator = showLastOpenedIndicator
 		self.numberOfLines = numberOfLines
 		self.iconSize = iconSize
 		self.tagDisplayMode = tagDisplayMode
@@ -325,6 +360,9 @@ enum BadgeCategory: Sendable {
 		self.read = true
 		self.starred = false
 		self.loved = false
+		self.isLastOpened = false
+		self.indicatorMode = .single
+		self.showLastOpenedIndicator = true
 		self.numberOfLines = 0
 		self.iconSize = .medium
 		self.tagDisplayMode = .compact

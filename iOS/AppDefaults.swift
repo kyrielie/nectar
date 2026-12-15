@@ -9,6 +9,7 @@
 import UIKit
 import os
 import Account
+import AO3Kit
 import Articles
 import AnnotationsKit
 import Images
@@ -301,6 +302,7 @@ extension Notification.Name {
 	public static let timelineIconSizeDidChange = Notification.Name("TimelineIconSizeDidChangeNotification")
 	public static let timelineNumberOfLinesDidChange = Notification.Name("TimelineNumberOfLinesDidChangeNotification")
 	public static let timelineTagDisplayModeDidChange = Notification.Name("TimelineTagDisplayModeDidChangeNotification")
+	public static let timelineIndicatorsDidChange = Notification.Name("TimelineIndicatorsDidChangeNotification")
 	public static let badgeColorModeDidChange = Notification.Name("BadgeColorModeDidChangeNotification")
 	public static let accentColorDidChange = Notification.Name("AccentColorDidChangeNotification")
 	public static let surfaceTintDidChange = Notification.Name("SurfaceTintDidChangeNotification")
@@ -350,6 +352,9 @@ final class AppDefaults: Sendable {
 		static let timelineNumberOfLines = "timelineNumberOfLines"
 		static let timelineIconDimension = "timelineIconSize"
 		static let timelineTagDisplayMode = "timelineTagDisplayMode"
+		static let timelineStatusIndicatorMode = "timelineStatusIndicatorMode"
+		static let timelineShowLastOpenedIndicator = "timelineShowLastOpenedIndicator"
+		static let lastOpenedArticleIDsByShelf = "lastOpenedArticleIDsByShelf"
 		static let badgeColorMode = "badgeColorMode"
 		static let accentColor = "accentColor"
 		static let surfaceTint = "surfaceTint"
@@ -358,6 +363,9 @@ final class AppDefaults: Sendable {
 		/// comment (Part 11, "Title by Author" grouping + sort orders).
 		static let annotationsSortOrder = "annotationsSortOrder"
 		static let includeAnnotationsInEPUBExport = "includeAnnotationsInEPUBExport"
+		static let includeChapterCommentLinksInEPUB = "includeChapterCommentLinksInEPUB"
+		static let showChapterCommentLinksInReader = "showChapterCommentLinksInReader"
+		static let hapticsEnabled = "hapticsEnabled"
 		static let toolbarStyle = "toolbarStyle"
 		static let statsVisible = "statsVisible"
 		static let timelineSortDirection = "timelineSortDirection"
@@ -518,6 +526,7 @@ final class AppDefaults: Sendable {
 		static let feedsHidingReadArticles = "feedsHidingReadArticles"
 		static let foldersShowingReadArticles = "foldersShowingReadArticles"
 		static let selectedSidebarItem = "selectedSidebarItem"
+		static let lastOpenedSmartShelf = "lastOpenedSmartShelf"
 		static let selectedArticle = "selectedArticle"
 		static let splitViewPreferredDisplayMode = "splitViewPreferredDisplayMode"
 	}
@@ -581,6 +590,8 @@ final class AppDefaults: Sendable {
 		Key.timelineNumberOfLines,
 		Key.timelineIconDimension,
 		Key.timelineTagDisplayMode,
+		Key.timelineStatusIndicatorMode,
+		Key.timelineShowLastOpenedIndicator,
 		Key.badgeColorMode,
 		Key.accentColor,
 		Key.surfaceTint,
@@ -601,6 +612,9 @@ final class AppDefaults: Sendable {
 		Key.annotationCreationMethod,
 		Key.annotationsSortOrder,
 		Key.includeAnnotationsInEPUBExport,
+		Key.includeChapterCommentLinksInEPUB,
+		Key.showChapterCommentLinksInReader,
+		Key.hapticsEnabled,
 		Key.textReplacementApplyAutomatically,
 		Key.textReplacementTypoFixesEnabled,
 		Key.textReplacementQuoteConversionEnabled,
@@ -639,6 +653,7 @@ final class AppDefaults: Sendable {
 		center.post(name: .timelineIconSizeDidChange, object: self)
 		center.post(name: .timelineNumberOfLinesDidChange, object: self)
 		center.post(name: .timelineTagDisplayModeDidChange, object: self)
+		center.post(name: .timelineIndicatorsDidChange, object: self)
 		center.post(name: .badgeColorModeDidChange, object: self)
 		center.post(name: .accentColorDidChange, object: self)
 		center.post(name: .surfaceTintDidChange, object: self)
@@ -653,6 +668,7 @@ final class AppDefaults: Sendable {
 		center.post(name: .TagIgnoreRulesDidChange, object: nil)
 		center.post(name: .readingStatsDidChange, object: nil)
 		center.post(name: .readingTimeUsageDidChange, object: nil)
+		center.post(name: .fullTextSearchSettingDidChange, object: nil)
 	}
 
 	// MARK: - Build and first-run info
@@ -877,6 +893,33 @@ final class AppDefaults: Sendable {
 		}
 	}
 
+	var includeChapterCommentLinksInEPUB: Bool {
+		get {
+			AppDefaults.bool(for: Key.includeChapterCommentLinksInEPUB)
+		}
+		set {
+			AppDefaults.setBool(for: Key.includeChapterCommentLinksInEPUB, newValue)
+		}
+	}
+
+	var showChapterCommentLinksInReader: Bool {
+		get {
+			AppDefaults.bool(for: Key.showChapterCommentLinksInReader)
+		}
+		set {
+			AppDefaults.setBool(for: Key.showChapterCommentLinksInReader, newValue)
+		}
+	}
+
+	var hapticsEnabled: Bool {
+		get {
+			AppDefaults.bool(for: Key.hapticsEnabled)
+		}
+		set {
+			AppDefaults.setBool(for: Key.hapticsEnabled, newValue)
+		}
+	}
+
 	/// Off by default -- an opt-in display mode, not something existing
 	/// users should suddenly see change. Explicitly registered false in
 	/// registerDefaults().
@@ -958,6 +1001,59 @@ final class AppDefaults: Sendable {
 			AppDefaults.store.set(newValue.rawValue, forKey: Key.timelineTagDisplayMode)
 			NotificationCenter.default.post(name: .timelineTagDisplayModeDidChange, object: nil)
 		}
+	}
+
+	var timelineStatusIndicatorMode: TimelineStatusIndicatorMode {
+		get {
+			let rawValue = AppDefaults.store.integer(forKey: Key.timelineStatusIndicatorMode)
+			return TimelineStatusIndicatorMode(rawValue: rawValue) ?? .single
+		}
+		set {
+			AppDefaults.store.set(newValue.rawValue, forKey: Key.timelineStatusIndicatorMode)
+			NotificationCenter.default.post(name: .timelineIndicatorsDidChange, object: nil)
+		}
+	}
+
+	var timelineShowLastOpenedIndicator: Bool {
+		get {
+			if AppDefaults.store.object(forKey: Key.timelineShowLastOpenedIndicator) == nil {
+				return true
+			}
+			return AppDefaults.store.bool(forKey: Key.timelineShowLastOpenedIndicator)
+		}
+		set {
+			AppDefaults.store.set(newValue, forKey: Key.timelineShowLastOpenedIndicator)
+			NotificationCenter.default.post(name: .timelineIndicatorsDidChange, object: nil)
+		}
+	}
+
+	func lastOpenedArticleID(forShelfKey shelfKey: String) -> String? {
+		let map = AppDefaults.store.dictionary(forKey: Key.lastOpenedArticleIDsByShelf) as? [String: String]
+		return map?[shelfKey]
+	}
+
+	@discardableResult
+	func setLastOpenedArticleID(_ articleID: String, forShelfKey shelfKey: String) -> String? {
+		var map = (AppDefaults.store.dictionary(forKey: Key.lastOpenedArticleIDsByShelf) as? [String: String]) ?? [:]
+		let previous = map[shelfKey]
+		guard previous != articleID else { return previous }
+		map[shelfKey] = articleID
+		AppDefaults.store.set(map, forKey: Key.lastOpenedArticleIDsByShelf)
+		return previous
+	}
+
+	@MainActor
+	static func shelfKey(for sidebarItem: SidebarItem?) -> String? {
+		guard let sidebarItem else { return nil }
+		if let id = sidebarItem.sidebarItemID {
+			let parts = id.userInfo.keys.sorted().compactMap { key in
+				id.userInfo[key].map { "\(key)=\($0)" }
+			}
+			if !parts.isEmpty {
+				return parts.joined(separator: "&")
+			}
+		}
+		return sidebarItem.nameForDisplay
 	}
 
 	var badgeColorMode: BadgeColorPalette {
@@ -1144,6 +1240,22 @@ final class AppDefaults: Sendable {
 		}
 	}
 
+	var lastOpenedSmartShelf: SidebarItemIdentifier? {
+		get {
+			guard let userInfo = AppDefaults.store.dictionary(forKey: Key.lastOpenedSmartShelf) as? [String: String] else {
+				return nil
+			}
+			return SidebarItemIdentifier(userInfo: userInfo)
+		}
+		set {
+			guard let newValue else {
+				AppDefaults.store.removeObject(forKey: Key.lastOpenedSmartShelf)
+				return
+			}
+			AppDefaults.store.set(newValue.userInfo, forKey: Key.lastOpenedSmartShelf)
+		}
+	}
+
 	var selectedArticle: ArticleSpecifier? {
 		get {
 			guard let d = AppDefaults.store.dictionary(forKey: Key.selectedArticle) as? [String: String] else {
@@ -1253,6 +1365,7 @@ final class AppDefaults: Sendable {
 										// template), so a stored name that no longer resolves lands on the
 										// same look. Changing Self.defaultThemeName itself would repurpose
 										// that fallback sentinel.
+										Key.hapticsEnabled: true,
 										Key.currentThemeName: "System",
 									   Key.splitViewPreferredDisplayMode: UISplitViewController.DisplayMode.oneBesideSecondary.rawValue]
 		AppDefaults.store.register(defaults: defaults)
@@ -1383,4 +1496,18 @@ struct StateRestorationInfo {
 				  selectedArticle: AppDefaults.shared.selectedArticle)
 	}
 
+}
+
+enum TimelineStatusIndicatorMode: Int, CaseIterable, CustomStringConvertible, Sendable {
+	case single = 0
+	case stacked = 1
+
+	var description: String {
+		switch self {
+		case .single:
+			return NSLocalizedString("Single", comment: "Single priority status icon in timeline margin")
+		case .stacked:
+			return NSLocalizedString("Show All", comment: "Show all status icons stacked in timeline margin")
+		}
+	}
 }

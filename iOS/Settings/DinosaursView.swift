@@ -131,6 +131,7 @@ private extension DinosaursView {
 
 							Button {
 								UIPasteboard.general.string = dinosaur.feedURL
+								Haptics.notification(.success)
 							} label: {
 								Text("Copy Shelf URL", comment: "Command")
 								Image(systemName: "doc.on.doc")
@@ -219,6 +220,7 @@ private extension DinosaursView {
 					if let ao3Link = work.ao3Link {
 						Button {
 							UIPasteboard.general.string = ao3Link
+							Haptics.notification(.success)
 						} label: {
 							Label("Copy AO3 Link", systemImage: "doc.on.doc")
 						}
@@ -239,6 +241,7 @@ private extension DinosaursView {
 					if let ao3Link = work.ao3Link {
 						Button {
 							UIPasteboard.general.string = ao3Link
+							Haptics.notification(.success)
 						} label: {
 							Label("Copy AO3 Link", systemImage: "doc.on.doc")
 						}

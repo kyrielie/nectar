@@ -96,6 +96,7 @@ final class WidgetSnapshotWriter {
 
 		let dataRoutes: [(Notification.Name, [String]?)] = [
 			(.AccountDidDownloadArticles, nil),
+			(.TagIgnoreRulesDidChange, nil),
 			(.StatusesDidChange, [
 				WidgetKindID.currentlyReading,
 				WidgetKindID.readLater,
@@ -118,7 +119,8 @@ final class WidgetSnapshotWriter {
 
 		let styleNames: [Notification.Name] = [
 			.accentColorDidChange,
-			.highlightPaletteDidChange
+			.highlightPaletteDidChange,
+			.badgeColorModeDidChange
 		]
 		for name in styleNames {
 			let token = NotificationCenter.default.addObserver(
@@ -479,8 +481,16 @@ final class WidgetSnapshotWriter {
 		var lastOpenedArticles: [Article] = []
 		var poolArticles: [Article] = []
 		var allAnnotations: [Annotation] = []
+		var hiddenArticleIDs: Set<String> = []
+		var ignoredFreeformTags: Set<String> = []
+		var extraHighlightArticles: [Article] = []
 
 		for account in accounts {
+			let rules = await account.fetchTagIgnoreRulesAsync()
+			for rule in rules where rule.kind == .freeform {
+				ignoredFreeformTags.insert(rule.normalizedValue)
+			}
+
 			let opened = await account.fetchArticlesAsync(.lastOpened(30))
 			lastOpenedArticles.append(contentsOf: opened)
 
@@ -504,14 +514,29 @@ final class WidgetSnapshotWriter {
 			}
 			poolArticles.append(contentsOf: poolSet)
 
+			var candidateIDs = Set(opened.map(\.articleID))
+			candidateIDs.formUnion(poolSet.map(\.articleID))
+
 			if WidgetPreferences.quoteField == .highlights {
 				let annotations = await account.fetchAllAnnotations()
 				allAnnotations.append(contentsOf: annotations)
+				let missingIDs = Set(annotations.map(\.articleID)).subtracting(candidateIDs)
+				if !missingIDs.isEmpty {
+					let fetched = await account.fetchArticlesAsync(articleIDs: missingIDs, includeContent: false)
+					extraHighlightArticles.append(contentsOf: fetched)
+					candidateIDs.formUnion(fetched.map(\.articleID))
+				}
+			}
+
+			if !candidateIDs.isEmpty {
+				let hidden = await account.hiddenArticleIDsAsync(among: candidateIDs)
+				hiddenArticleIDs.formUnion(hidden)
 			}
 		}
 
-		// Currently reading: in-progress works (0 < progress < 0.99), rating-filtered, sorted by lastOpenedAt desc
-		let currentlyReading = lastOpenedArticles
+		// Currently reading: in-progress works (0 < progress < 0.99), rating- and blocklist-filtered
+		let visibleLastOpened = lastOpenedArticles.filter { !hiddenArticleIDs.contains($0.articleID) }
+		let currentlyReading = visibleLastOpened
 			.filter { article in
 				let progress = article.status.readingProgress ?? 0
 				return progress > 0.0 && progress < 0.99 && Self.allows(article: article, ceiling: ceiling)
@@ -520,26 +545,28 @@ final class WidgetSnapshotWriter {
 			.prefix(6)
 			.map { Self.makeWorkItem(from: $0) }
 
-		// Discovery / Read Later pool (rating-filtered, capped at 60 items for fast JSON decode)
+		// Discovery / Read Later pool (rating- and blocklist-filtered, capped at 60 items for fast JSON decode)
 		let eligiblePool = poolArticles
-			.filter { Self.allows(article: $0, ceiling: ceiling) }
+			.filter { !hiddenArticleIDs.contains($0.articleID) && Self.allows(article: $0, ceiling: ceiling) }
 			.sorted { ($0.dateModified ?? $0.datePublished ?? .distantPast) > ($1.dateModified ?? $1.datePublished ?? .distantPast) }
 		let readLaterPool = Array(eligiblePool.prefix(60).map { Self.makeWorkItem(from: $0) })
 
-		let combinedArticles = Self.deduplicatedArticles(eligiblePool + lastOpenedArticles)
+		let combinedArticles = Self.deduplicatedArticles(eligiblePool + visibleLastOpened)
+		let sentenceArticles = Self.deduplicatedArticles(combinedArticles + extraHighlightArticles.filter { !hiddenArticleIDs.contains($0.articleID) })
 
 		// Sentences / quotes
 		let sentences = buildSentences(
 			annotations: allAnnotations,
-			articles: combinedArticles,
+			articles: sentenceArticles,
 			ceiling: ceiling
 		)
 
-		// Freeform tags
+		// Freeform tags (excludes blacklisted freeform tags and hidden works)
 		let freeformTags = Self.buildFreeformTags(
 			from: combinedArticles,
 			mode: WidgetPreferences.tagMode,
-			maxWorks: WidgetPreferences.tagMaxWorkCount
+			maxWorks: WidgetPreferences.tagMaxWorkCount,
+			ignoredFreeformTags: ignoredFreeformTags
 		)
 
 		// Anniversaries ("On This Day")
@@ -591,8 +618,9 @@ final class WidgetSnapshotWriter {
 			highlightColorsDark: highlightDark,
 			defaultWidgetStyle: WidgetDefaultStylePreference.current(),
 			vibrantPaletteKey: paletteKey,
-			badgeRoleHexes: WidgetThemeSnapshot.defaultBadgeRoleHexes,
+			badgeRoleHexes: Self.widgetBadgeRoleHexes(for: defaults.badgeColorMode, accent: accent),
 			badgeStyleIsTinted: badgeIsTinted,
+			tagPillStyle: WidgetPreferences.tagPillStyle,
 			rotationCadence: WidgetPreferences.rotationCadence,
 			sentencePaperStyle: WidgetPreferences.sentencePaperStyle,
 			sentenceFontStyle: WidgetPreferences.sentenceFontStyle,
@@ -699,16 +727,16 @@ final class WidgetSnapshotWriter {
 			return annotations
 				.filter { $0.hasHighlight && $0.orphanedAt == nil && !$0.quoteExact.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 				.compactMap { annotation -> WidgetSentenceItem? in
-					let article = articleByID[annotation.articleID]
-					if let article, !Self.allows(article: article, ceiling: ceiling) {
+					guard let article = articleByID[annotation.articleID],
+					      Self.allows(article: article, ceiling: ceiling) else {
 						return nil
 					}
 					let quote = Self.clipSentence(annotation.quoteExact, maxChars: 240)
 					return WidgetSentenceItem(
 						id: annotation.annotationID,
 						articleID: annotation.articleID,
-						title: article?.title ?? "Highlighted Work",
-						author: article?.authors?.compactMap(\.name).sorted().joined(separator: ", ") ?? "",
+						title: article.title ?? "Untitled",
+						author: article.authors?.compactMap(\.name).sorted().joined(separator: ", ") ?? "",
 						sentence: quote,
 						highlightStartUTF16: 0,
 						highlightLengthUTF16: quote.utf16.count,
@@ -970,7 +998,8 @@ final class WidgetSnapshotWriter {
 	static func buildFreeformTags(
 		from articles: [Article],
 		mode: WidgetTagMode,
-		maxWorks: Int
+		maxWorks: Int,
+		ignoredFreeformTags: Set<String> = []
 	) -> [WidgetTagItem] {
 		var counts: [String: (display: String, count: Int, titles: [String])] = [:]
 		for article in articles {
@@ -979,6 +1008,7 @@ final class WidgetSnapshotWriter {
 				let cleaned = rawTag.trimmingCharacters(in: .whitespacesAndNewlines)
 				guard !cleaned.isEmpty else { continue }
 				let key = cleaned.lowercased()
+				guard !ignoredFreeformTags.contains(key) else { continue }
 				var entry = counts[key] ?? (cleaned, 0, [])
 				entry.count += 1
 				if entry.titles.count < 3 && !entry.titles.contains(title) {
@@ -1092,6 +1122,41 @@ final class WidgetSnapshotWriter {
 	static func isoDateKey(for date: Date, calendar: Calendar = .current) -> String {
 		let comps = calendar.dateComponents([.year, .month, .day], from: date)
 		return String(format: "%04d-%02d-%02d", comps.year ?? 1970, comps.month ?? 1, comps.day ?? 1)
+	}
+
+	private static func widgetBadgeRoleHexes(for mode: BadgeColorPalette, accent: AccentColor) -> [String: String] {
+		switch mode {
+		case .monochrome:
+			return [
+				"fandom": "#8E8E93",
+				"relationship": "#8E8E93",
+				"character": "#8E8E93",
+				"freeform": "#8E8E93"
+			]
+		case .default:
+			return [
+				"fandom": "#8E8E93",
+				"relationship": "#eb6f92",
+				"character": "#3e8fb0",
+				"freeform": "#9ccfd8"
+			]
+		case .semantic, .transparent:
+			return [
+				"fandom": "#6d8ba7",
+				"relationship": "#a8618f",
+				"character": "#4d8f8b",
+				"freeform": "#8E8E93"
+			]
+		case .accent:
+			let primary = accent.primaryHex ?? "#3e8fb0"
+			let secondary = accent.secondaryHex ?? "#9ccfd8"
+			return [
+				"fandom": "#8E8E93",
+				"relationship": primary,
+				"character": secondary,
+				"freeform": "#8E8E93"
+			]
+		}
 	}
 
 	private static func vibrantKey(for accent: AccentColor) -> String {

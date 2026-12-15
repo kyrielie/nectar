@@ -48,20 +48,24 @@ enum WidgetDeepLinkRouter {
 		guard let route = parse(url) else { return false }
 		WidgetSnapshotWriter.shared.startObservingIfNeeded()
 
-		switch route {
-		case .stats:
-			coordinator.showReadingStats()
+		Task { @MainActor in
+			await coordinator.prepareForExternalRoute()
 
-		case .search(let tag):
-			coordinator.showSearch(query: tag, scope: .global)
+			switch route {
+			case .stats:
+				coordinator.showReadingStats()
 
-		case .article(let articleID, let annotationID):
-			Task { @MainActor in
+			case .search(let tag):
+				if let tag, !tag.isEmpty {
+					coordinator.showTagSearch(tag: tag)
+				} else {
+					coordinator.showSearch(query: nil, scope: .global)
+				}
+
+			case .article(let articleID, let annotationID):
 				await openArticle(articleID: articleID, annotationID: annotationID, coordinator: coordinator)
-			}
 
-		case .randomTBR:
-			Task { @MainActor in
+			case .randomTBR:
 				await openRandomTBR(coordinator: coordinator)
 			}
 		}
@@ -78,7 +82,8 @@ enum WidgetDeepLinkRouter {
 			if await coordinator.openArticleAndNavigateToAnnotation(
 				articleID: articleID,
 				annotationID: annotationID,
-				account: account
+				account: account,
+				ensureTimeline: true
 			) {
 				return
 			}
@@ -91,7 +96,8 @@ enum WidgetDeepLinkRouter {
 
 		for account in AccountManager.shared.activeAccounts {
 			let starred = await account.fetchArticlesAsync(.starred(100))
-			for article in starred where WidgetSnapshotWriter.allows(article: article, ceiling: ceiling) {
+			let hiddenIDs = await account.hiddenArticleIDsAsync(among: Set(starred.map(\.articleID)))
+			for article in starred where !hiddenIDs.contains(article.articleID) && WidgetSnapshotWriter.allows(article: article, ceiling: ceiling) {
 				candidates.append((account, article))
 			}
 		}
@@ -103,6 +109,6 @@ enum WidgetDeepLinkRouter {
 			coordinator.showReadLaterShelf()
 			return
 		}
-		_ = await coordinator.selectArticleDirectly(pick.1.articleID, account: pick.0)
+		_ = await coordinator.selectArticleDirectly(pick.1.articleID, account: pick.0, ensureTimeline: true)
 	}
 }

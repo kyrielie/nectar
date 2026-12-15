@@ -211,8 +211,10 @@ enum BackupSQLiteImportTable {
 			  AND EXISTS (SELECT 1 FROM \(attachedSchemaName).workContent AS b WHERE b.workID = works.workID AND b.contentHTML IS NOT NULL)
 		);
 		"""
-		guard database.executeUpdate(deleteStaleSearchSQL, withArgumentsIn: []) else {
-			throw BackupSQLiteImportError.importFailed("workContent v7 search delete before backfill: \(database.lastErrorMessage() ?? "unknown error")")
+		if ArticlesTable.searchTableExists(in: database) {
+			guard database.executeUpdate(deleteStaleSearchSQL, withArgumentsIn: []) else {
+				throw BackupSQLiteImportError.importFailed("workContent v7 search delete before backfill: \(database.lastErrorMessage() ?? "unknown error")")
+			}
 		}
 
 		// Preserve contentText/markdown backfill coupling and clear searchRowID on backfilled stubs.
@@ -284,8 +286,10 @@ enum BackupSQLiteImportTable {
 			  AND EXISTS (SELECT 1 FROM \(attachedSchemaName).works AS b WHERE b.workID = works.workID AND b.contentHTML IS NOT NULL)
 		);
 		"""
-		guard database.executeUpdate(deleteStaleSearchSQL, withArgumentsIn: []) else {
-			throw BackupSQLiteImportError.importFailed("workContent v6 search delete before backfill: \(database.lastErrorMessage() ?? "unknown error")")
+		if ArticlesTable.searchTableExists(in: database) {
+			guard database.executeUpdate(deleteStaleSearchSQL, withArgumentsIn: []) else {
+				throw BackupSQLiteImportError.importFailed("workContent v6 search delete before backfill: \(database.lastErrorMessage() ?? "unknown error")")
+			}
 		}
 
 		let backfillWorksMetaSQL = """

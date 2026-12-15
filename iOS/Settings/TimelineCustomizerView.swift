@@ -48,7 +48,7 @@ import Images
 			ratings: ["Teen And Up Audiences"],
 			warnings: ["No Archive Warnings Apply"],
 			categories: ["Fluff", "Canon-Compliant", "Introspection"],
-			status: ArticleStatus(articleID: "_testArticleID", read: false, starred: false, dateArrived: .now)
+			status: ArticleStatus(articleID: "_testArticleID", read: false, starred: true, dateArrived: .now, loved: true)
 		)
 	}
 
@@ -73,10 +73,34 @@ import Images
 		}
 	}
 
+	@Published var badgeColorMode: BadgeColorPalette {
+		didSet {
+			guard oldValue != badgeColorMode else { return }
+			AppDefaults.shared.badgeColorMode = badgeColorMode
+		}
+	}
+
+	@Published var statusIndicatorMode: TimelineStatusIndicatorMode {
+		didSet {
+			guard oldValue != statusIndicatorMode else { return }
+			AppDefaults.shared.timelineStatusIndicatorMode = statusIndicatorMode
+		}
+	}
+
+	@Published var showLastOpenedIndicator: Bool {
+		didSet {
+			guard oldValue != showLastOpenedIndicator else { return }
+			AppDefaults.shared.timelineShowLastOpenedIndicator = showLastOpenedIndicator
+		}
+	}
+
 	init() {
 		self.numberOfLines = AppDefaults.shared.timelineNumberOfLines
 		self.tagDisplayMode = AppDefaults.shared.timelineTagDisplayMode
 		self.statsVisible = AppDefaults.shared.statsVisible
+		self.badgeColorMode = AppDefaults.shared.badgeColorMode
+		self.statusIndicatorMode = AppDefaults.shared.timelineStatusIndicatorMode
+		self.showLastOpenedIndicator = AppDefaults.shared.timelineShowLastOpenedIndicator
 	}
 }
 
@@ -113,6 +137,46 @@ struct TimelineCustomizerView: View {
 			.surfacePaletteRowBackground()
 
 			Section {
+				ForEach(BadgeColorPalette.allCases, id: \.self) { palette in
+					Button {
+						model.badgeColorMode = palette
+					} label: {
+						HStack(spacing: 10) {
+							Text(palette.description)
+								.foregroundStyle(.primary)
+							Spacer()
+							BadgePaletteSwatchesView(palette: palette)
+							if model.badgeColorMode == palette {
+								Image(systemName: "checkmark")
+									.font(.body.weight(.semibold))
+									.foregroundStyle(Color.accentColor)
+							}
+						}
+					}
+				}
+			} header: {
+				Text("Badge Colors", comment: "Badge color palette section header")
+			} footer: {
+				Text("Applies to timeline pills when Tag Display is set to Badges and to Nectar Solid widget pills.", comment: "Badge color palette footer")
+			}
+			.surfacePaletteRowBackground()
+
+			Section {
+				Picker(NSLocalizedString("Status Icons", comment: "Timeline layout: status indicators mode"), selection: $model.statusIndicatorMode) {
+					ForEach(TimelineStatusIndicatorMode.allCases, id: \.self) { mode in
+						Text(mode.description).tag(mode)
+					}
+				}
+				.pickerStyle(.segmented)
+				Toggle(NSLocalizedString("Last-Opened Arrow (>)", comment: "Timeline layout: last opened indicator toggle"), isOn: $model.showLastOpenedIndicator)
+			} header: {
+				Text("Margin Indicators", comment: "Timeline layout: margin indicators section header")
+			} footer: {
+				Text("Single shows the highest-priority icon (Bookmark, Heart, or Unread). Show All stacks all active icons vertically in the left margin. The arrow marks the work you last opened in each shelf.", comment: "Timeline layout: margin indicators footer")
+			}
+			.surfacePaletteRowBackground()
+
+			Section {
 				Toggle(NSLocalizedString("Show Stats", comment: "Stats visibility toggle"), isOn: $model.statsVisible)
 			} footer: {
 				Text("Shows word count, completion status, and work tags in the timeline.", comment: "Timeline layout: show stats footer")
@@ -123,7 +187,10 @@ struct TimelineCustomizerView: View {
 				TimelinePreviewRepresentable(
 					numberOfLines: model.numberOfLines,
 					tagDisplayMode: model.tagDisplayMode,
-					statsVisible: model.statsVisible
+					statsVisible: model.statsVisible,
+					badgeColorMode: model.badgeColorMode,
+					statusIndicatorMode: model.statusIndicatorMode,
+					showLastOpenedIndicator: model.showLastOpenedIndicator
 				)
 				.listRowInsets(EdgeInsets())
 			} header: {
@@ -137,19 +204,66 @@ struct TimelineCustomizerView: View {
 	}
 }
 
+private struct BadgePaletteSwatchesView: View {
+	let palette: BadgeColorPalette
+
+	private var swatchColors: [Color] {
+		switch palette {
+		case .monochrome:
+			return [Color(uiColor: .systemGray3), Color(uiColor: .systemGray4)]
+		case .default:
+			return [Color(uiColor: UIColor(cssHex: "#9ccfd8") ?? .systemTeal), Color(uiColor: UIColor(cssHex: "#3e8fb0") ?? .systemBlue), Color(uiColor: UIColor(cssHex: "#eb6f92") ?? .systemPink)]
+		case .semantic, .transparent:
+			return [Color(uiColor: UIColor(cssHex: "#6fa971") ?? .systemGreen), Color(uiColor: UIColor(cssHex: "#d9a941") ?? .systemYellow), Color(uiColor: UIColor(cssHex: "#c0483f") ?? .systemRed)]
+		case .accent:
+			let base = AppDefaults.shared.accentColor.primaryHex.flatMap { UIColor(cssHex: $0) } ?? .systemBlue
+			let sec = AppDefaults.shared.accentColor.secondaryHex.flatMap { UIColor(cssHex: $0) } ?? .systemTeal
+			return [Color(uiColor: base), Color(uiColor: sec)]
+		}
+	}
+
+	var body: some View {
+		HStack(spacing: 4) {
+			ForEach(Array(swatchColors.enumerated()), id: \.offset) { _, color in
+				Circle()
+					.fill(palette == .transparent ? Color.clear : color)
+					.overlay(Circle().stroke(color, lineWidth: palette == .transparent ? 1.5 : 0.5))
+					.frame(width: 10, height: 10)
+			}
+		}
+	}
+}
+
 private struct TimelinePreviewRepresentable: UIViewRepresentable {
 	let numberOfLines: Int
 	let tagDisplayMode: TagDisplayMode
 	let statsVisible: Bool
+	let badgeColorMode: BadgeColorPalette
+	let statusIndicatorMode: TimelineStatusIndicatorMode
+	let showLastOpenedIndicator: Bool
 
 	func makeUIView(context: Context) -> TimelinePreviewContainerView {
 		let containerView = TimelinePreviewContainerView()
-		containerView.update(numberOfLines: numberOfLines, tagDisplayMode: tagDisplayMode, statsVisible: statsVisible)
+		containerView.update(
+			numberOfLines: numberOfLines,
+			tagDisplayMode: tagDisplayMode,
+			statsVisible: statsVisible,
+			badgeColorMode: badgeColorMode,
+			statusIndicatorMode: statusIndicatorMode,
+			showLastOpenedIndicator: showLastOpenedIndicator
+		)
 		return containerView
 	}
 
 	func updateUIView(_ containerView: TimelinePreviewContainerView, context: Context) {
-		containerView.update(numberOfLines: numberOfLines, tagDisplayMode: tagDisplayMode, statsVisible: statsVisible)
+		containerView.update(
+			numberOfLines: numberOfLines,
+			tagDisplayMode: tagDisplayMode,
+			statsVisible: statsVisible,
+			badgeColorMode: badgeColorMode,
+			statusIndicatorMode: statusIndicatorMode,
+			showLastOpenedIndicator: showLastOpenedIndicator
+		)
 	}
 
 	func sizeThatFits(_ proposal: ProposedViewSize, uiView containerView: TimelinePreviewContainerView, context: Context) -> CGSize? {
@@ -167,6 +281,8 @@ final class TimelinePreviewContainerView: UIView {
 	private var lastStatsVisible: Bool?
 	private var lastAccentColor: AccentColor?
 	private var lastBadgeColorMode: BadgeColorPalette?
+	private var lastStatusIndicatorMode: TimelineStatusIndicatorMode?
+	private var lastShowLastOpenedIndicator: Bool?
 
 	override init(frame: CGRect) {
 		super.init(frame: frame)
@@ -191,13 +307,17 @@ final class TimelinePreviewContainerView: UIView {
 		tagDisplayMode: TagDisplayMode,
 		statsVisible: Bool,
 		accentColor: AccentColor = AppDefaults.shared.accentColor,
-		badgeColorMode: BadgeColorPalette = AppDefaults.shared.badgeColorMode
+		badgeColorMode: BadgeColorPalette = AppDefaults.shared.badgeColorMode,
+		statusIndicatorMode: TimelineStatusIndicatorMode = AppDefaults.shared.timelineStatusIndicatorMode,
+		showLastOpenedIndicator: Bool = AppDefaults.shared.timelineShowLastOpenedIndicator
 	) {
 		guard lastNumberOfLines != numberOfLines
 			|| lastTagDisplayMode != tagDisplayMode
 			|| lastStatsVisible != statsVisible
 			|| lastAccentColor != accentColor
-			|| lastBadgeColorMode != badgeColorMode else {
+			|| lastBadgeColorMode != badgeColorMode
+			|| lastStatusIndicatorMode != statusIndicatorMode
+			|| lastShowLastOpenedIndicator != showLastOpenedIndicator else {
 			return
 		}
 		lastNumberOfLines = numberOfLines
@@ -205,6 +325,8 @@ final class TimelinePreviewContainerView: UIView {
 		lastStatsVisible = statsVisible
 		lastAccentColor = accentColor
 		lastBadgeColorMode = badgeColorMode
+		lastStatusIndicatorMode = statusIndicatorMode
+		lastShowLastOpenedIndicator = showLastOpenedIndicator
 
 		cell.cellData = MainTimelineCellData(
 			article: TimelineCustomizerModel.previewArticle,
@@ -215,7 +337,10 @@ final class TimelinePreviewContainerView: UIView {
 			showIcon: false,
 			numberOfLines: numberOfLines,
 			iconSize: AppDefaults.shared.timelineIconSize,
-			tagDisplayMode: tagDisplayMode
+			tagDisplayMode: tagDisplayMode,
+			isLastOpened: true,
+			indicatorMode: statusIndicatorMode,
+			showLastOpenedIndicator: showLastOpenedIndicator
 		)
 		cell.updateConfiguration(using: UICellConfigurationState(traitCollection: traitCollection))
 		cell.setNeedsLayout()

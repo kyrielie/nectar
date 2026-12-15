@@ -2,23 +2,11 @@
 //  GuideOverlayView.swift
 //  NetNewsWire-iOS
 //
-//  Presented modally, .overFullScreen, from
-//  SettingsViewController.tableView(_:didSelectRowAt:)'s .guide case -- not
-//  pushed, unlike every other Settings row. That choice is what makes the
-//  real Settings screen visible-but-inert behind this view: a
-//  modally-presented view controller receives all touches by default, so
-//  the screen showing through GuideTheme.scrim needs no extra hit-testing
-//  work to stay untappable. See docs/guide.md for the two architectures
-//  that were weighed and why this one won.
-//
-//  Visual spec is the approved reference mockup, translated 1:1: a plain
-//  dim scrim (no spotlight/vignette cutout -- that was explicitly tried
-//  and dropped), a cream dialogue box with a brown border and a flat
-//  offset "3D" bottom edge, a green pill-shaped speaker tag reading
-//  "Nectar" above the box's top-left corner, character-by-character
-//  typewriter text reveal, page dots, and an X close button reachable at
-//  any point. No mascot in this pass -- the space above the box is left
-//  empty on purpose; don't fill it with placeholder art.
+//  Interactive guided tour overlay driven by `GuideTourCoordinator`.
+//  Preserves the visual-novel dialogue box palette (cream card, brown border
+//  with flat 3D offset bottom edge, green speaker pill, typewriter reveal)
+//  while adding an `evenOdd` spotlight cutout over live UI controls,
+//  adaptive top/bottom placement, and Back/Next navigation.
 //
 
 import SwiftUI
@@ -26,11 +14,6 @@ import HexColor
 
 // MARK: - Theme
 
-/// Colors lifted directly from the approved reference's CSS custom
-/// properties, light and dark values both carried over unchanged. Kept
-/// local to this file rather than promoted to a shared design-system type
-/// -- nothing else in the app uses this palette, and speculatively
-/// generalizing it isn't warranted by one screen.
 private enum GuideTheme {
 	static let boxCream = Color(light: "#FFF7E6", dark: "#3A2F22")
 	static let boxBorder = Color(light: "#A8703F", dark: "#C99A5E")
@@ -39,19 +22,10 @@ private enum GuideTheme {
 	static let accent = Color(light: "#5E9C5E", dark: "#7FC97F")
 	static let accentDark = Color(light: "#3F7A3F", dark: "#A3E0A3")
 	static let dotInactive = Color(light: "#4A3423", dark: "#F3E6D0", opacity: 0.25)
-	/// Matches the reference's fixed `rgba(0,0,0,0.28)` scrim -- this one
-	/// value is deliberately NOT theme-varied in the reference (unlike
-	/// every other token here), so it isn't here either.
-	static let scrim = Color.black.opacity(0.28)
+	static let scrim = Color.black.opacity(0.42)
 }
 
 private extension Color {
-	/// A dynamic color from paired light/dark hex strings, resolved via
-	/// UIColor's trait-collection closure initializer -- this codebase
-	/// has no existing light/dark color helper (confirmed via search;
-	/// ArticleThemeListView.swift's Color extension only parses a single
-	/// hex string, no light/dark pairing), so this is written fresh
-	/// rather than reused from somewhere that doesn't fit.
 	init(light: String, dark: String, opacity: Double = 1) {
 		let uiColor = UIColor { traitCollection in
 			let hex = traitCollection.userInterfaceStyle == .dark ? dark : light
@@ -61,51 +35,116 @@ private extension Color {
 	}
 }
 
+// MARK: - Spotlight Cutout Shape
+
+private struct SpotlightMaskShape: Shape {
+	let cutoutRect: CGRect?
+	let cornerRadius: CGFloat
+
+	func path(in rect: CGRect) -> Path {
+		var path = Path()
+		path.addRect(rect)
+		if let cutoutRect, !cutoutRect.isEmpty {
+			path.addRoundedRect(in: cutoutRect, cornerSize: CGSize(width: cornerRadius, height: cornerRadius))
+		}
+		return path
+	}
+}
+
 // MARK: - GuideOverlayView
 
 struct GuideOverlayView: View {
 
-	@Environment(\.dismiss) private var dismiss
+	@ObservedObject var tour: GuideTourCoordinator
 	@Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-	@State private var pageIndex = 0
 	@State private var revealedCharacterCount = 0
 	@State private var typewriterTask: Task<Void, Never>?
 
-	private var pages: [GuidePage] { GuideContent.pages }
-	private var currentPage: GuidePage { pages[pageIndex] }
+	init(tour: GuideTourCoordinator) {
+		self.tour = tour
+	}
+
+	private var currentPage: GuidePage { tour.currentPage }
 	private var isFullyRevealed: Bool { revealedCharacterCount >= currentPage.body.count }
-	private var isLastPage: Bool { pageIndex == pages.count - 1 }
+
+	private func paddedSpotlightRect(in size: CGSize) -> CGRect? {
+		guard let raw = tour.spotlightRect, !raw.isEmpty else { return nil }
+		let inset = raw.insetBy(dx: -8, dy: -8)
+		let clamped = inset.intersection(CGRect(origin: .zero, size: size))
+		return clamped.isEmpty ? nil : clamped
+	}
 
 	var body: some View {
-		ZStack(alignment: .bottom) {
-			// Plain dim scrim -- deliberately no spotlight/vignette cutout.
-			// Tapping the scrim itself does nothing (only the box and its
-			// own tap target advance/reveal text); the X button is the
-			// only way to dismiss without finishing every page.
-			GuideTheme.scrim
-				.ignoresSafeArea()
+		ZStack {
+			// Full-screen spotlight layer matching rootSplit.view.bounds (origin at screen top)
+			GeometryReader { fullGeo in
+				let cutout = paddedSpotlightRect(in: fullGeo.size)
+				ZStack {
+					// Dim scrim with rounded evenOdd cutout around the active UI control
+					SpotlightMaskShape(cutoutRect: cutout, cornerRadius: 14)
+						.fill(GuideTheme.scrim, style: FillStyle(eoFill: true))
+						.animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: cutout)
 
-			dialogueBox
-				.padding(.horizontal, 14)
-				.padding(.bottom, 28)
-		}
-		.overlay(alignment: .topTrailing) {
-			closeButton
-				.padding(.top, 18)
-				.padding(.trailing, 18)
+					// Accent ring around the spotlighted control
+					if let cutout {
+						RoundedRectangle(cornerRadius: 14, style: .continuous)
+							.strokeBorder(GuideTheme.accent, lineWidth: 2.5)
+							.frame(width: cutout.width, height: cutout.height)
+							.position(x: cutout.midX, y: cutout.midY)
+							.allowsHitTesting(false)
+							.animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: cutout)
+					}
+				}
+				.frame(width: fullGeo.size.width, height: fullGeo.size.height)
+			}
+			.ignoresSafeArea()
+
+			// Safe-area-respecting dialogue box and close button
+			GeometryReader { safeGeo in
+				let placeBoxAtTop: Bool = {
+					guard let raw = tour.spotlightRect, !raw.isEmpty else { return false }
+					return raw.midY > safeGeo.size.height * 0.54
+				}()
+
+				ZStack(alignment: placeBoxAtTop ? .top : .bottom) {
+					Color.clear
+					dialogueBox
+						.frame(maxWidth: 520)
+						.padding(.horizontal, 14)
+						.padding(.top, placeBoxAtTop ? 64 : 0)
+						.padding(.bottom, placeBoxAtTop ? 0 : 28)
+						.animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: placeBoxAtTop)
+				}
+				.frame(width: safeGeo.size.width, height: safeGeo.size.height)
+				.overlay(alignment: .topTrailing) {
+					closeButton
+						.padding(.top, 12)
+						.padding(.trailing, 14)
+				}
+			}
 		}
 		.onAppear { startPage() }
 		.onDisappear { typewriterTask?.cancel() }
+		.onChange(of: tour.pageIndex) { _ in
+			startPage()
+		}
 	}
 
 	// MARK: Dialogue box
 
 	private var dialogueBox: some View {
 		VStack(alignment: .leading, spacing: 10) {
-			Text(currentPage.title)
-				.font(.subheadline.weight(.bold))
-				.foregroundStyle(GuideTheme.textBrown)
+			HStack(alignment: .firstTextBaseline) {
+				Text(currentPage.title)
+					.font(.subheadline.weight(.bold))
+					.foregroundStyle(GuideTheme.textBrown)
+				Spacer(minLength: 8)
+				Text("\(tour.pageIndex + 1) / \(tour.pages.count)")
+					.font(.caption2.weight(.semibold))
+					.foregroundStyle(GuideTheme.textBrown.opacity(0.65))
+					.monospacedDigit()
+			}
 
 			revealedBody
 				.font(.subheadline)
@@ -113,7 +152,24 @@ struct GuideOverlayView: View {
 				.frame(minHeight: 66, alignment: .topLeading)
 				.fixedSize(horizontal: false, vertical: true)
 
-			HStack {
+			HStack(spacing: 12) {
+				if !tour.isFirstPage {
+					Button {
+						tour.previousStep()
+					} label: {
+						HStack(spacing: 3) {
+							Image(systemName: "chevron.left")
+								.font(.caption2.weight(.bold))
+							Text("back", comment: "Guide overlay: previous step button")
+						}
+						.font(.caption.weight(.bold))
+						.foregroundStyle(GuideTheme.textBrown.opacity(0.75))
+						.padding(.vertical, 4)
+						.padding(.trailing, 4)
+					}
+					.buttonStyle(.plain)
+				}
+
 				pageDots
 				Spacer()
 				advanceHint
@@ -131,10 +187,6 @@ struct GuideOverlayView: View {
 		.onTapGesture { onTap() }
 	}
 
-	/// The offset "3D" bottom edge from the reference's
-	/// `box-shadow: 0 8px 0 var(--box-border-dark)` -- a flat-colored
-	/// rectangle behind the box, offset downward, standing in for a
-	/// shadow SwiftUI's blurred `.shadow` modifier can't produce.
 	private var dialogueBoxBackground: some View {
 		ZStack {
 			RoundedRectangle(cornerRadius: 22, style: .continuous)
@@ -150,25 +202,26 @@ struct GuideOverlayView: View {
 	}
 
 	private var speakerTag: some View {
-		Text("Nectar")
-			.font(.caption.weight(.heavy))
-			.foregroundStyle(.white)
-			.padding(.horizontal, 14)
-			.padding(.vertical, 4)
-			.background(
-				Capsule()
-					.fill(GuideTheme.accent)
-					.overlay(Capsule().strokeBorder(GuideTheme.accentDark, lineWidth: 2))
-			)
+		HStack(spacing: 6) {
+			Text("Nectar")
+				.font(.caption.weight(.heavy))
+			Text("· \(currentPage.actLabel)")
+				.font(.caption.weight(.semibold))
+				.opacity(0.9)
+		}
+		.foregroundStyle(.white)
+		.padding(.horizontal, 14)
+		.padding(.vertical, 4)
+		.background(
+			Capsule()
+				.fill(GuideTheme.accent)
+				.overlay(Capsule().strokeBorder(GuideTheme.accentDark, lineWidth: 2))
+		)
 	}
 
-	/// Typewriter reveal via a substring of currentPage.body, driven by
-	/// revealedCharacterCount -- a trailing blinking cursor is appended
-	/// only while reveal is in progress, matching the reference's
-	/// cursor.hidden toggle once the pass completes.
 	private var revealedBody: some View {
 		let revealed = String(currentPage.body.prefix(revealedCharacterCount))
-		return HStack(spacing: 2) {
+		return HStack(alignment: .bottom, spacing: 2) {
 			Text(revealed)
 			if !isFullyRevealed {
 				TypewriterCursor(color: GuideTheme.textBrown)
@@ -177,22 +230,22 @@ struct GuideOverlayView: View {
 	}
 
 	private var pageDots: some View {
-		HStack(spacing: 6) {
-			ForEach(pages.indices, id: \.self) { index in
+		HStack(spacing: 5) {
+			ForEach(tour.pages.indices, id: \.self) { index in
 				Capsule()
-					.fill(index == pageIndex ? GuideTheme.accentDark : GuideTheme.dotInactive)
-					.frame(width: index == pageIndex ? 16 : 6, height: 6)
-					.animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: pageIndex)
+					.fill(index == tour.pageIndex ? GuideTheme.accentDark : GuideTheme.dotInactive)
+					.frame(width: index == tour.pageIndex ? 14 : 6, height: 6)
+					.animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: tour.pageIndex)
 			}
 		}
 	}
 
 	private var advanceHint: some View {
 		HStack(spacing: 4) {
-			if isLastPage && isFullyRevealed {
+			if tour.isLastPage && isFullyRevealed {
 				Text("done", comment: "Guide overlay: advance hint, last page fully revealed")
 			} else {
-				Text("tap", comment: "Guide overlay: advance hint, more pages remain")
+				Text("next", comment: "Guide overlay: advance hint, more pages remain")
 			}
 			Image(systemName: "chevron.right")
 				.font(.caption2.weight(.bold))
@@ -203,7 +256,7 @@ struct GuideOverlayView: View {
 
 	private var closeButton: some View {
 		Button {
-			dismiss()
+			tour.endTour(completed: false)
 		} label: {
 			Image(systemName: "xmark")
 				.font(.footnote.weight(.semibold))
@@ -211,7 +264,7 @@ struct GuideOverlayView: View {
 				.frame(width: 32, height: 32)
 				.background(
 					Circle()
-						.fill(GuideTheme.boxCream.opacity(0.9))
+						.fill(GuideTheme.boxCream.opacity(0.95))
 						.overlay(Circle().strokeBorder(GuideTheme.boxBorder.opacity(0.6), lineWidth: 1))
 				)
 				.frame(minWidth: 44, minHeight: 44)
@@ -222,22 +275,13 @@ struct GuideOverlayView: View {
 
 	// MARK: Interaction
 
-	/// Mirrors the reference's onTap(): a tap while text is still
-	/// revealing fast-forwards to the full string; a tap once fully
-	/// revealed advances to the next page (or, on the last page,
-	/// dismisses).
 	private func onTap() {
 		if !isFullyRevealed {
 			typewriterTask?.cancel()
 			revealedCharacterCount = currentPage.body.count
 			return
 		}
-		if isLastPage {
-			dismiss()
-		} else {
-			pageIndex += 1
-			startPage()
-		}
+		tour.nextStep()
 	}
 
 	private func startPage() {
@@ -249,10 +293,8 @@ struct GuideOverlayView: View {
 		}
 		revealedCharacterCount = 0
 		typewriterTask = Task {
-			// 22ms per character, matching the reference's setInterval
-			// cadence exactly.
 			for count in 1...max(targetCount, 1) where !Task.isCancelled {
-				try? await Task.sleep(for: .milliseconds(22))
+				try? await Task.sleep(for: .milliseconds(20))
 				guard !Task.isCancelled else { return }
 				await MainActor.run { revealedCharacterCount = count }
 			}
@@ -260,12 +302,6 @@ struct GuideOverlayView: View {
 	}
 }
 
-/// A blinking text-cursor glyph, matching the reference's
-/// `@keyframes blink` (500ms visible/hidden, step timing not eased). A
-/// repeating step toggle isn't directly expressible via `.animation` on a
-/// single Bool the way CSS `steps(1)` is, so this drives the same visible
-/// blink rate with a timer-backed `Task` instead of fighting SwiftUI's
-/// implicit-animation interpolation for a hard cut.
 private struct TypewriterCursor: View {
 	let color: Color
 	@State private var isVisible = true
@@ -285,11 +321,11 @@ private struct TypewriterCursor: View {
 }
 
 #Preview("Light") {
-	GuideOverlayView()
+	GuideOverlayView(tour: GuideTourCoordinator.preview(pageIndex: 0, spotlightRect: CGRect(x: 24, y: 120, width: 340, height: 110)))
 		.preferredColorScheme(.light)
 }
 
 #Preview("Dark") {
-	GuideOverlayView()
+	GuideOverlayView(tour: GuideTourCoordinator.preview(pageIndex: 4, spotlightRect: CGRect(x: 280, y: 740, width: 44, height: 44)))
 		.preferredColorScheme(.dark)
 }

@@ -103,6 +103,14 @@ import AppChrome
 		}
 	}
 
+	@Published var tagPillStyle: WidgetTagPillStyle {
+		didSet {
+			guard oldValue != tagPillStyle else { return }
+			WidgetPreferences.tagPillStyle = tagPillStyle
+			triggerStyleRefresh()
+		}
+	}
+
 	@Published var ratingCeiling: WidgetRatingCeiling {
 		didSet {
 			guard oldValue != ratingCeiling else { return }
@@ -129,6 +137,7 @@ import AppChrome
 		self.tagMaxWorkCount = WidgetPreferences.tagMaxWorkCount
 		self.rotationCadence = WidgetPreferences.rotationCadence
 		self.defaultStyle = WidgetDefaultStylePreference.current()
+		self.tagPillStyle = WidgetPreferences.tagPillStyle
 		self.ratingCeiling = WidgetRatingCeilingPreference.current()
 		self.lastRefreshedAt = WidgetSnapshotWriter.shared.lastWrittenSnapshot?.generatedAt
 			?? WidgetSnapshotStore.load()?.generatedAt
@@ -285,6 +294,13 @@ struct WidgetSettingsView: View {
 			Picker(NSLocalizedString("Default Style", comment: "Widget default style picker"), selection: $model.defaultStyle) {
 				ForEach(WidgetStyle.allCases) { style in
 					Text(style.displayName).tag(style)
+				}
+			}
+			.pickerStyle(.segmented)
+
+			Picker(NSLocalizedString("Tag Pill Style", comment: "Widget tag pill style picker"), selection: $model.tagPillStyle) {
+				ForEach(WidgetTagPillStyle.allCases) { pillStyle in
+					Text(pillStyle.displayName).tag(pillStyle)
 				}
 			}
 			.pickerStyle(.segmented)

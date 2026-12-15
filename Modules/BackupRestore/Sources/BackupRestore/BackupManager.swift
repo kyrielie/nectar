@@ -299,7 +299,7 @@ public enum BackupManager {
 	/// `zipURL` is expected to already be a local file URL (the document
 	/// picker's `asCopy: true` copy, or the "Open in Nectar" extension point's
 	/// delivered file) -- this does not itself fetch or download anything.
-	public static func importBackup(from zipURL: URL, includeSettings: Bool) async throws -> BackupImportResult {
+	public static func importBackup(from zipURL: URL, includeSettings: Bool, onSettingsRestored: (@MainActor () async -> Void)? = nil) async throws -> BackupImportResult {
 		let workingDirectory = FileManager.default.temporaryDirectory.appendingPathComponent("NectarRestore-\(UUID().uuidString)", isDirectory: true)
 		defer { try? FileManager.default.removeItem(at: workingDirectory) }
 
@@ -352,6 +352,7 @@ public enum BackupManager {
 					}
 				}
 			}
+			await onSettingsRestored?()
 		}
 
 		// Custom themes: unconditional, not gated by includeSettings (see

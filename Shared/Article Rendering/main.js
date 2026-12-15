@@ -299,6 +299,47 @@ function removeAO3SeriesModule() {
 	}
 }
 
+// Optional per-chapter comment link boxes at the end of each AO3 chapter.
+// Enabled via `data-chapter-comment-links="true"` on `#nectarState` when the
+// user opts in under Settings -> Archive of Our Own -> Comments.
+function injectAO3ChapterCommentLinks() {
+	var stateEl = document.getElementById("nectarState");
+	if (!stateEl || stateEl.getAttribute("data-chapter-comment-links") !== "true") {
+		return;
+	}
+	var chapters = document.querySelectorAll("div.chapter[id^='chapter-']");
+	chapters.forEach(function (chapter, index) {
+		if (chapter.querySelector(".ao3ChapterCommentBox")) {
+			return;
+		}
+		var anchor = chapter.querySelector("h2.heading a[href*='/chapters/'], h3.title a[href*='/chapters/']");
+		if (!anchor) {
+			return;
+		}
+		var rawHref = (anchor.getAttribute("href") || "").trim();
+		if (!rawHref) {
+			return;
+		}
+		var fullHref = rawHref;
+		if (rawHref.charAt(0) === "/" && rawHref.indexOf("//") !== 0) {
+			fullHref = "https://archiveofourown.org" + rawHref;
+		}
+		var baseHref = fullHref.split("#")[0].split("?")[0];
+		if (!baseHref) {
+			return;
+		}
+		var chapterId = chapter.id || "";
+		var chapterNum = chapterId.indexOf("chapter-") === 0 ? chapterId.slice("chapter-".length) : String(index + 1);
+		var box = document.createElement("div");
+		box.className = "ao3ChapterCommentBox";
+		var link = document.createElement("a");
+		link.href = baseHref + "#comments";
+		link.textContent = "Leave a comment on Chapter " + chapterNum;
+		box.appendChild(link);
+		chapter.appendChild(box);
+	});
+}
+
 // Wraps the opening sentence of a paragraph in a marker span so a theme's CSS
 // can style a real drop cap/versal off it (e.g. `::first-letter` on
 // `p:has(> .versalCap:first-child)`). The logic lives here rather than in a
@@ -456,6 +497,7 @@ function processPage() {
 	runStep("styleLocalFootnotes", styleLocalFootnotes);
 	runStep("removeWpSmiley", removeWpSmiley);
 	runStep("removeAO3SeriesModule", removeAO3SeriesModule);
+	runStep("injectAO3ChapterCommentLinks", injectAO3ChapterCommentLinks);
 	runStep("applyVersalCaps", applyVersalCaps);
 	runStep("applyChapterDividers", applyChapterDividers);
 	runStep("postRenderProcessing", postRenderProcessing);

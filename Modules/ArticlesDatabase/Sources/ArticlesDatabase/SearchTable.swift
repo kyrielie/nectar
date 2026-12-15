@@ -103,7 +103,9 @@ final class SearchTable: DatabaseTable, @unchecked Sendable {
 
 	/// Add to, or update, the search index for articles with specified IDs.
 	func ensureIndexedArticles(_ articleIDs: Set<String>, _ database: FMDatabase) {
-		guard let articlesTable = articlesTable else {
+		guard let articlesTable = articlesTable,
+			  articlesTable.isFTSEnabled,
+			  ArticlesTable.searchTableExists(in: database) else {
 			return
 		}
 		guard let articleSearchInfos = articlesTable.fetchArticleSearchInfos(articleIDs, in: database) else {
@@ -119,6 +121,11 @@ final class SearchTable: DatabaseTable, @unchecked Sendable {
 
 	/// Index new articles.
 	func indexNewArticles(_ articles: Set<Article>, _ database: FMDatabase) {
+		guard let articlesTable = articlesTable,
+			  articlesTable.isFTSEnabled,
+			  ArticlesTable.searchTableExists(in: database) else {
+			return
+		}
 		let articleSearchInfos = Set(articles.map { ArticleSearchInfo(article: $0) })
 		performInitialIndexForArticles(articleSearchInfos, database)
 	}

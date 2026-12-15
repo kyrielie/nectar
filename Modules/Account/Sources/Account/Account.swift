@@ -314,7 +314,7 @@ public enum FetchType {
 
 		let databaseFilePath = (dataFolder as NSString).appendingPathComponent("DB.sqlite3")
 		let retentionStyle: ArticlesDatabase.RetentionStyle = .feedBased
-		self.database = ArticlesDatabase(databaseFilePath: databaseFilePath, accountID: accountID, retentionStyle: retentionStyle)
+		self.database = ArticlesDatabase(databaseFilePath: databaseFilePath, accountID: accountID, retentionStyle: retentionStyle, isFTSEnabled: FullTextSearchPreference.isEnabled)
 
 		defaultName = type.displayName
 
@@ -1703,6 +1703,48 @@ public enum FetchType {
 			await feedSettingsDatabase.vacuum()
 		}
 		await delegate.vacuumDatabases()
+	}
+
+	// MARK: - Optional Full-Text Search
+
+	public var isFTSEnabled: Bool {
+		database.isFTSEnabled
+	}
+
+	public var isFTSIndexingPaused: Bool {
+		database.isFTSIndexingPaused
+	}
+
+	public func fetchFTSIndexStatusAsync() async -> FTSIndexStatus {
+		await database.fetchFTSIndexStatusAsync()
+	}
+
+	public func disableFullTextSearchAsync(vacuum: Bool, onDidDrop: (@Sendable () -> Void)? = nil) async throws {
+		try await database.disableFullTextSearchAsync(vacuum: vacuum, onDidDrop: onDidDrop)
+	}
+
+	public func enableAndRebuildFullTextSearchAsync(runRebuild: Bool = true, onProgress: (@Sendable (Int, Int) -> Void)? = nil) async {
+		await database.enableAndRebuildFullTextSearchAsync(runRebuild: runRebuild, onProgress: onProgress)
+	}
+
+	public func pauseFullTextSearchRebuild() {
+		database.pauseFullTextSearchRebuild()
+	}
+
+	/// Reconciles this account's live FTS5 table and in-memory control state
+	/// against `FullTextSearchPreference.isEnabled` (used after a settings restore).
+	public func reconcileFullTextSearchSettingAsync() async {
+		let desired = FullTextSearchPreference.isEnabled
+		let status = await database.fetchFTSIndexStatusAsync()
+		if !desired {
+			if database.isFTSEnabled || status.isTablePresent {
+				try? await database.disableFullTextSearchAsync(vacuum: false)
+			}
+		} else {
+			if !database.isFTSEnabled || !status.isTablePresent {
+				await database.enableAndRebuildFullTextSearchAsync(runRebuild: false)
+			}
+		}
 	}
 
 	public func debugDropConditionalGetInfo() {

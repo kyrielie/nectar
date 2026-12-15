@@ -583,3 +583,11 @@ shows the work's title and can be swiped to delete the ignore rule.
 - `AO3AccountSettingsView` uses an inline `HStack` for the "Signed In" status value so SwiftUI `Form` does not inflate row height.
 - Toolbar customization uses `ToolbarBarConfiguration` (`toolbarTopConfiguration`, `toolbarBottomConfiguration`) and `.toolbarConfigurationDidChange`, replacing the 84 legacy keys and unfiltered `UserDefaults.didChangeNotification` observers.
 - `AppDefaults` adds `folderCustomIcons` (backup-eligible) and `lastImportManualShelfFeedID`.
+
+## Library Stats & Storage — Full-Text Search Index (`AccountStatsView`)
+
+- **Full-Text Search Index** section sits above **Storage Breakdown** with the **Index Work Body Text** toggle (`FullTextSearchPreference.isEnabled`, disabled while `DatabaseMaintenanceCoordinator.shared.isMaintenanceInProgress`).
+- Turning FTS off prompts with **Remove & Compact** (`vacuum: true`), **Remove Without Compacting** (`vacuum: false`, leaving freed pages visible in the existing **Vacuum Databases** flow), and **Cancel**. Insufficient free space for compaction surfaces an alert with required vs. available bytes and a **Remove Without Compacting** fallback.
+- Turning FTS on runs inside `DatabaseMaintenanceCoordinator` (`.ftsRebuild`) with an inline `ProgressView`, **Pause**, and **Resume Indexing** controls.
+- **Storage Breakdown** displays an approximate `"Full-Text Search Index"` row (`about <size>`) when FTS is enabled and labels the remaining catch-all row `"Metadata & Other DBs"`.
+- Settings search (`SettingsSearchIndex`) maps `"full-text"`, `"fts"`, and `"search index"` to **Library Stats & Storage**.

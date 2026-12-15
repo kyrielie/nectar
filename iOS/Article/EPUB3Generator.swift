@@ -41,11 +41,13 @@ public final class EPUB3Generator {
 		public let title: String
 		public let bodyHTML: String
 		public let chapterID: String
+		public let commentURL: String?
 
-		public init(title: String, bodyHTML: String, chapterID: String) {
+		public init(title: String, bodyHTML: String, chapterID: String, commentURL: String? = nil) {
 			self.title = title
 			self.bodyHTML = bodyHTML
 			self.chapterID = chapterID
+			self.commentURL = commentURL
 		}
 	}
 
@@ -55,7 +57,8 @@ public final class EPUB3Generator {
 	public static func generateEPUB(
 		for inputArticle: Article,
 		account: Account?,
-		includeAnnotations: Bool? = nil
+		includeAnnotations: Bool? = nil,
+		includeChapterCommentLinks: Bool? = nil
 	) async throws -> URL {
 		let initialTitle = inputArticle.title ?? "Untitled"
 		let activityID = await MainActor.run {
@@ -64,14 +67,21 @@ public final class EPUB3Generator {
 			return id
 		}
 		do {
-			let url = try await generateEPUBArchive(for: inputArticle, account: account, includeAnnotations: includeAnnotations)
+			let url = try await generateEPUBArchive(
+				for: inputArticle,
+				account: account,
+				includeAnnotations: includeAnnotations,
+				includeChapterCommentLinks: includeChapterCommentLinks
+			)
 			await MainActor.run {
 				ActivityLog.shared.didComplete(id: activityID, message: url.lastPathComponent)
+				Haptics.notification(.success)
 			}
 			return url
 		} catch {
 			await MainActor.run {
 				ActivityLog.shared.didFail(id: activityID, error: error)
+				Haptics.notification(.error)
 			}
 			throw error
 		}
@@ -81,7 +91,8 @@ public final class EPUB3Generator {
 	private static func generateEPUBArchive(
 		for inputArticle: Article,
 		account: Account?,
-		includeAnnotations: Bool?
+		includeAnnotations: Bool?,
+		includeChapterCommentLinks: Bool?
 	) async throws -> URL {
 		// 1. Hydrate Story Content On Demand (Schema v7 lazy bodies)
 		let article: Article
@@ -111,6 +122,12 @@ public final class EPUB3Generator {
 			shouldIncludeAnnotations = includeAnnotations
 		} else {
 			shouldIncludeAnnotations = await MainActor.run { AppDefaults.shared.includeAnnotationsInEPUBExport }
+		}
+		let shouldIncludeChapterCommentLinks: Bool
+		if let includeChapterCommentLinks {
+			shouldIncludeChapterCommentLinks = includeChapterCommentLinks
+		} else {
+			shouldIncludeChapterCommentLinks = await MainActor.run { AppDefaults.shared.includeChapterCommentLinksInEPUB }
 		}
 		var annotations: [Annotation] = []
 		if shouldIncludeAnnotations, let account {
@@ -192,6 +209,19 @@ public final class EPUB3Generator {
 			let filename = "chapter-\(index + 1).xhtml"
 			let formattedBody = ensureXHTML(ch.bodyHTML)
 			let workskinLink = hasWorkskin ? "<link rel=\"stylesheet\" type=\"text/css\" href=\"../css/workskin.css\"/>" : ""
+			let chapterNumber = ch.chapterID.hasPrefix("chapter-")
+				? String(ch.chapterID.dropFirst("chapter-".count))
+				: "\(index + 1)"
+			let chapterCommentBoxHTML: String
+			if shouldIncludeChapterCommentLinks, let commentURL = ch.commentURL, !commentURL.isEmpty {
+				chapterCommentBoxHTML = """
+			      <aside class="chapter-comment-box" epub:type="footnote">
+			        <a href="\(escapeXML(commentURL))">Leave a comment on Chapter \(escapeXML(chapterNumber))</a>
+			      </aside>
+			"""
+			} else {
+				chapterCommentBoxHTML = ""
+			}
 
 			let chapterXHTML = """
 			<?xml version="1.0" encoding="UTF-8"?>
@@ -211,6 +241,7 @@ public final class EPUB3Generator {
 			      <div id="workskin" class="userstuff">
 			        \(formattedBody)
 			      </div>
+			\(chapterCommentBoxHTML)
 			    </section>
 			  </body>
 			</html>
@@ -219,9 +250,16 @@ public final class EPUB3Generator {
 			splitFiles.append(("text/\(filename)", ch.title, nil))
 		}
 
-		// 8.3 Afterword
-		if let afterwordHTML, hasStoryContent(afterwordHTML) {
-			let formattedAfterword = ensureXHTML(afterwordHTML)
+		// 8.3 Afterword (preserves endnotes / inspired-by works + EPUB-only AO3 comment link)
+		let archiveCommentHTML: String = {
+			guard let workURL = canonicalAO3WorkURL(for: article) else { return "" }
+			let base = workURL.absoluteString.components(separatedBy: "#").first ?? workURL.absoluteString
+			let commentsURL = "\(base)#comments"
+			return "<p class=\"archive-comment-prompt\">Please drop by the Archive and <a href=\"\(escapeXML(commentsURL))\">comment</a> to let the creator know if you enjoyed their work!</p>"
+		}()
+		let hasExtractedAfterword = afterwordHTML.map(hasStoryContent) ?? false
+		if hasExtractedAfterword || !archiveCommentHTML.isEmpty {
+			let formattedAfterword = hasExtractedAfterword ? ensureXHTML(afterwordHTML ?? "") : ""
 			let workskinLink = hasWorkskin ? "<link rel=\"stylesheet\" type=\"text/css\" href=\"../css/workskin.css\"/>" : ""
 			let afterwordXHTML = """
 			<?xml version="1.0" encoding="UTF-8"?>
@@ -240,6 +278,7 @@ public final class EPUB3Generator {
 			      </header>
 			      <div id="workskin" class="userstuff">
 			        \(formattedAfterword)
+			        \(archiveCommentHTML)
 			      </div>
 			    </section>
 			  </body>
@@ -335,13 +374,103 @@ public final class EPUB3Generator {
 
 	// MARK: - Workskin & Chapter Parsing
 
+	private static func canonicalAO3WorkURL(for article: Article) -> URL? {
+		if let workID = AO3Link.workID(fromBookKey: article.bookKey) {
+			return AO3Link.workURL(id: workID)
+		}
+		if let preferred = article.preferredURL, AO3Link.isAO3Host(preferred) {
+			return preferred
+		}
+		return nil
+	}
+
+	/// Resolves a chapter heading anchor (`/works/<id>/chapters/<chapterID>` or full AO3 URL)
+	/// into a canonical `#comments` URL for EPUB chapter comment boxes.
+	static func chapterCommentURL(fromHref rawHref: String?) -> String? {
+		guard let rawHref else { return nil }
+		let trimmed = rawHref.trimmingCharacters(in: .whitespacesAndNewlines)
+		guard !trimmed.isEmpty, trimmed.contains("/chapters/") else { return nil }
+
+		let resolved: String
+		if trimmed.hasPrefix("/") && !trimmed.hasPrefix("//") {
+			resolved = "https://\(AO3Link.canonicalHost)\(trimmed)"
+		} else if trimmed.hasPrefix("//") {
+			resolved = "https:\(trimmed)"
+		} else {
+			resolved = trimmed
+		}
+
+		guard var components = URLComponents(string: resolved),
+		      let host = components.host?.lowercased(),
+		      host == AO3Link.canonicalHost || host.hasSuffix(".\(AO3Link.canonicalHost)") else {
+			return nil
+		}
+		components.scheme = "https"
+		components.host = AO3Link.canonicalHost
+		components.query = nil
+		components.fragment = "comments"
+		return components.url?.absoluteString
+	}
+
+	/// Sanitizes an extracted DOM tree for EPUB 3.3 compliance:
+	/// - Strips Nectar-only interactive navigation (`nectar-series:`, `#ao3SeriesFooter`, `.ao3SeriesPrefaceLinks`, `#nectarState`, `.ao3StubNotice`)
+	/// - Strips active/form elements (`script`, `iframe`, `object`, `embed`, `form`, `input`, `button`) and inline `on*` event attributes
+	/// - Removes deprecated HTML4 `align` attributes
+	/// - Resolves root-relative AO3 links (`/tags/...`, `/series/...`, `/works/...`, etc.) to `https://archiveofourown.org/...`
+	/// - Removes empty `.chapter.preface.group` wrappers left after stripping chapter headings
+	static func sanitizeEPUBDOM(_ root: Element) {
+		_ = try? root.select(".ao3SeriesPrefaceLinks, #ao3SeriesFooter, a[href^=nectar-series:], #nectarState, .ao3StubNotice, .ao3ChapterCommentBox").remove()
+		_ = try? root.select("script, iframe, object, embed, form, input, button").remove()
+
+		if let allElements = try? root.getAllElements() {
+			for el in allElements.array() {
+				if el.hasAttr("align") {
+					_ = try? el.removeAttr("align")
+				}
+				if let attrs = el.getAttributes() {
+					let eventAttrKeys = attrs.asList().map { $0.getKey() }.filter { $0.lowercased().hasPrefix("on") }
+					for key in eventAttrKeys {
+						_ = try? el.removeAttr(key)
+					}
+				}
+			}
+		}
+
+		if let links = try? root.select("a[href]") {
+			for link in links.array() {
+				guard let href = try? link.attr("href") else { continue }
+				let trimmed = href.trimmingCharacters(in: .whitespacesAndNewlines)
+				if trimmed.hasPrefix("/") && !trimmed.hasPrefix("//") {
+					_ = try? link.attr("href", "https://\(AO3Link.canonicalHost)\(trimmed)")
+				}
+			}
+		}
+
+		if let emptyPrefaces = try? root.select("div.chapter.preface.group") {
+			for wrapper in emptyPrefaces.array() {
+				let text = ((try? wrapper.text()) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+				let hasMediaOrStructure = ((try? wrapper.select("img, hr, dl, blockquote, ul, ol").isEmpty()) == false)
+				if text.isEmpty && !hasMediaOrStructure {
+					try? wrapper.remove()
+				}
+			}
+		}
+	}
+
 	private static func extractWorkskinAndChapters(from html: String, workTitle: String) -> ([Chapter], String, String?, String?) {
 		guard let doc = try? SwiftSoup.parse(html) else {
 			return ([Chapter(title: workTitle, bodyHTML: html.trimmingCharacters(in: .whitespacesAndNewlines), chapterID: "chapter-1")], "", nil, nil)
 		}
 
-		// 0. Extract AO3 Preface block if present
-		let extractedPrefaceHTML: String? = try? doc.select("#ao3Preface, #ao3SyntheticPreface").first()?.outerHtml()
+		// 0. Extract and remove AO3 Preface block so it cannot duplicate into single-chapter fallback
+		var extractedPrefaceHTML: String?
+		if let prefaceElements = try? doc.select("#ao3Preface, #ao3SyntheticPreface") {
+			if let firstPreface = prefaceElements.first() {
+				sanitizeEPUBDOM(firstPreface)
+				extractedPrefaceHTML = try? firstPreface.outerHtml()
+			}
+			_ = try? prefaceElements.remove()
+		}
 
 		// 1. Extract <style> blocks and remove them from the DOM
 		var workskinRules: [String] = []
@@ -382,10 +511,27 @@ public final class EPUB3Generator {
 			"""
 		}
 
-		// 2. Extract Afterword
-		let afterwordHTML: String? = try? doc.select("#afterword").first()?.html()
+		// 2. Sanitize remaining DOM before extracting afterword and chapters
+		if let body = doc.body() {
+			sanitizeEPUBDOM(body)
+		}
 
-		// 3. Extract Chapters
+		// 3. Extract Afterword (handles both #afterword and AO3's div.afterword.preface.group)
+		var afterwordHTML: String?
+		if let afterwordElements = try? doc.select("#afterword, div.afterword") {
+			if let firstAfterword = afterwordElements.first() {
+				// Strip duplicate series navigation blocks inside AO3's div.afterword;
+				// keep #work_endnotes and #children (Works inspired by this one).
+				_ = try? firstAfterword.select("#series, .series.module, #ao3SeriesFooter, a[href^=nectar-series:]").remove()
+				let inner = ((try? firstAfterword.html()) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+				if !inner.isEmpty {
+					afterwordHTML = inner
+				}
+			}
+			_ = try? afterwordElements.remove()
+		}
+
+		// 4. Extract Chapters (capturing per-chapter comment URLs before removing chapter headings)
 		var chapters: [Chapter] = []
 		if let chapterElements = try? doc.select("div.chapter[id^=chapter-]") {
 			for (index, chapterEl) in chapterElements.array().enumerated() {
@@ -393,7 +539,11 @@ public final class EPUB3Generator {
 				let chNum = chapterID.hasPrefix("chapter-") ? String(chapterID.dropFirst("chapter-".count)) : "\(index + 1)"
 
 				var chTitle = "Chapter \(chNum)"
+				var chCommentURL: String?
 				if let titleEl = try? chapterEl.select("h3.title, h2.heading").first() {
+					if let chapterHref = try? titleEl.select("a[href*=/chapters/]").first()?.attr("href") {
+						chCommentURL = chapterCommentURL(fromHref: chapterHref)
+					}
 					let rawTitle = ((try? titleEl.text()) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
 					if !rawTitle.isEmpty {
 						chTitle = rawTitle
@@ -401,8 +551,11 @@ public final class EPUB3Generator {
 					try? titleEl.remove()
 				}
 
+				// Re-run empty-preface cleanup now that the chapter title heading was removed
+				sanitizeEPUBDOM(chapterEl)
+
 				let chBody = ((try? chapterEl.html()) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-				chapters.append(Chapter(title: chTitle, bodyHTML: chBody, chapterID: chapterID))
+				chapters.append(Chapter(title: chTitle, bodyHTML: chBody, chapterID: chapterID, commentURL: chCommentURL))
 			}
 		}
 
@@ -411,7 +564,6 @@ public final class EPUB3Generator {
 		}
 
 		// Fallback single chapter
-		_ = try? doc.select("#afterword").remove()
 		let container = (try? doc.select("#chapters").first()) ?? doc.body()
 		let singleBody = ((try? container?.html()) ?? html).trimmingCharacters(in: .whitespacesAndNewlines)
 
@@ -590,6 +742,7 @@ public final class EPUB3Generator {
 		var statsSpans: [String] = []
 		let formatter = DateFormatter()
 		formatter.dateFormat = "yyyy-MM-dd"
+		formatter.timeZone = TimeZone(secondsFromGMT: 0)
 		if let pubDate = article.datePublished {
 			statsSpans.append("Published: \(formatter.string(from: pubDate))")
 		}
@@ -625,6 +778,7 @@ public final class EPUB3Generator {
 			if let extractedPrefaceHTML,
 			   let doc = try? SwiftSoup.parseBodyFragment(extractedPrefaceHTML),
 			   let dlElement = try? doc.select("dl.tags").first() {
+				sanitizeEPUBDOM(dlElement)
 				_ = try? dlElement.addClass("tags-dl")
 				if let dlHTML = try? dlElement.outerHtml() {
 					return ensureXHTML(dlHTML)
@@ -632,18 +786,15 @@ public final class EPUB3Generator {
 			}
 			return tagsDL.isEmpty ? "" : "<dl class=\"tags tags-dl\">\n\(tagsDL.joined(separator: "\n"))\n</dl>"
 		}()
-		let statsHTML = (statsSpans.isEmpty || tagsHTML.contains("Stats:")) ? "" : "<div class=\"stats-block\">\(statsText)</div>"
+		let tagsAlreadyHaveStats =
+			tagsHTML.contains("Stats:")
+			|| tagsHTML.contains("Published:")
+			|| tagsHTML.contains("Words:")
+			|| tagsHTML.contains("class=\"stats\"")
+		let statsHTML = (statsSpans.isEmpty || tagsAlreadyHaveStats) ? "" : "<div class=\"stats-block\">\(statsText)</div>"
 
 		let canonicalWorkMessageHTML: String = {
-			let workURL: URL? = {
-				if let workID = AO3Link.workID(fromBookKey: article.bookKey) {
-					return AO3Link.workURL(id: workID)
-				}
-				if let preferred = article.preferredURL, AO3Link.isAO3Host(preferred) {
-					return preferred
-				}
-				return nil
-			}()
+			let workURL = canonicalAO3WorkURL(for: article)
 			guard let urlString = workURL?.absoluteString else { return "" }
 			let escapedURL = escapeXML(urlString)
 			return "<p class=\"message\">Posted originally on the Archive of Our Own at <a href=\"\(escapedURL)\">\(escapedURL)</a>.</p>"
@@ -938,6 +1089,7 @@ public final class EPUB3Generator {
 
 		let dateFormatter = DateFormatter()
 		dateFormatter.dateFormat = "yyyy-MM-dd"
+		dateFormatter.timeZone = TimeZone(secondsFromGMT: 0)
 		let datePub = dateFormatter.string(from: article.datePublished ?? article.dateModified ?? Date())
 
 		let isoFormatter = ISO8601DateFormatter()
@@ -1118,6 +1270,44 @@ public final class EPUB3Generator {
 	  padding-top: 1.5em;
 	  border-top: 1px dashed #ccc;
 	}
+	.chapter-comment-box {
+	  margin: 2em 0 1em 0;
+	  padding: 0.65em 0.9em;
+	  background-color: #f4f4f5;
+	  border: 1px solid #e4e4e7;
+	  border-radius: 6px;
+	  font-family: sans-serif;
+	  font-size: 0.9em;
+	  text-align: center;
+	  text-indent: 0;
+	}
+	.chapter-comment-box a {
+	  font-weight: 600;
+	}
+	.archive-comment-prompt {
+	  margin: 2em 0 1em 0;
+	  padding-top: 1em;
+	  border-top: 1px solid #ddd;
+	  text-align: center;
+	  text-indent: 0;
+	  font-style: italic;
+	}
+	#children.children {
+	  margin: 1.5em 0;
+	  padding: 0.75em 1em;
+	  background-color: #f4f4f5;
+	  border-radius: 6px;
+	  font-size: 0.95em;
+	}
+	#children.children h3 {
+	  text-align: left;
+	  font-size: 1em;
+	  margin: 0 0 0.5em 0;
+	}
+	#children.children ul {
+	  margin: 0.25em 0 0 1.25em;
+	  padding: 0;
+	}
 
 	@media (prefers-color-scheme: dark) {
 	  .stats-block {
@@ -1131,6 +1321,14 @@ public final class EPUB3Generator {
 	  }
 	  .endnotes-section {
 	    border-color: #333;
+	  }
+	  .chapter-comment-box,
+	  #children.children {
+	    background-color: #1f1f23;
+	    border-color: #333;
+	  }
+	  .archive-comment-prompt {
+	    border-top-color: #333;
 	  }
 	}
 	"""

@@ -64,7 +64,7 @@ import Account
 	/// `isContentProvisional` guard is set, so a session never starts
 	/// against stub content -- that's enforced at the call site, not here.
 	func setArticle(_ article: Article?) {
-		guard let article, let wordCount = article.wordCount, wordCount > 0 else {
+		guard let article, !GuideSampleWork.isSampleArticle(article), let wordCount = article.wordCount, wordCount > 0 else {
 			flushActivitySession()
 			session.endSession()
 			session.article = nil

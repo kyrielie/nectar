@@ -332,6 +332,11 @@ extension MainTimelineModernViewController {
 		}
 	}
 
+	@objc func timelineIndicatorsDidChange(_ note: Notification) {
+		Self.logger.debug("MainTimelineModernViewController: timelineIndicatorsDidChange")
+		reloadVisibleCells()
+	}
+
 	@objc func badgeColorModeDidChange(_ note: Notification) {
 		Self.logger.debug("MainTimelineModernViewController: badgeColorModeDidChange")
 		if let dataSource {
@@ -699,6 +704,7 @@ extension MainTimelineModernViewController {
 		let title = NSLocalizedString("Copy Work Link", comment: "Command")
 		let action = UIAction(title: title, image: Assets.Images.copy) { _ in
 			UIPasteboard.general.url = url
+			Haptics.notification(.success)
 		}
 		return action
 	}
@@ -708,6 +714,7 @@ extension MainTimelineModernViewController {
 		let title = NSLocalizedString("Copy External URL", comment: "Command")
 		let action = UIAction(title: title, image: Assets.Images.copy) { _ in
 			UIPasteboard.general.url = url
+			Haptics.notification(.success)
 		}
 		return action
 	}

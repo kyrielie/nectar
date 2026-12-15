@@ -12,7 +12,8 @@
 //  FTS5 virtual table is dropped from the copy, `searchRowID` is reset
 //  to NULL, and the copy is `VACUUM`ed so backup archives exclude
 //  redundant FTS shadow tables; restore/reopen rebuilds `search`
-//  automatically via `ArticlesDatabase.init` and `indexUnindexedArticles()`.
+//  automatically via `ArticlesDatabase.init` and `indexUnindexedArticles()`
+//  when Full-Text Search is enabled (`FullTextSearchPreference.isEnabled`).
 //
 //  `VACUUM INTO` cannot run inside an explicit transaction (SQLite
 //  rejects it), so this goes through `runInDatabaseSync`, not

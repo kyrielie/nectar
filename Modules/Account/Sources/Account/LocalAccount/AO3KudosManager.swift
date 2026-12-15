@@ -131,21 +131,35 @@ private extension AO3KudosManager {
 	static func attemptWithFreshFetch(article: Article, workID: String) async {
 		guard let url = AO3Link.workURL(id: workID) else { return }
 
-		logger.debug("Requesting AO3: GET \(url.absoluteString, privacy: .public) (list-view kudos CSRF fetch, articleID=\(article.articleID, privacy: .public))")
+		// Rails binds each CSRF authenticity_token to the session cookie that
+		// served the page. When signed in, fetch the work page authenticated so
+		// the scraped token matches AO3SessionStore.cookieHeaderValue instead of
+		// triggering HTTP 422 auth_error on the subsequent kudos POST.
+		let isSignedIn = await MainActor.run { AO3SessionStore.isSignedIn }
+		logger.debug("Requesting AO3: GET \(url.absoluteString, privacy: .public) (list-view kudos CSRF fetch, authenticated=\(isSignedIn, privacy: .public), articleID=\(article.articleID, privacy: .public))")
 
-		// Routed through Downloader so this request shares its per-host
-		// cooldown, User-Agent, redirect handling and one-connection-per-host
-		// cap with every other AO3 fetch. Never cached: a CSRF token is tied
-		// to a session and goes stale.
-		guard let downloadResponse = try? await Downloader.shared.download(url, shouldCache: { _, _ in false }),
-			  let data = downloadResponse.data,
-			  let response = downloadResponse.response, response.statusIsOK,
-			  let html = String(data: data, encoding: .utf8) else {
-			return
+		let html: String?
+		if isSignedIn {
+			guard let fetchResult = try? await AO3AuthenticatedFetcher.fetch(url),
+			      case .response(let data, let response) = fetchResult,
+			      (200..<300).contains(response.statusCode) else {
+				return
+			}
+			html = String(data: data, encoding: .utf8)
+		} else {
+			// Routed through Downloader so guest requests share its per-host
+			// cooldown, User-Agent, redirect handling and connection cap.
+			guard let downloadResponse = try? await Downloader.shared.download(url, shouldCache: { _, _ in false }),
+			      let data = downloadResponse.data,
+			      let response = downloadResponse.response, response.statusIsOK else {
+				return
+			}
+			html = String(data: data, encoding: .utf8)
 		}
 
-		guard case .success(let result) = AO3ChapterHTMLExtractor.extract(fromWorkPageHTML: html),
-			  let csrfToken = result.csrfToken else {
+		guard let html,
+		      case .success(let result) = AO3ChapterHTMLExtractor.extract(fromWorkPageHTML: html),
+		      let csrfToken = result.csrfToken else {
 			return
 		}
 
@@ -177,25 +191,35 @@ private extension AO3KudosManager {
 			let outcome = try await AO3KudosFetcher.leaveKudos(workID: workID, csrfToken: csrfToken, cookieHeaderValue: cookieHeaderValue)
 			switch outcome {
 			case .success, .alreadyKudosed:
+				let alreadyKudosed = (outcome == .alreadyKudosed)
 				await account.setKudosAttempted(bookKey: bookKey, authenticated: authenticated)
-				activityLog.didComplete(.ao3KudosManager, kind: kind, message: outcome == .alreadyKudosed ? "Already kudosed" : nil)
+				activityLog.didComplete(.ao3KudosManager, kind: kind, message: alreadyKudosed ? "Already kudosed" : nil)
 				NotificationCenter.default.post(name: .ao3KudosDidSucceed, object: nil, userInfo: [
 					AO3KudosUserInfoKey.articleID: article.articleID,
-					AO3KudosUserInfoKey.workID: workID
+					AO3KudosUserInfoKey.workID: workID,
+					AO3KudosUserInfoKey.alreadyKudosed: alreadyKudosed
 				])
 			case .authError, .invalidWork, .rateLimited, .otherFailure:
 				// Not recorded as attempted -- a fresh token from a later
 				// fetch (or, for .rateLimited, simply trying again later)
 				// gets another chance rather than being permanently
 				// blocked by this one failure.
-				fail(kind: kind, activityLog: activityLog, message: message(for: outcome))
+				let failureMessage = message(for: outcome)
+				fail(kind: kind, activityLog: activityLog, message: failureMessage)
 				NotificationCenter.default.post(name: .ao3KudosDidFail, object: nil, userInfo: [
 					AO3KudosUserInfoKey.articleID: article.articleID,
-					AO3KudosUserInfoKey.workID: workID
+					AO3KudosUserInfoKey.workID: workID,
+					AO3KudosUserInfoKey.message: failureMessage
 				])
 			}
 		} catch {
-			fail(kind: kind, activityLog: activityLog, message: error.localizedDescription, error: error)
+			let failureMessage = error.localizedDescription
+			fail(kind: kind, activityLog: activityLog, message: failureMessage, error: error)
+			NotificationCenter.default.post(name: .ao3KudosDidFail, object: nil, userInfo: [
+				AO3KudosUserInfoKey.articleID: article.articleID,
+				AO3KudosUserInfoKey.workID: workID,
+				AO3KudosUserInfoKey.message: failureMessage
+			])
 		}
 	}
 

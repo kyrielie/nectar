@@ -16,6 +16,7 @@
 
 import UIKit
 import UniformTypeIdentifiers
+import Account
 import ActivityLog
 import BackupRestore
 import ErrorLog
@@ -177,7 +178,13 @@ final class BackupRestoreCoordinator: NSObject {
 			do {
 				let result = try await DatabaseMaintenanceCoordinator.shared.withMaintenance(kind: .backupRestore, detail: zipURL.lastPathComponent) {
 					try await ActivityLog.shared.logActivity(owner: .app, kind: .importBackup) {
-						try await BackupManager.importBackup(from: zipURL, includeSettings: includeSettings)
+						try await BackupManager.importBackup(
+							from: zipURL,
+							includeSettings: includeSettings,
+							onSettingsRestored: {
+								await AccountManager.shared.reconcileFullTextSearchSettingAsync()
+							}
+						)
 					}
 				}
 				if includeSettings {

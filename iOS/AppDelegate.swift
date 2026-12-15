@@ -63,6 +63,9 @@ import BackupRestore
 		appDelegate = self
 
 		AccountManager.shared.start()
+		Task { @MainActor in
+			await GuideSampleWork.cleanupAllAccounts()
+		}
 
 		NotificationCenter.default.addObserver(self, selector: #selector(unreadCountDidChange(_:)), name: .UnreadCountDidChange, object: nil)
 		NotificationCenter.default.addObserver(self, selector: #selector(accountRefreshDidFinish(_:)), name: .AccountRefreshDidFinish, object: nil)

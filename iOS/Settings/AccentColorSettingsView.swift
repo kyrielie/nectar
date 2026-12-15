@@ -93,19 +93,16 @@ struct AccentColorSettingsView: View {
 			.surfacePaletteRowBackground()
 
 			Section {
-				ForEach(BadgeColorPalette.allCases, id: \.self) { palette in
-					SettingsSelectionRow(
-						title: palette.description,
-						isSelected: model.badgeColorMode == palette,
-						tint: accentTint
-					) {
-						model.badgeColorMode = palette
+				NavigationLink {
+					TimelineCustomizerView()
+				} label: {
+					LabeledContent(NSLocalizedString("Badge Colors", comment: "Badge color palette link")) {
+						Text(model.badgeColorMode.description)
+							.foregroundStyle(.secondary)
 					}
 				}
-			} header: {
-				Text("Badge Colors", comment: "Badge color palette section header")
 			} footer: {
-				Text("Badges appear in the timeline when Tag Display is set to Badges in Timeline Layout. Accent palette badges follow your Accent Color choice above.", comment: "Badge color palette section footer")
+				Text("Badge color palettes are configured in Timeline Layout. Accent palette badges follow your Accent Color choice above.", comment: "Badge color palette link footer")
 			}
 			.surfacePaletteRowBackground()
 

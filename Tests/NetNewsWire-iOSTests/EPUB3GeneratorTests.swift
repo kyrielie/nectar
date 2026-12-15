@@ -14,7 +14,7 @@ import Articles
 import AO3Kit
 @testable import Nectar
 
-@MainActor @Suite struct EPUB3GeneratorTests {
+@MainActor @Suite(.serialized) struct EPUB3GeneratorTests {
 
 	private static func makeArticle() -> Article {
 		let status = ArticleStatus(articleID: "art-1", read: false, starred: false, dateArrived: Date())
@@ -252,5 +252,127 @@ import AO3Kit
 		let rawChapterXHTML = try EPUB3Generator.readEPUBEntryForTesting("EPUB/text/chapter-1.xhtml", from: epubURL)
 		let chapterXHTML = try #require(rawChapterXHTML)
 		#expect(chapterXHTML.contains("Hydrated story body fetched from workContent"))
+	}
+
+	@Test("Extracted preface deduplicates stats, strips nectar-series links, and resolves root-relative AO3 URLs")
+	func extractedPrefaceSanitizesLinksAndDeduplicatesStats() {
+		let article = Self.makeArticle()
+		let extractedPreface = """
+		<div id="ao3Preface">
+			<dl class="tags">
+				<dt>Fandom:</dt><dd><a href="/tags/Original%20Work/works">Original Work</a></dd>
+				<dt>Series:</dt><dd>Part 2 of <a href="/series/1731298">Test Series</a>
+					<span class="ao3SeriesPrefaceLinks"><a href="nectar-series:first?ao3id=1731298">First</a> · Previous · Next</span>
+				</dd>
+				<dt>Published:</dt><dd>2023-11-14</dd>
+				<dt>Words:</dt><dd>1,234</dd>
+			</dl>
+		</div>
+		"""
+
+		let preface = EPUB3Generator.buildPrefaceHTML(
+			article: article,
+			authorStr: "AuthorOne",
+			language: "en",
+			hasWorkskin: false,
+			extractedPrefaceHTML: extractedPreface
+		)
+
+		#expect(!preface.contains("class=\"stats-block\""))
+		#expect(!preface.contains("ao3SeriesPrefaceLinks"))
+		#expect(!preface.contains("nectar-series:"))
+		#expect(preface.contains("href=\"https://archiveofourown.org/tags/Original%20Work/works\""))
+		#expect(preface.contains("href=\"https://archiveofourown.org/series/1731298\""))
+	}
+
+	@Test("DOM sanitization strips active elements, HTML4 align, series footer, and empty chapter prefaces while preserving afterword and Archive comment link")
+	func domSanitizationAndAfterwordArchivePrompt() async throws {
+		let dirtyHTML = """
+		<div id="ao3Preface"><dl class="tags"><dt>Published:</dt><dd>2020-03-26</dd></dl></div>
+		<div id="chapters">
+			<div class="chapter" id="chapter-1">
+				<div class="chapter preface group">
+					<h2 class="heading"><a href="/works/12345/chapters/55876168">Chapter 1</a>: Opening</h2>
+				</div>
+				<p align="justify" onclick="alert(1)">Story paragraph with enough content.</p>
+				<script>console.log("strip me")</script>
+			</div>
+		</div>
+		<div class="afterword preface group">
+			<div id="work_endnotes" class="end notes module"><p>Thank you for reading!</p></div>
+			<div id="series" class="series module"><p>Series nav to strip</p></div>
+			<div id="children" class="children module"><h3>Works inspired by this one:</h3><ul><li><a href="/works/99999">Spin-off</a></li></ul></div>
+		</div>
+		<div id="ao3SeriesFooter"><a href="nectar-series:next?ao3id=100">Next</a></div>
+		"""
+		let status = ArticleStatus(articleID: "art-sanitize", read: false, starred: false, dateArrived: Date())
+		let article = Article(
+			accountID: "acct-1",
+			articleID: "art-sanitize",
+			feedID: "feed-1",
+			uniqueID: "12345",
+			title: "Sanitize Work",
+			contentHTML: dirtyHTML,
+			contentText: nil,
+			markdown: nil,
+			url: "https://archiveofourown.org/works/12345",
+			externalURL: nil,
+			summary: nil,
+			imageURL: nil,
+			datePublished: nil,
+			dateModified: nil,
+			authors: nil,
+			bookKey: "ao3-work:12345",
+			status: status
+		)
+
+		let epubURL = try await EPUB3Generator.generateEPUB(
+			for: article,
+			account: nil,
+			includeAnnotations: false,
+			includeChapterCommentLinks: true
+		)
+		defer { try? FileManager.default.removeItem(at: epubURL) }
+
+		let ch1 = try #require(try EPUB3Generator.readEPUBEntryForTesting("EPUB/text/chapter-1.xhtml", from: epubURL))
+		#expect(!ch1.contains("align=\"justify\""))
+		#expect(!ch1.contains("onclick="))
+		#expect(!ch1.contains("<script"))
+		#expect(!ch1.contains("ao3SeriesFooter"))
+		#expect(!ch1.contains("nectar-series:"))
+		#expect(!ch1.contains("class=\"chapter preface group\""))
+		#expect(ch1.contains("class=\"chapter-comment-box\""))
+		#expect(ch1.contains("href=\"https://archiveofourown.org/works/12345/chapters/55876168#comments\""))
+		#expect(ch1.contains("Leave a comment on Chapter 1"))
+
+		let afterword = try #require(try EPUB3Generator.readEPUBEntryForTesting("EPUB/text/afterword.xhtml", from: epubURL))
+		#expect(afterword.contains("Thank you for reading!"))
+		#expect(afterword.contains("Works inspired by this one:"))
+		#expect(afterword.contains("href=\"https://archiveofourown.org/works/99999\""))
+		#expect(!afterword.contains("Series nav to strip"))
+		#expect(afterword.contains("Please drop by the Archive and <a href=\"https://archiveofourown.org/works/12345#comments\">comment</a> to let the creator know if you enjoyed their work!"))
+	}
+
+	@Test("Per-chapter comment links default to false and are backed up")
+	func chapterCommentLinksDefaultFalseAndBackedUp() async throws {
+		#expect(!AppDefaults.shared.includeChapterCommentLinksInEPUB)
+		#expect(!AppDefaults.shared.showChapterCommentLinksInReader)
+		#expect(AppDefaults.backupEligibleKeys.contains(AppDefaults.Key.includeChapterCommentLinksInEPUB))
+		#expect(AppDefaults.backupEligibleKeys.contains(AppDefaults.Key.showChapterCommentLinksInReader))
+
+		let article = Self.makeArticle()
+		let epubURL = try await EPUB3Generator.generateEPUB(
+			for: article,
+			account: nil,
+			includeAnnotations: false,
+			includeChapterCommentLinks: false
+		)
+		defer { try? FileManager.default.removeItem(at: epubURL) }
+
+		let ch1 = try #require(try EPUB3Generator.readEPUBEntryForTesting("EPUB/text/chapter-1.xhtml", from: epubURL))
+		#expect(!ch1.contains("chapter-comment-box"))
+
+		let afterword = try #require(try EPUB3Generator.readEPUBEntryForTesting("EPUB/text/afterword.xhtml", from: epubURL))
+		#expect(afterword.contains("https://archiveofourown.org/works/12345#comments"))
 	}
 }

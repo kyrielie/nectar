@@ -174,9 +174,10 @@ nonisolated extension ArticlesTable {
 	}
 
 	func resetCorruptSearchIndex(in database: FMDatabase) {
-		database.executeStatements("DROP TABLE IF EXISTS search;")
-		database.executeStatements(ArticlesDatabase.searchTableCreationStatement)
+		database.executeStatements(ArticlesDatabase.searchTableDropStatements)
 		database.executeStatements("UPDATE works SET searchRowID = NULL;")
+		guard isFTSEnabled else { return }
+		database.executeStatements(ArticlesDatabase.searchTableCreationStatements)
 		DispatchQueue.main.async {
 			self.indexUnindexedArticles()
 		}
@@ -210,47 +211,132 @@ nonisolated extension ArticlesTable {
 		return fetchArticleSearchMatchesOrdered(searchString, filterClause: articleFilter, includeSnippets: true, database)
 	}
 
+	static func metadataTextSearchClause(for query: String) -> (sql: String, parameters: [AnyObject])? {
+		let tokens = query
+			.components(separatedBy: .whitespacesAndNewlines)
+			.filter { !$0.isEmpty }
+		guard !tokens.isEmpty else {
+			return nil
+		}
+		var clauses = [String]()
+		var parameters = [AnyObject]()
+		clauses.reserveCapacity(tokens.count)
+		parameters.reserveCapacity(tokens.count * 3)
+		for token in tokens {
+			let escaped = token
+				.replacingOccurrences(of: "\\", with: "\\\\")
+				.replacingOccurrences(of: "%", with: "\\%")
+				.replacingOccurrences(of: "_", with: "\\_")
+			let pattern = "%\(escaped)%" as AnyObject
+			clauses.append("(coalesce(works.title, '') like ? escape '\\' or coalesce(works.summary, '') like ? escape '\\' or coalesce(works.authors, '') like ? escape '\\')")
+			parameters.append(pattern)
+			parameters.append(pattern)
+			parameters.append(pattern)
+		}
+		return ("(\(clauses.joined(separator: " and ")))", parameters)
+	}
+
+	static func hasUnindexedWorks(in database: FMDatabase) -> Bool {
+		guard let rs = database.executeQuery("SELECT 1 FROM works WHERE searchRowID IS NULL LIMIT 1;", withArgumentsIn: []) else {
+			return false
+		}
+		defer { rs.close() }
+		return rs.next()
+	}
+
 	func fetchArticleSearchMatchesOrdered(_ searchString: String, filterClause: (sql: String, parameter: String)? = nil, includeSnippets: Bool, _ database: FMDatabase) -> [ArticleSearchMatch] {
-		guard let sqlSearchString = sqliteSearchString(with: searchString) else {
-			return []
-		}
-		let selectColumns = includeSnippets
-			? "works.workID, snippet(search, 1, char(30), char(31), '…', 24), snippet(search, 0, char(30), char(31), '…', 24)"
-			: "works.workID"
-		let sql: String
-		let searchParameters: [AnyObject]
-		if let filterClause {
-			sql = "select \(selectColumns) from search join works on works.searchRowID = search.rowid join workState on workState.workID = works.workID where search match ? and \(TagIgnoreEvaluator.visibleArticlePredicateSQL) and \(filterClause.sql) order by bm25(search) limit 500;"
-			searchParameters = [sqlSearchString as AnyObject, filterClause.parameter as AnyObject]
-		} else {
-			sql = "select \(selectColumns) from search join works on works.searchRowID = search.rowid join workState on workState.workID = works.workID where search match ? and \(TagIgnoreEvaluator.visibleArticlePredicateSQL) order by bm25(search) limit 500;"
-			searchParameters = [sqlSearchString as AnyObject]
-		}
-		guard let resultSet = database.executeQuery(sql, withArgumentsIn: searchParameters) else {
-			let baseErrorCode = database.lastErrorCode() & 0xFF
-			if baseErrorCode == 11 || baseErrorCode == 26 { // SQLITE_CORRUPT || SQLITE_NOTADB
-				Self.logger.error("ArticlesTable: FTS5 search index corrupted (code=\(baseErrorCode, privacy: .public)); resetting search table")
-				resetCorruptSearchIndex(in: database)
-			}
-			return []
-		}
+		let ftsAvailable = Self.searchTableExists(in: database)
 		var orderedRows = [(articleID: String, snippet: String?)]()
-		while resultSet.next() {
-			guard let articleID = resultSet.string(forColumnIndex: 0) else {
-				continue
+		var seenArticleIDs = Set<String>()
+
+		if ftsAvailable {
+			guard let sqlSearchString = sqliteSearchString(with: searchString) else {
+				return []
 			}
-			let snippet: String?
-			if includeSnippets {
-				snippet = Self.preferredSnippet(
-					bodySnippet: resultSet.string(forColumnIndex: 1),
-					titleSnippet: resultSet.string(forColumnIndex: 2)
-				)
+			let selectColumns = includeSnippets
+				? "works.workID, snippet(search, 1, char(30), char(31), '…', 24), snippet(search, 0, char(30), char(31), '…', 24)"
+				: "works.workID"
+			let sql: String
+			let searchParameters: [AnyObject]
+			if let filterClause {
+				sql = "select \(selectColumns) from search join works on works.searchRowID = search.rowid join workState on workState.workID = works.workID where search match ? and \(TagIgnoreEvaluator.visibleArticlePredicateSQL) and \(filterClause.sql) order by bm25(search) limit 500;"
+				searchParameters = [sqlSearchString as AnyObject, filterClause.parameter as AnyObject]
 			} else {
-				snippet = nil
+				sql = "select \(selectColumns) from search join works on works.searchRowID = search.rowid join workState on workState.workID = works.workID where search match ? and \(TagIgnoreEvaluator.visibleArticlePredicateSQL) order by bm25(search) limit 500;"
+				searchParameters = [sqlSearchString as AnyObject]
 			}
-			orderedRows.append((articleID: articleID, snippet: snippet))
+			guard let resultSet = database.executeQuery(sql, withArgumentsIn: searchParameters) else {
+				let baseErrorCode = database.lastErrorCode() & 0xFF
+				if baseErrorCode == 11 || baseErrorCode == 26 { // SQLITE_CORRUPT || SQLITE_NOTADB
+					Self.logger.error("ArticlesTable: FTS5 search index corrupted (code=\(baseErrorCode, privacy: .public)); resetting search table")
+					resetCorruptSearchIndex(in: database)
+				}
+				return []
+			}
+			while resultSet.next() {
+				guard let articleID = resultSet.string(forColumnIndex: 0) else {
+					continue
+				}
+				let snippet: String?
+				if includeSnippets {
+					snippet = Self.preferredSnippet(
+						bodySnippet: resultSet.string(forColumnIndex: 1),
+						titleSnippet: resultSet.string(forColumnIndex: 2)
+					)
+				} else {
+					snippet = nil
+				}
+				if seenArticleIDs.insert(articleID).inserted {
+					orderedRows.append((articleID: articleID, snippet: snippet))
+				}
+			}
+			resultSet.close()
+
+			// Partial-index union: also check unindexed works via metadata LIKE so
+			// mid-rebuild or paused indexes never silently miss unindexed works.
+			if orderedRows.count < 500, Self.hasUnindexedWorks(in: database),
+			   let metadata = Self.metadataTextSearchClause(for: searchString) {
+				var whereClauses = ["works.searchRowID is null", metadata.sql, TagIgnoreEvaluator.visibleArticlePredicateSQL]
+				var params = metadata.parameters
+				if let filterClause {
+					whereClauses.append(filterClause.sql)
+					params.append(filterClause.parameter as AnyObject)
+				}
+				let fallbackSQL = "select works.workID from works join workState on workState.workID = works.workID where \(whereClauses.joined(separator: " and ")) order by coalesce(works.dateModified, works.datePublished) desc limit 500;"
+				if let fallbackRS = database.executeQuery(fallbackSQL, withArgumentsIn: params) {
+					while fallbackRS.next() && orderedRows.count < 500 {
+						if let articleID = fallbackRS.string(forColumnIndex: 0), seenArticleIDs.insert(articleID).inserted {
+							orderedRows.append((articleID: articleID, snippet: nil))
+						}
+					}
+					fallbackRS.close()
+				}
+			}
+		} else {
+			guard let metadata = Self.metadataTextSearchClause(for: searchString) else {
+				return []
+			}
+			var whereClauses = [metadata.sql, TagIgnoreEvaluator.visibleArticlePredicateSQL]
+			var params = metadata.parameters
+			if let filterClause {
+				whereClauses.append(filterClause.sql)
+				params.append(filterClause.parameter as AnyObject)
+			}
+			let fallbackSQL = "select works.workID from works join workState on workState.workID = works.workID where \(whereClauses.joined(separator: " and ")) order by coalesce(works.dateModified, works.datePublished) desc limit 500;"
+			guard let resultSet = database.executeQuery(fallbackSQL, withArgumentsIn: params) else {
+				return []
+			}
+			while resultSet.next() {
+				if let articleID = resultSet.string(forColumnIndex: 0), seenArticleIDs.insert(articleID).inserted {
+					orderedRows.append((articleID: articleID, snippet: nil))
+				}
+			}
+			resultSet.close()
 		}
-		resultSet.close()
+
+		if orderedRows.count > 500 {
+			orderedRows = Array(orderedRows.prefix(500))
+		}
 		guard let articleIDFilter = SQLiteIDList.clause(column: "works.workID", strings: Set(orderedRows.map(\.articleID))) else {
 			return []
 		}

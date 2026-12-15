@@ -129,7 +129,7 @@ import ErrorLog
 		if let article {
 			// Hidden, attribute-only state marker for theme CSS. First thing in the
 			// body so it precedes both the synthetic and the fetched preface.
-			bodyPrefix += Self.nectarStateMarkerHTML(for: article)
+			bodyPrefix += Self.nectarStateMarkerHTML(for: article, showChapterCommentLinks: AppDefaults.shared.showChapterCommentLinksInReader)
 		}
 		if let article, let prefaceHTML = Self.ao3SyntheticPrefaceHTML(for: article) {
 			bodyPrefix += prefaceHTML
@@ -180,13 +180,16 @@ import ErrorLog
 	/// `data-restricted` is omitted when `isRestricted` is nil. Built on every
 	/// render and never stored in `contentHTML`, so it cannot go stale; star and
 	/// love changes after render are pushed by `setNectarState` in main.js.
-	nonisolated static func nectarStateMarkerHTML(for article: Article) -> String {
+	nonisolated static func nectarStateMarkerHTML(for article: Article, showChapterCommentLinks: Bool = false) -> String {
 		var attributes = [
 			"data-starred=\"\(article.status.starred)\"",
 			"data-loved=\"\(article.status.loved)\""
 		]
 		if let isRestricted = article.isRestricted {
 			attributes.append("data-restricted=\"\(isRestricted)\"")
+		}
+		if showChapterCommentLinks {
+			attributes.append("data-chapter-comment-links=\"true\"")
 		}
 		return "<span id=\"nectarState\" \(attributes.joined(separator: " ")) hidden aria-hidden=\"true\"></span>"
 	}

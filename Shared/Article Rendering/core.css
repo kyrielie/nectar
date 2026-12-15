@@ -340,6 +340,39 @@ a.footnote {
 	font-weight: 500;
 }
 
+/* AO3 "Works inspired by this one:" module and optional per-chapter comment boxes.
+   Styled as subtle rounded cards matching .ao3SeriesFooterEntry above. */
+#children.children.module {
+	margin: 1.5em 0 0 0;
+	padding: 0.65em 0.85em;
+	background-color: var(--ao3-preface-background-color, rgba(0, 0, 0, 0.03));
+	border-radius: 0.4em;
+	font-size: var(--ao3-series-footer-font-size, 0.9em);
+}
+#children.children.module h3.heading {
+	margin: 0 0 0.45em 0;
+	font-size: 1em;
+	font-weight: 600;
+}
+#children.children.module ul {
+	margin: 0;
+	padding-left: 1.25em;
+}
+#children.children.module li {
+	margin: 0.25em 0;
+}
+.ao3ChapterCommentBox {
+	margin: 1.5em 0 0.75em 0;
+	padding: 0.55em 0.85em;
+	background-color: var(--ao3-preface-background-color, rgba(0, 0, 0, 0.03));
+	border-radius: 0.4em;
+	font-size: var(--ao3-series-footer-font-size, 0.9em);
+	text-align: center;
+}
+.ao3ChapterCommentBox a {
+	font-weight: 500;
+}
+
 /* Annotations (highlights + notes) -- persisted <mark> wraps drawn by
    annotations.js's renderAnnotations/addAnnotationHighlight. Colors are
    stored as a palette key (e.g. "yellow"), not a raw hex value, and

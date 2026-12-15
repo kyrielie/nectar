@@ -7,22 +7,10 @@
     " → " : {
 
     },
-    "Search Index, Metadata & Other DBs" : {
-      "comment" : "Non-text database overhead label"
-    },
-    "Reclaimable Free Space" : {
-      "comment" : "Reclaimable SQLite freelist space row label"
-    },
-    "Pending Updates" : {
-      "comment" : "Pending updates storage label"
-    },
-    "Includes %@ pending update" : {
-      "comment" : "Subtitle on largest stored works row when pending update content is present"
-    },
-    "Import AO3 Links in Works" : {
-      "comment" : "Setting label for importing AO3 work or series links tapped inside a work"
-    },
     "–" : {
+
+    },
+    "· %@" : {
 
     },
     "“%@” has separate light and dark mode colors and follows your system appearance setting." : {
@@ -54,6 +42,26 @@
     },
     "%@ (top level)" : {
       "comment" : "Folder row value when the destination is the account's top level, not a folder"
+    },
+    "%@ / %@ bytes" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ / %2$@ bytes"
+          }
+        }
+      }
+    },
+    "%@ / %@ words (%lld%%)" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ / %2$@ words (%3$lld%%)"
+          }
+        }
+      }
     },
     "%@ by %@" : {
       "comment" : "Annotations list: book section header, title by author",
@@ -102,7 +110,7 @@
         }
       }
     },
-    "%d replacement(s) made -- review in Edit History" : {
+    "%d replacement(s) made, review in Edit History" : {
       "comment" : "Text replacement summary banner"
     },
     "%d slots" : {
@@ -113,6 +121,26 @@
     },
     "%lld" : {
       "comment" : "Text replacement settings: edit history count"
+    },
+    "%lld / %lld" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$lld / %2$lld"
+          }
+        }
+      }
+    },
+    "%lld %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$lld %2$@"
+          }
+        }
+      }
     },
     "%lld added to \"%@\"" : {
       "localizations" : {
@@ -165,6 +193,9 @@
     "1 new chapter" : {
       "comment" : "AO3 update check outcome: 1 new chapter"
     },
+    "1-5000" : {
+
+    },
     "A completed work counts toward every fandom it carries." : {
 
     },
@@ -189,6 +220,9 @@
     "A work's full word count counts toward every tag it carries, so this can add up to more than total words read." : {
 
     },
+    "about %@" : {
+
+    },
     "About Nectar" : {
       "comment" : "About Nectar"
     },
@@ -207,6 +241,9 @@
     "Actions" : {
 
     },
+    "Activity History" : {
+      "comment" : "Activity History"
+    },
     "Activity Log" : {
       "comment" : "Activity Log\nActivity Log screen title"
     },
@@ -221,6 +258,9 @@
     },
     "Add Links" : {
       "comment" : "Add menu: add links or subscribe to an AO3/feed URL\nAdd menu: paste or enter AO3 links or feeds"
+    },
+    "Add Links…" : {
+      "comment" : "Context menu: open Add Links sheet prefilled with AO3 link"
     },
     "Add Rule" : {
       "comment" : "Text replacement settings: add rule button label"
@@ -240,11 +280,14 @@
     "Add Works To" : {
 
     },
+    "Added to Loved" : {
+      "comment" : "Accessibility announcement"
+    },
     "Added to Read Later" : {
       "comment" : "Read Later"
     },
-    "Address" : {
-
+    "Adds a “Leave a comment on Chapter #” box at the end of each chapter when chapter links are available from AO3." : {
+      "comment" : "AO3 chapter comment links footer"
     },
     "Affects only Ambrosia-paired shelves. Most shelves are unaffected." : {
       "comment" : "Feed transfer format picker explanation"
@@ -286,6 +329,12 @@
         }
       }
     },
+    "Already in %@" : {
+      "comment" : "Reader banner when an AO3 work is already in the target shelf"
+    },
+    "Already left kudos on AO3" : {
+      "comment" : "AO3 kudos banner: already left"
+    },
     "Also leaves kudos on AO3 as a guest. Sign in to use your account." : {
       "comment" : "AO3 kudos-on-like footer, signed out"
     },
@@ -304,6 +353,9 @@
     "Annotations" : {
 
     },
+    "Annual Goal" : {
+
+    },
     "Anthologies (%lld)" : {
 
     },
@@ -311,6 +363,9 @@
       "comment" : "AO3 update check start: anthology unsupported"
     },
     "Any" : {
+
+    },
+    "Any Length" : {
 
     },
     "AO3" : {
@@ -327,6 +382,9 @@
     },
     "AO3 Bookmarks Shelf" : {
       "comment" : "Shelf type: AO3 bookmarks"
+    },
+    "AO3 Classic" : {
+
     },
     "AO3 Collection Shelf" : {
       "comment" : "Shelf type: AO3 collection"
@@ -345,6 +403,9 @@
     },
     "AO3 Pages" : {
       "comment" : "AO3 arbitrary-page-fetch inspector section header"
+    },
+    "AO3 Rate Limit Active (HTTP 429)" : {
+
     },
     "AO3 reports %d pages for this search." : {
       "comment" : "AO3 arbitrary-page-fetch: page out of range"
@@ -373,14 +434,29 @@
     "AO3 update checks are turned off in Settings." : {
       "comment" : "AO3 update check start: disabled in Settings"
     },
+    "App Default" : {
+
+    },
+    "App Group" : {
+      "comment" : "Widget app group label"
+    },
     "Appearance" : {
       "comment" : "Appearance section header"
+    },
+    "Applied dynamically when you open a chapter. Original text is never modified, and automatic rules do not create annotations." : {
+      "comment" : "Text replacement settings: non-destructive guarantee footer"
+    },
+    "Applies to timeline pills when Tag Display is set to Badges and to Nectar Solid widget pills." : {
+      "comment" : "Badge color palette footer"
     },
     "Apply Automatically on Open" : {
       "comment" : "Text replacement settings: master toggle label"
     },
     "Archive of Our Own" : {
       "comment" : "AO3 section header"
+    },
+    "ARCHIVE OF OUR OWN" : {
+
     },
     "Archive of Our Own Account" : {
       "comment" : "AO3 account row"
@@ -394,8 +470,8 @@
     "Are you sure you want to delete the “%@” shelf? All works remain in your library as orphaned works and can still be browsed in the Orphaned Works shelf." : {
       "comment" : "Feed delete text"
     },
-    "Are you sure you want to delete the feed “%@”?" : {
-      "comment" : "Delete feed confirmation text."
+    "Are you sure you want to delete the shelf “%@”?" : {
+      "comment" : "Delete shelf confirmation text."
     },
     "Are you sure you want to delete the theme “%@”?" : {
       "comment" : "Delete Theme Message"
@@ -415,8 +491,20 @@
     "Automatic" : {
       "comment" : "Automatic"
     },
+    "Automatic Backups" : {
+      "comment" : "Automatic Backups\nAutomatic Backups settings link"
+    },
     "Available" : {
       "comment" : "Toolbars available/off section header"
+    },
+    "back" : {
+      "comment" : "Guide overlay: previous step button"
+    },
+    "Back" : {
+      "comment" : "AO3 in-app browser back button"
+    },
+    "Back Up Now" : {
+
     },
     "Background Color" : {
       "comment" : "Background Color (light) picker label"
@@ -427,14 +515,14 @@
     "Backup" : {
       "comment" : "Backup"
     },
+    "Badge color palettes are configured in Timeline Layout. Accent palette badges follow your Accent Color choice above." : {
+      "comment" : "Badge color palette link footer"
+    },
     "Badge Colors" : {
-      "comment" : "Badge color palette section header"
+      "comment" : "Badge color palette link\nBadge color palette section header"
     },
     "Badges" : {
       "comment" : "Badges tag display mode"
-    },
-    "Badges appear in the timeline when Tag Display is set to Badges in Timeline Layout. Accent palette badges follow your Accent Color choice above." : {
-      "comment" : "Badge color palette section footer"
     },
     "Bar" : {
       "comment" : "Toolbar bar picker\nToolbar placement: inline on bar"
@@ -449,6 +537,9 @@
 
     },
     "Blacklist \"%@\"?" : {
+
+    },
+    "Blacklist title containing \"%@\"" : {
 
     },
     "Blacklisted" : {
@@ -472,6 +563,9 @@
     },
     "Blue" : {
       "comment" : "Highlight color"
+    },
+    "Book Pool" : {
+      "comment" : "Widget book pool picker"
     },
     "Bookmarks" : {
       "comment" : "Sort field"
@@ -530,7 +624,7 @@
     "Check the spelling or try a new search." : {
       "comment" : "Theme search empty state description"
     },
-    "Choose a highlight palette to customize how colors appear in your articles, and select your default color for text selection." : {
+    "Choose a highlight palette to customize how colors appear in your works, and select your default color for text selection." : {
       "comment" : "Annotations settings: default color section footer"
     },
     "Choose an account to export" : {
@@ -545,6 +639,9 @@
     "Choose Folder" : {
 
     },
+    "Choose how Nectar handles AO3 work and series links you tap inside a work." : {
+      "comment" : "Setting dialog explanation for importing AO3 work or series links"
+    },
     "Choose Icon" : {
 
     },
@@ -557,6 +654,15 @@
     "Clear" : {
 
     },
+    "Clear All" : {
+
+    },
+    "Clear All Activity History" : {
+
+    },
+    "Clear All Activity History?" : {
+
+    },
     "Clear All Rules" : {
 
     },
@@ -565,6 +671,21 @@
     },
     "Clear Content" : {
       "comment" : "Clear Content button"
+    },
+    "Clear emoji" : {
+
+    },
+    "Clear filter" : {
+      "comment" : "Clear filter text"
+    },
+    "Clear History" : {
+
+    },
+    "Clear History Older Than 90 Days" : {
+
+    },
+    "Clear Search History" : {
+
     },
     "Clear Stored Content?" : {
       "comment" : "Works Needing Attention: clear content confirmation title"
@@ -605,9 +726,6 @@
     "Cleared stored text from %d orphaned work(s). All work entries and metadata remain preserved." : {
       "comment" : "Cleared orphaned text confirmation"
     },
-    "Clearing stored text frees space while keeping all work entries, metadata, reading progress, stars, loves, and annotations intact. Run Vacuum Databases below to shrink the database file on disk." : {
-
-    },
     "Clears stored HTML text from %lld orphaned work(s) (%@). Work entries, stubs, metadata, reading progress, stars, loves, and annotations are never deleted." : {
       "localizations" : {
         "en" : {
@@ -636,17 +754,36 @@
     "Color Palette" : {
       "comment" : "Color Palette\nColor Palette navigation title"
     },
+    "Colorful Vibrant" : {
+
+    },
     "Colors" : {
       "comment" : "Colors section header"
     },
     "Comments" : {
-      "comment" : "Sort field"
+      "comment" : "AO3 settings: comments section header\nSort field"
+    },
+    "Common Title Filters" : {
+
     },
     "Common Typo Fixes" : {
       "comment" : "Text replacement settings: typo fixes toggle label"
     },
     "Compact" : {
       "comment" : "Compact tag display mode"
+    },
+    "Compacting and vacuuming database" : {
+      "comment" : "Database maintenance kind"
+    },
+    "Compacting the library database needs about %@ of free space, with %@ available. You can remove the search index without compacting now to stop growth immediately, then vacuum later." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Compacting the library database needs about %1$@ of free space, with %2$@ available. You can remove the search index without compacting now to stop growth immediately, then vacuum later."
+          }
+        }
+      }
     },
     "Complete" : {
       "comment" : "Completion status"
@@ -669,6 +806,12 @@
     "Controls both the fandom breakdown and top tags below." : {
 
     },
+    "Controls how often Plain Sentence, Random Book, Read Later, and Random Freeform Tag rotate to a new item. Reading stats always refresh when you read." : {
+      "comment" : "Widget rotation footer"
+    },
+    "Cooldown ends at %@. Page fetching will resume after cooldown." : {
+
+    },
     "Copy AO3 Link" : {
 
     },
@@ -678,9 +821,6 @@
     "Copy External URL" : {
       "comment" : "Command"
     },
-    "Copy Feed URL" : {
-      "comment" : "Command"
-    },
     "Copy Highlight" : {
       "comment" : "Annotations list: copy highlight context menu action"
     },
@@ -688,10 +828,16 @@
       "comment" : "Command"
     },
     "Copy Link" : {
+      "comment" : "Command\nContext menu: copy link URL"
+    },
+    "Copy Shelf URL" : {
       "comment" : "Command"
     },
     "Copy Work Link" : {
       "comment" : "Command"
+    },
+    "Could Not Create Folder" : {
+
     },
     "Could Not Create Shelf" : {
 
@@ -705,6 +851,12 @@
     "Couldn't Expand Series" : {
       "comment" : "Series placeholder expansion failure title"
     },
+    "Couldn't import link right now." : {
+      "comment" : "Reader banner when direct AO3 link import fails"
+    },
+    "Couldn’t leave kudos on AO3" : {
+      "comment" : "AO3 kudos banner: generic failure"
+    },
     "Couldn't Load Page" : {
       "comment" : "AO3 in-app browser load error title"
     },
@@ -713,6 +865,9 @@
     },
     "Create" : {
 
+    },
+    "Creating backup archive" : {
+      "comment" : "Database maintenance kind"
     },
     "Cross-Shelf Works" : {
 
@@ -741,6 +896,9 @@
     "Custom Background Color" : {
       "comment" : "Custom Background Color toggle"
     },
+    "Custom Color" : {
+
+    },
     "Custom Font Size" : {
       "comment" : "Custom Font Size toggle"
     },
@@ -752,6 +910,9 @@
     },
     "Custom Link Color" : {
       "comment" : "Custom Link Color toggle"
+    },
+    "Custom override active" : {
+
     },
     "Custom Page Margins" : {
       "comment" : "Custom Page Margins toggle"
@@ -783,8 +944,11 @@
     "Databases" : {
       "comment" : "Database size row label"
     },
-    "Databases adds up the sizes of each account's work, shelf-settings, and sync-queue databases. Some counts can look out of step with the main window — for example, orphaned works that are no longer on any shelf — which is expected." : {
+    "Databases adds up the sizes of each account's work, shelf-settings, and sync-queue databases. Some counts can look out of step with the main window (for example, orphaned works that are no longer on any shelf), which is expected." : {
       "comment" : "Account Stats explainer"
+    },
+    "Databases includes compressed work text, pending updates, full-text search indexes, metadata, and free space. Backups are smaller because they omit rebuildable search and tag indexes, compact free space, and ZIP-compress the archive. Clearing stored text keeps all metadata, reading progress, stars, loves, and annotations intact." : {
+
     },
     "Date" : {
       "comment" : "Sort field"
@@ -813,6 +977,9 @@
     "Default" : {
       "comment" : "Default toolbar style"
     },
+    "Default Style" : {
+      "comment" : "Widget default style picker"
+    },
     "Default: the top navigation bar and bottom toolbar use plain system appearance. Blend: both bars match the current work's background color. Tinted: both bars pick up the Surface Palette's tint color." : {
       "comment" : "Toolbar style picker footer"
     },
@@ -821,9 +988,6 @@
     },
     "Delete all reading stats?" : {
 
-    },
-    "Delete Feed" : {
-      "comment" : "Delete Feed"
     },
     "Delete Folder" : {
       "comment" : "Command"
@@ -861,7 +1025,13 @@
     "Delete This Theme" : {
       "comment" : "Delete current imported theme button"
     },
+    "Destination Folder" : {
+
+    },
     "Details" : {
+
+    },
+    "Diagnostics" : {
 
     },
     "Dinosaurs" : {
@@ -870,14 +1040,20 @@
     "Disable Links in Works" : {
       "comment" : "Disable Links in Works"
     },
+    "Disconnect Folder" : {
+
+    },
     "Dismiss" : {
       "comment" : "Dismiss"
+    },
+    "Dismiss notification" : {
+
     },
     "done" : {
       "comment" : "Guide overlay: advance hint, last page fully revealed"
     },
     "Done" : {
-      "comment" : "Done\nDone button"
+      "comment" : "Dismiss filter keyboard\nDone\nDone button"
     },
     "Downloading avatar" : {
       "comment" : "Downloading avatar"
@@ -903,16 +1079,19 @@
     "Edit Filters…" : {
       "comment" : "Edit Saved Search"
     },
-    "Edit History" : {
-      "comment" : "Text replacement settings: edit history row label\nText replacement settings: edit history section header"
-    },
     "Edit Saved Search" : {
 
     },
     "Edit Search Filters" : {
       "comment" : "Edit Search Filters"
     },
+    "Edit Search Filters…" : {
+      "comment" : "Edit Search Filters menu action"
+    },
     "Edit Shelf URL" : {
+
+    },
+    "Edit Shelf URL..." : {
 
     },
     "Edit text" : {
@@ -921,11 +1100,11 @@
     "Edit Text" : {
       "comment" : "Annotation editor: edit-text section header"
     },
-    "Edit URL…" : {
-
-    },
     "Empty bar" : {
       "comment" : "Toolbar preview empty state"
+    },
+    "Enable Automatic Backups" : {
+
     },
     "Enable Bedtime" : {
 
@@ -948,6 +1127,9 @@
     "Enforced" : {
 
     },
+    "Enter a valid http:// or https:// URL." : {
+      "comment" : "Edit shelf URL validation"
+    },
     "EPUB Export Failed" : {
       "comment" : "Alert title"
     },
@@ -959,6 +1141,9 @@
     },
     "Errors may contain feed URLs and other information you may not want to share publicly." : {
       "comment" : "Error log privacy warning"
+    },
+    "Evening (10k-40k)" : {
+
     },
     "Every 2 Hours" : {
       "comment" : "Every 2 Hours"
@@ -974,6 +1159,9 @@
     },
     "Every Hour" : {
       "comment" : "Every Hour"
+    },
+    "Exceeds AO3's 4,096-byte filter URL limit." : {
+      "comment" : "Edit shelf URL AO3 length validation"
     },
     "Exclude" : {
 
@@ -1007,13 +1195,10 @@
       "comment" : "Annotations settings: CSV export row"
     },
     "Export as EPUB" : {
-      "comment" : "Export as EPUB\nExport work as EPUB file"
+      "comment" : "Export as EPUB\nExport work as EPUB file\nWorks Needing Attention: export EPUB"
     },
     "Export as SQLite…" : {
       "comment" : "Annotations settings: SQLite export row"
-    },
-    "Export EPUB" : {
-      "comment" : "Works Needing Attention: export EPUB"
     },
     "Export Library" : {
       "comment" : "Export Library"
@@ -1024,11 +1209,11 @@
     "Export Works…" : {
       "comment" : "Command"
     },
+    "Exporting EPUB" : {
+      "comment" : "Exporting EPUB"
+    },
     "Failed" : {
       "comment" : "Failed"
-    },
-    "Fetch" : {
-      "comment" : "AO3 arbitrary-page-fetch: fetch button"
     },
     "Fetch Full Work" : {
       "comment" : "Button in stub notice to manually fetch full AO3 work"
@@ -1039,39 +1224,35 @@
     "Fetch New Works Immediately downloads new stubs as they arrive. AO3 limits how fast apps can request pages, so Nectar paces downloads and pauses automatically if AO3 asks it to slow down." : {
       "comment" : "AO3 prefetch-on-arrival toggle footer"
     },
-    "Fetch updates for ambrosia feed works" : {
-      "comment" : "Ambrosia AO3 updates toggle label"
-    },
-    "Fetched pages are additive — refetching a page adds any new works, never removes any." : {
+    "Fetch Page" : {
 
     },
-    "Fetched: %@%@" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "Fetched: %1$@%2$@"
-          }
-        }
-      }
+    "Fetch updates for Ambrosia shelf works" : {
+      "comment" : "Ambrosia AO3 updates toggle label"
     },
-    "Fetched: none yet" : {
-      "comment" : "AO3 arbitrary-page-fetch: no pages fetched"
+    "Fetched" : {
+
     },
     "Fetching" : {
       "comment" : "Fetching"
     },
+    "Fetching a page is additive and never removes existing works. Fetch page 1 to check for newly posted works, or enter any page up to 5,000." : {
+
+    },
+    "Fetching AO3 chapters" : {
+      "comment" : "Fetching AO3 chapters"
+    },
     "Fetching full work from AO3…" : {
       "comment" : "Inline notice while AO3 full text is being downloaded"
+    },
+    "Fewer Than" : {
+      "comment" : "Widget max work count label"
     },
     "Fewest First" : {
       "comment" : "Ascending sort direction — count"
     },
     "Fewest Words First" : {
       "comment" : "Ascending sort direction — word count"
-    },
-    "Filter %@" : {
-
     },
     "Filter Read Shelves" : {
       "comment" : "Filter Read Feeds"
@@ -1109,11 +1290,20 @@
     "Folders" : {
       "comment" : "Folders"
     },
+    "Forward" : {
+      "comment" : "AO3 in-app browser forward button"
+    },
     "From" : {
 
     },
     "from cache" : {
       "comment" : "Activity log — appended when a download was served from cache instead of the network"
+    },
+    "From URL" : {
+
+    },
+    "Full Dashboard" : {
+
     },
     "Full Screen" : {
       "comment" : "Surface palette preview: full screen swatch caption"
@@ -1133,20 +1323,26 @@
     "Full text unavailable: combined series works cannot be fetched from a single AO3 page." : {
       "comment" : "Inline notice for anthology/combined-series stubs"
     },
+    "Full-text body search is off. You can re-enable it in Settings → Library Stats & Storage." : {
+
+    },
+    "Full-Text Search Index" : {
+      "comment" : "Approximate FTS index size label\nFull-text search index section header"
+    },
     "Get Info" : {
       "comment" : "Get Info"
     },
     "Get Shelf Info" : {
       "comment" : "Get Feed Info"
     },
-    "Global Default (%@)" : {
+    "Glassy" : {
+
+    },
+    "Global" : {
 
     },
     "Go To All Unread" : {
       "comment" : "Go To All Unread"
-    },
-    "Go to Feed" : {
-      "comment" : "Go to Feed"
     },
     "Go To Read Later" : {
       "comment" : "Go To Read Later"
@@ -1155,16 +1351,22 @@
       "comment" : "Go To Settings"
     },
     "Go to Shelf" : {
-      "comment" : "Go to Feed"
+      "comment" : "Go to Feed\nGo to Shelf"
     },
     "Go To Today" : {
       "comment" : "Go To Today"
+    },
+    "Goal & Heatmap" : {
+
     },
     "Green" : {
       "comment" : "Highlight color"
     },
     "Guide" : {
       "comment" : "Guide"
+    },
+    "Haptic Feedback" : {
+      "comment" : "Haptic Feedback toggle"
     },
     "Help" : {
       "comment" : "Help section header"
@@ -1205,6 +1407,9 @@
     "Highlights & Notes" : {
       "comment" : "Annotations settings navigation title\nHighlights & Notes"
     },
+    "History & Privacy" : {
+      "comment" : "History & Privacy\nHistory and Privacy settings link"
+    },
     "Hits" : {
       "comment" : "Sort field"
     },
@@ -1235,6 +1440,9 @@
     "Ignore Work or Author" : {
       "comment" : "Toolbar function: hide future feed items for the open AO3 work or its author"
     },
+    "Ignore…" : {
+      "comment" : "Reader context menu: submenu for ignoring work or author"
+    },
     "Ignored / Skipped Works" : {
 
     },
@@ -1246,6 +1454,9 @@
     },
     "Import & Export" : {
       "comment" : "Import & Export section header"
+    },
+    "Import AO3 Links in Works" : {
+      "comment" : "Setting dialog title for importing AO3 work or series links tapped inside a work\nSetting label for importing AO3 work or series links tapped inside a work"
     },
     "Import Failed" : {
       "comment" : "Import Failed"
@@ -1259,8 +1470,40 @@
     "Import paused" : {
 
     },
+    "Import Series…" : {
+      "comment" : "Context menu: open Add Links sheet for an AO3 series"
+    },
     "Import Theme" : {
       "comment" : "Import Theme toolbar button"
+    },
+    "Import to %@" : {
+      "comment" : "Context menu: import AO3 link directly to current manual shelf"
+    },
+    "Import to Current Shelf" : {
+      "comment" : "AO3 work link tap behavior: import directly into current manual shelf"
+    },
+    "Import Work…" : {
+      "comment" : "Context menu: open Add Links sheet for an AO3 work"
+    },
+    "Imported %d works to %@" : {
+      "comment" : "Reader banner when multiple works from an AO3 series are imported",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Imported %1$d works to %2$@"
+          }
+        }
+      }
+    },
+    "Imported 1 work to %@" : {
+      "comment" : "Reader banner when 1 work from an AO3 series is imported"
+    },
+    "Imported series to %@" : {
+      "comment" : "Reader banner fallback when an AO3 series is imported"
+    },
+    "Imported to %@" : {
+      "comment" : "Reader banner when an AO3 work is imported to a shelf"
     },
     "In Overflow Menu" : {
       "comment" : "Toolbars overflow section header"
@@ -1268,16 +1511,51 @@
     "Include" : {
 
     },
+    "Include App Settings" : {
+
+    },
+    "Include Chapter Comment Links in EPUB Exports" : {
+      "comment" : "AO3 EPUB chapter comment links toggle"
+    },
     "Include Highlights & Notes in EPUB Exports" : {
       "comment" : "Annotations settings: EPUB export annotations toggle"
     },
     "Include Orphaned Works" : {
 
     },
+    "Includes %@ pending update" : {
+      "comment" : "Subtitle on largest stored works row when pending update content is present"
+    },
     "Incompatible Library Database" : {
       "comment" : "Legacy database alert title"
     },
+    "Index Work Body Text" : {
+      "comment" : "Full-text search toggle label"
+    },
+    "Indexed %@ of %@ works." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Indexed %1$@ of %2$@ works."
+          }
+        }
+      }
+    },
+    "Indexing %@ of %@ works…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Indexing %1$@ of %2$@ works…"
+          }
+        }
+      }
+    },
     "Informational only. Keeping the same work on different shelves is intentional for separate collections." : {
+
+    },
+    "Insight View" : {
 
     },
     "Install Theme" : {
@@ -1345,17 +1623,27 @@
     "Last 30 days" : {
 
     },
-    "Last Article" : {
-      "comment" : "Last Article Date"
-    },
-    "Last Checked" : {
-
+    "Last backup: %@ (%@)" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Last backup: %1$@ (%2$@)"
+          }
+        }
+      }
     },
     "Last checked %@" : {
 
     },
+    "Last error: %@" : {
+
+    },
     "Last HTTP Status" : {
 
+    },
+    "Last opened" : {
+      "comment" : "Last opened"
     },
     "Last Opened" : {
       "comment" : "Last Opened pseudo-feed title"
@@ -1363,17 +1651,35 @@
     "Last Response" : {
       "comment" : "Last HTTP Response"
     },
+    "Last Updated" : {
+      "comment" : "Widget last updated label"
+    },
+    "Last Work" : {
+      "comment" : "Last Work Date"
+    },
+    "Last-Opened Arrow (>)" : {
+      "comment" : "Timeline layout: last opened indicator toggle"
+    },
     "Later" : {
       "comment" : "Command"
     },
     "Leave Kudos When You Love a Work" : {
       "comment" : "AO3 kudos-on-like toggle label"
     },
+    "Leaving AO3 kudos" : {
+      "comment" : "Leaving AO3 kudos"
+    },
     "Left & Right" : {
       "comment" : "Left & Right margin label"
     },
+    "Left kudos on AO3" : {
+      "comment" : "AO3 kudos banner: succeeded"
+    },
     "Lets Nectar read works restricted to registered AO3 users. Nectar never sees your password." : {
       "comment" : "AO3 account section footer"
+    },
+    "Library" : {
+      "comment" : "Library"
     },
     "Library Cleanup" : {
       "comment" : "Library Cleanup"
@@ -1435,17 +1741,26 @@
     "Longest streak" : {
 
     },
+    "Longfic (40k+)" : {
+
+    },
+    "Love" : {
+      "comment" : "Add to Loved"
+    },
     "Loved" : {
       "comment" : "Loved\nToolbar function: loved"
     },
     "Manual Shelf" : {
       "comment" : "Shelf type: manual"
     },
-    "Manual shelf — works are added via Add Links or moved from other shelves and don't refresh automatically." : {
+    "Manual shelf. Works are added via Add Links or moved from other shelves and do not auto-refresh." : {
 
     },
     "Manually" : {
       "comment" : "Manually"
+    },
+    "Margin Indicators" : {
+      "comment" : "Timeline layout: margin indicators section header"
     },
     "Mark Above as Read" : {
       "comment" : "Command"
@@ -1519,14 +1834,23 @@
     "Marked missing on AO3" : {
 
     },
+    "Matches any work whose title contains the text (case-insensitive). Use brackets like [art] to avoid broad matches." : {
+
+    },
+    "Matches shelf type" : {
+
+    },
     "Matching works will be hidden from your library." : {
 
     },
     "Maximum combined lines for the work title and summary. Longer titles leave fewer lines for the summary." : {
       "comment" : "Timeline layout: number of lines footer"
     },
-    "Menu: Go to Feed, Open Home Page, Copy Feed URL" : {
+    "Menu: Go to Shelf, Open Home Page, Copy Shelf URL" : {
 
+    },
+    "Metadata & Other DBs" : {
+      "comment" : "Non-text database overhead label"
     },
     "Metric" : {
 
@@ -1534,10 +1858,16 @@
     "Mode" : {
 
     },
+    "Modern" : {
+
+    },
     "Month" : {
 
     },
     "Monthly" : {
+
+    },
+    "Monthly Volume" : {
 
     },
     "More" : {
@@ -1553,7 +1883,7 @@
       "comment" : "Work context menu: move to another manual shelf"
     },
     "Name" : {
-      "comment" : "Name"
+      "comment" : "Name\nSaved search name placeholder"
     },
     "Native Menu" : {
       "comment" : "Highlight creation method: native menu"
@@ -1574,6 +1904,12 @@
       "comment" : "A dedication to those working to save democracy.",
       "isCommentAutoGenerated" : true
     },
+    "Never" : {
+      "comment" : "Widget never updated"
+    },
+    "New Blank Search…" : {
+      "comment" : "Reset Search menu action"
+    },
     "New Folder" : {
       "comment" : "Add menu: create a folder\nCommand"
     },
@@ -1589,6 +1925,9 @@
     "Newest First" : {
       "comment" : "Descending sort direction — date"
     },
+    "next" : {
+      "comment" : "Guide overlay: advance hint, more pages remain"
+    },
     "Next" : {
       "comment" : "Inline series navigation link"
     },
@@ -1603,6 +1942,12 @@
     },
     "No Activity Logged" : {
       "comment" : "Activity log empty state"
+    },
+    "No activity recorded yet." : {
+
+    },
+    "No automatic backup has completed yet." : {
+
     },
     "No break reminders while reading." : {
 
@@ -1670,8 +2015,14 @@
     "None" : {
       "comment" : "No theme overrides active"
     },
+    "None fetched yet" : {
+      "comment" : "AO3 pages: none"
+    },
     "Normalized to %@" : {
 
+    },
+    "Not Enough Free Space" : {
+      "comment" : "Insufficient space for vacuum alert title"
     },
     "Not found on AO3" : {
       "comment" : "AO3 update check outcome: work missing\nWorks Needing Attention: AO3 confirmed the work is missing"
@@ -1712,6 +2063,9 @@
     "Off by default. Selecting a shelf subscribes and fetches page 1 immediately; AO3 listing shelves do not auto-refresh in the background." : {
 
     },
+    "Off. Search checks titles, summaries, and authors only." : {
+      "comment" : "FTS off footer"
+    },
     "OK" : {
       "comment" : "Dismiss\nDismiss button\nOK\nOK button"
     },
@@ -1729,26 +2083,41 @@
         }
       }
     },
+    "On This Day Only" : {
+      "comment" : "Widget On This Day toggle"
+    },
+    "On This Day restricts discovery widgets to works published or updated on today's calendar date in a previous year." : {
+      "comment" : "Widget discovery footer"
+    },
     "Only Outside Full Screen" : {
       "comment" : "Article scrollbar: only outside full screen"
     },
     "Open" : {
       "comment" : "Open"
     },
+    "Open Add Links" : {
+      "comment" : "AO3 work link tap behavior: open Add Links sheet"
+    },
     "Open Home Page" : {
       "comment" : "Command"
     },
     "Open in Browser" : {
-      "comment" : "Command"
+      "comment" : "AO3 work link tap behavior: open in browser\nCommand"
     },
     "Open In Browser" : {
       "comment" : "Open In Browser"
+    },
+    "Open in Nectar" : {
+      "comment" : "Context menu: open an already-imported AO3 work in Nectar"
+    },
+    "Open in Safari" : {
+      "comment" : "AO3 in-app browser open in Safari button"
     },
     "Open Links in Nectar" : {
       "comment" : "Open Links in Nectar"
     },
     "Open on AO3" : {
-      "comment" : "Command"
+      "comment" : "Command\nContext menu: open AO3 link in browser"
     },
     "Open Orphaned Works Shelf" : {
 
@@ -1771,11 +2140,8 @@
     "Order" : {
       "comment" : "Order"
     },
-    "Organization" : {
+    "Organization & Display" : {
 
-    },
-    "Original text is never changed -- every replacement below is reviewable and reversible in Edit History." : {
-      "comment" : "Text replacement settings: non-destructive guarantee footer"
     },
     "Orphaned works" : {
 
@@ -1807,9 +2173,6 @@
     "Overwrite" : {
       "comment" : "Overwrite"
     },
-    "Page" : {
-      "comment" : "AO3 arbitrary-page-fetch: page number field placeholder"
-    },
     "Page Count" : {
       "comment" : "Page counter page count"
     },
@@ -1826,7 +2189,7 @@
 
     },
     "Pause" : {
-
+      "comment" : "Pause FTS rebuild button"
     },
     "Paused until %@" : {
 
@@ -1850,6 +2213,9 @@
     "Pending update" : {
       "comment" : "Works Needing Attention: a changed version is waiting for review"
     },
+    "Pending Updates" : {
+      "comment" : "Pending updates storage label"
+    },
     "Percentage" : {
       "comment" : "Page counter percentage"
     },
@@ -1861,6 +2227,9 @@
     },
     "Personal highlights and notes are private and excluded from exported EPUB files unless you enable this option." : {
       "comment" : "Annotations settings: EPUB export annotations footer"
+    },
+    "Plain Sentence & Quotes" : {
+      "comment" : "Widget quotes section header"
     },
     "Please wait before checking again." : {
       "comment" : "AO3 update check start: throttled"
@@ -1889,11 +2258,29 @@
     "Previous Work" : {
       "comment" : "Overflow menu: previous article\nPrevious Article"
     },
+    "Privacy & Content" : {
+      "comment" : "Widget privacy section header"
+    },
     "Published" : {
 
     },
     "Purple" : {
       "comment" : "Highlight color"
+    },
+    "Quick (< 10k)" : {
+
+    },
+    "Quote Slot" : {
+
+    },
+    "Quote Source" : {
+      "comment" : "Widget quote source picker"
+    },
+    "Random Books & Discovery" : {
+      "comment" : "Widget discovery section header"
+    },
+    "Random Freeform Tags" : {
+      "comment" : "Widget random tags section header"
     },
     "Rate Limited" : {
       "comment" : "AO3 status: rate limited"
@@ -1934,14 +2321,32 @@
     "Reading Time Remaining" : {
       "comment" : "Toolbar function: reading time remaining"
     },
+    "Rebuilding search index" : {
+      "comment" : "Database maintenance kind"
+    },
     "Recent errors from syncing, feed downloads, keychain access, and other operations, with the account, operation, and error message for each." : {
       "comment" : "Error Log explainer"
     },
     "Recently Added" : {
       "comment" : "Recently Added pseudo-feed title"
     },
+    "Reclaimable Free Space" : {
+      "comment" : "Reclaimable SQLite freelist space row label"
+    },
+    "Reclaimable Space" : {
+      "comment" : "Reclaimable SQLite freelist space row label"
+    },
     "Reclaims free space inside SQLite after clearing stored text and may make databases faster." : {
       "comment" : "Vacuum explanation"
+    },
+    "Record Activity History" : {
+
+    },
+    "Record Search History" : {
+
+    },
+    "Recording" : {
+
     },
     "Red" : {
       "comment" : "Highlight color"
@@ -1952,14 +2357,20 @@
     "Refresh" : {
       "comment" : "Refresh"
     },
-    "Refresh Shelf Now" : {
-
+    "Refresh Widgets Now" : {
+      "comment" : "Refresh widgets button"
+    },
+    "Refreshing…" : {
+      "comment" : "Widgets refreshing status"
     },
     "Reminder" : {
 
     },
     "Remove" : {
-      "comment" : "Remove\nRemove from Read Later"
+      "comment" : "Remove"
+    },
+    "Remove & Compact" : {
+      "comment" : "Disable FTS and vacuum button"
     },
     "Remove Account" : {
       "comment" : "Remove Account"
@@ -1982,8 +2393,17 @@
     "Remove from Read Later" : {
       "comment" : "Command"
     },
+    "Remove Full-Text Search Index?" : {
+      "comment" : "Disable FTS confirmation title"
+    },
+    "Remove Without Compacting" : {
+      "comment" : "Disable FTS without vacuum button\nDisable FTS without vacuum fallback button"
+    },
     "Removed from AO3; your local Ambrosia copy is intact." : {
       "comment" : "Works Needing Attention: Ambrosia local copy intact footnote"
+    },
+    "Removed from Loved" : {
+      "comment" : "Accessibility announcement"
     },
     "Removed from Read Later" : {
       "comment" : "Accessibility announcement"
@@ -1995,7 +2415,10 @@
       "comment" : "Rename feed"
     },
     "Rename Saved Search" : {
-      "comment" : "Rename Saved Search"
+      "comment" : "Rename Saved Search\nRename Saved Search alert title"
+    },
+    "Rename Saved Search…" : {
+      "comment" : "Rename Saved Search menu action"
     },
     "Rename…" : {
       "comment" : "Rename Saved Search"
@@ -2020,9 +2443,6 @@
     },
     "Reset Theme Overrides?" : {
       "comment" : "Reset Theme Overrides"
-    },
-    "Reset to Auto" : {
-
     },
     "Reset to Theme Default" : {
       "comment" : "Reset to Theme Default button"
@@ -2067,10 +2487,19 @@
     "Restored %d account(s)." : {
       "comment" : "Restore summary — accounts restored"
     },
+    "Restoring from backup" : {
+      "comment" : "Database maintenance kind"
+    },
     "Restricted" : {
 
     },
     "Resume" : {
+
+    },
+    "Resume Indexing" : {
+      "comment" : "Resume FTS indexing button"
+    },
+    "Retention" : {
 
     },
     "Retry" : {
@@ -2088,6 +2517,12 @@
     "Review Update" : {
       "comment" : "Works Needing Attention: open the work to review its pending update"
     },
+    "Rotate Discovery Widgets" : {
+      "comment" : "Widget rotation cadence picker"
+    },
+    "Rotation Cadence" : {
+      "comment" : "Widget rotation section header"
+    },
     "RSS / Atom Shelf" : {
       "comment" : "Shelf type: RSS/Atom"
     },
@@ -2095,21 +2530,27 @@
       "comment" : "Running"
     },
     "Save" : {
-      "comment" : "Save button"
+      "comment" : "Save\nSave button"
     },
     "Save Search" : {
-
+      "comment" : "Save Search\nSave Search alert title"
     },
     "Save Search…" : {
-
+      "comment" : "Save Search menu action"
     },
     "Saved searches" : {
       "comment" : "Saved Searches shelf section title"
     },
     "Saved searches appear in the Saved Searches shelf on the main menu." : {
-
+      "comment" : "Save Search alert message"
     },
     "Saving works" : {
+
+    },
+    "Schedule" : {
+
+    },
+    "Schedule & Retention" : {
 
     },
     "Scope" : {
@@ -2130,11 +2571,11 @@
     "Search Bar" : {
       "comment" : "Surface palette preview: search bar swatch caption"
     },
+    "Search checks titles, summaries, and authors for works not yet indexed." : {
+      "comment" : "FTS rebuilding footer"
+    },
     "Search Highlights" : {
       "comment" : "Annotations list: search field prompt"
-    },
-    "Search ignored works" : {
-
     },
     "Search Library" : {
       "comment" : "Search Library"
@@ -2142,7 +2583,7 @@
     "Search Settings" : {
       "comment" : "Search Settings prompt"
     },
-    "Search symbols" : {
+    "Search symbols (e.g. magic, book, time)" : {
 
     },
     "Search Text" : {
@@ -2150,6 +2591,9 @@
     },
     "Search Themes" : {
       "comment" : "Search Themes prompt"
+    },
+    "Search Titles & Summaries" : {
+      "comment" : "Search titles and summaries when full-text search is off"
     },
     "Search Works" : {
       "comment" : "Search Articles"
@@ -2196,11 +2640,26 @@
     "Selected - Read Later" : {
       "comment" : "Selected - Read Later"
     },
+    "Sentence Alignment" : {
+      "comment" : "Widget sentence alignment picker"
+    },
+    "Sentence Font" : {
+      "comment" : "Widget sentence font picker"
+    },
+    "Sentence Paper" : {
+      "comment" : "Widget sentence paper picker"
+    },
+    "Sentence Size" : {
+      "comment" : "Widget sentence size picker"
+    },
     "Series" : {
 
     },
     "Series anthologies combine multiple works into one entry and are not updated per work automatically. Swipe left to clear stored text while keeping metadata." : {
 
+    },
+    "Series works already in %@" : {
+      "comment" : "Reader banner when all works from an AO3 series are already in the shelf"
     },
     "Session Expired" : {
       "comment" : "AO3 status: session expired"
@@ -2214,8 +2673,14 @@
     "Share" : {
       "comment" : "Share\nShare button\nToolbar function: share/action"
     },
+    "Share & Copy…" : {
+      "comment" : "Sidebar shelf menu: submenu for copying URLs and exporting works"
+    },
     "Share AO3 Series Link" : {
       "comment" : "Command"
+    },
+    "Share…" : {
+      "comment" : "Context menu: share link URL\nShare button"
     },
     "Shelf" : {
 
@@ -2229,8 +2694,14 @@
     "Shelves" : {
       "comment" : "Feeds"
     },
-    "Show feeds that haven’t updated in…" : {
-      "comment" : "Show stale feeds text"
+    "Shelves…" : {
+      "comment" : "Work context menu: submenu for moving or adding to manual shelves"
+    },
+    "Show All" : {
+      "comment" : "Show all status icons stacked in timeline margin"
+    },
+    "Show Chapter Comment Links in Reader" : {
+      "comment" : "AO3 reader chapter comment links toggle"
     },
     "Show incomplete works not updated in…" : {
 
@@ -2246,6 +2717,9 @@
     },
     "Show Shelf Name in Reader View" : {
       "comment" : "Show Shelf Name in Reader View"
+    },
+    "Show shelves that haven’t updated in…" : {
+      "comment" : "Show stale shelves text"
     },
     "Show Stats" : {
       "comment" : "Stats visibility toggle"
@@ -2280,25 +2754,49 @@
     "Signed In" : {
       "comment" : "AO3 signed-in status\nAO3 status: signed in"
     },
+    "Single" : {
+      "comment" : "Single priority status icon in timeline margin"
+    },
     "Single Fandom" : {
 
     },
     "Single Palette" : {
       "comment" : "Single palette theme badge"
     },
+    "Single shows the highest-priority icon (Bookmark, Heart, or Unread). Show All stacks all active icons vertically in the left margin. The arrow marks the work you last opened in each shelf." : {
+      "comment" : "Timeline layout: margin indicators footer"
+    },
+    "Skipped AO3 series refresh" : {
+      "comment" : "Skipped AO3 series refresh"
+    },
+    "Slot 1" : {
+
+    },
+    "Slot 2" : {
+
+    },
+    "Slot 3" : {
+
+    },
+    "Slot 4" : {
+
+    },
     "Smart shelves" : {
       "comment" : "Smart Feeds group title"
+    },
+    "Sort" : {
+
     },
     "Sort By" : {
       "comment" : "Annotations list: sort order menu label\nSort By"
     },
-    "Sort Mode" : {
+    "Sort Suggestions" : {
 
     },
     "Source" : {
 
     },
-    "Source & Updates" : {
+    "Source & Notifications" : {
 
     },
     "SQLite" : {
@@ -2313,17 +2811,23 @@
     "Status" : {
       "comment" : "AO3 sign-in status row label"
     },
+    "Status Icons" : {
+      "comment" : "Timeline layout: status indicators mode"
+    },
     "Statuses" : {
       "comment" : "Statuses"
     },
     "Storage & Backup" : {
       "comment" : "Storage & Backup section header"
     },
+    "Storage Breakdown" : {
+      "comment" : "Storage breakdown section header"
+    },
     "Stored text size" : {
 
     },
     "Stored Work Text" : {
-      "comment" : "Stored work text section header\nStored work text total label"
+      "comment" : "Stored work text total label"
     },
     "Streaks" : {
 
@@ -2340,11 +2844,14 @@
     "Surface Palette" : {
       "comment" : "Surface palette section header"
     },
-    "Swipe a feed to show the action menu and delete button." : {
+    "Swipe a shelf to show the action menu and delete button." : {
       "comment" : "Dinosaurs swipe hint."
     },
     "Swipe left on a work to clear its stored text. Stubs and metadata are never deleted." : {
 
+    },
+    "Sync & Diagnostics" : {
+      "comment" : "Widget sync and diagnostics section header"
     },
     "Table of Contents" : {
       "comment" : "Table of Contents\nToolbar function: table of contents"
@@ -2355,6 +2862,12 @@
     "Tag Display" : {
       "comment" : "Timeline layout: tag display\nTimeline layout: tag display section header"
     },
+    "Tag Mode" : {
+      "comment" : "Widget tag mode picker"
+    },
+    "Tag Pill Style" : {
+      "comment" : "Widget tag pill style picker"
+    },
     "Tags & Authors" : {
 
     },
@@ -2363,9 +2876,6 @@
     },
     "Take a Break" : {
 
-    },
-    "tap" : {
-      "comment" : "Guide overlay: advance hint, more pages remain"
     },
     "Tap a tag chip to cycle include, exclude, and clear." : {
 
@@ -2406,6 +2916,9 @@
     },
     "The on-disk library uses schema v%u, which cannot be opened directly in this release. Restore from a v2 backup or reinstall the app to start with a fresh database." : {
       "comment" : "Legacy database alert message"
+    },
+    "The Stars Between Chapters" : {
+
     },
     "The theme “%@” already exists. Overwrite it?" : {
       "comment" : "Overwrite theme"
@@ -2468,6 +2981,9 @@
         }
       }
     },
+    "This will permanently remove all recorded reading sessions, status changes, annotations, shelf changes, searches, and imports." : {
+
+    },
     "This will restore the default buttons and order for this bar." : {
       "comment" : "Reset toolbar confirmation message"
     },
@@ -2501,7 +3017,7 @@
     "Timeline Layout" : {
       "comment" : "Timeline Layout"
     },
-    "Timeline Sort Order" : {
+    "Timeline Sort" : {
 
     },
     "Tinted" : {
@@ -2513,8 +3029,14 @@
     "Title & Summary Lines" : {
       "comment" : "Timeline layout: number of lines"
     },
+    "Title, summary, or author (3+ chars)" : {
+
+    },
     "Title, text, or keywords (3+ chars)" : {
 
+    },
+    "Titles, summaries, and authors will remain searchable. Removing and compacting reclaims free space inside the library database, and you can re-enable full-text indexing anytime." : {
+      "comment" : "Disable FTS confirmation message"
     },
     "To" : {
 
@@ -2546,6 +3068,12 @@
     "Top" : {
       "comment" : "Toolbars screen: top bar tab\nTop margin label"
     },
+    "Top Fandoms" : {
+
+    },
+    "Top Pairings" : {
+
+    },
     "Top tags" : {
 
     },
@@ -2570,7 +3098,7 @@
     "Type" : {
 
     },
-    "Type an emoji" : {
+    "Type or paste any emoji" : {
 
     },
     "Typography & Text Layout" : {
@@ -2591,6 +3119,9 @@
     "Unlock Gestures" : {
       "comment" : "Overflow menu: unlock gestures"
     },
+    "Unlove" : {
+      "comment" : "Remove from Loved"
+    },
     "unread" : {
       "comment" : "Unread label for accessibility"
     },
@@ -2599,6 +3130,9 @@
     },
     "Unrecognized links are skipped by default. Select any to try subscribing as a feed." : {
 
+    },
+    "Unsave" : {
+      "comment" : "Remove from Read Later"
     },
     "Untitled" : {
       "comment" : "Article title\nFallback article title\nFeed name"
@@ -2630,7 +3164,7 @@
     "Updating…" : {
       "comment" : "Updating…"
     },
-    "URL" : {
+    "URL Sort Order" : {
 
     },
     "URL too long (%@ characters). AO3 drops the filters on listing URLs over 4,096 characters and shows unfiltered recent works. Remove some filters and try again." : {
@@ -2639,14 +3173,14 @@
     "Use New Version" : {
       "comment" : "Command"
     },
-    "Use the automatic icon based on the shelf type." : {
-
-    },
     "Use this if AO3 shows a Cloudflare challenge. Not tied to your account." : {
       "comment" : "AO3 Cloudflare challenge section footer"
     },
     "Vacuum Databases" : {
       "comment" : "Vacuum databases button"
+    },
+    "Valid URL" : {
+
     },
     "Value" : {
 
@@ -2663,6 +3197,9 @@
     "Verify Browser Access" : {
       "comment" : "AO3 Cloudflare challenge button\nAO3 Cloudflare challenge screen title"
     },
+    "View Activity History" : {
+
+    },
     "View Series" : {
       "comment" : "Context menu: open ephemeral series timeline\nContext menu: open ephemeral series timeline submenu"
     },
@@ -2674,6 +3211,15 @@
     },
     "When off, no new reading activity is recorded. Existing history is kept." : {
 
+    },
+    "Widget Rating Ceiling" : {
+      "comment" : "Widget rating ceiling picker"
+    },
+    "Widget Style" : {
+      "comment" : "Widget style section header"
+    },
+    "Widgets" : {
+      "comment" : "Widgets\nWidgets settings navigation title"
     },
     "Will look for an RSS or Atom feed on this site" : {
 
@@ -2696,6 +3242,9 @@
     "Words" : {
 
     },
+    "Words goal" : {
+
+    },
     "Work Details" : {
 
     },
@@ -2704,6 +3253,9 @@
     },
     "Work Info" : {
       "comment" : "Toolbar function: show full metadata and actions for the current work"
+    },
+    "Work Length" : {
+
     },
     "Work metadata updated" : {
       "comment" : "AO3 update check outcome: metadata refreshed"
@@ -2723,6 +3275,9 @@
     "Works by this author will be hidden in your library. You can undo this in Settings under Tag & Metadata Blacklist." : {
       "comment" : "Ignore author confirmation message"
     },
+    "Works goal" : {
+
+    },
     "Works Needing Attention" : {
       "comment" : "AO3 settings: works needing attention row title\nAO3 settings: works needing attention screen title\nAO3 settings: works needing attention section header"
     },
@@ -2731,6 +3286,9 @@
     },
     "Works on multiple shelves" : {
 
+    },
+    "Works rated above this ceiling and works hidden by your tag blocklist are excluded from Home Screen and Lock Screen widgets." : {
+      "comment" : "Widget privacy footer"
     },
     "Works with an update waiting for review, or that Nectar could not refresh from AO3, show up here." : {
       "comment" : "Works Needing Attention: empty state description"

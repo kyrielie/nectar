@@ -655,6 +655,20 @@ public struct WidgetSnapshot: Codable, Equatable, Sendable {
 	)
 }
 
+public enum WidgetTagPillStyle: String, Codable, CaseIterable, Identifiable, Sendable {
+	case nectarSolid
+	case ambrosiaTinted
+
+	public var id: String { rawValue }
+
+	public var displayName: String {
+		switch self {
+		case .nectarSolid: return "Nectar Solid"
+		case .ambrosiaTinted: return "Ambrosia Tinted"
+		}
+	}
+}
+
 public struct WidgetThemeSnapshot: Codable, Equatable, Sendable {
 	public let surfaceLightHex: String
 	public let surfaceDarkHex: String
@@ -676,6 +690,7 @@ public struct WidgetThemeSnapshot: Codable, Equatable, Sendable {
 	public let vibrantPaletteKey: String
 	public let badgeRoleHexes: [String: String]
 	public let badgeStyleIsTinted: Bool
+	public let tagPillStyle: WidgetTagPillStyle
 	public let rotationCadence: WidgetRotationCadence
 	public let sentencePaperStyle: WidgetSentencePaperStyle
 	public let sentenceFontStyle: WidgetSentenceFontStyle
@@ -708,6 +723,7 @@ public struct WidgetThemeSnapshot: Codable, Equatable, Sendable {
 		vibrantPaletteKey: String = "default",
 		badgeRoleHexes: [String: String] = WidgetThemeSnapshot.defaultBadgeRoleHexes,
 		badgeStyleIsTinted: Bool = false,
+		tagPillStyle: WidgetTagPillStyle = .nectarSolid,
 		rotationCadence: WidgetRotationCadence = .daily,
 		sentencePaperStyle: WidgetSentencePaperStyle = .matchReader,
 		sentenceFontStyle: WidgetSentenceFontStyle = .matchReader,
@@ -732,6 +748,7 @@ public struct WidgetThemeSnapshot: Codable, Equatable, Sendable {
 		self.vibrantPaletteKey = vibrantPaletteKey
 		self.badgeRoleHexes = badgeRoleHexes
 		self.badgeStyleIsTinted = badgeStyleIsTinted
+		self.tagPillStyle = tagPillStyle
 		self.rotationCadence = rotationCadence
 		self.sentencePaperStyle = sentencePaperStyle
 		self.sentenceFontStyle = sentenceFontStyle
@@ -744,7 +761,7 @@ public struct WidgetThemeSnapshot: Codable, Equatable, Sendable {
 		case romanticBarHex, platonicBarHex
 		case readerBgLightHex, readerBgDarkHex, readerFgLightHex, readerFgDarkHex
 		case readerFontFamily, readerTextAlignment, highlightColors, highlightColorsDark
-		case defaultWidgetStyle, vibrantPaletteKey, badgeRoleHexes, badgeStyleIsTinted
+		case defaultWidgetStyle, vibrantPaletteKey, badgeRoleHexes, badgeStyleIsTinted, tagPillStyle
 		case rotationCadence, sentencePaperStyle, sentenceFontStyle, sentenceAlignment, sentenceTextSize
 	}
 
@@ -768,6 +785,7 @@ public struct WidgetThemeSnapshot: Codable, Equatable, Sendable {
 		vibrantPaletteKey = try container.decodeIfPresent(String.self, forKey: .vibrantPaletteKey) ?? "default"
 		badgeRoleHexes = try container.decodeIfPresent([String: String].self, forKey: .badgeRoleHexes) ?? Self.defaultBadgeRoleHexes
 		badgeStyleIsTinted = try container.decodeIfPresent(Bool.self, forKey: .badgeStyleIsTinted) ?? false
+		tagPillStyle = try container.decodeIfPresent(WidgetTagPillStyle.self, forKey: .tagPillStyle) ?? .nectarSolid
 		rotationCadence = try container.decodeIfPresent(WidgetRotationCadence.self, forKey: .rotationCadence) ?? .daily
 		sentencePaperStyle = try container.decodeIfPresent(WidgetSentencePaperStyle.self, forKey: .sentencePaperStyle) ?? .matchReader
 		sentenceFontStyle = try container.decodeIfPresent(WidgetSentenceFontStyle.self, forKey: .sentenceFontStyle) ?? .matchReader

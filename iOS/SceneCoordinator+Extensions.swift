@@ -4,6 +4,7 @@
 //
 
 import UIKit
+import SwiftUI
 import UserNotifications
 import SafariServices
 import os
@@ -1148,23 +1149,38 @@ extension SceneCoordinator {
 	/// list reflects the new article whenever the person does return to it,
 	/// but selection itself doesn't wait on that.
 	@discardableResult
-	func selectArticleDirectly(_ articleID: String, account: Account) async -> Bool {
+	func selectArticleDirectly(_ articleID: String, account: Account, ensureTimeline: Bool = false) async -> Bool {
 		let fetchedArticles = await account.fetchArticlesAsync(.articleIDs([articleID]))
 		guard let article = fetchedArticles.first(where: { $0.articleID == articleID }) else {
 			Self.logger.debug("SceneCoordinator: selectArticleDirectly did not find articleID=\(articleID, privacy: .public) in account after fetch")
 			return false
 		}
-		selectArticle(article)
+		if ensureTimeline {
+			await ensureBackingTimeline(for: article)
+		}
+		currentArticleViewController?.loadViewIfNeeded()
+		if currentArticle == article {
+			rootSplitViewController.show(.secondary)
+			currentArticleViewController?.reloadCurrentArticleIfBlank(article)
+		} else {
+			selectArticle(article)
+		}
 		queueFetchAndMergeArticles()
 		return true
 	}
 
 	@discardableResult
-	func openArticleAndNavigateToAnnotation(articleID: String, annotationID: String?, account: Account) async -> Bool {
+	func openArticleAndNavigateToAnnotation(articleID: String, annotationID: String?, account: Account, ensureTimeline: Bool = false) async -> Bool {
 		let alreadyOpen = currentArticleViewController?.article?.articleID == articleID
 		if !alreadyOpen {
-			let selected = await selectArticleDirectly(articleID, account: account)
+			let selected = await selectArticleDirectly(articleID, account: account, ensureTimeline: ensureTimeline)
 			guard selected else { return false }
+		} else {
+			if ensureTimeline, let current = currentArticleViewController?.article {
+				await ensureBackingTimeline(for: current)
+			}
+			rootSplitViewController.show(.secondary)
+			currentArticleViewController?.reloadCurrentArticleIfBlank()
 		}
 		if let annotationID, !annotationID.isEmpty {
 			let annotations = await account.fetchAnnotations(forArticleID: articleID)
@@ -1178,5 +1194,157 @@ extension SceneCoordinator {
 			}
 		}
 		return true
+	}
+
+	func showStatusBar() {
+		prefersStatusBarHidden = false
+		UIView.animate(withDuration: 0.15) {
+			self.rootSplitViewController.setNeedsStatusBarAppearanceUpdate()
+		}
+	}
+
+	func hideStatusBar() {
+		prefersStatusBarHidden = true
+		UIView.animate(withDuration: 0.15) {
+			self.rootSplitViewController.setNeedsStatusBarAppearanceUpdate()
+		}
+	}
+
+	func showHomeIndicator() {
+		prefersHomeIndicatorAutoHidden = false
+		rootSplitViewController.setNeedsUpdateOfHomeIndicatorAutoHidden()
+	}
+
+	func hideHomeIndicator() {
+		prefersHomeIndicatorAutoHidden = true
+		rootSplitViewController.setNeedsUpdateOfHomeIndicatorAutoHidden()
+	}
+
+	func showSettings(scrollToArticlesSection: Bool = false) {
+		let settingsController = SettingsView.makeHostingController(
+			presentingParentController: rootSplitViewController,
+			scrollToArticlesSection: scrollToArticlesSection
+		)
+		rootSplitViewController.present(settingsController, animated: true)
+	}
+
+	func showReadingStats() {
+		let hostingController = UIHostingController(rootView: NavigationStack { ReadingStatsView() })
+		if let sheet = hostingController.sheetPresentationController {
+			sheet.detents = [.medium(), .large()]
+			sheet.prefersGrabberVisible = true
+		}
+		rootSplitViewController.present(hostingController, animated: true)
+	}
+
+	func showAccountInspector(for account: Account) {
+		let accountInspectorNavController =
+			UIStoryboard.inspector.instantiateViewController(identifier: "AccountInspectorNavigationViewController") as! UINavigationController
+		let accountInspectorController = accountInspectorNavController.topViewController as! AccountInspectorViewController
+		accountInspectorNavController.modalPresentationStyle = .formSheet
+		accountInspectorNavController.preferredContentSize = AccountInspectorViewController.preferredContentSizeForFormSheetDisplay
+		accountInspectorController.isModal = true
+		accountInspectorController.account = account
+		rootSplitViewController.present(accountInspectorNavController, animated: true)
+	}
+
+	func showNotificationInspector(for account: Account) {
+		let hostingController = UIHostingController(rootView: AccountNotificationInspectorView(account: account))
+		hostingController.modalPresentationStyle = .formSheet
+		rootSplitViewController.present(hostingController, animated: true)
+	}
+
+	func showFeedInspector() {
+		guard let feed = timelineFeed as? Feed ?? currentArticle?.feed else {
+			return
+		}
+		showFeedInspector(for: feed)
+	}
+
+	func showFeedInspector(for feed: Feed) {
+		let hostingController = ShelfInspectorView.makeHostingController(feed: feed, coordinator: self)
+		rootSplitViewController.present(hostingController, animated: true)
+	}
+
+	func showAddFeed(initialFeed: String? = nil, initialFeedName: String? = nil) {
+		selectFeed(nil)
+
+		guard let account = AccountManager.shared.sortedActiveAccounts.first else {
+			return
+		}
+		let hosting = SmartAddSheetView.makeHostingController(account: account, initialText: initialFeed) { [weak self] feed in
+			self?.selectFeed(feed)
+		}
+
+		guard let mainTimelineViewController else {
+			mainFeedCollectionViewController.present(hosting, animated: true)
+			return
+		}
+		mainTimelineViewController.hideSearch {
+			self.mainFeedCollectionViewController.present(hosting, animated: true)
+		}
+	}
+
+	func showAddFolder() {
+		guard let account = AccountManager.shared.sortedActiveAccounts.first else {
+			return
+		}
+		let hosting = UIHostingController(rootView: NewFolderSheetView(initialAccount: account))
+		hosting.modalPresentationStyle = .formSheet
+		mainFeedCollectionViewController.present(hosting, animated: true)
+	}
+
+	func showFullScreenImage(image: UIImage, imageTitle: String?, transitioningDelegate: UIViewControllerTransitioningDelegate) {
+		let imageVC = UIStoryboard.main.instantiateController(ofType: ImageViewController.self)
+		imageVC.image = image
+		imageVC.imageTitle = imageTitle
+		let navController = UINavigationController(rootViewController: imageVC)
+		navController.modalPresentationStyle = .currentContext
+		navController.transitioningDelegate = transitioningDelegate
+		rootSplitViewController.present(navController, animated: true)
+	}
+
+	func homePageURLForFeed(_ indexPath: IndexPath) -> URL? {
+		guard let node = nodeFor(indexPath),
+			let feed = node.representedObject as? Feed,
+			!feed.isManualImportShelf,
+			let urlString = feed.homePageURL ?? Optional(feed.url),
+			let url = URL(string: urlString) else {
+				return nil
+		}
+		return url
+	}
+
+	func showBrowserForCurrentFeed() {
+		if let ip = currentFeedIndexPath, let url = homePageURLForFeed(ip) {
+			InAppLinkRouter.open(url, from: rootSplitViewController, mode: .respectSetting, tryUniversalLinks: true)
+		}
+	}
+
+	func showBrowserForArticle(_ article: Article) {
+		guard let url = article.preferredURL else {
+			return
+		}
+		InAppLinkRouter.open(url, from: rootSplitViewController, mode: .respectSetting, tryUniversalLinks: true)
+	}
+
+	func showBrowserForCurrentArticle() {
+		guard let url = currentArticle?.preferredURL else {
+			return
+		}
+		InAppLinkRouter.open(url, from: rootSplitViewController, mode: .respectSetting, tryUniversalLinks: true)
+	}
+
+	func showInAppBrowser() {
+		if currentArticle != nil {
+			articleViewController?.openInAppBrowser()
+		} else {
+			mainFeedCollectionViewController.openInAppBrowser()
+		}
+	}
+
+	func navigateToFeeds() {
+		mainFeedCollectionViewController?.focus()
+		selectArticle(nil)
 	}
 }

@@ -101,6 +101,16 @@ struct AO3AccountSettingsView: View {
 			.surfacePaletteRowBackground()
 
 			Section {
+				Toggle(NSLocalizedString("Show Chapter Comment Links in Reader", comment: "AO3 reader chapter comment links toggle"), isOn: $model.showChapterCommentLinksInReader)
+				Toggle(NSLocalizedString("Include Chapter Comment Links in EPUB Exports", comment: "AO3 EPUB chapter comment links toggle"), isOn: $model.includeChapterCommentLinksInEPUB)
+			} header: {
+				Text(NSLocalizedString("Comments", comment: "AO3 settings: comments section header"))
+			} footer: {
+				Text(NSLocalizedString("Adds a “Leave a comment on Chapter #” box at the end of each chapter when chapter links are available from AO3.", comment: "AO3 chapter comment links footer"))
+			}
+			.surfacePaletteRowBackground()
+
+			Section {
 				Button {
 					onShowWorksNeedingAttention()
 				} label: {

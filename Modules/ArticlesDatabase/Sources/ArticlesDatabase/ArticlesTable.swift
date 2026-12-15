@@ -35,7 +35,30 @@ final class ArticlesTable: DatabaseTable, Sendable {
 		let feedID: String
 	}
 
+	struct FTSControlState: Sendable {
+		var isFTSEnabled: Bool
+		var isIndexingPaused: Bool = false
+		var indexingGeneration: UInt64 = 0
+	}
+
+	let ftsControlState: OSAllocatedUnfairLock<FTSControlState>
 	let articlesCache = OSAllocatedUnfairLock(initialState: BoundedArticleCache())
+
+	var isFTSEnabled: Bool {
+		ftsControlState.withLock { $0.isFTSEnabled }
+	}
+
+	var isIndexingPaused: Bool {
+		ftsControlState.withLock { $0.isIndexingPaused }
+	}
+
+	static func searchTableExists(in database: FMDatabase) -> Bool {
+		guard let rs = database.executeQuery("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'search' LIMIT 1;", withArgumentsIn: []) else {
+			return false
+		}
+		defer { rs.close() }
+		return rs.next()
+	}
 
 	// Not private (see the accountID comment above for why): callers outside
 	// this file that write articles via raw SQL rather than this table's own
@@ -84,7 +107,7 @@ final class ArticlesTable: DatabaseTable, Sendable {
 	typealias ArticlesFetchMethod = @Sendable (FMDatabase) -> Set<Article>
 	typealias ArticlesCountFetchMethod = @Sendable (FMDatabase) -> Int
 
-	init(name: String, accountID: String, queue: DatabaseQueue, retentionStyle: ArticlesDatabase.RetentionStyle) {
+	init(name: String, accountID: String, queue: DatabaseQueue, retentionStyle: ArticlesDatabase.RetentionStyle, isFTSEnabled: Bool = true) {
 		self.name = name
 		self.accountID = accountID
 		self.queue = queue
@@ -92,6 +115,7 @@ final class ArticlesTable: DatabaseTable, Sendable {
 		self.bookStateTable = BookStateTable(queue: queue)
 		self.annotationsTable = AnnotationsTable(queue: queue)
 		self.retentionStyle = retentionStyle
+		self.ftsControlState = OSAllocatedUnfairLock(initialState: FTSControlState(isFTSEnabled: isFTSEnabled))
 
 		self.searchTable = SearchTable(queue: queue)
 		self.searchTable.articlesTable = self
@@ -1028,10 +1052,12 @@ final class ArticlesTable: DatabaseTable, Sendable {
 	/// the columns that update clears. Callers schedule
 	/// `indexUnindexedArticles()` on the main queue after the transaction.
 	private func invalidateSearchIndex(whereClause: String, arguments: [any Sendable], database: FMDatabase) {
-		database.executeUpdate(
-			"DELETE FROM search WHERE rowid IN (SELECT searchRowID FROM works WHERE searchRowID IS NOT NULL AND (\(whereClause)));",
-			withArgumentsIn: arguments
-		)
+		if Self.searchTableExists(in: database) {
+			database.executeUpdate(
+				"DELETE FROM search WHERE rowid IN (SELECT searchRowID FROM works WHERE searchRowID IS NOT NULL AND (\(whereClause)));",
+				withArgumentsIn: arguments
+			)
+		}
 		database.executeUpdate(
 			"UPDATE works SET searchRowID = NULL WHERE \(whereClause);",
 			withArgumentsIn: arguments
@@ -1854,7 +1880,27 @@ final class ArticlesTable: DatabaseTable, Sendable {
 	// MARK: - Indexing
 
 	func indexUnindexedArticles() {
+		let snapshot = ftsControlState.withLock { $0 }
+		guard snapshot.isFTSEnabled && !snapshot.isIndexingPaused else {
+			return
+		}
+		indexUnindexedArticles(expectedGeneration: snapshot.indexingGeneration)
+	}
+
+	private func indexUnindexedArticles(expectedGeneration: UInt64) {
+		let shouldContinue = ftsControlState.withLock { state in
+			state.isFTSEnabled && !state.isIndexingPaused && state.indexingGeneration == expectedGeneration
+		}
+		guard shouldContinue else {
+			return
+		}
 		queue.runInDatabase { database in
+			let stillActive = self.ftsControlState.withLock { state in
+				state.isFTSEnabled && !state.isIndexingPaused && state.indexingGeneration == expectedGeneration
+			}
+			guard stillActive, Self.searchTableExists(in: database) else {
+				return
+			}
 			let sql = "select workID as articleID from works where searchRowID is null limit 40;"
 			guard let resultSet = database.executeQuery(sql, withArgumentsIn: nil) else {
 				return
@@ -1865,8 +1911,14 @@ final class ArticlesTable: DatabaseTable, Sendable {
 			}
 			self.searchTable.ensureIndexedArticles(articleIDs, database)
 
+			let shouldScheduleNext = self.ftsControlState.withLock { state in
+				state.isFTSEnabled && !state.isIndexingPaused && state.indexingGeneration == expectedGeneration
+			}
+			guard shouldScheduleNext else {
+				return
+			}
 			DispatchQueue.main.async {
-				self.indexUnindexedArticles()
+				self.indexUnindexedArticles(expectedGeneration: expectedGeneration)
 			}
 		}
 	}
@@ -1915,52 +1967,6 @@ final class ArticlesTable: DatabaseTable, Sendable {
 			if clearStatusesCache {
 				self.statusesTable.emptyCaches()
 			}
-		}
-	}
-
-	// MARK: - Repairing
-
-	func repairStatuses(_ database: FMDatabase) {
-		statusesTable.repairStatuses(database)
-	}
-
-	// MARK: - Cleanup
-
-	/// Delete articles that we won’t show in the UI any longer
-	/// — their arrival date is before our 90-day recency window;
-	/// they are read; they are not starred.
-	///
-	/// Because deleting articles might block the database for too long,
-	/// we do this in a careful way: delete articles older than a year,
-	/// check to see how much time has passed, then decide whether or not to continue.
-	/// Delete old statuses.
-	func deleteOldStatuses() {
-		queue.runInTransaction { database in
-			let sql = "delete from workState where updatedAt<? and read=1 and starred=0 and loved=0 and workID not in (select workID from works);"
-			let cutoffDate = Date().bySubtracting(days: 30)
-
-			let parameters = [cutoffDate] as [Any]
-			if !database.executeUpdate(sql, withArgumentsIn: parameters) {
-				Self.logger.error("ArticlesTable: deleteOldStatuses failed -- \(database.lastErrorMessage(), privacy: .public)")
-			}
-		}
-	}
-
-	/// Remove shelf memberships for feeds that are no longer subscribed to.
-	/// Works and their `workState` rows (including stubs with or without metadata)
-	/// are never deleted — unreferenced works remain preserved as orphaned works.
-	func deleteArticlesNotInSubscribedToFeedIDs(_ feedIDs: Set<String>) {
-		if feedIDs.isEmpty {
-			queue.runInTransaction { database in
-				database.executeUpdate("DELETE FROM shelfMemberships;", withArgumentsIn: [])
-			}
-			return
-		}
-		guard let filter = SQLiteIDList.clause(column: DatabaseKey.feedID, strings: feedIDs) else {
-			return
-		}
-		queue.runInTransaction { database in
-			database.executeUpdate("DELETE FROM shelfMemberships WHERE NOT (\(filter.sql));", withArgumentsIn: [filter.parameter])
 		}
 	}
 

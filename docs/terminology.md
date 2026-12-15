@@ -161,3 +161,10 @@ Not decided; noted so it isn't rediscovered by accident.
   still says "feeds". `CloudKitAccountNavigationViewController` is not
   instantiated anywhere in Swift, so the scene appears unreachable. Not
   confirmed at runtime.
+
+## Optional Full-Text Search strings
+
+- **Index Work Body Text** — toggle label in **Library Stats & Storage**.
+- **Remove & Compact** / **Remove Without Compacting** — disable confirmation actions.
+- **Resume Indexing** — button shown when FTS is on and indexing is paused or incomplete.
+- **Search Titles & Summaries** — Timeline search bar placeholder when FTS is off (replaces **Search Works**).

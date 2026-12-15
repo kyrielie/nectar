@@ -23,7 +23,7 @@
 > Before continuing, please read the AO3 admin post [Why AO3 Doesn't Have an Official App](https://archiveofourown.org/admin_posts/35806) and be aware of [the history of unofficial apps that accessed AO3 on fanlore](https://fanlore.org/wiki/AO3_App_Wars). Please be aware that it is recommended to use AO3 in your browser. This app does not require you to log in using your account. Be aware that "**if you log in to AO3 on these apps, (like Nectar) the apps' developers may gain access to your username and password. You're trusting both that the developer is not malicious and that they have taken all proper precautions to keep your login information safe. If your login information is exposed to someone with malicious intent, they could log into your account to post Terms of Service-violating content, delete your works, change your account's credentials so you can't log in, or even delete your account.**" (from AO3 admin post).
 
 - [x] This app will always be free and open source. (If you don't trust me, you can look at the code and build the application yourself.)
-- [x] This app does it's best to respect AO3's TOS, servers, and policies.
+- [x] This app does its best to respect AO3's TOS, servers, and policies.
 - [x] Nectar logs you in using the Safari browser. Your login details stay on your phone.
 - [x] Your reading history stays private on your phone.
 
@@ -35,7 +35,7 @@ Knowing the controversy about AO3 client applications, I originally limited Nect
 
 I have extended the functionality of Nectar to be able to update the metadata and text from AO3 for my local library. Now you can load any work search link and start reading. 
 
-Use AO3 in your browser to filter works, copy the url and paste it as a feed in Nectar. Alternatively, load any list of AO3 links to import your current tabs. Nectar caches any work you've opened in it, saving all fics you've read and preventing you from losing your progress. It load each work's full text with the creator's own style enabled, so it feels like opening AO3 in a browser — but with saved reading position, offline-friendly caching, and a distraction-free reader. 
+Use AO3 in your browser to filter works, copy the url and paste it as a feed in Nectar. Alternatively, load any list of AO3 links to import your current tabs. Nectar caches any work you've opened in it, saving all fics you've read and preventing you from losing your progress. It loads each work's full text with the creator's own style enabled, so it feels like opening AO3 in a browser — but with saved reading position, offline-friendly caching, and a distraction-free reader. 
 
 Nectar is a fork of [NetNewsWire](https://github.com/Ranchero-Software/NetNewsWire) and uses its code and license, but is not affiliated with or supported by the NetNewsWire project. It is not associated with Archive of Our Own; it makes requests to AO3's servers only when you open a work. Your reading history and progress stay on your device and are never shared.
 
@@ -43,7 +43,7 @@ Nectar is a fork of [NetNewsWire](https://github.com/Ranchero-Software/NetNewsWi
 
 ## What Nectar doesn't do:
 
-- [ ] Make AO3 look incredibly beautiful. It's an IOS app, it looks like an IOS app. If you want AO3 to look amazing use a site skin like the amazing [neos](https://github.com/ZerafinaCSS/neos) or [Rosé Pine](https://github.com/Wolfbatcat/ao3-rose-pine). There's lots of site skins out there, some that inspired themes for Nectar like those made by [intothisshadow](https://www.so-obsessed.com/ao3-site-skins/). Since Nectar does not replicate any AO3 website code, there's not really much to style. No cute icons or background wallpaper unfortunately. 
+- [ ] Make AO3 look incredibly beautiful. It's an iOS app, it looks like an iOS app. If you want AO3 to look amazing use a site skin like the amazing [neos](https://github.com/ZerafinaCSS/neos) or [Rosé Pine](https://github.com/Wolfbatcat/ao3-rose-pine). There's lots of site skins out there, some that inspired themes for Nectar like those made by [intothisshadow](https://www.so-obsessed.com/ao3-site-skins/). Since Nectar does not replicate any AO3 website code, there's not really much to style. No cute icons or background wallpaper unfortunately. 
 - [ ] Download AO3 works in bulk. That's something that you can do with other programs like [ao3downloader](https://github.com/nianeyna/ao3downloader) or by downloading an existing bulk copy of the archive. Nectar allows you to subscribe to authors and filtered work pages to wait for new chapters and works. Is it meant to help you discover new works and make sure they don't disappear. 
 - [ ] Nectar does not distribute works. It's empty when you first download it, you need to import works from AO3. That means you won't find any already deleted works using this app.
 - [ ] Make backups automatically. If you delete the app, you delete all your reading history, saved works, progress, everything. You need to do a manual backup or risk losing everything if you lose your phone. 
@@ -77,7 +77,8 @@ Nectar is a fork of [NetNewsWire](https://github.com/Ranchero-Software/NetNewsWi
 - **Annotations and highlights** - save quotes, write notes. 
 - **Text replacement** - Fix typos and grammar mistakes, replace Y/N with name.
 - **Reading Time and Reading Stats** - Limit yourself and track reading habits.
-- **Backup and Restore** - Export your full library, settings, and reading history to a `.zip` and restore or merge it later, on this device or another.
+- **Backup and Restore** — Export your full library, settings, and reading history to a `.zip` (manually or via scheduled automatic backups) and restore or merge it later, on this device or another.
+- **EPUB Export** — Export any work to EPUB 3.3 for reading in other apps.
 - **Widgets** — Home Screen & Lock Screen widgets for reading stats, current book, and quick actions.
 
 ## Installation

@@ -88,6 +88,7 @@ enum WidgetPreferences {
 	private static let sentenceFontStyleKey = "widget.sentenceFontStyle"
 	private static let sentenceAlignmentKey = "widget.sentenceAlignment"
 	private static let sentenceTextSizeKey = "widget.sentenceTextSize"
+	private static let tagPillStyleKey = "widget.tagPillStyle"
 
 	static var bookPool: WidgetBookPool {
 		get {
@@ -111,7 +112,7 @@ enum WidgetPreferences {
 			   let field = WidgetQuoteField(rawValue: raw) {
 				return field
 			}
-			return .highlights
+			return .summaries
 		}
 		set { userDefaults.set(newValue.rawValue, forKey: quoteFieldKey) }
 	}
@@ -190,5 +191,16 @@ enum WidgetPreferences {
 			return .standard
 		}
 		set { userDefaults.set(newValue.rawValue, forKey: sentenceTextSizeKey) }
+	}
+
+	static var tagPillStyle: WidgetTagPillStyle {
+		get {
+			if let raw = userDefaults.string(forKey: tagPillStyleKey),
+			   let style = WidgetTagPillStyle(rawValue: raw) {
+				return style
+			}
+			return .nectarSolid
+		}
+		set { userDefaults.set(newValue.rawValue, forKey: tagPillStyleKey) }
 	}
 }

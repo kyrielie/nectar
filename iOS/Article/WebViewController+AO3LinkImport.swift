@@ -242,6 +242,7 @@ extension WebViewController {
 				image: UIImage(systemName: "doc.on.doc")
 			) { _ in
 				UIPasteboard.general.string = link.originalURL.absoluteString
+				Haptics.notification(.success)
 			},
 			UIAction(
 				title: NSLocalizedString("Share…", comment: "Context menu: share link URL"),

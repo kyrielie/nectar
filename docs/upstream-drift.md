@@ -704,3 +704,7 @@ redoing the one-off version used to generate this file.
 ## Theme state hooks
 
 Nectar adds a hidden `#nectarState` span at the start of the article body, a `setNectarState` function in `main.js`, and `data-kind`/`data-value` attributes on AO3 preface rows. Upstream NetNewsWire has none of these. See `nnwtheme-format.md`, "Nectar state hooks".
+
+## Optional Full-Text Search (FTS5)
+
+Unlike upstream NetNewsWire (where the `search` FTS5 table is unconditionally created and maintained), Nectar makes FTS5 optional via `FullTextSearchPreference` (`AO3Kit`), `ArticlesDatabase+OptionalFTS.swift`, metadata `LIKE` fallback + partial-index union in `ArticlesTable+FetchingAndSaving.swift` and `ArticlesTable+LibrarySearch.swift`, bidirectional restore reconciliation in `BackupManager.importBackup`, and storage/rebuild controls in `AccountStatsView.swift`.

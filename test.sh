@@ -13,6 +13,10 @@
 #   ./test.sh --filter PATTERN    Run only tests matching PATTERN
 #                                  (e.g. AO3KitTests/AO3LinkTests)
 #   ./test.sh -q | --quiet        Suppress verbose output; print pass/fail summary
+#                                  and write failures/summary to testresults.txt
+#                                  (preferred for agent runs; full logs are saved
+#                                  to /tmp/nectar-test-output.log and
+#                                  /tmp/nectar-js-test-output.log)
 #   ./test.sh performance         Run XCTest measure tests (Nectar-Performance plan)
 #   ./test.sh screenshots         Run screenshot UI tests (resets app container first)
 #   ./test.sh screenshots-debug   Run screenshot UI tests with full log and result bundle
