@@ -9,6 +9,7 @@ struct RandomBookEntry: TimelineEntry {
     let styleOption: WidgetStyleOption
     let cursorKey: String
     let cursor: Int
+    let persistPin: Bool
 }
 
 struct RandomBookProvider: AppIntentTimelineProvider {
@@ -35,7 +36,8 @@ struct RandomBookProvider: AppIntentTimelineProvider {
             lengthBucket: .any,
             styleOption: .appDefault,
             cursorKey: key,
-            cursor: 0
+            cursor: 0,
+            persistPin: false
         )
     }
 
@@ -49,7 +51,8 @@ struct RandomBookProvider: AppIntentTimelineProvider {
             lengthBucket: configuration.lengthBucket,
             styleOption: configuration.style,
             cursorKey: key,
-            cursor: cursor
+            cursor: cursor,
+            persistPin: true
         )
     }
 
@@ -58,14 +61,15 @@ struct RandomBookProvider: AppIntentTimelineProvider {
         let key = cursorKey(for: configuration, family: context.family)
         let cursor = WidgetSnapshotStore.cursor(forKey: key)
         let schedule = WidgetSelectionMath.timelineSchedule(from: Date(), cadence: snap.theme.rotationCadence)
-        let entries = schedule.entryDates.map { entryDate in
+        let entries = schedule.entryDates.enumerated().map { index, entryDate in
             RandomBookEntry(
                 date: entryDate,
                 snapshot: snap,
                 lengthBucket: configuration.lengthBucket,
                 styleOption: configuration.style,
                 cursorKey: key,
-                cursor: cursor
+                cursor: cursor,
+                persistPin: index == 0
             )
         }
         return Timeline(entries: entries, policy: .after(schedule.reloadAfter))
@@ -144,10 +148,12 @@ private struct RandomBookWidgetView: View {
             cadence: entry.snapshot.theme.rotationCadence
         )
         let seed = WidgetSelectionMath.saltedSeed(baseSeed: baseSeed, salt: entry.cursorKey)
-        return WidgetSelectionMath.selectStableItem(
+        return WidgetSelectionMath.selectPinnedOrStableItem(
             from: filtered,
             seed: seed,
             cursor: entry.cursor,
+            cursorKey: entry.cursorKey,
+            persistPin: entry.persistPin,
             key: { $0.articleID }
         )
     }

@@ -8,6 +8,7 @@ struct PlainSentenceEntry: TimelineEntry {
     let styleOption: WidgetStyleOption
     let cursorKey: String
     let cursor: Int
+    let persistPin: Bool
 }
 
 struct PlainSentenceProvider: AppIntentTimelineProvider {
@@ -19,7 +20,7 @@ struct PlainSentenceProvider: AppIntentTimelineProvider {
     func placeholder(in context: Context) -> PlainSentenceEntry {
         let familyTag = context.family == .systemLarge ? "large" : "medium"
         let key = WidgetAppGroup.sentenceCursorKey(family: familyTag, slot: 1)
-        return PlainSentenceEntry(date: Date(), snapshot: .placeholder, styleOption: .appDefault, cursorKey: key, cursor: 0)
+        return PlainSentenceEntry(date: Date(), snapshot: .placeholder, styleOption: .appDefault, cursorKey: key, cursor: 0, persistPin: false)
     }
 
     func snapshot(for configuration: SentenceWidgetIntent, in context: Context) async -> PlainSentenceEntry {
@@ -31,7 +32,8 @@ struct PlainSentenceProvider: AppIntentTimelineProvider {
             snapshot: snap,
             styleOption: configuration.style,
             cursorKey: key,
-            cursor: cursor
+            cursor: cursor,
+            persistPin: true
         )
     }
 
@@ -40,13 +42,14 @@ struct PlainSentenceProvider: AppIntentTimelineProvider {
         let key = cursorKey(for: configuration, family: context.family)
         let cursor = WidgetSnapshotStore.cursor(forKey: key)
         let schedule = WidgetSelectionMath.timelineSchedule(from: Date(), cadence: snap.theme.rotationCadence)
-        let entries = schedule.entryDates.map { entryDate in
+        let entries = schedule.entryDates.enumerated().map { index, entryDate in
             PlainSentenceEntry(
                 date: entryDate,
                 snapshot: snap,
                 styleOption: configuration.style,
                 cursorKey: key,
-                cursor: cursor
+                cursor: cursor,
+                persistPin: index == 0
             )
         }
         return Timeline(entries: entries, policy: .after(schedule.reloadAfter))
@@ -94,10 +97,12 @@ private struct PlainSentenceWidgetView: View {
             cadence: entry.snapshot.theme.rotationCadence
         )
         let seed = WidgetSelectionMath.saltedSeed(baseSeed: baseSeed, salt: entry.cursorKey)
-        return WidgetSelectionMath.selectStableItem(
+        return WidgetSelectionMath.selectPinnedOrStableItem(
             from: pool,
             seed: seed,
             cursor: entry.cursor,
+            cursorKey: entry.cursorKey,
+            persistPin: entry.persistPin,
             key: { $0.id }
         )
     }

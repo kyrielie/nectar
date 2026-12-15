@@ -69,6 +69,7 @@ final class WidgetSnapshotWriter {
 	private var isObserving = false
 	private var backgroundFlushTaskID: UIBackgroundTaskIdentifier = .invalid
 	private var hasLoggedUnavailableContainer = false
+	private var isDrainingPendingActions = false
 
 	init(
 		debounceNanoseconds: UInt64 = 8_000_000_000,
@@ -246,6 +247,11 @@ final class WidgetSnapshotWriter {
 		pendingStyleKinds.removeAll()
 		reloadAllStylePending = false
 
+		if await drainPendingActionsToDatabase() {
+			await flushNow(affectedKinds: kindsToReload, force: true)
+			return
+		}
+
 		guard let base = lastWrittenSnapshot ?? WidgetSnapshotStore.load() else {
 			return
 		}
@@ -287,6 +293,11 @@ final class WidgetSnapshotWriter {
 		pendingStatsKinds.removeAll()
 		reloadAllStatsPending = false
 
+		if await drainPendingActionsToDatabase() {
+			await flushNow(affectedKinds: kindsToReload, force: true)
+			return
+		}
+
 		guard let base = lastWrittenSnapshot ?? WidgetSnapshotStore.load() else {
 			await flushNow(affectedKinds: kindsToReload, force: force)
 			return
@@ -300,9 +311,26 @@ final class WidgetSnapshotWriter {
 	/// Drains pending interactive toggles written by `NectarWidgets` into `ArticlesDatabase`
 	/// via `Account.markArticles`, then flushes a fresh canonical snapshot if any actions ran.
 	func drainPendingActionsAndRefreshIfNeeded() async {
-		guard WidgetAppGroup.containerURL != nil else {
-			return
+		let didDrain = await drainPendingActionsToDatabase()
+		if didDrain {
+			await flushNow(force: true)
+		} else if WidgetAppGroup.containerURL != nil,
+		          lastWrittenSnapshot == nil,
+		          WidgetSnapshotStore.load() == nil {
+			await flushNow(force: true)
 		}
+	}
+
+	@discardableResult
+	private func drainPendingActionsToDatabase() async -> Bool {
+		guard !isDrainingPendingActions,
+		      !Platform.isRunningUnitTests,
+		      WidgetAppGroup.containerURL != nil else {
+			return false
+		}
+		isDrainingPendingActions = true
+		defer { isDrainingPendingActions = false }
+
 		let extensionErrors = WidgetSnapshotStore.drainErrors()
 		for record in extensionErrors {
 			let error = NSError(
@@ -319,11 +347,8 @@ final class WidgetSnapshotWriter {
 		}
 
 		let actions = WidgetSnapshotStore.drainPendingActions()
-		if actions.isEmpty {
-			if lastWrittenSnapshot == nil && WidgetSnapshotStore.load() == nil {
-				await flushNow(force: true)
-			}
-			return
+		guard !actions.isEmpty else {
+			return false
 		}
 
 		let accounts = AccountManager.shared.activeAccounts
@@ -355,13 +380,14 @@ final class WidgetSnapshotWriter {
 				)
 			}
 		}
-
-		await flushNow(force: true)
+		return true
 	}
 
 	func flushNow(affectedKinds: [String]? = nil, force: Bool = false) async {
 		debounceTask?.cancel()
 		debounceTask = nil
+
+		let didDrain = await drainPendingActionsToDatabase()
 		writeGeneration &+= 1
 		let generation = writeGeneration
 
@@ -376,7 +402,12 @@ final class WidgetSnapshotWriter {
 		PerformanceSignposts.end("WidgetSnapshotBuild", signpost)
 
 		guard generation == writeGeneration else { return }
-		await writeCanonicalSnapshot(snapshot, affectedKinds: kindsToReload, force: force, expectedGeneration: generation)
+		await writeCanonicalSnapshot(
+			snapshot,
+			affectedKinds: kindsToReload,
+			force: force || didDrain,
+			expectedGeneration: generation
+		)
 	}
 
 	func writeSnapshot(_ snapshot: WidgetSnapshot, affectedKinds: [String]? = nil, force: Bool = false) async {

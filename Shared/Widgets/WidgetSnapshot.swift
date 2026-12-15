@@ -1327,6 +1327,49 @@ public enum WidgetSelectionMath {
 		let index = normalized >= 0 ? normalized : (normalized + ranked.count)
 		return ranked[index]
 	}
+
+	/// Selects an item and pins its identity for `(seed, cursor)` so background pool
+	/// refreshes do not shift the displayed item until the cadence bucket or manual cursor changes.
+	public static func selectPinnedOrStableItem<T>(
+		from items: [T],
+		seed: Int,
+		cursor: Int,
+		cursorKey: String,
+		persistPin: Bool = true,
+		userDefaults: UserDefaults? = nil,
+		key: (T) -> String
+	) -> T? {
+		guard !items.isEmpty else { return nil }
+		if let pinned = WidgetSnapshotStore.pinnedSelection(forKey: cursorKey, userDefaults: userDefaults),
+		   pinned.seed == seed,
+		   pinned.cursor == cursor,
+		   let match = items.first(where: { key($0) == pinned.itemID }) {
+			return match
+		}
+		guard let chosen = selectStableItem(from: items, seed: seed, cursor: cursor, key: key) else {
+			return nil
+		}
+		if persistPin {
+			WidgetSnapshotStore.setPinnedSelection(
+				WidgetPinnedSelection(seed: seed, cursor: cursor, itemID: key(chosen)),
+				forKey: cursorKey,
+				userDefaults: userDefaults
+			)
+		}
+		return chosen
+	}
+}
+
+public struct WidgetPinnedSelection: Codable, Equatable, Sendable {
+	public let seed: Int
+	public let cursor: Int
+	public let itemID: String
+
+	public init(seed: Int, cursor: Int, itemID: String) {
+		self.seed = seed
+		self.cursor = cursor
+		self.itemID = itemID
+	}
 }
 
 public struct WidgetHeatmapMonthTick: Equatable, Sendable {
@@ -1424,7 +1467,8 @@ public enum WidgetSnapshotStore {
 		from url: URL? = WidgetAppGroup.snapshotURL,
 		errorsURL: URL? = WidgetAppGroup.errorLogURL
 	) -> WidgetSnapshot? {
-		guard let url, let data = try? Data(contentsOf: url) else {
+		guard let url else { return nil }
+		guard let data = try? coordinateRead(at: url, { try Data(contentsOf: $0) }) else {
 			return nil
 		}
 		let decoder = JSONDecoder()
@@ -1453,7 +1497,9 @@ public enum WidgetSnapshotStore {
 		encoder.dateEncodingStrategy = .iso8601
 		let data = try encoder.encode(snapshot)
 		try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-		try data.write(to: url, options: [.atomic])
+		try coordinateWrite(at: url) { coordinatedURL in
+			try data.write(to: coordinatedURL, options: [.atomic])
+		}
 	}
 
 	/// Appends a widget-extension diagnostic record to the shared App Group container
@@ -1508,8 +1554,37 @@ public enum WidgetSnapshotStore {
 		return next
 	}
 
+	public static func pinnedSelection(forKey key: String, userDefaults: UserDefaults? = nil) -> WidgetPinnedSelection? {
+		let defaults = userDefaults ?? cursorDefaults
+		cursorLock.lock()
+		defer { cursorLock.unlock() }
+		guard let data = defaults.data(forKey: pinnedKey(for: key)) else { return nil }
+		return try? JSONDecoder().decode(WidgetPinnedSelection.self, from: data)
+	}
+
+	public static func setPinnedSelection(_ selection: WidgetPinnedSelection, forKey key: String, userDefaults: UserDefaults? = nil) {
+		let defaults = userDefaults ?? cursorDefaults
+		cursorLock.lock()
+		defer { cursorLock.unlock() }
+		if let data = try? JSONEncoder().encode(selection) {
+			defaults.set(data, forKey: pinnedKey(for: key))
+		}
+	}
+
+	public static func clearPinnedSelection(forKey key: String, userDefaults: UserDefaults? = nil) {
+		let defaults = userDefaults ?? cursorDefaults
+		cursorLock.lock()
+		defer { cursorLock.unlock() }
+		defaults.removeObject(forKey: pinnedKey(for: key))
+	}
+
+	private static func pinnedKey(for key: String) -> String {
+		"\(key).pinned"
+	}
+
 	/// Appends a pending widget mutation and optimistically patches `widget_snapshot.json`
 	/// so interactive widget toggles update immediately without opening SQLite in the extension.
+	/// Coordinates `actionsURL` and `snapshotURL` sequentially to avoid nested-lock deadlocks.
 	@discardableResult
 	public static func enqueuePendingAction(
 		_ action: WidgetPendingAction,
@@ -1520,13 +1595,14 @@ public enum WidgetSnapshotStore {
 		defer { actionLock.unlock() }
 
 		if let actionsURL {
-			var existing = decodePendingActions(from: actionsURL)
-			existing.append(action)
-			let encoder = JSONEncoder()
-			encoder.dateEncodingStrategy = .iso8601
-			if let data = try? encoder.encode(existing) {
-				try? FileManager.default.createDirectory(at: actionsURL.deletingLastPathComponent(), withIntermediateDirectories: true)
-				try? data.write(to: actionsURL, options: [.atomic])
+			try? FileManager.default.createDirectory(at: actionsURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+			try? coordinateWrite(at: actionsURL) { coordinatedURL in
+				var existing = decodePendingActions(from: coordinatedURL)
+				existing.append(action)
+				let encoder = JSONEncoder()
+				encoder.dateEncodingStrategy = .iso8601
+				let data = try encoder.encode(existing)
+				try data.write(to: coordinatedURL, options: [.atomic])
 			}
 		}
 
@@ -1543,11 +1619,37 @@ public enum WidgetSnapshotStore {
 		defer { actionLock.unlock() }
 
 		guard let actionsURL else { return [] }
-		let actions = decodePendingActions(from: actionsURL)
-		if !actions.isEmpty {
-			try? FileManager.default.removeItem(at: actionsURL)
+		var drained: [WidgetPendingAction] = []
+		try? coordinateWrite(at: actionsURL) { coordinatedURL in
+			let actions = decodePendingActions(from: coordinatedURL)
+			if !actions.isEmpty {
+				try? FileManager.default.removeItem(at: coordinatedURL)
+			}
+			drained = actions
 		}
-		return actions
+		return drained
+	}
+
+	private static func coordinateRead<T>(at url: URL, _ body: (URL) throws -> T) throws -> T {
+		var coordinatorError: NSError?
+		var result: Result<T, Error>?
+		let coordinator = NSFileCoordinator(filePresenter: nil)
+		coordinator.coordinate(readingItemAt: url, options: [.withoutChanges], error: &coordinatorError) { coordinatedURL in
+			result = Result { try body(coordinatedURL) }
+		}
+		if let coordinatorError { throw coordinatorError }
+		return try result!.get()
+	}
+
+	private static func coordinateWrite<T>(at url: URL, _ body: (URL) throws -> T) throws -> T {
+		var coordinatorError: NSError?
+		var result: Result<T, Error>?
+		let coordinator = NSFileCoordinator(filePresenter: nil)
+		coordinator.coordinate(writingItemAt: url, options: [.forReplacing], error: &coordinatorError) { coordinatedURL in
+			result = Result { try body(coordinatedURL) }
+		}
+		if let coordinatorError { throw coordinatorError }
+		return try result!.get()
 	}
 
 	public static func applyOptimistic(action: WidgetPendingAction, to snapshot: WidgetSnapshot) -> WidgetSnapshot {

@@ -455,4 +455,83 @@ final class WidgetSnapshotTests: XCTestCase {
 		defaults.readingTimeEnabled = !originalReadingTimeEnabled
 		wait(for: [readingTimeExpectation], timeout: 1.0)
 	}
+
+	func testSelectPinnedOrStableItemStaysPinnedAcrossPoolMutations() {
+		let suiteName = "com.kyrielie.nectar.test-pinned-selection.\(UUID().uuidString)"
+		let defaults = UserDefaults(suiteName: suiteName)!
+		defer { defaults.removePersistentDomain(forName: suiteName) }
+
+		let cursorKey = "widget.randomBook.medium.slot1"
+		let initialPool = ["work-a", "work-b", "work-c", "work-d"]
+		let firstPick = WidgetSelectionMath.selectPinnedOrStableItem(
+			from: initialPool,
+			seed: 100,
+			cursor: 0,
+			cursorKey: cursorKey,
+			userDefaults: defaults,
+			key: { $0 }
+		)
+		XCTAssertNotNil(firstPick)
+
+		// Adding new works or removing other works must not shift the pinned selection.
+		let expandedPool = ["work-0", "work-a", "work-b", "work-c", "work-d", "work-e", "work-f"]
+		let afterExpansion = WidgetSelectionMath.selectPinnedOrStableItem(
+			from: expandedPool,
+			seed: 100,
+			cursor: 0,
+			cursorKey: cursorKey,
+			userDefaults: defaults,
+			key: { $0 }
+		)
+		XCTAssertEqual(afterExpansion, firstPick)
+
+		let narrowedPool = [firstPick!, "work-z"]
+		let afterNarrowing = WidgetSelectionMath.selectPinnedOrStableItem(
+			from: narrowedPool,
+			seed: 100,
+			cursor: 0,
+			cursorKey: cursorKey,
+			userDefaults: defaults,
+			key: { $0 }
+		)
+		XCTAssertEqual(afterNarrowing, firstPick)
+
+		// Future-bucket preview entries (persistPin: false) must not overwrite today's pin.
+		_ = WidgetSelectionMath.selectPinnedOrStableItem(
+			from: initialPool,
+			seed: 101,
+			cursor: 0,
+			cursorKey: cursorKey,
+			persistPin: false,
+			userDefaults: defaults,
+			key: { $0 }
+		)
+		XCTAssertEqual(WidgetSnapshotStore.pinnedSelection(forKey: cursorKey, userDefaults: defaults)?.seed, 100)
+
+		// Manual cursor increment rotates and updates the pin.
+		let afterManualNext = WidgetSelectionMath.selectPinnedOrStableItem(
+			from: initialPool,
+			seed: 100,
+			cursor: 1,
+			cursorKey: cursorKey,
+			userDefaults: defaults,
+			key: { $0 }
+		)
+		XCTAssertNotNil(afterManualNext)
+		XCTAssertNotEqual(afterManualNext, firstPick)
+		XCTAssertEqual(WidgetSnapshotStore.pinnedSelection(forKey: cursorKey, userDefaults: defaults)?.cursor, 1)
+
+		// If the pinned item itself is removed from the pool, selection falls back cleanly.
+		let withoutPinned = initialPool.filter { $0 != afterManualNext }
+		let fallback = WidgetSelectionMath.selectPinnedOrStableItem(
+			from: withoutPinned,
+			seed: 100,
+			cursor: 1,
+			cursorKey: cursorKey,
+			userDefaults: defaults,
+			key: { $0 }
+		)
+		XCTAssertNotNil(fallback)
+		XCTAssertNotEqual(fallback, afterManualNext)
+	}
 }
