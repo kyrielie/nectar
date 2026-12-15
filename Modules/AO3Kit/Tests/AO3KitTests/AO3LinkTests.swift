@@ -256,6 +256,20 @@ private func url(_ string: String) -> URL {
 		#expect(AO3Link.absoluteURL(nil) == nil)
 		#expect(AO3Link.absoluteURL("") == nil)
 	}
+
+	@Test func tagURLEncodesReservedAO3Characters() {
+		#expect(AO3Link.tagURL(for: "A/B")?.absoluteString == "https://archiveofourown.org/tags/A*s*B/works")
+		#expect(AO3Link.tagURL(for: "A & B")?.absoluteString == "https://archiveofourown.org/tags/A%20*a*%20B/works")
+		#expect(AO3Link.tagURL(for: "St. Elsewhere")?.absoluteString == "https://archiveofourown.org/tags/St*d*%20Elsewhere/works")
+		#expect(AO3Link.tagURL(for: "What If?")?.absoluteString == "https://archiveofourown.org/tags/What%20If*q*/works")
+		#expect(AO3Link.tagURL(for: "Issue #1")?.absoluteString == "https://archiveofourown.org/tags/Issue%20*h*1/works")
+		#expect(AO3Link.tagURL(for: "   ") == nil)
+	}
+
+	@Test func collectionURLBuildsCanonicalPath() {
+		#expect(AO3Link.collectionURL(slug: "My_Collection")?.absoluteString == "https://archiveofourown.org/collections/My_Collection")
+		#expect(AO3Link.collectionURL(slug: "   ") == nil)
+	}
 }
 
 // MARK: - Listing classifiers

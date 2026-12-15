@@ -7,7 +7,6 @@
 //
 
 import Foundation
-import Account
 import RSCore
 import RSWeb
 import HTMLMetadata
@@ -15,22 +14,25 @@ import ActivityLog
 
 extension Notification.Name {
 
-	public static let feedIconDidBecomeAvailable = Notification.Name("FeedIconDidBecomeAvailable") // userInfo key: "feed"
+	public static let feedIconDidBecomeAvailable = Notification.Name("FeedIconDidBecomeAvailable") // userInfo key: FeedIconDownloader.UserInfoKey.feedID
 }
 
 @MainActor public final class FeedIconDownloader {
 
 	public static let shared = FeedIconDownloader()
 
+	public struct UserInfoKey {
+		public static let feedID = "feedID"
+	}
+
 	private let imageDownloader = ImageDownloader.shared
 	private var homePagesWithNoIconURL = Set<String>()
-	private var cache = [Feed: IconImage]()
-	private var waitingForFeedURLs = [String: Set<Feed>]()
-	private var feedsWaitingForHTMLMetadata = Set<Feed>()
+	private var cache = [String: IconImage]() // feedID: IconImage
+	private var waitingForFeedURLs = [String: Set<FeedIconRequest>]()
+	private var feedsWaitingForHTMLMetadata = Set<FeedIconRequest>()
 
 	init() {
 		NotificationCenter.default.addObserver(self, selector: #selector(imageDidBecomeAvailable(_:)), name: .imageDidBecomeAvailable, object: imageDownloader)
-		NotificationCenter.default.addObserver(self, selector: #selector(handleFeedSettingDidChange(_:)), name: .feedSettingDidChange, object: nil)
 		NotificationCenter.default.addObserver(self, selector: #selector(handleHTMLMetadataAvailable(_:)), name: .htmlMetadataAvailable, object: nil)
 		NotificationCenter.default.addObserver(self, selector: #selector(handleLowMemory(_:)), name: .lowMemory, object: nil)
 		NotificationCenter.default.addObserver(self, selector: #selector(handleAppDidGoToBackground(_:)), name: .appDidGoToBackground, object: nil)
@@ -44,9 +46,9 @@ extension Notification.Name {
 		cache.removeAll()
 	}
 
-	public func icon(for feed: Feed) -> IconImage? {
+	public func icon(for feed: FeedIconRequest) -> IconImage? {
 
-		if let cachedImage = cache[feed] {
+		if let cachedImage = cache[feed.feedID] {
 			return cachedImage
 		}
 
@@ -62,11 +64,11 @@ extension Notification.Name {
 				return
 			}
 			icon(forHomePageURL: homePageURL, feed: feed) { image, iconURL in
-				if self.cache[feed] != nil {
+				if self.cache[feed.feedID] != nil {
 					return // already cached
 				}
 				if let image, let iconURL {
-					self.cache[feed] = IconImage(image)
+					self.cache[feed.feedID] = IconImage(image)
 					self.cacheIconURLForFeedURL(iconURL: iconURL, feedURL: feed.url)
 					self.postFeedIconDidBecomeAvailableNotification(feed)
 				}
@@ -77,11 +79,11 @@ extension Notification.Name {
 			if let iconURL = feed.iconURL, !Self.shouldIgnoreFeedIconURL(feed) {
 				icon(forURL: iconURL, feed: feed) { (image) in
 					Task { @MainActor in
-						if self.cache[feed] != nil {
+						if self.cache[feed.feedID] != nil {
 							return // already cached
 						}
 						if let image = image {
-							self.cache[feed] = IconImage(image)
+							self.cache[feed.feedID] = IconImage(image)
 							self.cacheIconURLForFeedURL(iconURL: iconURL, feedURL: feed.url)
 							self.postFeedIconDidBecomeAvailableNotification(feed)
 						} else {
@@ -97,11 +99,11 @@ extension Notification.Name {
 		if let previouslyFoundIconURL = ImageMetadataDatabase.shared.iconURL(forFeedURL: feed.url) {
 			icon(forURL: previouslyFoundIconURL, feed: feed) { image in
 				MainActor.assumeIsolated {
-					if self.cache[feed] != nil {
+					if self.cache[feed.feedID] != nil {
 						return // already cached
 					}
 					if let image {
-						self.cache[feed] = IconImage(image)
+						self.cache[feed.feedID] = IconImage(image)
 						self.postFeedIconDidBecomeAvailableNotification(feed)
 					}
 				}
@@ -126,15 +128,6 @@ extension Notification.Name {
 		}
 	}
 
-	@objc func handleFeedSettingDidChange(_ note: Notification) {
-		guard let feed = note.object as? Feed, let key = note.userInfo?[Feed.SettingUserInfoKey] as? Feed.SettingKey else {
-			return
-		}
-		if key == .iconURL || key == .homePageURL {
-			_ = icon(for: feed)
-		}
-	}
-
 	@objc func handleHTMLMetadataAvailable(_ note: Notification) {
 		guard let url = note.userInfo?[HTMLMetadataUserInfoKey.url] as? String else {
 			return
@@ -148,8 +141,8 @@ extension Notification.Name {
 	}
 
 	/// Returns the in-memory icon for `feed` without triggering a download.
-	public func cachedIcon(for feed: Feed) -> IconImage? {
-		cache[feed]
+	public func cachedIcon(for feed: FeedIconRequest) -> IconImage? {
+		cache[feed.feedID]
 	}
 }
 
@@ -161,11 +154,11 @@ private extension FeedIconDownloader {
 	// feed-specified icon URL and fall back to the homepage icon lookup instead.
 	static let feedURLSubstringsToIgnoreFeedIconURL: [String] = ["propublica.org", "clubic.com", "comptoir-hardware.com", "cowcotland", "404media.co", "awfulannouncing.com", "michalzelazny.com"]
 
-	static func shouldIgnoreFeedIconURL(_ feed: Feed) -> Bool {
+	static func shouldIgnoreFeedIconURL(_ feed: FeedIconRequest) -> Bool {
 		SpecialCase.urlStringContainSpecialCase(feed.url, feedURLSubstringsToIgnoreFeedIconURL)
 	}
 
-	static func shouldSkipDownloadingFeedIcon(feed: Feed) -> Bool {
+	static func shouldSkipDownloadingFeedIcon(feed: FeedIconRequest) -> Bool {
 		shouldSkipDownloadingFeedIcon(feed.url)
 	}
 
@@ -187,7 +180,7 @@ private extension FeedIconDownloader {
 		return components.string ?? url
 	}
 
-	func icon(forHomePageURL homePageURL: String, feed: Feed, _ resultBlock: @escaping @MainActor (RSImage?, String?) -> Void) {
+	func icon(forHomePageURL homePageURL: String, feed: FeedIconRequest, _ resultBlock: @escaping @MainActor (RSImage?, String?) -> Void) {
 		if Self.shouldSkipDownloadingFeedIcon(homePageURL) {
 			resultBlock(nil, nil)
 			return
@@ -218,7 +211,7 @@ private extension FeedIconDownloader {
 		resultBlock(nil, nil)
 	}
 
-	func icon(forURL url: String, feed: Feed, _ imageResultBlock: @escaping ImageResultBlock) {
+	func icon(forURL url: String, feed: FeedIconRequest, _ imageResultBlock: @escaping ImageResultBlock) {
 
 		let url = Self.sanitizedIconURL(url)
 
@@ -228,14 +221,14 @@ private extension FeedIconDownloader {
 			return
 		}
 
-		waitingForFeedURLs[url, default: Set<Feed>()].insert(feed)
+		waitingForFeedURLs[url, default: Set<FeedIconRequest>()].insert(feed)
 		imageResultBlock(nil)
 	}
 
-	func postFeedIconDidBecomeAvailableNotification(_ feed: Feed) {
-
+	func postFeedIconDidBecomeAvailableNotification(_ feed: FeedIconRequest) {
+		let feedID = feed.feedID
 		DispatchQueue.main.async {
-			let userInfo: [AnyHashable: Any] = ["feed": feed]
+			let userInfo: [AnyHashable: Any] = [UserInfoKey.feedID: feedID]
 			NotificationCenter.default.post(name: .feedIconDidBecomeAvailable, object: self, userInfo: userInfo)
 		}
 	}

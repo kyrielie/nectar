@@ -66,7 +66,7 @@ import HexColor
 	@Published var linkColorDark: Color { didSet { saveIfNeeded() } }
 
 	private var isBatchUpdating = false
-	nonisolated(unsafe) private var observers = [NSObjectProtocol]()
+	private let observerBag: ObserverBag
 
 	init(notificationCenter: NotificationCenter = .default) {
 		let overrides = AppDefaults.shared.articleThemeOverrides
@@ -124,18 +124,13 @@ import HexColor
 		self.linkColorDark = Color(cssHex: overrides.linkColorDarkHex ?? overrides.linkColorHex) ?? Color(themeColors.linkColorDark)
 
 		let names: [Notification.Name] = [.ArticleThemeNamesDidChangeNotification, .CurrentArticleThemeDidChangeNotification]
-		observers = names.map { name in
-			notificationCenter.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+		self.observerBag = ObserverBag(center: notificationCenter)
+		for name in names {
+			observerBag.observe(name: name, object: nil, queue: .main) { [weak self] _ in
 				MainActor.assumeIsolated {
 					self?.refreshThemeMetadata()
 				}
 			}
-		}
-	}
-
-	deinit {
-		for observer in observers {
-			NotificationCenter.default.removeObserver(observer)
 		}
 	}
 

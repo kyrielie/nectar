@@ -25,10 +25,20 @@ import Images
 	init() {
 		NotificationCenter.default.addObserver(self, selector: #selector(handleLowMemory(_:)), name: .lowMemory, object: nil)
 		NotificationCenter.default.addObserver(self, selector: #selector(handleLowMemory(_:)), name: .appDidGoToBackground, object: nil)
+		NotificationCenter.default.addObserver(self, selector: #selector(handleFeedSettingDidChange(_:)), name: .feedSettingDidChange, object: nil)
 	}
 
 	@objc func handleLowMemory(_ notification: Notification) {
 		emptyCache()
+	}
+
+	@objc func handleFeedSettingDidChange(_ note: Notification) {
+		guard let feed = note.object as? Feed, let key = note.userInfo?[Feed.SettingUserInfoKey] as? Feed.SettingKey else {
+			return
+		}
+		if key == .iconURL || key == .homePageURL {
+			_ = FeedIconDownloader.shared.icon(for: feed.iconRequest)
+		}
 	}
 
 	func imageFor(_ feedID: SidebarItemIdentifier) -> IconImage? {
@@ -79,16 +89,18 @@ import Images
 
 			if let feed = article.feed, let feedID = feed.sidebarItemID, !feedsSeen.contains(feedID) {
 				feedsSeen.insert(feedID)
-				_ = FeedIconDownloader.shared.icon(for: feed)
-				_ = FaviconDownloader.shared.faviconAsIcon(for: feed)
+				let request = feed.iconRequest
+				_ = FeedIconDownloader.shared.icon(for: request)
+				_ = FaviconDownloader.shared.faviconAsIcon(for: request)
 			}
 		}
 	}
 
 	func prefetchImagesForFeeds(_ feeds: [Feed]) {
 		for feed in feeds {
-			_ = FeedIconDownloader.shared.icon(for: feed)
-			_ = FaviconDownloader.shared.faviconAsIcon(for: feed)
+			let request = feed.iconRequest
+			_ = FeedIconDownloader.shared.icon(for: request)
+			_ = FaviconDownloader.shared.faviconAsIcon(for: request)
 		}
 	}
 
@@ -168,14 +180,15 @@ private extension IconImageCache {
 		if let iconImage = feedIconImageCache[feedID] {
 			return iconImage
 		}
-		if let iconImage = FeedIconDownloader.shared.cachedIcon(for: feed) {
+		let request = feed.iconRequest
+		if let iconImage = FeedIconDownloader.shared.cachedIcon(for: request) {
 			feedIconImageCache[feedID] = iconImage
 			return iconImage
 		}
 		if let faviconImage = faviconImageCache[feedID] {
 			return faviconImage
 		}
-		if let faviconImage = FaviconDownloader.shared.cachedFaviconAsIcon(for: feed) {
+		if let faviconImage = FaviconDownloader.shared.cachedFaviconAsIcon(for: request) {
 			faviconImageCache[feedID] = faviconImage
 			return faviconImage
 		}
@@ -209,5 +222,18 @@ private extension IconImageCache {
 			return iconImage
 		}
 		return nil
+	}
+}
+
+@MainActor extension Feed {
+	var iconRequest: FeedIconRequest {
+		FeedIconRequest(
+			feedID: feedID,
+			url: url,
+			homePageURL: homePageURL,
+			iconURL: iconURL,
+			faviconURL: faviconURL,
+			nameForDisplay: nameForDisplay
+		)
 	}
 }

@@ -98,7 +98,7 @@ struct SearchTableAndDatabaseTests {
 		let path = makeTemporaryPath()
 		defer { try? FileManager.default.removeItem(atPath: path) }
 
-		let db = ArticlesDatabase(databaseFilePath: path, accountID: "test-account", retentionStyle: .feedBased)
+		let db = ArticlesDatabase(databaseFilePath: path, accountID: "test-account")
 		let item = TestFixtures.makeParsedItem(
 			uniqueID: "del-1",
 			feedURL: Self.feedURL,
@@ -154,7 +154,7 @@ struct SearchTableAndDatabaseTests {
 		let path = makeTemporaryPath()
 		defer { try? FileManager.default.removeItem(atPath: path) }
 
-		let db = ArticlesDatabase(databaseFilePath: path, accountID: "test-account", retentionStyle: .feedBased)
+		let db = ArticlesDatabase(databaseFilePath: path, accountID: "test-account")
 		let html = "<p>" + String(repeating: "Archive prose with repeated words. ", count: 20) + "</p>"
 		let item = TestFixtures.makeParsedItem(
 			uniqueID: "blob-1",

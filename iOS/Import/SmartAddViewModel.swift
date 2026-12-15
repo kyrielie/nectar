@@ -139,8 +139,7 @@ final class SmartAddViewModel: ObservableObject {
 	private var resolutionTotal: Int = 0
 	nonisolated(unsafe) private var resolutionTask: Task<Void, Never>?
 	nonisolated(unsafe) private var toastTask: Task<Void, Never>?
-	nonisolated(unsafe) private var ao3SessionObserver: NSObjectProtocol?
-	nonisolated(unsafe) private var rateLimitObserver: NSObjectProtocol?
+	private let observerBag = ObserverBag()
 
 	init(
 		account: Account,
@@ -172,13 +171,13 @@ final class SmartAddViewModel: ObservableObject {
 			self.hasCheckedClipboardOnAppear = true
 		}
 
-		ao3SessionObserver = NotificationCenter.default.addObserver(forName: .ao3SessionDidChange, object: nil, queue: .main) { [weak self] _ in
+		observerBag.observe(name: .ao3SessionDidChange, object: nil, queue: .main) { [weak self] _ in
 			Task { @MainActor in
 				self?.isAO3SignedIn = AO3SessionStore.isSignedIn
 			}
 		}
 
-		rateLimitObserver = NotificationCenter.default.addObserver(forName: .hostRateLimitDidChange, object: nil, queue: .main) { [weak self] _ in
+		observerBag.observe(name: .hostRateLimitDidChange, object: nil, queue: .main) { [weak self] _ in
 			Task { @MainActor in
 				self?.refreshRateLimitState()
 			}
@@ -189,12 +188,6 @@ final class SmartAddViewModel: ObservableObject {
 		liveShelvesTask?.cancel()
 		resolutionTask?.cancel()
 		toastTask?.cancel()
-		if let ao3SessionObserver {
-			NotificationCenter.default.removeObserver(ao3SessionObserver)
-		}
-		if let rateLimitObserver {
-			NotificationCenter.default.removeObserver(rateLimitObserver)
-		}
 	}
 
 	// MARK: - Input & Selection

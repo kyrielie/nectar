@@ -143,7 +143,7 @@ struct ArticlesDatabaseFullSnapshotExportTests {
 		}
 
 		// Reopening the stripped snapshot in ArticlesDatabase recreates `search` and re-indexes.
-		let reopened = ArticlesDatabase(databaseFilePath: destinationPath, accountID: "OnMyMac", retentionStyle: .feedBased)
+		let reopened = ArticlesDatabase(databaseFilePath: destinationPath, accountID: "OnMyMac")
 		try await waitForIndexing(reopened, workID: articleID)
 		let matches = await reopened.fetchArticlesMatchingOrderedAsync(searchString: "Distinctive", feedIDs: ["feed-a"])
 		#expect(matches.map(\.articleID) == [articleID])

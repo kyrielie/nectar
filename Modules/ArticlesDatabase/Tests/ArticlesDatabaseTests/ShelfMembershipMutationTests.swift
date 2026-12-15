@@ -20,7 +20,7 @@ struct ShelfMembershipMutationTests {
 		defer { try? FileManager.default.removeItem(at: dir) }
 
 		let dbPath = dir.appendingPathComponent("Articles.sqlite3").path
-		let db = ArticlesDatabase(databaseFilePath: dbPath, accountID: "test-account", retentionStyle: .feedBased)
+		let db = ArticlesDatabase(databaseFilePath: dbPath, accountID: "test-account")
 
 		await db.addMembership(workID: "ao3-work:42", toFeedID: "shelf-1")
 
@@ -68,7 +68,7 @@ struct ShelfMembershipMutationTests {
 		defer { try? FileManager.default.removeItem(at: dir) }
 
 		let dbPath = dir.appendingPathComponent("Articles.sqlite3").path
-		let db = ArticlesDatabase(databaseFilePath: dbPath, accountID: "test-account", retentionStyle: .feedBased)
+		let db = ArticlesDatabase(databaseFilePath: dbPath, accountID: "test-account")
 
 		let item = TestFixtures.makeParsedItem(uniqueID: "u1", feedURL: "https://archiveofourown.org/works/42", title: "Original Title")
 		_ = await db.updateAsync(parsedItems: [item], feedID: "shelf-1", deleteOlder: false)
@@ -95,7 +95,7 @@ struct ShelfMembershipMutationTests {
 		defer { try? FileManager.default.removeItem(at: dir) }
 
 		let dbPath = dir.appendingPathComponent("Articles.sqlite3").path
-		let db = ArticlesDatabase(databaseFilePath: dbPath, accountID: "test-account", retentionStyle: .feedBased)
+		let db = ArticlesDatabase(databaseFilePath: dbPath, accountID: "test-account")
 
 		let item = TestFixtures.makeParsedItem(uniqueID: "u-multi", feedURL: "https://archiveofourown.org/works/99", title: "Shared Work")
 		_ = await db.updateAsync(parsedItems: [item], feedID: "shelf-A", deleteOlder: false)
@@ -135,7 +135,7 @@ struct ShelfMembershipMutationTests {
 		defer { try? FileManager.default.removeItem(at: dir) }
 
 		let dbPath = dir.appendingPathComponent("Articles.sqlite3").path
-		let db = ArticlesDatabase(databaseFilePath: dbPath, accountID: "test-account", retentionStyle: .feedBased)
+		let db = ArticlesDatabase(databaseFilePath: dbPath, accountID: "test-account")
 
 		let item = TestFixtures.makeParsedItem(uniqueID: "u-orphan", feedURL: "https://archiveofourown.org/works/123", title: "Orphan Work")
 		_ = await db.updateAsync(parsedItems: [item], feedID: "shelf-1", deleteOlder: false)
@@ -157,7 +157,7 @@ struct ShelfMembershipMutationTests {
 		defer { try? FileManager.default.removeItem(at: dir) }
 
 		let dbPath = dir.appendingPathComponent("Articles.sqlite3").path
-		let db = ArticlesDatabase(databaseFilePath: dbPath, accountID: "test-account", retentionStyle: .feedBased)
+		let db = ArticlesDatabase(databaseFilePath: dbPath, accountID: "test-account")
 
 		let item = TestFixtures.makeParsedItem(uniqueID: "u-guard", feedURL: "https://archiveofourown.org/works/456", title: "Guarded Work")
 		_ = await db.updateAsync(parsedItems: [item], feedID: "shelf-1", deleteOlder: false)

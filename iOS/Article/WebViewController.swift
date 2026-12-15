@@ -30,7 +30,6 @@ final class WebViewController: UIViewController {
 	private struct MessageName {
 		static let imageWasClicked = "imageWasClicked"
 		static let imageWasShown = "imageWasShown"
-		static let showFeedInspector = "showFeedInspector"
 		static let debugLog = "debugLog"
 		static let scrollRestoreComplete = "scrollRestoreComplete"
 		static let textWasSelected = "textWasSelected"
@@ -94,6 +93,11 @@ final class WebViewController: UIViewController {
 	// saw webView == nil and each inserted a webview; which one ended up on top
 	// was timing-dependent.
 	var loadWebViewGeneration = 0
+	lazy var jsBridge = ReaderJSBridge(
+		webView: { [weak self] in self?.webView },
+		currentArticleID: { [weak self] in self?.article?.articleID },
+		currentGeneration: { [weak self] in self?.loadWebViewGeneration ?? 0 }
+	)
 
 	lazy var contextMenuInteraction = UIContextMenuInteraction(delegate: self)
 	var isFullScreenAvailable: Bool {
@@ -793,10 +797,6 @@ extension WebViewController: WKScriptMessageHandler {
 					errorMessage: "Failed to load image: \(src)"
 				)
 			}
-		case MessageName.showFeedInspector:
-			if let feed = article?.feed {
-				coordinator.showFeedInspector(for: feed)
-			}
 		case MessageName.debugLog:
 			// Bridges page.html's console output to os.Logger, which console.log doesn't reach.
 			Self.logger.debug("page.html: \(message.body as? String ?? "", privacy: .public)")
@@ -942,7 +942,6 @@ private extension WebViewController {
 				// Remove possible existing message handlers
 				webView.configuration.userContentController.removeScriptMessageHandler(forName: MessageName.imageWasClicked)
 				webView.configuration.userContentController.removeScriptMessageHandler(forName: MessageName.imageWasShown)
-				webView.configuration.userContentController.removeScriptMessageHandler(forName: MessageName.showFeedInspector)
 				webView.configuration.userContentController.removeScriptMessageHandler(forName: MessageName.debugLog)
 				webView.configuration.userContentController.removeScriptMessageHandler(forName: MessageName.scrollRestoreComplete)
 				webView.configuration.userContentController.removeScriptMessageHandler(forName: MessageName.textWasSelected)
@@ -952,7 +951,6 @@ private extension WebViewController {
 				// Add handlers
 				webView.configuration.userContentController.add(WrapperScriptMessageHandler(self), name: MessageName.imageWasClicked)
 				webView.configuration.userContentController.add(WrapperScriptMessageHandler(self), name: MessageName.imageWasShown)
-				webView.configuration.userContentController.add(WrapperScriptMessageHandler(self), name: MessageName.showFeedInspector)
 				webView.configuration.userContentController.add(WrapperScriptMessageHandler(self), name: MessageName.debugLog)
 				webView.configuration.userContentController.add(WrapperScriptMessageHandler(self), name: MessageName.scrollRestoreComplete)
 				webView.configuration.userContentController.add(WrapperScriptMessageHandler(self), name: MessageName.textWasSelected)

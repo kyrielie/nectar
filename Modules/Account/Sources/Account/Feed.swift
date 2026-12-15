@@ -15,7 +15,7 @@ import AO3Kit
 @MainActor public final class Feed: SidebarItem, Renamable, Hashable {
 	nonisolated public let feedID: String
 	nonisolated public let accountID: String
-	nonisolated(unsafe) public private(set) var url: String
+	public private(set) var url: String
 	nonisolated public let sidebarItemID: SidebarItemIdentifier?
 
 	public weak var account: Account?

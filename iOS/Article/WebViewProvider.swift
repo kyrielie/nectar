@@ -8,102 +8,61 @@
 
 import Foundation
 import os
-import RSCore
 import WebKit
 
 /// WKWebView has an awful behavior of a flash to white on first load when in dark mode.
-/// Keep a queue of WebViews where we've already done a trivial load so that by the time we need them in the UI, they're past the flash-to-white part of their lifecycle.
-@MainActor final class WebViewProvider: NSObject {
+/// Keep a main-actor pool of WebViews where we have already done a trivial load so that by
+/// the time we need them in the UI, they are past the flash-to-white part of their lifecycle.
+@MainActor final class WebViewPool {
+
+	private static let logger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "com.nectar", category: "WebViewPool")
+	private static let minimumPoolDepth = 1
+
 	private let articleIconSchemeHandler: ArticleIconSchemeHandler
-	private let operationQueue = MainThreadOperationQueue()
-	private var queue = NSMutableArray()
-	nonisolated(unsafe) private var observers = [NSObjectProtocol]()
+	private var pool: [PreloadedWebView] = []
+	private let observerBag = ObserverBag()
 
 	init(coordinator: SceneCoordinator) {
 		articleIconSchemeHandler = ArticleIconSchemeHandler(coordinator: coordinator)
-		super.init()
 		replenishQueueIfNeeded()
-		observers = [
-			NotificationCenter.default.addObserver(forName: UIApplication.didReceiveMemoryWarningNotification, object: nil, queue: .main) { [weak self] _ in
-				Task { @MainActor in
-					self?.evictPool()
-				}
-			},
-			NotificationCenter.default.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] _ in
-				Task { @MainActor in
-					self?.evictPool()
-				}
+		observerBag.observe(name: UIApplication.didReceiveMemoryWarningNotification) { [weak self] _ in
+			Task { @MainActor in
+				self?.evictPool()
 			}
-		]
-	}
-
-	deinit {
-		for observer in observers {
-			NotificationCenter.default.removeObserver(observer)
+		}
+		observerBag.observe(name: UIApplication.didEnterBackgroundNotification) { [weak self] _ in
+			Task { @MainActor in
+				self?.evictPool()
+			}
 		}
 	}
 
 	func evictPool() {
-		queue.removeAllObjects()
+		pool.removeAll()
 	}
 
 	func replenishQueueIfNeeded() {
-		operationQueue.add(WebViewProviderReplenishQueueOperation(queue: queue, articleIconSchemeHandler: articleIconSchemeHandler))
+		while pool.count < Self.minimumPoolDepth {
+			let webView = PreloadedWebView(articleIconSchemeHandler: articleIconSchemeHandler)
+			webView.preload()
+			pool.insert(webView, at: 0)
+		}
 	}
 
 	func dequeueWebView(completion: @escaping (PreloadedWebView) -> Void) {
-		operationQueue.add(WebViewProviderDequeueOperation(queue: queue, articleIconSchemeHandler: articleIconSchemeHandler, completion: completion))
-		operationQueue.add(WebViewProviderReplenishQueueOperation(queue: queue, articleIconSchemeHandler: articleIconSchemeHandler))
-	}
-}
-
-final class WebViewProviderReplenishQueueOperation: MainThreadOperation, @unchecked Sendable {
-	private let minimumQueueDepth = 1
-
-	private var queue: NSMutableArray
-	private var articleIconSchemeHandler: ArticleIconSchemeHandler
-
-	init(queue: NSMutableArray, articleIconSchemeHandler: ArticleIconSchemeHandler) {
-		self.queue = queue
-		self.articleIconSchemeHandler = articleIconSchemeHandler
-		super.init(name: "WebViewProviderReplenishQueueOperation")
-	}
-
-	override func run() {
-		while queue.count < minimumQueueDepth {
-			let webView = PreloadedWebView(articleIconSchemeHandler: articleIconSchemeHandler)
-			webView.preload()
-			queue.insert(webView, at: 0)
+		let webView: PreloadedWebView
+		if let preloaded = pool.popLast() {
+			webView = preloaded
+		} else {
+			Self.logger.debug("Creating PreloadedWebView on demand; pool has run dry.")
+			let onDemand = PreloadedWebView(articleIconSchemeHandler: articleIconSchemeHandler)
+			onDemand.preload()
+			webView = onDemand
 		}
-		didComplete()
+		completion(webView)
+		replenishQueueIfNeeded()
 	}
+
 }
 
-final class WebViewProviderDequeueOperation: MainThreadOperation, @unchecked Sendable {
-	private var queue: NSMutableArray
-	private var articleIconSchemeHandler: ArticleIconSchemeHandler
-	private var completion: (PreloadedWebView) -> Void
-
-	init(queue: NSMutableArray, articleIconSchemeHandler: ArticleIconSchemeHandler, completion: @escaping (PreloadedWebView) -> Void) {
-		self.queue = queue
-		self.articleIconSchemeHandler = articleIconSchemeHandler
-		self.completion = completion
-		super.init(name: "WebViewProviderFlushQueueOperation")
-	}
-
-	override func run() {
-		if let webView = queue.lastObject as? PreloadedWebView {
-			self.completion(webView)
-			self.queue.remove(webView)
-			didComplete()
-			return
-		}
-
-		Logger(subsystem: Bundle.main.bundleIdentifier ?? "com.nectar", category: "WebViewProvider").debug("Creating PreloadedWebView on demand; queue has run dry.")
-
-		let webView = PreloadedWebView(articleIconSchemeHandler: articleIconSchemeHandler)
-		webView.preload()
-		self.completion(webView)
-		didComplete()
-	}
-}
+typealias WebViewProvider = WebViewPool

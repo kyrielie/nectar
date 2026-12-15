@@ -35,7 +35,7 @@ final class AmbrosiaSQLiteTransferFetcherTests: XCTestCase {
 		let dir = FileManager.default.temporaryDirectory.appendingPathComponent("AmbrosiaCancelTest-\(UUID().uuidString)", isDirectory: true)
 		try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
 		defer { try? FileManager.default.removeItem(at: dir) }
-		let db = ArticlesDatabase(databaseFilePath: dir.appendingPathComponent("DB.sqlite").path, accountID: "acct-1", retentionStyle: .feedBased)
+		let db = ArticlesDatabase(databaseFilePath: dir.appendingPathComponent("DB.sqlite").path, accountID: "acct-1")
 		let url = try XCTUnwrap(URL(string: "http://127.0.0.1:9/feed/sqlite"))
 
 		let task = Task {

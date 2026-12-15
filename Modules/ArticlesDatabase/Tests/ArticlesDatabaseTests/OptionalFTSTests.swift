@@ -48,7 +48,7 @@ struct OptionalFTSTests {
 		let path = makeTemporaryPath()
 		defer { try? FileManager.default.removeItem(atPath: path) }
 
-		let db = ArticlesDatabase(databaseFilePath: path, accountID: "test-account", retentionStyle: .feedBased, isFTSEnabled: false)
+		let db = ArticlesDatabase(databaseFilePath: path, accountID: "test-account", isFTSEnabled: false)
 		let initial = searchTableAndTriggerExist(in: db)
 		#expect(!initial.table)
 		#expect(!initial.trigger)
@@ -86,7 +86,7 @@ struct OptionalFTSTests {
 		let path = makeTemporaryPath()
 		defer { try? FileManager.default.removeItem(atPath: path) }
 
-		let db = ArticlesDatabase(databaseFilePath: path, accountID: "test-account", retentionStyle: .feedBased, isFTSEnabled: false)
+		let db = ArticlesDatabase(databaseFilePath: path, accountID: "test-account", isFTSEnabled: false)
 		let item1 = ParsedItem(
 			syncServiceID: "m1",
 			uniqueID: "m1",
@@ -155,7 +155,7 @@ struct OptionalFTSTests {
 		let path = makeTemporaryPath()
 		defer { try? FileManager.default.removeItem(atPath: path) }
 
-		let db = ArticlesDatabase(databaseFilePath: path, accountID: "test-account", retentionStyle: .feedBased, isFTSEnabled: true)
+		let db = ArticlesDatabase(databaseFilePath: path, accountID: "test-account", isFTSEnabled: true)
 		let item1 = TestFixtures.makeParsedItem(
 			uniqueID: "p1",
 			feedURL: Self.feedURL,
@@ -194,7 +194,7 @@ struct OptionalFTSTests {
 		let path = makeTemporaryPath()
 		defer { try? FileManager.default.removeItem(atPath: path) }
 
-		let db = ArticlesDatabase(databaseFilePath: path, accountID: "test-account", retentionStyle: .feedBased, isFTSEnabled: true)
+		let db = ArticlesDatabase(databaseFilePath: path, accountID: "test-account", isFTSEnabled: true)
 		let largeBody = "<p>" + String(repeating: "astronomical lighthouse chronicle observatory ", count: 200) + "</p>"
 		var items: [ParsedItem] = []
 		for i in 0..<25 {
@@ -243,7 +243,7 @@ struct OptionalFTSTests {
 		let path = makeTemporaryPath()
 		defer { try? FileManager.default.removeItem(atPath: path) }
 
-		let db = ArticlesDatabase(databaseFilePath: path, accountID: "test-account", retentionStyle: .feedBased, isFTSEnabled: false)
+		let db = ArticlesDatabase(databaseFilePath: path, accountID: "test-account", isFTSEnabled: false)
 		var items: [ParsedItem] = []
 		for i in 0..<50 {
 			items.append(TestFixtures.makeParsedItem(
@@ -298,7 +298,7 @@ struct OptionalFTSTests {
 
 		// Start with FTS ON.
 		do {
-			let dbOn = ArticlesDatabase(databaseFilePath: path, accountID: "test-account", retentionStyle: .feedBased, isFTSEnabled: true)
+			let dbOn = ArticlesDatabase(databaseFilePath: path, accountID: "test-account", isFTSEnabled: true)
 			let item = TestFixtures.makeParsedItem(uniqueID: "rec-1", feedURL: Self.feedURL, title: "Reconcile Work")
 			_ = await dbOn.updateAsync(parsedItems: [item], feedID: Self.feedID, deleteOlder: false)
 			#expect(searchTableAndTriggerExist(in: dbOn).table)
@@ -306,7 +306,7 @@ struct OptionalFTSTests {
 
 		// Reopen with FTS OFF -> async drop removes search table.
 		do {
-			let dbOff = ArticlesDatabase(databaseFilePath: path, accountID: "test-account", retentionStyle: .feedBased, isFTSEnabled: false)
+			let dbOff = ArticlesDatabase(databaseFilePath: path, accountID: "test-account", isFTSEnabled: false)
 			let status = await dbOff.fetchFTSIndexStatusAsync()
 			#expect(!status.isTablePresent)
 			#expect(!searchTableAndTriggerExist(in: dbOff).trigger)
@@ -314,7 +314,7 @@ struct OptionalFTSTests {
 
 		// Reopen with FTS ON -> recreates search table and indexes the work.
 		do {
-			let dbReOn = ArticlesDatabase(databaseFilePath: path, accountID: "test-account", retentionStyle: .feedBased, isFTSEnabled: true)
+			let dbReOn = ArticlesDatabase(databaseFilePath: path, accountID: "test-account", isFTSEnabled: true)
 			#expect(searchTableAndTriggerExist(in: dbReOn).table)
 			let workID = TestFixtures.workID(feedID: Self.feedID, uniqueID: "rec-1")
 			try await TestFixtures.waitForIndexing(dbReOn, workID: workID)

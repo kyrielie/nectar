@@ -98,6 +98,82 @@ final class AO3ChapterFetcherTests: XCTestCase {
 		XCTAssertTrue(TestingURLProtocol.requestedURLs.contains { $0.absoluteString.contains("archiveofourown.org/works/\(workID)") })
 	}
 
+	// MARK: - Coalesced awaitDownload / downloadAndWait
+
+	func testAwaitDownloadCoalescesConcurrentWaitersAndPropagatesSuccess() async {
+		let articleID = "waiter-success-\(UUID().uuidString)"
+		let startCount = OSAllocatedUnfairLock(initialState: 0)
+		let fetcher = AO3ChapterFetcher.shared
+
+		async let first = fetcher.awaitDownload(articleID: articleID, timeout: .seconds(5)) {
+			startCount.withLock { $0 += 1 }
+			Task {
+				try? await Task.sleep(for: .milliseconds(30))
+				fetcher.resolveWaitersForTesting(articleID: articleID, result: .success(()))
+			}
+		}
+		async let second = fetcher.awaitDownload(articleID: articleID, timeout: .seconds(5)) {
+			startCount.withLock { $0 += 1 }
+		}
+
+		let results = await (first, second)
+		guard case .success = results.0, case .success = results.1 else {
+			XCTFail("Expected both concurrent waiters to succeed, got \(results)")
+			return
+		}
+		XCTAssertEqual(startCount.withLock { $0 }, 1)
+	}
+
+	func testAwaitDownloadPropagatesFailureToAllWaiters() async {
+		let articleID = "waiter-failure-\(UUID().uuidString)"
+		let fetcher = AO3ChapterFetcher.shared
+
+		let result = await fetcher.awaitDownload(articleID: articleID, timeout: .seconds(5)) {
+			Task {
+				try? await Task.sleep(for: .milliseconds(20))
+				fetcher.resolveWaitersForTesting(articleID: articleID, result: .failure(.workMissing))
+			}
+		}
+		guard case .failure(let error) = result else {
+			XCTFail("Expected .failure(.workMissing), got \(result)")
+			return
+		}
+		XCTAssertEqual(error, .workMissing)
+	}
+
+	func testAwaitDownloadTimesOutWhenNoCompletionArrives() async {
+		let articleID = "waiter-timeout-\(UUID().uuidString)"
+		let fetcher = AO3ChapterFetcher.shared
+
+		let result = await fetcher.awaitDownload(articleID: articleID, timeout: .milliseconds(50)) {
+			// Intentionally never resolves.
+		}
+		guard case .failure(let error) = result else {
+			XCTFail("Expected timeout failure, got \(result)")
+			return
+		}
+		XCTAssertEqual(error, .network("Timed out loading work"))
+	}
+
+	func testAwaitDownloadCancelledMidFlightReturnsCancelledWithoutLeakingWaiter() async {
+		let articleID = "waiter-cancel-\(UUID().uuidString)"
+		let fetcher = AO3ChapterFetcher.shared
+
+		let task = Task {
+			await fetcher.awaitDownload(articleID: articleID, timeout: .seconds(5)) {
+				// Intentionally never resolves.
+			}
+		}
+		try? await Task.sleep(for: .milliseconds(20))
+		task.cancel()
+		let result = await task.value
+		guard case .failure(let error) = result else {
+			XCTFail("Expected cancelled failure, got \(result)")
+			return
+		}
+		XCTAssertEqual(error, .network("Cancelled"))
+	}
+
 	// MARK: - Fixtures
 
 	/// AO3Link.workURL(id:...) requires an ASCII-digits-only id (see

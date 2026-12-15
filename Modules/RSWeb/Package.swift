@@ -7,7 +7,6 @@ let package = Package(
 	products: [
 		.library(
 			name: "RSWeb",
-			type: .dynamic,
 			targets: ["RSWeb"])
 	],
 	dependencies: [
@@ -29,6 +28,7 @@ let package = Package(
 		),
 		.testTarget(
 			name: "RSWebTests",
-			dependencies: ["RSWeb"])
+			dependencies: ["RSWeb"],
+			swiftSettings: [.swiftLanguageMode(.v6)])
 	]
 )

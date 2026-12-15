@@ -219,3 +219,7 @@ Footers are deliberately one or two sentences. The longer explanations
 out also clears, RSS and archive-locked limits) are not in the app; they
 are meant to live on the project wiki. The former "About Tag & User Feeds"
 section was removed from this screen along with its strings.
+
+## Shared Ephemeral Session
+
+`AO3HTMLTransport.makeEphemeralSession(maximumConnectionsPerHost:)` centralizes the ephemeral, cache-free, cookie-jar-free `URLSession` configuration (with `AO3CredentialRedirectGuard`) shared by `AO3AuthenticatedFetcher` and `AO3KudosFetcher`.

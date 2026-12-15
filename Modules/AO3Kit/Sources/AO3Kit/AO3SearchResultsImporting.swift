@@ -1,5 +1,4 @@
 import Articles
-import ArticlesDatabase
 import RSParser
 
 @MainActor public protocol AO3ArticleUpdating: AnyObject {

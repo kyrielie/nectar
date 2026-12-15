@@ -76,8 +76,7 @@ import Account
 	private let now: @MainActor () -> Date
 	private let sleeper: @MainActor (Date) async -> Void
 
-	// Touched from `deinit`, which is nonisolated.
-	nonisolated(unsafe) private var observers = [NSObjectProtocol]()
+	private let observerBag: ObserverBag
 	nonisolated(unsafe) private var sleepTask: Task<Void, Never>?
 
 	init(
@@ -111,8 +110,9 @@ import Account
 		self.isPrefetchNewWorksEnabled = AO3PrefetchNewWorksPreference.isEnabled
 
 		let names: [Notification.Name] = [.ao3SessionDidChange, .hostRateLimitDidChange, UIApplication.didBecomeActiveNotification]
-		observers = names.map { name in
-			notificationCenter.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+		self.observerBag = ObserverBag(center: notificationCenter)
+		for name in names {
+			observerBag.observe(name: name, object: nil, queue: .main) { [weak self] _ in
 				MainActor.assumeIsolated {
 					self?.refresh()
 				}
@@ -124,9 +124,6 @@ import Account
 
 	deinit {
 		sleepTask?.cancel()
-		for observer in observers {
-			NotificationCenter.default.removeObserver(observer)
-		}
 	}
 
 	/// Re-reads every source. Called on notifications, on appear, and

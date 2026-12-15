@@ -136,10 +136,15 @@ and Ambrosia transfer walk state (runtime state). The AO3 ignore list is backed 
 
 ## Import (`BackupManager.importBackup(from:includeSettings:)`, non-destructive merge)
 
-1. Unzip to a temp directory; read and validate `manifest.json` **before
-   touching any live data** — a corrupt or missing manifest throws
-   `BackupManagerError.manifestMissingOrUnreadable` at this point, with
-   nothing else in the flow having run yet.
+1. Pre-scan the archive via `BackupManager.validateBackupArchive(at:)` before
+   extracting anything: verify `manifest.json` is present (throwing
+   `BackupManagerError.manifestMissingOrUnreadable` if absent) and enforce
+   generous zip-bomb ceilings (`defaultMaxArchiveEntryCount = 10_000`,
+   `defaultMaxArchiveExpandedBytes = 10 GiB`). Then unzip to a temp directory
+   (`ZIPFoundation` enforces path containment and rejects uncontained symlinks),
+   and decode/validate `manifest.json` **before touching any live data** (a
+   corrupt manifest throws `BackupManagerError.manifestMissingOrUnreadable`
+   with nothing else in the flow having run yet).
 2. If `includeSettings && manifest.settingsIncluded`, overwrite
    `AppDefaults.store` for every key in the *current* app's
    `backupEligibleKeys` that the backup's `Settings.plist` actually has a

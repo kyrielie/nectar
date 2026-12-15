@@ -31,3 +31,9 @@ For full-backup-to-EPUB conversion (`scripts/nectar_backup_to_epub.py`), see `ba
 - **Preface deduplication & UTC dates:** Removes `#ao3Preface`/`#ao3SyntheticPreface` from the parsed document after extraction, suppresses `.stats-block` whenever the extracted `<dl class="tags">` already includes stats (`Stats:`, `Published:`, `Words:`, or `class="stats"`), and formats `yyyy-MM-dd` dates in UTC across `preface.xhtml` and `content.opf`.
 - **Afterword & Archive comment link:** Extracts `#afterword` and AO3's `div.afterword` (preserving `#work_endnotes` and `#children` while stripping duplicate `#series` nav) and always appends an EPUB-only *"Please drop by the Archive and comment to let the creator know if you enjoyed their work!"* link (`https://archiveofourown.org/works/<id>#comments`) for AO3 works.
 - **Optional per-chapter comment links (`AppDefaults.shared.includeChapterCommentLinksInEPUB`, default off):** Extracts `a[href*="/chapters/"]` from each chapter heading before stripping it and renders a boxed `"Leave a comment on Chapter N"` link (`#comments`) at the end of each chapter when enabled.
+
+## File Layout
+
+- `iOS/Article/EPUB3Generator.swift`: Public export API, workskin/chapter parsing, HTML/XML helpers, and ZIP packaging.
+- `iOS/Article/EPUB3XMLBuilders.swift`: Preface, annotations, NAV, NCX, and OPF partition builders.
+- `iOS/Article/EPUB3Stylesheets.swift`: Embedded EPUB page, core, Standard Ebooks, and annotations CSS stylesheets.

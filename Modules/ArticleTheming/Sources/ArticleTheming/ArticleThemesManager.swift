@@ -32,7 +32,7 @@ public enum ArticleThemesManagerError: LocalizedError, Equatable {
 /// The persisted-state seam `ArticleThemesManager` needs from the app target.
 /// `AppDefaults` (app-target-only -- see Modularization Stage 0b) conforms to
 /// this; nothing else about AppDefaults is exposed to this package.
-public protocol ArticleThemeNameStoring: AnyObject {
+public protocol ArticleThemeNameStoring: AnyObject, Sendable {
 	var currentThemeName: String? { get set }
 }
 
@@ -41,8 +41,13 @@ public protocol ArticleThemeNameStoring: AnyObject {
 /// its real storage) doesn't crash. The real app always overwrites
 /// `ArticleThemesManager.nameStorage` with `AppDefaults.shared` before
 /// `start()` is called -- see `AppDelegate.swift`.
-private final class InMemoryThemeNameStorage: ArticleThemeNameStoring, @unchecked Sendable {
-	var currentThemeName: String?
+private final class InMemoryThemeNameStorage: ArticleThemeNameStoring, Sendable {
+	private let currentName = OSAllocatedUnfairLock<String?>(initialState: nil)
+
+	var currentThemeName: String? {
+		get { currentName.withLock { $0 } }
+		set { currentName.withLock { $0 = newValue } }
+	}
 }
 
 public final class ArticleThemesManager: NSObject, NSFilePresenter, Sendable {
@@ -51,7 +56,12 @@ public final class ArticleThemesManager: NSObject, NSFilePresenter, Sendable {
 	/// Set once, before `start()` is called -- see `AppDelegate.swift`. Defaults
 	/// to an in-memory fallback; the real app always overwrites this with
 	/// `AppDefaults.shared` before `start()`.
-	nonisolated(unsafe) public static var nameStorage: ArticleThemeNameStoring = InMemoryThemeNameStorage()
+	private static let nameStorageLock = OSAllocatedUnfairLock<ArticleThemeNameStoring>(initialState: InMemoryThemeNameStorage())
+
+	public static var nameStorage: ArticleThemeNameStoring {
+		get { nameStorageLock.withLockUnchecked { $0 } }
+		set { nameStorageLock.withLockUnchecked { $0 = newValue } }
+	}
 
 	public static let defaultThemeName = "Default"
 

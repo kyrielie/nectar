@@ -33,20 +33,7 @@ public enum AO3KudosFetcher {
 	/// `AO3CredentialRedirectGuard` can block a redirect off an AO3
 	/// credential host from resending the hand-attached Cookie header
 	/// (D6) -- see that type's own header comment.
-	private static let session: URLSession = {
-		let configuration = URLSessionConfiguration.ephemeral
-		configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
-		configuration.httpShouldSetCookies = false
-		configuration.httpCookieAcceptPolicy = .never
-		configuration.httpCookieStorage = nil
-		if let userAgentHeaders = UserAgent.headers() {
-			configuration.httpAdditionalHeaders = userAgentHeaders
-		}
-		if Platform.isRunningUnitTests || Platform.isUITestingWithSeedDemoData {
-			configuration.protocolClasses = [TestingURLProtocol.self]
-		}
-		return URLSession(configuration: configuration, delegate: AO3CredentialRedirectGuard(), delegateQueue: nil)
-	}()
+	private static let session: URLSession = AO3HTMLTransport.makeEphemeralSession()
 
 	/// Posts a kudos for `workID` using `csrfToken`, attaching
 	/// `cookieHeaderValue` (nil for a guest attempt) -- see

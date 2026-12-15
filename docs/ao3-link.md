@@ -46,6 +46,11 @@ jobs, so there are two lists.
 - `workURL(id:fullWork:adultView:)`, `seriesURL(id:page:)`: built with
   `URLComponents`; nil unless the id is one or more ASCII digits. Query
   order for both flags is `view_full_work=true&view_adult=true`.
+- `tagURL(for:)`: encodes AO3's reserved tag characters (`/` -> `*s*`,
+  `&` -> `*a*`, `.` -> `*d*`, `?` -> `*q*`, `#` -> `*h*`) before
+  percent-encoding into `/tags/<encoded>/works`.
+- `collectionURL(slug:)`: percent-encodes a non-empty collection slug into
+  `/collections/<encoded>`.
 - `kudosURL`, `workReferer(id:)`, `absoluteURL(_:)`.
   `absoluteURL("//host/x")` deliberately stays on AO3 with a double slash.
 

@@ -50,7 +50,9 @@ public extension FMDatabase {
 	}
 
 	static func openAndSetUpDatabase(path: String) -> FMDatabase {
-		let database = FMDatabase(path: path)!
+		guard let database = FMDatabase(path: path) else {
+			preconditionFailure("RSDatabase: FMDatabase(path:) returned nil for path: \(path)")
+		}
 
 		database.open()
 		// All databases are single-connection and serialized — WAL gains us nothing

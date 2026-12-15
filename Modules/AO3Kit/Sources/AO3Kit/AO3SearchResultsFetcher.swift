@@ -31,7 +31,7 @@ import ActivityLog
 ///   arrive as a 200, 403, or overlapping a 429 -- sniffed from the body
 ///   independently of status code, since it needs its own detection
 ///   separate from AO3's own 429 handling.
-public enum AO3SearchResultsFetchOutcome {
+public enum AO3SearchResultsFetchOutcome: Sendable {
 	/// `totalPages` mirrors `AO3SearchResultsOutcome.success`'s own field
 	/// (RSParser, layer 1) -- carried across this fetch wrapper purely so
 	/// callers that only see `AO3SearchResultsFetchOutcome` (never the
@@ -150,31 +150,32 @@ public enum AO3SearchResultsFetcher {
 					throw AO3SearchResultsFetchError.exhaustedRetries
 				}
 
-				guard let html = String(data: data, encoding: .utf8) else {
+				guard let parsed = await parseResponse(data: data, feedURL: feedURL) else {
 					throw AO3SearchResultsFetchError.exhaustedRetries
 				}
 
-				if isCloudflareChallenge(html) {
+				switch parsed {
+				case .cloudflareChallenge:
 					if clearanceCookieHeaderValue != nil {
 						logger.info("AO3SearchResultsFetcher: stored clearance cookie didn't satisfy Cloudflare for \(url.absoluteString, privacy: .public) -- clearing it")
 						AO3ChallengeSessionStore.clearSession()
 					}
 					return .cloudflareChallenge(challengedURL: url)
-				}
-
-				switch AO3SearchResultsExtractor.extract(fromResultsPageHTML: html, feedURL: feedURL) {
-				case .success(let items, let hasNextPage, let pageTitle, let totalPages):
-					if AO3FilterURLLength.needsFallbackCheck(url), AO3FilterFallbackPage.isFallbackPage(pageTitle: pageTitle) {
-						return .filtersNotApplied
+				case .extracted(let outcome):
+					switch outcome {
+					case .success(let items, let hasNextPage, let pageTitle, let totalPages):
+						if AO3FilterURLLength.needsFallbackCheck(url), AO3FilterFallbackPage.isFallbackPage(pageTitle: pageTitle) {
+							return .filtersNotApplied
+						}
+						return .success(items, hasNextPage: hasNextPage, pageTitle: pageTitle, totalPages: totalPages)
+					case .noResults(let pageTitle, let totalPages):
+						if AO3FilterURLLength.needsFallbackCheck(url), AO3FilterFallbackPage.isFallbackPage(pageTitle: pageTitle) {
+							return .filtersNotApplied
+						}
+						return .noResults(pageTitle: pageTitle, totalPages: totalPages)
+					case .registrationRequired:
+						return .registrationRequired
 					}
-					return .success(items, hasNextPage: hasNextPage, pageTitle: pageTitle, totalPages: totalPages)
-				case .noResults(let pageTitle, let totalPages):
-					if AO3FilterURLLength.needsFallbackCheck(url), AO3FilterFallbackPage.isFallbackPage(pageTitle: pageTitle) {
-						return .filtersNotApplied
-					}
-					return .noResults(pageTitle: pageTitle, totalPages: totalPages)
-				case .registrationRequired:
-					return .registrationRequired
 				}
 			} catch let error as URLError where error.code == .timedOut {
 				logger.info("AO3SearchResultsFetcher: attempt \(attempt) timed out for \(url.absoluteString, privacy: .public)")
@@ -194,6 +195,22 @@ public enum AO3SearchResultsFetcher {
 		}
 		let backoffSeconds = min(retryBackoffBaseSeconds * pow(2, Double(attempt - 1)), maxBackoffSeconds)
 		try await Task.sleep(nanoseconds: UInt64(backoffSeconds * 1_000_000_000))
+	}
+
+	private enum ParsedSearchResponse: Sendable {
+		case cloudflareChallenge
+		case extracted(AO3SearchResultsOutcome)
+	}
+
+	@concurrent
+	private static func parseResponse(data: Data, feedURL: String) async -> ParsedSearchResponse? {
+		guard let html = String(data: data, encoding: .utf8) else {
+			return nil
+		}
+		if isCloudflareChallenge(html) {
+			return .cloudflareChallenge
+		}
+		return .extracted(AO3SearchResultsExtractor.extract(fromResultsPageHTML: html, feedURL: feedURL))
 	}
 }
 
@@ -283,7 +300,8 @@ extension AO3SearchResultsFetcher {
 			// anonymous path rather than throwing outright.
 			await logFallback(message)
 		case .response(let data, let statusCode):
-			guard (200...299).contains(statusCode), !data.isEmpty, let html = String(data: data, encoding: .utf8) else {
+			guard (200...299).contains(statusCode), !data.isEmpty,
+				  let parsed = await parseResponse(data: data, feedURL: feedURL) else {
 				await logFallback("HTTP \(statusCode)")
 				break
 			}
@@ -292,30 +310,32 @@ extension AO3SearchResultsFetcher {
 			// same as the anonymous fetch(url:feedURL:) above already does --
 			// or a challenge page here gets handed straight to
 			// AO3SearchResultsExtractor.extract, which would misclassify it.
-			if isCloudflareChallenge(html) {
+			switch parsed {
+			case .cloudflareChallenge:
 				return .cloudflareChallenge(challengedURL: url)
-			}
-			switch AO3SearchResultsExtractor.extract(fromResultsPageHTML: html, feedURL: feedURL) {
-			case .success(let items, let hasNextPage, let pageTitle, let totalPages):
-				if AO3FilterURLLength.needsFallbackCheck(url), AO3FilterFallbackPage.isFallbackPage(pageTitle: pageTitle) {
-					return .filtersNotApplied
+			case .extracted(let outcome):
+				switch outcome {
+				case .success(let items, let hasNextPage, let pageTitle, let totalPages):
+					if AO3FilterURLLength.needsFallbackCheck(url), AO3FilterFallbackPage.isFallbackPage(pageTitle: pageTitle) {
+						return .filtersNotApplied
+					}
+					return .success(items, hasNextPage: hasNextPage, pageTitle: pageTitle, totalPages: totalPages)
+				case .noResults(let pageTitle, let totalPages):
+					if AO3FilterURLLength.needsFallbackCheck(url), AO3FilterFallbackPage.isFallbackPage(pageTitle: pageTitle) {
+						return .filtersNotApplied
+					}
+					return .noResults(pageTitle: pageTitle, totalPages: totalPages)
+				case .registrationRequired:
+					// The stored session itself is rejected -- end it so Settings
+					// reflects the ended session, then fall back anonymously.
+					AO3SessionStore.endSession(reason: .rejectedByAO3)
+					await logFallback("session rejected")
+					let anonymousOutcome = try await fetch(url: url, feedURL: feedURL)
+					guard isAlwaysAuthenticatedListing, case .registrationRequired = anonymousOutcome else {
+						return anonymousOutcome
+					}
+					return .notSignedIn
 				}
-				return .success(items, hasNextPage: hasNextPage, pageTitle: pageTitle, totalPages: totalPages)
-			case .noResults(let pageTitle, let totalPages):
-				if AO3FilterURLLength.needsFallbackCheck(url), AO3FilterFallbackPage.isFallbackPage(pageTitle: pageTitle) {
-					return .filtersNotApplied
-				}
-				return .noResults(pageTitle: pageTitle, totalPages: totalPages)
-			case .registrationRequired:
-				// The stored session itself is rejected -- end it so Settings
-				// reflects the ended session, then fall back anonymously.
-				AO3SessionStore.endSession(reason: .rejectedByAO3)
-				await logFallback("session rejected")
-				let anonymousOutcome = try await fetch(url: url, feedURL: feedURL)
-				guard isAlwaysAuthenticatedListing, case .registrationRequired = anonymousOutcome else {
-					return anonymousOutcome
-				}
-				return .notSignedIn
 			}
 		}
 

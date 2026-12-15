@@ -159,8 +159,8 @@ or absent).
   the AO3 mark for AO3 links; `ArticleIconSchemeHandler`, `IconImageCache.imageForArticleAvatar`),
   and `reloadArticleImage()` finds the image by its `nnwimageicon:` source rather than by id.
   `showFeedInspectorSetup` and the `nnwGetFeedInfoLabel` script are absent, so no image opens
-  Feed Info; the Swift `showFeedInspector` handler in `WebViewController` is still registered
-  but nothing posts to it. Whether the removal was deliberate is not recorded. The built-in
+  Feed Info; the unused Swift `showFeedInspector` handler in `WebViewController` has also been
+  removed. Whether the removal was deliberate is not recorded. The built-in
   `template.html`, the bundled templates and the gallery templates no longer carry
   `[[avatar_src]]` except Birdsite and Watch Later (so `Themes/System.nnwtheme` still equals
   the built-in template, as `gallery/test_build.py` requires), and the strip step only matters

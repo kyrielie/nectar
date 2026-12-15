@@ -7,7 +7,6 @@ let package = Package(
 	products: [
 		.library(
 			name: "RSParser",
-			type: .dynamic,
 			targets: ["RSParser"])
 	],
 	dependencies: [

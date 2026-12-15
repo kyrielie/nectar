@@ -155,43 +155,54 @@ import RSDatabaseObjC
 	}
 }
 
+private struct LoadedImageMetadata: Sendable {
+	let homePageRecords: [HomePageFaviconRecord]
+	let feedIcons: [String: String]
+	let failures: [String: Date]
+	let homePageDuration: TimeInterval
+	let feedIconDuration: TimeInterval
+	let failureDuration: TimeInterval
+}
+
 private extension ImageMetadataDatabase {
 
 	func loadCachesFromDatabase() {
-		nonisolated(unsafe) var homePageRecords = [HomePageFaviconRecord]()
-		nonisolated(unsafe) var feedIcons = [String: String]()
-		nonisolated(unsafe) var failures = [String: Date]()
-		nonisolated(unsafe) var homePageDuration: TimeInterval = 0
-		nonisolated(unsafe) var feedIconDuration: TimeInterval = 0
-		nonisolated(unsafe) var failureDuration: TimeInterval = 0
-
 		let totalStart = Date()
-		queue.runInDatabaseSync { database in
+		let loaded: LoadedImageMetadata = queue.runInDatabaseSyncResult { database in
 			var stepStart = Date()
-			homePageRecords = HomePageFaviconTable.fetchAll(database: database)
-			homePageDuration = Date().timeIntervalSince(stepStart)
+			let homePageRecords = HomePageFaviconTable.fetchAll(database: database)
+			let homePageDuration = Date().timeIntervalSince(stepStart)
 
 			stepStart = Date()
-			feedIcons = FeedIconURLTable.fetchAll(database: database)
-			feedIconDuration = Date().timeIntervalSince(stepStart)
+			let feedIcons = FeedIconURLTable.fetchAll(database: database)
+			let feedIconDuration = Date().timeIntervalSince(stepStart)
 
 			stepStart = Date()
-			failures = DownloadFailureTable.fetchAll(database: database)
-			failureDuration = Date().timeIntervalSince(stepStart)
+			let failures = DownloadFailureTable.fetchAll(database: database)
+			let failureDuration = Date().timeIntervalSince(stepStart)
+
+			return LoadedImageMetadata(
+				homePageRecords: homePageRecords,
+				feedIcons: feedIcons,
+				failures: failures,
+				homePageDuration: homePageDuration,
+				feedIconDuration: feedIconDuration,
+				failureDuration: failureDuration
+			)
 		}
 		let totalDuration = Date().timeIntervalSince(totalStart)
 
-		for record in homePageRecords {
+		for record in loaded.homePageRecords {
 			if let faviconURL = record.faviconURL {
 				homePageToFaviconURL[record.homePageURL] = faviconURL
 			} else {
 				homePagesWithNoFavicon.insert(record.homePageURL)
 			}
 		}
-		feedURLToIconURL = feedIcons
-		failureDates = failures
+		feedURLToIconURL = loaded.feedIcons
+		failureDates = loaded.failures
 		cachesLoaded = true
 
-		Self.logger.info("Initial fetches: homePageFavicon \(homePageRecords.count) rows in \(homePageDuration) seconds, feedIconURL \(feedIcons.count) rows in \(feedIconDuration) seconds, downloadFailure \(failures.count) rows in \(failureDuration) seconds, total \(totalDuration) seconds")
+		Self.logger.info("Initial fetches: homePageFavicon \(loaded.homePageRecords.count) rows in \(loaded.homePageDuration) seconds, feedIconURL \(loaded.feedIcons.count) rows in \(loaded.feedIconDuration) seconds, downloadFailure \(loaded.failures.count) rows in \(loaded.failureDuration) seconds, total \(totalDuration) seconds")
 	}
 }

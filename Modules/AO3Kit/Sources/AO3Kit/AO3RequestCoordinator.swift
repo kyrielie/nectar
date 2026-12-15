@@ -252,8 +252,8 @@ public actor RequestCoalescer<Key: Hashable & Sendable, Value: Sendable> {
 public actor AO3RequestCoordinator {
 	public static let shared = AO3RequestCoordinator(limit: 3)
 
-	private struct CoalescedBox: @unchecked Sendable {
-		let value: Any
+	private struct CoalescedBox: Sendable {
+		let value: any Sendable
 	}
 
 	private struct TypedCoalesceKey: Hashable, Sendable {

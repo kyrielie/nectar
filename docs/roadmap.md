@@ -26,9 +26,9 @@ AO3 request coordination (Track A batch import pacing and Phases 1–5 coordinat
 hardening, caller consolidation, and `DownloadSession` 429 synchronization) is
 now complete.
 
-The remaining active item from partially implemented blueprints is:
-1. **Normalized `tags` / `article_tags` tables** (`plan-storage-and-parsing-optimization.md`,
-   best paired with `plan-persistent-library-search-and-filters.md`)
+All active items from `plan-storage-and-parsing-optimization.md` (including
+normalized `tags` / `article_tags` tables via `ArticleTagIndexer`) are now
+implemented.
 
 (`FeedSettings.db` stale cache pruning during backup export — Phase 3 of
 `docs/backup-size-optimization-plan.md` — and Ambrosia Transfer v2 parity are
@@ -61,15 +61,14 @@ or docs reference; it is not a claim that no partial work exists.
   app search results and pagination are in place; the plan's query builder,
   native filter UI, and saved-search behavior are not evidenced in current
   source.
-- **Partially implemented:** Storage, parsing, and
-  update optimization. Implemented: migrated compressed HTML from Base64 `TEXT` to native
-  SQLite `BLOB` (saving ~33%), upgraded `search` from FTS4 to standard FTS5 in `ArticlesDatabase`
-  schema version 2 (Option A approved: keep standard FTS5 rather than `content=''`), shared
+- **Implemented:** Storage, parsing, and
+  update optimization. Migrated compressed HTML from Base64 `TEXT` to native
+  SQLite `BLOB` (saving ~33%), upgraded `search` from FTS4 to standard FTS5, shared
   `ArticlesDatabase.searchTableCreationStatement` / `resetCorruptSearchIndex`, stripped `search`
   and `searchRowID` from exported backup snapshots (`ArticlesDatabaseFullSnapshotExport`),
+  implemented normalized tag/facet tables (`tags`, `article_tags` via `ArticleTagIndexer`),
   implemented two-step WIP update detection in `AO3ChapterFetcher`, and added the reader
-  "Hide Creator's Style" toggle. **Remaining from this blueprint:** normalized tag/facet tables
-  (`tags`, `article_tags`).
+  "Hide Creator's Style" toggle.
 - **Implemented:** FTS5 snippets, cancellation & self-healing index
   (`SQLiteCancellationToken` / `sqlite3_progress_handler` cooperative search cancellation,
   `SQLITE_CORRUPT`/`SQLITE_NOTADB` self-healing index recovery in `ArticlesTable`, and FTS5

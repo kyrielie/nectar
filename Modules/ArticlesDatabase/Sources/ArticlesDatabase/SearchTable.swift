@@ -7,6 +7,7 @@
 //
 
 import Foundation
+import os
 import RSCore
 import RSDatabase
 import RSDatabaseObjC
@@ -83,10 +84,19 @@ final class ArticleSearchInfo: Hashable, Sendable {
 	}
 }
 
-final class SearchTable: DatabaseTable, @unchecked Sendable {
+final class SearchTable: DatabaseTable, Sendable {
+	private struct WeakArticlesTable: Sendable {
+		weak var value: ArticlesTable?
+	}
+
 	let name = "search"
 	private let queue: DatabaseQueue
-	weak var articlesTable: ArticlesTable?
+	private let articlesTableLock = OSAllocatedUnfairLock(initialState: WeakArticlesTable())
+
+	var articlesTable: ArticlesTable? {
+		get { articlesTableLock.withLock { $0.value } }
+		set { articlesTableLock.withLock { $0.value = newValue } }
+	}
 
 	init(queue: DatabaseQueue) {
 		self.queue = queue

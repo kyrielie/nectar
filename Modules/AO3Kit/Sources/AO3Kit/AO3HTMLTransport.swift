@@ -8,9 +8,32 @@
 //
 
 import Foundation
+import RSCore
 import RSWeb
 
 public enum AO3HTMLTransport {
+
+	/// Builds an ephemeral, cache-free, cookie-jar-free `URLSession` protected by
+	/// `AO3CredentialRedirectGuard` so hand-attached AO3 `Cookie` headers are never
+	/// forwarded across non-credential redirects. Routes through `TestingURLProtocol`
+	/// under unit tests and seeded UI-test mode.
+	public static func makeEphemeralSession(maximumConnectionsPerHost: Int? = nil) -> URLSession {
+		let configuration = URLSessionConfiguration.ephemeral
+		configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
+		configuration.httpShouldSetCookies = false
+		configuration.httpCookieAcceptPolicy = .never
+		configuration.httpCookieStorage = nil
+		if let maximumConnectionsPerHost {
+			configuration.httpMaximumConnectionsPerHost = maximumConnectionsPerHost
+		}
+		if let userAgentHeaders = UserAgent.headers() {
+			configuration.httpAdditionalHeaders = userAgentHeaders
+		}
+		if Platform.isRunningUnitTests || Platform.isUITestingWithSeedDemoData {
+			configuration.protocolClasses = [TestingURLProtocol.self]
+		}
+		return URLSession(configuration: configuration, delegate: AO3CredentialRedirectGuard(), delegateQueue: nil)
+	}
 
 	public enum AuthenticatedAttempt: Sendable {
 		case notSignedIn

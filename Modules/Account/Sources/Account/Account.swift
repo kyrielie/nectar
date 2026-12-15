@@ -313,8 +313,7 @@ public enum FetchType {
 		self.dataFolder = dataFolder
 
 		let databaseFilePath = (dataFolder as NSString).appendingPathComponent("DB.sqlite3")
-		let retentionStyle: ArticlesDatabase.RetentionStyle = .feedBased
-		self.database = ArticlesDatabase(databaseFilePath: databaseFilePath, accountID: accountID, retentionStyle: retentionStyle, isFTSEnabled: FullTextSearchPreference.isEnabled)
+		self.database = ArticlesDatabase(databaseFilePath: databaseFilePath, accountID: accountID, isFTSEnabled: FullTextSearchPreference.isEnabled)
 
 		defaultName = type.displayName
 

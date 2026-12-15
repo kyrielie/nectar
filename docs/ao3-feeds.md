@@ -398,3 +398,8 @@ the shared one always was.
 - Newly created manual shelves use UUID URLs (`nectar-import://shelf/<UUID>`) and default to `Date Added` descending sort.
 - From `SmartAddSheetView`, selected series always expand up to 3 pages via `AO3SeriesNavigator.importSeriesOneTime` (`expandSeries: true`). The legacy `Account.importAO3Links` path still respects `AO3PrefetchNewWorksPreference.isEnabled` (inserting a zero-network `series-placeholder-<id>` row when disabled).
 - Move/Copy between manual shelves uses 1-query `shelfMemberships` mutations (`Account.addMembership` / `Account.moveMembership`) via `ManualShelfPickerSheet`.
+
+## Module File Organization
+
+- `AO3ChapterHTMLExtractor` is split across `AO3ChapterExtractionModels.swift`, `AO3WorkHeaderParser.swift`, and `AO3ChapterHTMLExtractor.swift`.
+- `AO3SeriesNavigator` uses `AO3ChapterFetcher.downloadAndWait` (coalesced waiter continuations) instead of a `NotificationCenter` bridge, with walk-state cache and stub builders in `AO3SeriesStubBuilder.swift`.

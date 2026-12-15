@@ -7,7 +7,6 @@ let package = Package(
 	products: [
 		.library(
 			name: "HexColor",
-			type: .dynamic,
 			targets: ["HexColor"])
 	],
 	targets: [
@@ -20,6 +19,7 @@ let package = Package(
 			]),
 		.testTarget(
 			name: "HexColorTests",
-			dependencies: ["HexColor"])
+			dependencies: ["HexColor"],
+			swiftSettings: [.swiftLanguageMode(.v6)])
 	]
 )

@@ -89,46 +89,70 @@ enum BackupSQLiteImportTable {
 	static func importBackup(backupDatabasePath: String, queue: DatabaseQueue) throws {
 		do {
 			try queue.withAttachedDatabase(atPath: backupDatabasePath, alias: attachedSchemaName) { database in
-				try Self.validateDestinationSchema(database: database)
-				try Self.validateSnapshotSchema(database: database)
-				guard database.beginTransaction() else {
-					throw BackupSQLiteImportError.importFailed("begin transaction: \(database.lastErrorMessage() ?? "unknown error")")
-				}
-				do {
-					let newlyMergedWorkIDs = Self.findNewWorkIDs(database: database)
-					try Self.mergeWorks(database: database)
-					try Self.mergeWorkState(database: database)
-					try Self.mergeShelfMemberships(database: database)
-					try Self.mergeAnnotations(database: database)
-					try Self.mergeRuleTable(named: "ignoreRules", database: database)
-					try Self.mergeRuleTable(named: "allowlistRules", database: database)
-					try Self.mergeActivityEvents(database: database)
-					ArticleTagIndexer.backfillArticles(articleIDs: newlyMergedWorkIDs, in: database)
-					TagIgnoreEvaluator.rebuildAllHiddenArticles(in: database)
-					guard database.commit() else {
-						throw BackupSQLiteImportError.importFailed("commit: \(database.lastErrorMessage() ?? "unknown error")")
-					}
-					database.clearCachedStatements()
-				} catch {
-					database.rollback()
-					database.clearCachedStatements()
-					throw error
-				}
+				try Self.executeBackupImportTransaction(database: database)
 			}
-		} catch let error as BackupSQLiteImportError {
-			Self.logger.error("BackupSQLiteImportTable: import failed: \(String(describing: error), privacy: .public)")
-			ErrorLogNotification.post(sourceName: "Backup", sourceID: .backupRestore, operation: "Merging backup database", errorMessage: error.description)
-			throw error
-		} catch let nsError as NSError where nsError.domain == "RSDatabase.AttachedDatabase" {
-			let error = BackupSQLiteImportError.attachFailed(nsError.localizedDescription)
-			Self.logger.error("BackupSQLiteImportTable: ATTACH failed: \(nsError.localizedDescription, privacy: .public)")
-			ErrorLogNotification.post(sourceName: "Backup", sourceID: .backupRestore, operation: "Attaching backup database", errorMessage: error.description)
-			throw error
 		} catch {
-			Self.logger.error("BackupSQLiteImportTable: import failed: \(String(describing: error), privacy: .public)")
-			ErrorLogNotification.post(sourceName: "Backup", sourceID: .backupRestore, operation: "Merging backup database", error: error)
+			throw Self.logAndMapImportError(error)
+		}
+	}
+
+	/// Asynchronous counterpart to `importBackup` that runs `ATTACH DATABASE`
+	/// and the additive merge transaction via `DatabaseQueue.withAttachedDatabaseAsync`
+	/// without blocking the caller or a Swift concurrency thread.
+	static func importBackupAsync(backupDatabasePath: String, queue: DatabaseQueue) async throws {
+		do {
+			try await queue.withAttachedDatabaseAsync(atPath: backupDatabasePath, alias: attachedSchemaName) { database in
+				try Self.executeBackupImportTransaction(database: database)
+			}
+		} catch {
+			throw Self.logAndMapImportError(error)
+		}
+	}
+
+	private static func executeBackupImportTransaction(database: FMDatabase) throws {
+		try Self.validateDestinationSchema(database: database)
+		try Self.validateSnapshotSchema(database: database)
+		guard database.beginTransaction() else {
+			throw BackupSQLiteImportError.importFailed("begin transaction: \(database.lastErrorMessage() ?? "unknown error")")
+		}
+		do {
+			let newlyMergedWorkIDs = Self.findNewWorkIDs(database: database)
+			try Self.mergeWorks(database: database)
+			try Self.mergeWorkState(database: database)
+			try Self.mergeShelfMemberships(database: database)
+			try Self.mergeAnnotations(database: database)
+			try Self.mergeRuleTable(named: "ignoreRules", database: database)
+			try Self.mergeRuleTable(named: "allowlistRules", database: database)
+			try Self.mergeActivityEvents(database: database)
+			ArticleTagIndexer.backfillArticles(articleIDs: newlyMergedWorkIDs, in: database)
+			TagIgnoreEvaluator.rebuildAllHiddenArticles(in: database)
+			guard database.commit() else {
+				throw BackupSQLiteImportError.importFailed("commit: \(database.lastErrorMessage() ?? "unknown error")")
+			}
+			database.clearCachedStatements()
+		} catch {
+			database.rollback()
+			database.clearCachedStatements()
 			throw error
 		}
+	}
+
+	private static func logAndMapImportError(_ error: Error) -> Error {
+		if let importError = error as? BackupSQLiteImportError {
+			Self.logger.error("BackupSQLiteImportTable: import failed: \(String(describing: importError), privacy: .public)")
+			ErrorLogNotification.post(sourceName: "Backup", sourceID: .backupRestore, operation: "Merging backup database", errorMessage: importError.description)
+			return importError
+		}
+		let nsError = error as NSError
+		if nsError.domain == "RSDatabase.AttachedDatabase" {
+			let mapped = BackupSQLiteImportError.attachFailed(nsError.localizedDescription)
+			Self.logger.error("BackupSQLiteImportTable: ATTACH failed: \(nsError.localizedDescription, privacy: .public)")
+			ErrorLogNotification.post(sourceName: "Backup", sourceID: .backupRestore, operation: "Attaching backup database", errorMessage: mapped.description)
+			return mapped
+		}
+		Self.logger.error("BackupSQLiteImportTable: import failed: \(String(describing: error), privacy: .public)")
+		ErrorLogNotification.post(sourceName: "Backup", sourceID: .backupRestore, operation: "Merging backup database", error: error)
+		return error
 	}
 
 	private static func validateDestinationSchema(database: FMDatabase) throws {

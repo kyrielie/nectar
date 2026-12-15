@@ -98,6 +98,14 @@ nonisolated public final class AO3ChapterFetcher: Sendable {
 	/// Article IDs whose current fetch was initiated explicitly via `checkForUpdatesWithResult(for:)`.
 	private let explicitCheckArticleIDs = OSAllocatedUnfairLock(initialState: Set<String>())
 
+	private struct FetchWaiter: Sendable {
+		let id: UUID
+		let continuation: CheckedContinuation<Result<Void, AO3FetchFailure>, Never>
+	}
+
+	/// Coalesced async continuations waiting on `downloadAndWait`, keyed by `articleID`.
+	private let waiters = OSAllocatedUnfairLock(initialState: [String: [FetchWaiter]]())
+
 	private init() {
 		NotificationCenter.default.addObserver(forName: .lowMemory, object: nil, queue: nil) { [weak self] _ in
 			self?.pruneTransientState()
@@ -243,6 +251,74 @@ nonisolated public final class AO3ChapterFetcher: Sendable {
 			return inFlightArticleIDs.withLock({ $0.contains(article.articleID) }) ? .inFlight : .throttled
 		}
 		return .started
+	}
+
+	/// Downloads `workID` for `articleID` and awaits completion or failure via
+	/// coalesced waiter continuations (replacing NotificationCenter bridging).
+	public func downloadAndWait(
+		workID: String,
+		articleID: String,
+		accountID: String,
+		feedID: String,
+		timeout: Duration = .seconds(60)
+	) async -> Result<Void, AO3FetchFailure> {
+		guard AO3Link.workURL(id: workID) != nil else {
+			return .failure(.network(NSLocalizedString("Invalid AO3 work ID", comment: "AO3 fetch invalid work ID")))
+		}
+		return await awaitDownload(articleID: articleID, timeout: timeout) {
+			self.download(workID: workID, articleID: articleID, accountID: accountID, feedID: feedID)
+		}
+	}
+
+	/// Testable core for `downloadAndWait`: registers a coalesced waiter before
+	/// invoking `startDownload`, handling pre-suspension cancellation, mid-flight
+	/// cancellation, timeout, and concurrent waiters cleanly.
+	internal func awaitDownload(
+		articleID: String,
+		timeout: Duration = .seconds(60),
+		startDownload: @escaping @Sendable () -> Void
+	) async -> Result<Void, AO3FetchFailure> {
+		if Task.isCancelled {
+			return .failure(.network(NSLocalizedString("Cancelled", comment: "AO3 fetch cancelled")))
+		}
+		let waiterID = UUID()
+		let timeoutTask = Task {
+			try? await Task.sleep(for: timeout)
+			guard !Task.isCancelled else { return }
+			self.resolveSingleWaiter(
+				articleID: articleID,
+				waiterID: waiterID,
+				result: .failure(.network(NSLocalizedString("Timed out loading work", comment: "AO3 fetch timeout")))
+			)
+		}
+		defer { timeoutTask.cancel() }
+
+		return await withTaskCancellationHandler {
+			await withCheckedContinuation { continuation in
+				if Task.isCancelled {
+					continuation.resume(returning: .failure(.network(NSLocalizedString("Cancelled", comment: "AO3 fetch cancelled"))))
+					return
+				}
+				let shouldStart = waiters.withLock { map -> Bool in
+					let isFirst = map[articleID]?.isEmpty ?? true
+					map[articleID, default: []].append(FetchWaiter(id: waiterID, continuation: continuation))
+					return isFirst
+				}
+				if shouldStart {
+					startDownload()
+				}
+			}
+		} onCancel: {
+			self.resolveSingleWaiter(
+				articleID: articleID,
+				waiterID: waiterID,
+				result: .failure(.network(NSLocalizedString("Cancelled", comment: "AO3 fetch cancelled")))
+			)
+		}
+	}
+
+	internal func resolveWaitersForTesting(articleID: String, result: Result<Void, AO3FetchFailure>) {
+		resolveWaiters(for: articleID, result: result)
 	}
 
 }
@@ -642,6 +718,11 @@ nonisolated extension AO3ChapterFetcher {
 	}
 
 	@concurrent
+	private static func detectRegression(existingArticle: Article, extraction: AO3ChapterExtractionResult) async -> String? {
+		AO3FetchPolicy.detectRegression(existingArticle: existingArticle, extraction: extraction)
+	}
+
+	@concurrent
 	private static func extractLightweightMetadata(from data: Data) async -> AO3LightweightMetadata? {
 		guard let html = String(data: data, encoding: .utf8) else {
 			return nil
@@ -717,15 +798,14 @@ nonisolated extension AO3ChapterFetcher {
 		// silently, and don't discard the new fetch either -- keep
 		// the currently-stored content as canonical and stash the
 		// new fetch as a pending update for the reader to review.
-		let regressionDescription = await Task.detached(priority: .userInitiated) {
-			AO3FetchPolicy.detectRegression(existingArticle: existingArticle, extraction: extraction)
-		}.value
+		let regressionDescription = await Self.detectRegression(existingArticle: existingArticle, extraction: extraction)
 		if let regressionDescription {
 			await account.setPendingContentUpdateAsync(extraction.contentHTML, forArticleID: articleID)
 			let sourceTag = existingArticle.isAmbrosiaItem ? "Ambrosia item hit regression guard: " : ""
 			activityLog.didComplete(id: activityID, message: "\(sourceTag)Possible content regression detected (\(regressionDescription)) -- kept existing content, flagged for review", returnedFromCache: returnedFromCache)
 			inFlightArticleIDs.withLock { _ = $0.remove(articleID) }
 			failures.withLock { $0[articleID] = nil }
+			resolveWaiters(for: articleID, result: .success(()))
 			postNotification(name: .ao3ChapterFetchDidComplete, articleID: articleID)
 			postUpdateCheckDidFinish(articleID: articleID, outcome: .heldForReview)
 			// The CSRF token this fetch obtained is still good for a
@@ -756,6 +836,7 @@ nonisolated extension AO3ChapterFetcher {
 		// regression path above -- that path stashes a pending update
 		// and the flag clears when the reader resolves it.
 		await account.clearWordCountRegressionFlagAsync(forArticleID: articleID)
+		resolveWaiters(for: articleID, result: .success(()))
 		postNotification(name: .ao3ChapterFetchDidComplete, articleID: articleID)
 		let outcome: AO3UpdateCheckOutcome = {
 			if let previousChapters = existingArticle.chapterCurrent, extraction.chapters.count > previousChapters {
@@ -792,6 +873,7 @@ nonisolated extension AO3ChapterFetcher {
 		activityLog.didFail(id: activityID, error: loggedError)
 		inFlightArticleIDs.withLock { _ = $0.remove(articleID) }
 		failures.withLock { $0[articleID] = failure }
+		resolveWaiters(for: articleID, result: .failure(failure))
 		postNotification(name: .ao3ChapterFetchDidFail, articleID: articleID, message: message)
 		postUpdateCheckDidFinish(articleID: articleID, outcome: .failed(message: message, workMissing: failure.evidencesMissing))
 	}
@@ -806,6 +888,30 @@ nonisolated extension AO3ChapterFetcher {
 		NotificationCenter.default.postOnMainThread(
 			name: .ao3UpdateCheckDidFinish, object: self, userInfo: userInfo
 		)
+	}
+
+	private func resolveWaiters(for articleID: String, result: Result<Void, AO3FetchFailure>) {
+		let pending = waiters.withLock { $0.removeValue(forKey: articleID) } ?? []
+		for waiter in pending {
+			waiter.continuation.resume(returning: result)
+		}
+	}
+
+	private func resolveSingleWaiter(articleID: String, waiterID: UUID, result: Result<Void, AO3FetchFailure>) {
+		let removed: FetchWaiter? = waiters.withLock { map in
+			guard var list = map[articleID],
+			      let index = list.firstIndex(where: { $0.id == waiterID }) else {
+				return nil
+			}
+			let waiter = list.remove(at: index)
+			if list.isEmpty {
+				map.removeValue(forKey: articleID)
+			} else {
+				map[articleID] = list
+			}
+			return waiter
+		}
+		removed?.continuation.resume(returning: result)
 	}
 
 	private func postNotification(name: Notification.Name, articleID: String, message: String? = nil) {

@@ -7,7 +7,7 @@ the retired `FeedInspectorViewController`/`Inspector.storyboard`)
 is a separate screen entirely; its AO3-search-specific "AO3 Pages" section is
 covered in `ao3-arbitrary-page-fetch.md`, not here.
 
-`SettingsView` (`iOS/Settings/SettingsView.swift`) is a SwiftUI
+`SettingsView` (`iOS/Settings/SettingsView.swift`, with sections in `SettingsView+Sections.swift` and destinations/row helpers in `SettingsView+Destinations.swift`) is a SwiftUI
 `NavigationStack`-based `Form` presented inside `SettingsHostingController`
 with `SurfacePaletteAware` applied at the root. It replaces the former
 `SettingsViewController` and `Settings.storyboard` (retired), using a typed
@@ -220,7 +220,7 @@ The unification is driven by `ToolbarFunction`, a
 `find`/`prevNext`/`lock`/`annotations`/`settings`/`checkForUpdates`/`read`/
 `star`/`heart`/`nextUnread`/`action`, since extended with the scroll
 functions, `readingTimeRemaining`, `readingStats`, `ignore` and `workInfo`; the enum
-in `AppDefaults.swift` is the source of truth for the current list) that replaces the formerly-disjoint
+in `iOS/Settings/AppearancePreferences.swift` is the source of truth for the current list) that replaces the formerly-disjoint
 `ArticleToolbarToggle` (top-only, first 8 cases) and `BottomToolbarToggle`
 (bottom-only, last 5 cases). The `String` rawValue lets a person's chosen
 per-bar display order persist as an array of stable identifiers

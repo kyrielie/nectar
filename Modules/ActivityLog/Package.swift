@@ -8,7 +8,6 @@ let package = Package(
 	products: [
 		.library(
 			name: "ActivityLog",
-			type: .dynamic,
 			targets: ["ActivityLog"])
 	],
 	targets: [

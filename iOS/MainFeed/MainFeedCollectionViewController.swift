@@ -957,7 +957,8 @@ final class MainFeedCollectionViewController: UICollectionViewController, Undoab
 	}
 
 	@objc func feedIconDidBecomeAvailable(_ note: Notification) {
-		guard let feed = note.userInfo?[UserInfoKey.feed] as? Feed else {
+		guard let feedID = note.userInfo?[FeedIconDownloader.UserInfoKey.feedID] as? String,
+		      let feed = AccountManager.shared.activeAccounts.lazy.compactMap({ $0.existingFeed(withFeedID: feedID) }).first else {
 			return
 		}
 		applyToCellsForRepresentedObject(feed, configureIcon(_:_:))

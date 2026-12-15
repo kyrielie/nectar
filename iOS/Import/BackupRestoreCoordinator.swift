@@ -89,13 +89,17 @@ final class BackupRestoreCoordinator: NSObject {
 	/// this first read is purely to drive UI, so a failure here just skips
 	/// straight to presenting the toggle hidden (import will then fail with
 	/// a clear "not a valid backup" error if the file truly is bad).
+	@concurrent
+	private static func peekSettingsIncluded(zipURL: URL) async throws -> Bool {
+		try Task.checkCancellation()
+		return try BackupManager.peekSettingsIncluded(zipURL: zipURL)
+	}
+
 	private func presentMergeOptions(for zipURL: URL) {
 		Task {
 			let settingsIncluded: Bool
 			do {
-				settingsIncluded = try await Task.detached(priority: .userInitiated) {
-					try BackupManager.peekSettingsIncluded(zipURL: zipURL)
-				}.value
+				settingsIncluded = try await Self.peekSettingsIncluded(zipURL: zipURL)
 			} catch {
 				ErrorLogNotification.post(sourceName: "Backup", sourceID: .backupRestore, operation: "Reading backup manifest", error: error)
 				stopSecurityScopedAccess()

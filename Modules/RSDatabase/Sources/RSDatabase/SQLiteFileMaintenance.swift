@@ -48,11 +48,9 @@ public enum SQLiteFileMaintenance {
 		return total
 	}
 
-	/// Truncates any WAL journal, compacts the database via `VACUUM`, then
-	/// truncates the WAL again. Best effort: individual statement failures are ignored.
+	/// Compacts the database via `VACUUM`. Best effort: statement failure is ignored.
+	/// Databases in Nectar use `PRAGMA journal_mode = DELETE`, so no WAL checkpoint is needed.
 	public static func checkpointAndVacuum(_ database: FMDatabase) {
-		database.executeStatements("PRAGMA wal_checkpoint(TRUNCATE);")
 		database.executeStatements("VACUUM;")
-		database.executeStatements("PRAGMA wal_checkpoint(TRUNCATE);")
 	}
 }

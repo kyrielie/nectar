@@ -272,12 +272,7 @@ extension WebViewController {
 	/// main_ios.js's scrollToHeading). Fire-and-forget; no-op if the mark isn't in the DOM.
 	func scrollToAnnotation(annotationID: String) {
 		scrollJumpHistory.append(Double(windowScrollY))
-		let escaped = annotationID.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"")
-		webView?.evaluateJavaScript("Annotations.scrollToAnnotation(\"\(escaped)\")") { _, error in
-			if let error {
-				Self.logger.error("scrollToAnnotation: Annotations.scrollToAnnotation() JS call failed: \(error.localizedDescription, privacy: .public)")
-			}
-		}
+		jsBridge.scrollToAnnotation(annotationID: annotationID)
 	}
 
 	/// Resolves when this controller's page finishes loading. Used by
@@ -529,14 +524,24 @@ extension WebViewController {
 		return (originalText: originalText, liveEndOffset: liveEndOffset)
 	}
 
+	private func isCurrentArticleStillLoaded(articleID: String, generation: Int) -> Bool {
+		jsBridge.isCurrent(articleID: articleID, generation: generation)
+	}
+
 	private func saveNoteEdit(annotation: Annotation, note: String?, color: Annotation.Color, account: Account) async {
+		let targetArticleID = annotation.articleID
+		let targetGeneration = loadWebViewGeneration
 		let colorChanged = color != annotation.color
 		let noteChanged = note != annotation.note
 
-		if colorChanged {
-			let escaped = annotation.annotationID.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"")
+		if colorChanged, jsBridge.isCurrent(articleID: targetArticleID, generation: targetGeneration) {
 			do {
-				_ = try await webView?.evaluateJavaScript("Annotations.updateAnnotationColor(\"\(escaped)\", \"\(color.rawValue)\")")
+				try await jsBridge.updateAnnotationColor(
+					annotationID: annotation.annotationID,
+					colorRawValue: color.rawValue,
+					articleID: targetArticleID,
+					generation: targetGeneration
+				)
 			} catch {
 				Self.logger.error("saveNoteEdit: Annotations.updateAnnotationColor() JS call failed: \(error.localizedDescription, privacy: .public)")
 				ErrorLogNotification.post(sourceName: "Annotations", sourceID: .annotations, operation: "Updating highlight color", error: error)
@@ -578,6 +583,7 @@ extension WebViewController {
 	private func saveTextEdit(annotation: Annotation, replacementText: String, keepHighlight: Bool, account: Account) async {
 		guard let article else { return }
 		let articleID = article.articleID
+		let targetGeneration = loadWebViewGeneration
 		let base = Self.textEditBaseParameters(for: annotation)
 		let originalText = base.originalText
 		let liveEndOffset = base.liveEndOffset
@@ -588,6 +594,7 @@ extension WebViewController {
 		// change, so no extra guard is needed here.
 
 		let allAnnotations = await account.fetchAnnotations(forArticleID: articleID)
+		guard isCurrentArticleStillLoaded(articleID: articleID, generation: targetGeneration) else { return }
 		let others = allAnnotations.filter { $0.annotationID != annotation.annotationID }
 
 		let otherPayload = others.map { [
@@ -629,6 +636,8 @@ extension WebViewController {
 			return
 		}
 
+		guard isCurrentArticleStillLoaded(articleID: articleID, generation: targetGeneration) else { return }
+
 		if plan.status == "overlap" {
 			self.presentTextEditOverlapAlert()
 			return
@@ -658,6 +667,7 @@ extension WebViewController {
 			}
 		await account.reanchorAnnotations(shiftedUpdates)
 
+		guard isCurrentArticleStillLoaded(articleID: articleID, generation: targetGeneration) else { return }
 		await self.loadAndRenderAnnotations()
 	}
 
@@ -667,12 +677,15 @@ extension WebViewController {
 	/// carry through. The re-render wraps/unwraps the <mark> since renderAnnotations
 	/// re-evaluates hasHighlight per row (docs/annotations.md, "Storage shape").
 	private func saveHasHighlightChange(annotation: Annotation, hasHighlight: Bool, account: Account) async {
+		let targetArticleID = annotation.articleID
+		let targetGeneration = loadWebViewGeneration
 		await account.setAnnotationEditFields(
 			annotationID: annotation.annotationID,
 			hasHighlight: hasHighlight,
 			originalText: annotation.originalText,
 			replacementText: annotation.replacementText
 		)
+		guard isCurrentArticleStillLoaded(articleID: targetArticleID, generation: targetGeneration) else { return }
 		await self.loadAndRenderAnnotations()
 	}
 
@@ -708,9 +721,12 @@ extension WebViewController {
 	/// Reverts the live DOM only when the row belongs to this web view's
 	/// currently displayed article. Persistence remains owned by the caller.
 	func revertOrUnwrapAnnotationDOM(_ annotation: Annotation) async {
-		guard annotation.articleID == article?.articleID else { return }
+		let targetArticleID = annotation.articleID
+		let targetGeneration = loadWebViewGeneration
+		guard isCurrentArticleStillLoaded(articleID: targetArticleID, generation: targetGeneration) else { return }
 		if let originalText = annotation.originalText {
 			await self.persistRevertShift(for: annotation, originalText: originalText)
+			guard isCurrentArticleStillLoaded(articleID: targetArticleID, generation: targetGeneration) else { return }
 			self.revertTextEditInDOM(annotation, originalText: originalText)
 		} else if let encoded = try? JSONEncoder().encode(annotation.annotationID),
 				  let jsLiteral = String(data: encoded, encoding: .utf8) {
@@ -738,9 +754,11 @@ extension WebViewController {
 	private func persistRevertShift(for annotation: Annotation, originalText: String) async {
 		guard let account = article?.account, let webView else { return }
 		let articleID = annotation.articleID
+		let targetGeneration = loadWebViewGeneration
 
 		let others = await account.fetchAnnotations(forArticleID: articleID)
 			.filter { $0.annotationID != annotation.annotationID }
+		guard isCurrentArticleStillLoaded(articleID: articleID, generation: targetGeneration) else { return }
 		let otherPayload = others.map { [
 			"annotationID": $0.annotationID,
 			"startOffset": $0.startOffset,
@@ -776,6 +794,8 @@ extension WebViewController {
 			ErrorLogNotification.post(sourceName: "Annotations", sourceID: .annotations, operation: "Deleting highlight", error: error)
 			return
 		}
+
+		guard isCurrentArticleStillLoaded(articleID: articleID, generation: targetGeneration) else { return }
 
 		guard plan.status == "ok" else {
 			Self.logger.info("deleteAnnotation: revert plan status \(plan.status, privacy: .public); leaving other rows to the quote fallback")

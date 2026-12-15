@@ -1,5 +1,5 @@
 //
-//  ArticlesDatabase+SchemaV6APIs.swift
+//  ArticlesDatabase+WorkUpdates.swift
 //  ArticlesDatabase
 //
 //  Schema v6 partial-update and shelf-membership mutation APIs.
@@ -193,21 +193,21 @@ public extension ArticlesDatabase {
 		guard let filter = SQLiteIDList.clause(column: DatabaseKey.workID, strings: workIDs) else {
 			return [:]
 		}
-		nonisolated(unsafe) var result = [String: Set<String>]()
-		queue.runInDatabaseSync { database in
+		return queue.runInDatabaseSyncResult { database in
+			var memberships = [String: Set<String>]()
 			let sql = "SELECT workID, feedID FROM shelfMemberships WHERE \(filter.sql);"
 			guard let resultSet = database.executeQuery(sql, withArgumentsIn: [filter.parameter]) else {
-				return
+				return memberships
 			}
 			while resultSet.next() {
 				if let workID = resultSet.swiftString(forColumn: DatabaseKey.workID),
 				   let feedID = resultSet.swiftString(forColumn: DatabaseKey.feedID) {
-					result[workID, default: []].insert(feedID)
+					memberships[workID, default: []].insert(feedID)
 				}
 			}
 			resultSet.close()
+			return memberships
 		}
-		return result
 	}
 
 	func fetchShelfMembershipsByWorkIDAsync(workIDs: Set<String>) async -> [String: Set<String>] {

@@ -148,7 +148,8 @@ import Images
 	#endif
 
 	@objc func feedIconDidBecomeAvailable(_ note: Notification) {
-		guard let feed = note.userInfo?[UserInfoKey.feed] as? Feed, let activityFeedId = selectingActivity?.userInfo?[ArticlePathKey.feedID] as? String else {
+		guard let feedID = note.userInfo?[FeedIconDownloader.UserInfoKey.feedID] as? String,
+		      let activityFeedId = selectingActivity?.userInfo?[ArticlePathKey.feedID] as? String else {
 			return
 		}
 
@@ -158,7 +159,8 @@ import Images
 		}
 		#endif
 
-		if activityFeedId == feed.feedID {
+		if activityFeedId == feedID,
+		   let feed = AccountManager.shared.activeAccounts.lazy.compactMap({ $0.existingFeed(withFeedID: feedID) }).first {
 			updateSelectingActivityFeedSearchAttributes(with: feed)
 		}
 	}

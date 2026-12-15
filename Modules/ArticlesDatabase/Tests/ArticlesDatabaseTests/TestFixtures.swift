@@ -18,7 +18,7 @@ import Articles
 enum TestFixtures {
 
 	static func makeDatabase(accountID: String = "test-account") -> ArticlesDatabase {
-		ArticlesDatabase(databaseFilePath: ":memory:", accountID: accountID, retentionStyle: .feedBased)
+		ArticlesDatabase(databaseFilePath: ":memory:", accountID: accountID)
 	}
 
 	/// `uniqueID` and `feedURL` default to caller-supplied values because

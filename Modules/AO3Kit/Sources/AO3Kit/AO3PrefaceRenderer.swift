@@ -9,10 +9,9 @@ import Foundation
 import RSParser
 
 /// One value in an `AO3PrefaceRow` -- a tag/fandom/series/etc entry. `href`
-/// is nil for plain text (language, and every field of the pre-fetch
-/// synthetic preface, which has no AO3 URLs to link to) and populated for
-/// AO3's own real tag/series links, read directly off the fetched page's
-/// `<a>` elements. `prefix` is unlinked text that sits ahead of `text` in
+/// is nil for plain text (such as language or non-AO3 stub rows) and
+/// populated for AO3 tag/series/collection links, either extracted from a
+/// fetched page's `<a>` elements or synthesized via `AO3Link` for AO3 stubs. `prefix` is unlinked text that sits ahead of `text` in
 /// the same value -- used only by series rows ("Part 1 of " ahead of the
 /// linked series name); every other row leaves it empty.
 ///
@@ -119,9 +118,9 @@ public struct AO3PrefaceData: Sendable, Equatable {
 /// caller: `AO3ChapterHTMLExtractor` feeds it real, structured data parsed
 /// off a fetched AO3 page (real tag hrefs included); `ArticleRenderer`
 /// feeds it a synthesized `AO3PrefaceData` built from `Article`'s
-/// already-parsed fields, before any chapter fetch has ever succeeded
-/// (plain text only -- this app doesn't encode AO3's tag-URL scheme
-/// itself). Only the caller-supplied `id` (`ao3Preface` vs
+/// already-parsed fields before any chapter fetch has succeeded (including
+/// synthesized `AO3Link` URLs for AO3 works). Only the caller-supplied `id`
+/// (`ao3Preface` vs
 /// `ao3SyntheticPreface`) distinguishes them, so the stylesheet can share
 /// one rule set (see stylesheet.css) instead of two.
 ///

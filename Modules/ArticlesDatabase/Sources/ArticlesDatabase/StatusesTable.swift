@@ -180,14 +180,12 @@ final class StatusesTable: DatabaseTable, Sendable {
 	}
 
 	func fetchArticleIDs(_ sql: String) -> Set<String> {
-		nonisolated(unsafe) var articleIDs = Set<String>()
-		queue.runInDatabaseSync { database in
-			if let resultSet = database.executeQuery(sql, withArgumentsIn: nil) {
-				articleIDs = resultSet.mapToSet(self.articleIDWithRow)
+		queue.runInDatabaseSyncResult { database in
+			guard let resultSet = database.executeQuery(sql, withArgumentsIn: nil) else {
+				return Set<String>()
 			}
+			return resultSet.mapToSet(self.articleIDWithRow)
 		}
-
-		return articleIDs
 	}
 
 	func articleIDWithRow(_ row: FMResultSet) -> String? {

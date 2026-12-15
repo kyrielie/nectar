@@ -127,7 +127,7 @@ one bookkeeping contract:
 | `LocalAccountDelegate.createFeed`'s AO3 branch | Manual Add Feed, page-1 add-time fetch |
 | `AO3SearchFeedRefresher.refresh` (AO3Kit), called from `LocalAccountRefresher` | Routine refresh and OPML-import add-time fetch of a listing feed's page 1 |
 | `AO3SearchResultsPaginator.fetchPage` | Shared by `loadNextPage`, `refreshFirstPage`, `fetchSpecificPage` |
-| `AO3SearchResultsImporter.importFetchedPage` | Cloudflare-WKWebView-harvest bookkeeping, shared by the create-time and load-more/arbitrary-fetch challenge retries |
+| `AO3SearchResultsImporter.importFetchedPage` | Cloudflare-WKWebView-harvest bookkeeping, shared by the create-time and load-more/arbitrary-fetch challenge retries (offloads HTML extraction via `@concurrent`, then mutates `account`/`feed` on `@MainActor`; `AO3SearchResultsFetcher` likewise offloads UTF-8 decoding, Cloudflare sniffing, and extraction via `@concurrent`) |
 
 ## Feed naming: set once, at creation, only
 

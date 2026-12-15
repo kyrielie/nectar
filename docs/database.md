@@ -134,7 +134,7 @@ CREATE TABLE if not EXISTS annotations (
 CREATE VIRTUAL TABLE if not EXISTS search using fts5(title, body);
 ```
 
-Additional tables: `tags`, `article_tags`, `ignoreRules`, `allowlistRules`,
+Additional tables: `activityEvents` (reading/search/import/annotation history), `tags`, `article_tags`, `ignoreRules`, `allowlistRules`,
 and `hiddenArticles`.
 
 `ArticlesDatabase.init` checks `PRAGMA user_version` first:
@@ -156,7 +156,7 @@ and `hiddenArticles`.
 | `lastPrefaceFetchDate`, `isAmbrosiaItem` | `works` | preface refetch bookkeeping and Ambrosia-vs-native-AO3 marker |
 | `contentBytes`, `pendingUpdateBytes`, `contentHTML`, `pendingUpdateContentHTML` | `workContent` | out-of-line LZFSE-compressed HTML bodies and byte counters |
 | `pendingUpdateDetectedAt`, `wordCountRegressionFlaggedAt` | `works` | pending-content-update diff/regression guard. `wordCountRegressionFlaggedAt` is set by a feed-derived word count drop (`Article+Database.changesFrom`) and blocks `AO3FetchPolicy.isStale` auto-fetch. Cleared by `resolvePendingContentUpdate`, `clearWordCountRegressionFlagAsync`, and Clear Content |
-| `read`, `starred`, `loved`, `scrollPosition`, `readingProgress`, `lastOpenedAt`, `updatedAt` | `workState` | canonical per-work reading state (`readingProgress` is nullable `0...1`, `NULL` = never computed; `lastOpenedAt` backs Last Opened) |
+| `read`, `starred`, `loved`, `scrollPosition`, `readingProgress`, `lastOpenedAt`, `updatedAt`, `readAt`, `starredAt`, `lovedAt` | `workState` | canonical per-work reading state (`readingProgress` is nullable `0...1`, `NULL` = never computed; `lastOpenedAt` backs Last Opened; `readAt`/`starredAt`/`lovedAt` record status transition timestamps) |
 | `kudosAttemptedAt`, `kudosAttemptedAuthenticated` | `workState` | kudos-on-like attempt tracking, forward-only |
 | `feedID`, `workID`, `dateAdded` | `shelfMemberships` | many-to-many shelf membership and per-shelf arrival date |
 | `bookKey` | `works` | book-level identity key (see `book-identity.md`) |
@@ -312,7 +312,7 @@ separate `contentText` rewrite; a cleared work keeps its title row only).
 
 Full-text indexing is controlled by `FullTextSearchPreference.isEnabled` (default `true`, stored in `NectarAppGroupUserDefaults.store`) and passed into `ArticlesDatabase.init(..., isFTSEnabled:)`.
 
-- **Split schema & guards:** `search` and `works_after_delete_trigger_delete_search_text` live in `ArticlesDatabase.searchTableCreationStatements` and are omitted when FTS is off. All raw `DELETE FROM search` sites (`invalidateSearchIndex`, `ArticlesDatabase+SchemaV6APIs`, `BackupSQLiteImportTable`, `AmbrosiaSQLiteImportTable`) gate on `ArticlesTable.searchTableExists(in: database)`, and `ArticlesTable.indexUnindexedArticles()` enforces a central per-hop lock guard (`isFTSEnabled && !isIndexingPaused && generation == currentGeneration && searchTableExists`).
+- **Split schema & guards:** `search` and `works_after_delete_trigger_delete_search_text` live in `ArticlesDatabase.searchTableCreationStatements` and are omitted when FTS is off. All raw `DELETE FROM search` sites (`invalidateSearchIndex`, `ArticlesDatabase+WorkUpdates`, `BackupSQLiteImportTable`, `AmbrosiaSQLiteImportTable`) gate on `ArticlesTable.searchTableExists(in: database)`, and `ArticlesTable.indexUnindexedArticles()` enforces a central per-hop lock guard (`isFTSEnabled && !isIndexingPaused && generation == currentGeneration && searchTableExists`).
 - **Tokenizer:** New and rebuilt `search` tables use `tokenize='unicode61 remove_diacritics 2'` (pre-existing tables retain `remove_diacritics 1` until rebuilt).
 - **Disable / Vacuum / Rebuild:** `disableFullTextSearchAsync(vacuum:onDidDrop:)` runs a 2× post-drop live-size disk-space preflight when `vacuum == true` (throwing `FTSDisableError.insufficientDiskSpaceForVacuum` before dropping anything), drops the trigger and `search` table while deferring `UPDATE works SET searchRowID = NULL` to enable/rebuild time, and optionally runs `VACUUM`. `enableAndRebuildFullTextSearchAsync(runRebuild:onProgress:)` recreates the table + trigger, clears stale `searchRowID`s, and indexes in 40-work batches; `pauseFullTextSearchRebuild()` pauses in-memory without dropping indexed rows (auto-resuming on next launch).
 - **Query fallback & partial-index union:** When `search` is absent, both Timeline Search (`fetchArticleSearchMatchesOrdered`) and Library Search (`fetchArticleSearchMatches`) fall back to escaped `LIKE` matching over `works.title`, `works.summary`, and `works.authors` with `snippet = nil`. When `search` exists but unindexed (`searchRowID IS NULL`) rows remain, both paths union FTS5 hits with metadata `LIKE` hits on unindexed rows and apply the 500-row cap after merging.
@@ -365,12 +365,15 @@ sourced from `articles.language` (`ParsedItem.ao3Language`).
   ignore/allowlist rules. Used by device backup (see `backup-restore.md`).
 - **`BackupSQLiteImportTable`** is the reverse of the snapshot export: it
   `ATTACH DATABASE`s a backup's `DB.sqlite3` (v6 or v7) on the same
-  `DatabaseQueue` connection and non-destructively merges `works`,
-  `workContent`, `workState`, `shelfMemberships`, and `annotations` via
+  `DatabaseQueue` connection via `DatabaseQueue.withAttachedDatabaseAsync`
+  (non-blocking) and non-destructively merges `works`, `workContent`,
+  `workState`, `shelfMemberships`, and `annotations` via
   `ArticlesDatabase.importBackupSnapshotAsync(backupDatabasePath:)`. Every
   statement is additive-only (`INSERT OR IGNORE`, OR-of-booleans, or
   later-`updatedAt`-wins `UPDATE`), never `DELETE` or `INSERT OR REPLACE`.
-  See `backup-restore.md` for the full per-table merge rules.
+  `FeedSettingsDatabase.mergeFromBackup(atPath:)` also uses
+  `DatabaseQueue.withAttachedDatabaseAsync`. See `backup-restore.md` for
+  the full per-table merge rules.
 
 ### Public API shape
 
@@ -386,10 +389,10 @@ pending update, a word-count regression flag or a confirmed-missing flag,
 for the AO3 Works Needing Attention screen; returned newest first by
 `fetchAO3AttentionInfo(limit:)`, which selects only `hasPending` and never
 loads `pendingUpdateContentHTML`, and unlike the storage query it includes
-articles with no stored `contentHTML`), and `RetentionStyle` (`.feedBased`
-for the single local `.onMyMac` account vs. `.syncSystem`, which is retained
-from upstream NetNewsWire though all external sync backends are removed; see
-`module-layout.md`).
+articles with no stored `contentHTML`). The single-case `RetentionStyle`
+enum has been removed now that only the local `.onMyMac` account exists
+(see `module-layout.md`). Schema DDL and
+`ensureAllColumns` live in `ArticlesDatabase+Schema.swift`.
 
 ## Other databases
 
@@ -406,7 +409,7 @@ account/feed configuration rather than article content.
 
 ## Design conventions across all of these
 
-- **`RetentionStyle` & Data Safety:** `Account` uses `.feedBased` retention, so `cleanupDatabaseAtStartup` does **not** run `deleteOldArticles()`. In addition, `Account.updateAsync(feed:parsedFeed:isPartial:)` (`shouldPreserveAllArticles`) forces `deleteOlder: false` for all Ambrosia feeds and AO3/fanfiction feeds (complementing `AmbrosiaSQLiteTransferFetcher` and `AO3SearchFeedRefresher` / `AO3ChapterFetcher`, which are already purely additive/upsert), while ordinary RSS/Atom feeds retain `deleteOlder: !isPartial` pruning.
+- **Data Safety & Retention:** `cleanupDatabaseAtStartup` does **not** run `deleteOldArticles()`. In addition, `Account.updateAsync(feed:parsedFeed:isPartial:)` (`shouldPreserveAllArticles`) forces `deleteOlder: false` for all Ambrosia feeds and AO3/fanfiction feeds (complementing `AmbrosiaSQLiteTransferFetcher` and `AO3SearchFeedRefresher` / `AO3ChapterFetcher`, which are already purely additive/upsert), while ordinary RSS/Atom feeds retain `deleteOlder: !isPartial` pruning.
 - **Additive-only migrations.** No database in this codebase ever drops or
   renames a column in place; every schema change is a new nullable (or
   `DEFAULT`-guarded) column behind a `containsColumn` check, run

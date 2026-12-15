@@ -28,12 +28,13 @@ import Images
 		}
 	}
 
-	nonisolated(unsafe) private var observers = [NSObjectProtocol]()
+	private let observerBag: ObserverBag
 
 	init(notificationCenter: NotificationCenter = .default) {
 		self.accentColor = AppDefaults.shared.accentColor
 		self.badgeColorMode = AppDefaults.shared.badgeColorMode
 
+		self.observerBag = ObserverBag(center: notificationCenter)
 		let accentObserver = notificationCenter.addObserver(forName: .accentColorDidChange, object: nil, queue: .main) { [weak self] _ in
 			MainActor.assumeIsolated {
 				guard let self else { return }
@@ -54,14 +55,10 @@ import Images
 			}
 		}
 
-		observers = [accentObserver, badgeObserver]
+		observerBag.add(accentObserver)
+		observerBag.add(badgeObserver)
 	}
 
-	deinit {
-		for observer in observers {
-			NotificationCenter.default.removeObserver(observer)
-		}
-	}
 }
 
 struct AccentColorSettingsView: View {

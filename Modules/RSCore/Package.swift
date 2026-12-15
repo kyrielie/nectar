@@ -5,7 +5,7 @@ let package = Package(
 	name: "RSCore",
 	platforms: [.iOS(.v16)],
 	products: [
-		.library(name: "RSCore", type: .dynamic, targets: ["RSCore"]),
+		.library(name: "RSCore", targets: ["RSCore"]),
 		.library(name: "RSCoreResources", type: .static, targets: ["RSCoreResources"])
 	],
 	targets: [

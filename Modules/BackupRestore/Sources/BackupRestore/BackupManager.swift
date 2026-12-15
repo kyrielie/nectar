@@ -196,45 +196,62 @@ public enum BackupManager {
 		encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
 		let manifestData = try encoder.encode(manifest)
 
-		let zipDestination = try await Task.detached(priority: .userInitiated) {
-			for pair in opmlCopyPairs {
-				try FileManager.default.copyItem(atPath: pair.source, toPath: pair.destination)
-			}
-
-			if FileManager.default.fileExists(atPath: themesSourceFolder) {
-				let themesDestination = workingDirectory.appendingPathComponent("Themes", isDirectory: true)
-				try FileManager.default.copyItem(atPath: themesSourceFolder, toPath: themesDestination.path)
-			}
-
-			if let settingsPlistData {
-				let settingsPlistURL = workingDirectory.appendingPathComponent("Settings.plist")
-				try settingsPlistData.write(to: settingsPlistURL)
-			}
-
-			try manifestData.write(to: workingDirectory.appendingPathComponent("manifest.json"))
-
-			let exportsFolder = FileManager.default.temporaryDirectory.appendingPathComponent("NectarBackupExport-\(UUID().uuidString)", isDirectory: true)
-			try FileManager.default.createDirectory(at: exportsFolder, withIntermediateDirectories: true)
-			let dateFormatter = DateFormatter()
-			dateFormatter.dateFormat = "yyyy-MM-dd"
-			let zipFilename = "Nectar Backup \(dateFormatter.string(from: Date())).zip"
-			let zipDestination = exportsFolder.appendingPathComponent(zipFilename)
-
-			do {
-				// `shouldKeepParent: false` places manifest.json/Accounts/Themes/Settings.plist
-				// directly at the archive root, matching the backup layout contract.
-				try FileManager.default.zipItem(at: workingDirectory, to: zipDestination, shouldKeepParent: false, compressionMethod: .deflate)
-			} catch {
-				try? FileManager.default.removeItem(at: workingDirectory)
-				try? FileManager.default.removeItem(at: exportsFolder)
-				throw BackupManagerError.zipFailed(error.localizedDescription)
-			}
-
-			try? FileManager.default.removeItem(at: workingDirectory)
-			return zipDestination
-		}.value
+		let zipDestination = try await Self.finalizeBackupArchive(
+			workingDirectory: workingDirectory,
+			opmlCopyPairs: opmlCopyPairs,
+			themesSourceFolder: themesSourceFolder,
+			settingsPlistData: settingsPlistData,
+			manifestData: manifestData
+		)
 
 		Self.logger.debug("BackupManager: exportBackup produced \(zipDestination.path, privacy: .public)")
+		return zipDestination
+	}
+
+	@concurrent
+	private static func finalizeBackupArchive(
+		workingDirectory: URL,
+		opmlCopyPairs: [(source: String, destination: String)],
+		themesSourceFolder: String,
+		settingsPlistData: Data?,
+		manifestData: Data
+	) async throws -> URL {
+		try Task.checkCancellation()
+		for pair in opmlCopyPairs {
+			try FileManager.default.copyItem(atPath: pair.source, toPath: pair.destination)
+		}
+
+		if FileManager.default.fileExists(atPath: themesSourceFolder) {
+			let themesDestination = workingDirectory.appendingPathComponent("Themes", isDirectory: true)
+			try FileManager.default.copyItem(atPath: themesSourceFolder, toPath: themesDestination.path)
+		}
+
+		if let settingsPlistData {
+			let settingsPlistURL = workingDirectory.appendingPathComponent("Settings.plist")
+			try settingsPlistData.write(to: settingsPlistURL)
+		}
+
+		try manifestData.write(to: workingDirectory.appendingPathComponent("manifest.json"))
+		try Task.checkCancellation()
+
+		let exportsFolder = FileManager.default.temporaryDirectory.appendingPathComponent("NectarBackupExport-\(UUID().uuidString)", isDirectory: true)
+		try FileManager.default.createDirectory(at: exportsFolder, withIntermediateDirectories: true)
+		let dateFormatter = DateFormatter()
+		dateFormatter.dateFormat = "yyyy-MM-dd"
+		let zipFilename = "Nectar Backup \(dateFormatter.string(from: Date())).zip"
+		let zipDestination = exportsFolder.appendingPathComponent(zipFilename)
+
+		do {
+			// `shouldKeepParent: false` places manifest.json/Accounts/Themes/Settings.plist
+			// directly at the archive root, matching the backup layout contract.
+			try FileManager.default.zipItem(at: workingDirectory, to: zipDestination, shouldKeepParent: false, compressionMethod: .deflate)
+		} catch {
+			try? FileManager.default.removeItem(at: workingDirectory)
+			try? FileManager.default.removeItem(at: exportsFolder)
+			throw BackupManagerError.zipFailed(error.localizedDescription)
+		}
+
+		try? FileManager.default.removeItem(at: workingDirectory)
 		return zipDestination
 	}
 
@@ -299,17 +316,64 @@ public enum BackupManager {
 	/// `zipURL` is expected to already be a local file URL (the document
 	/// picker's `asCopy: true` copy, or the "Open in Nectar" extension point's
 	/// delivered file) -- this does not itself fetch or download anything.
+	/// Generous pre-extraction archive limits designed to block zip bombs
+	/// without failing closed on legitimate multi-GB user libraries.
+	public nonisolated static let defaultMaxArchiveEntryCount = 10_000
+	public nonisolated static let defaultMaxArchiveExpandedBytes: UInt64 = 10 * 1024 * 1024 * 1024
+
+	/// Pre-scans `zipURL` before extraction to confirm `manifest.json` is
+	/// present and verify entry count and total expanded size stay within
+	/// backup-appropriate ceilings. Path containment (zip-slip) and
+	/// uncontained symlink rejection are enforced by `ZIPFoundation`'s
+	/// `unzipItem`.
+	nonisolated static func validateBackupArchive(
+		at zipURL: URL,
+		maxEntryCount: Int = defaultMaxArchiveEntryCount,
+		maxExpandedBytes: UInt64 = defaultMaxArchiveExpandedBytes
+	) throws {
+		let archive: Archive
+		do {
+			archive = try Archive(url: zipURL, accessMode: .read)
+		} catch {
+			throw BackupManagerError.unzipFailed(error.localizedDescription)
+		}
+
+		guard archive["manifest.json"] != nil else {
+			throw BackupManagerError.manifestMissingOrUnreadable
+		}
+
+		var entryCount = 0
+		var totalExpandedBytes: UInt64 = 0
+		for entry in archive {
+			entryCount += 1
+			if entryCount > maxEntryCount {
+				throw BackupManagerError.unzipFailed("Backup archive contains too many entries (\(entryCount) > \(maxEntryCount)).")
+			}
+			let (sum, overflow) = totalExpandedBytes.addingReportingOverflow(UInt64(entry.uncompressedSize))
+			if overflow || sum > maxExpandedBytes {
+				throw BackupManagerError.unzipFailed("Backup archive exceeds the maximum supported expanded size.")
+			}
+			totalExpandedBytes = sum
+		}
+	}
+
+	@concurrent
+	private static func validateAndUnzipBackup(from zipURL: URL, to workingDirectory: URL) async throws {
+		try Task.checkCancellation()
+		try Self.validateBackupArchive(at: zipURL)
+		try Task.checkCancellation()
+		do {
+			try FileManager.default.unzipItem(at: zipURL, to: workingDirectory)
+		} catch {
+			throw BackupManagerError.unzipFailed(error.localizedDescription)
+		}
+	}
+
 	public static func importBackup(from zipURL: URL, includeSettings: Bool, onSettingsRestored: (@MainActor () async -> Void)? = nil) async throws -> BackupImportResult {
 		let workingDirectory = FileManager.default.temporaryDirectory.appendingPathComponent("NectarRestore-\(UUID().uuidString)", isDirectory: true)
 		defer { try? FileManager.default.removeItem(at: workingDirectory) }
 
-		try await Task.detached(priority: .userInitiated) {
-			do {
-				try FileManager.default.unzipItem(at: zipURL, to: workingDirectory)
-			} catch {
-				throw BackupManagerError.unzipFailed(error.localizedDescription)
-			}
-		}.value
+		try await Self.validateAndUnzipBackup(from: zipURL, to: workingDirectory)
 
 		// manifest.json is read and validated before anything else is touched
 		// (plan's Import step 1) -- a corrupt/missing manifest must fail here,

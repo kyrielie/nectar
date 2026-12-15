@@ -22,7 +22,7 @@ final class ArticlesDatabasePerformanceTests: XCTestCase {
 	override func setUp() async throws {
 		try await super.setUp()
 		databasePath = NSTemporaryDirectory() + "nectar-perf-\(UUID().uuidString).sqlite3"
-		let seedDB = ArticlesDatabase(databaseFilePath: databasePath, accountID: "perf-account", retentionStyle: .feedBased)
+		let seedDB = ArticlesDatabase(databaseFilePath: databasePath, accountID: "perf-account")
 
 		// Realistic ~16 KB HTML body per work (compresses into workContent BLOBs).
 		let paragraph = "<p>The rain drummed steadily against the library windows while the characters compared notes across three kingdoms and a dozen forgotten archives.</p>"
@@ -62,7 +62,7 @@ final class ArticlesDatabasePerformanceTests: XCTestCase {
 		_ = await seedDB.markAsync(articleIDs: starredIDs, statusKey: .starred, flag: true)
 
 		// Reopen with a cold BoundedArticleCache so benchmarks measure SQLite fetch cost.
-		database = ArticlesDatabase(databaseFilePath: databasePath, accountID: "perf-account", retentionStyle: .feedBased)
+		database = ArticlesDatabase(databaseFilePath: databasePath, accountID: "perf-account")
 	}
 
 	override func tearDown() async throws {

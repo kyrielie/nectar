@@ -7,7 +7,6 @@ let package = Package(
 	products: [
 		.library(
 			name: "ArticlesDatabase",
-			type: .dynamic,
 			targets: ["ArticlesDatabase"])
 	],
 	dependencies: [
@@ -40,6 +39,7 @@ let package = Package(
 				"Articles"
 			],
 			swiftSettings: [
+				.swiftLanguageMode(.v6),
 				.enableUpcomingFeature("NonisolatedNonsendingByDefault"),
 				.enableUpcomingFeature("InferIsolatedConformances")
 			]

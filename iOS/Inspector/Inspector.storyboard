@@ -25,7 +25,6 @@
                                     <inset key="imageEdgeInsets" minX="0.0" minY="0.0" maxX="2.2250738585072014e-308" maxY="0.0"/>
                                     <state key="normal" title="How to Optimize iCloud Syncing"/>
                                     <connections>
-                                        <action selector="openLimitationsAndSolutions:" destination="1m3-fZ-n7g" eventType="touchUpInside" id="DKt-dF-a6L"/>
                                     </connections>
                                 </button>
                             </subviews>
@@ -110,7 +109,6 @@
                                                         <color key="titleColor" name="secondaryAccentColor"/>
                                                     </state>
                                                     <connections>
-                                                        <action selector="credentials:" destination="1m3-fZ-n7g" eventType="touchUpInside" id="Kkh-Ag-aGX"/>
                                                     </connections>
                                                 </button>
                                             </subviews>
@@ -182,7 +180,6 @@
                                                     <rect key="frame" x="293" y="11.5" width="63" height="28"/>
                                                     <color key="onTintColor" name="primaryAccentColor"/>
                                                     <connections>
-                                                        <action selector="syncContentSwitchDidChange:" destination="1m3-fZ-n7g" eventType="valueChanged" id="syncContent-action-id"/>
                                                     </connections>
                                                 </switch>
                                             </subviews>

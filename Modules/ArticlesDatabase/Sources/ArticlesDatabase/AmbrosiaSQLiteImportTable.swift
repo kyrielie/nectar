@@ -170,32 +170,61 @@ enum AmbrosiaSQLiteImportTable {
 
 		do {
 			return try queue.withAttachedDatabase(atPath: temporaryFilePath, alias: attachedSchemaName) { database in
-				guard database.beginTransaction() else {
-					throw AmbrosiaSQLiteImportError.importFailed("begin transaction: \(database.lastErrorMessage() ?? "unknown error")")
-				}
-				do {
-					let result = try Self.copyItems(feedID: feedID, database: database)
-					guard database.commit() else {
-						throw AmbrosiaSQLiteImportError.importFailed("commit: \(database.lastErrorMessage() ?? "unknown error")")
-					}
-					database.clearCachedStatements()
-					return result
-				} catch {
-					database.rollback()
-					database.clearCachedStatements()
-					throw error
-				}
+				try Self.executeImportTransaction(feedID: feedID, database: database)
 			}
-		} catch let error as AmbrosiaSQLiteImportError {
-			Self.logger.error("AmbrosiaSQLiteImportTable: import failed for feedID \(feedID, privacy: .public): \(String(describing: error), privacy: .public)")
-			throw error
-		} catch let nsError as NSError where nsError.domain == "RSDatabase.AttachedDatabase" {
-			Self.logger.error("AmbrosiaSQLiteImportTable: ATTACH failed for feedID \(feedID, privacy: .public): \(nsError.localizedDescription, privacy: .public)")
-			throw AmbrosiaSQLiteImportError.attachFailed
 		} catch {
-			Self.logger.error("AmbrosiaSQLiteImportTable: import failed for feedID \(feedID, privacy: .public): \(String(describing: error), privacy: .public)")
+			throw Self.logAndMapImportError(error, feedID: feedID)
+		}
+	}
+
+	/// Asynchronous counterpart to `importTransfer` that runs `ATTACH DATABASE`
+	/// and the merge transaction via `DatabaseQueue.withAttachedDatabaseAsync`
+	/// without blocking the caller or a Swift concurrency thread.
+	static func importTransferAsync(temporaryFilePath: String, feedID: String, expectedWireFormatVersion: Int32, queue: DatabaseQueue) async throws -> (new: Set<String>, updated: Set<String>) {
+		let foundVersion = try readWireFormatVersion(atPath: temporaryFilePath)
+		guard foundVersion == expectedWireFormatVersion else {
+			throw AmbrosiaSQLiteImportError.wireFormatVersionMismatch(found: foundVersion, expected: expectedWireFormatVersion)
+		}
+
+		do {
+			return try await queue.withAttachedDatabaseAsync(atPath: temporaryFilePath, alias: attachedSchemaName) { database in
+				try Self.executeImportTransaction(feedID: feedID, database: database)
+			}
+		} catch {
+			throw Self.logAndMapImportError(error, feedID: feedID)
+		}
+	}
+
+	private static func executeImportTransaction(feedID: String, database: FMDatabase) throws -> (new: Set<String>, updated: Set<String>) {
+		guard database.beginTransaction() else {
+			throw AmbrosiaSQLiteImportError.importFailed("begin transaction: \(database.lastErrorMessage() ?? "unknown error")")
+		}
+		do {
+			let result = try Self.copyItems(feedID: feedID, database: database)
+			guard database.commit() else {
+				throw AmbrosiaSQLiteImportError.importFailed("commit: \(database.lastErrorMessage() ?? "unknown error")")
+			}
+			database.clearCachedStatements()
+			return result
+		} catch {
+			database.rollback()
+			database.clearCachedStatements()
 			throw error
 		}
+	}
+
+	private static func logAndMapImportError(_ error: Error, feedID: String) -> Error {
+		if let importError = error as? AmbrosiaSQLiteImportError {
+			Self.logger.error("AmbrosiaSQLiteImportTable: import failed for feedID \(feedID, privacy: .public): \(String(describing: importError), privacy: .public)")
+			return importError
+		}
+		let nsError = error as NSError
+		if nsError.domain == "RSDatabase.AttachedDatabase" {
+			Self.logger.error("AmbrosiaSQLiteImportTable: ATTACH failed for feedID \(feedID, privacy: .public): \(nsError.localizedDescription, privacy: .public)")
+			return AmbrosiaSQLiteImportError.attachFailed
+		}
+		Self.logger.error("AmbrosiaSQLiteImportTable: import failed for feedID \(feedID, privacy: .public): \(String(describing: error), privacy: .public)")
+		return error
 	}
 
 	/// Canonical `works.workID` SQL expression, mirrored from `WorkIdentity.workID`

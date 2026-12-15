@@ -10,7 +10,6 @@ import Foundation
 import os
 import CoreServices
 import Articles
-import Account
 import RSCore
 import RSWeb
 import HTMLMetadata
@@ -33,7 +32,7 @@ extension Notification.Name {
 	private var currentHomePageHasOnlyFaviconICO = false
 
 	private let queue: DispatchQueue
-	private var cache = [Feed: IconImage]() // faviconURL: RSImage
+	private var cache = [String: IconImage]() // feedID: IconImage
 
 	public struct UserInfoKey {
 		public static let faviconURL = "faviconURL"
@@ -64,7 +63,7 @@ extension Notification.Name {
 		singleFaviconDownloaderCache.removeAll()
 	}
 
-	public func favicon(for feed: Feed) -> IconImage? {
+	public func favicon(for feed: FeedIconRequest) -> IconImage? {
 		assert(Thread.isMainThread)
 
 		if shouldSkipDownloadingFavicon(feed: feed) {
@@ -77,7 +76,7 @@ extension Notification.Name {
 		}
 
 		if homePageURL == nil {
-			// Base homePageURL off feedURL if needed. Won’t always be accurate, but is good enough.
+			// Base homePageURL off feedURL if needed. Won't always be accurate, but is good enough.
 			if let feedURL = URL(string: feed.url), let scheme = feedURL.scheme, let host = feedURL.host {
 				homePageURL = scheme + "://" + host + "/"
 			}
@@ -89,14 +88,14 @@ extension Notification.Name {
 		return nil
 	}
 
-	public func faviconAsIcon(for feed: Feed) -> IconImage? {
+	public func faviconAsIcon(for feed: FeedIconRequest) -> IconImage? {
 
-		if let image = cache[feed] {
+		if let image = cache[feed.feedID] {
 			return image
 		}
 
 		if let iconImage = favicon(for: feed) {
-			cache[feed] = iconImage
+			cache[feed.feedID] = iconImage
 			return iconImage
 		}
 
@@ -104,8 +103,8 @@ extension Notification.Name {
 	}
 
 	/// Returns the in-memory favicon for `feed` without triggering a download.
-	public func cachedFaviconAsIcon(for feed: Feed) -> IconImage? {
-		if let image = cache[feed] {
+	public func cachedFaviconAsIcon(for feed: FeedIconRequest) -> IconImage? {
+		if let image = cache[feed.feedID] {
 			return image
 		}
 		guard let faviconURL = cachedFaviconURL(for: feed) else {
@@ -114,13 +113,13 @@ extension Notification.Name {
 		guard let iconImage = singleFaviconDownloaderCache[faviconURL]?.iconImage else {
 			return nil
 		}
-		cache[feed] = iconImage
+		cache[feed.feedID] = iconImage
 		return iconImage
 	}
 
-	/// The known favicon URL for `feed` (from feed settings or the home-page→favicon map), without
+	/// The known favicon URL for `feed` (from feed settings or the home-page to favicon map), without
 	/// triggering any download. Both lookups are in-memory, so this is cheap to call per row.
-	public func cachedFaviconURL(for feed: Feed) -> String? {
+	public func cachedFaviconURL(for feed: FeedIconRequest) -> String? {
 		if let faviconURL = feed.faviconURL {
 			return faviconURL
 		}
@@ -224,7 +223,7 @@ private extension FaviconDownloader {
 
 	static let specialCasesToSkip = [SpecialCase.rachelByTheBayHostName, SpecialCase.openRSSOrgHostName]
 
-	func shouldSkipDownloadingFavicon(feed: Feed) -> Bool {
+	func shouldSkipDownloadingFavicon(feed: FeedIconRequest) -> Bool {
 		SpecialCase.urlStringContainSpecialCase(feed.url, Self.specialCasesToSkip)
 	}
 

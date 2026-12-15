@@ -64,21 +64,7 @@ public enum AO3AuthenticatedFetcher {
 	/// -- see that type's own header comment. Under unit tests and the
 	/// seeded UI-test mode it routes through `TestingURLProtocol`, exactly
 	/// as Downloader does.
-	private static let session: URLSession = {
-		let configuration = URLSessionConfiguration.ephemeral
-		configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
-		configuration.httpShouldSetCookies = false
-		configuration.httpCookieAcceptPolicy = .never
-		configuration.httpCookieStorage = nil
-		configuration.httpMaximumConnectionsPerHost = 1
-		if let userAgentHeaders = UserAgent.headers() {
-			configuration.httpAdditionalHeaders = userAgentHeaders
-		}
-		if Platform.isRunningUnitTests || Platform.isUITestingWithSeedDemoData {
-			configuration.protocolClasses = [TestingURLProtocol.self]
-		}
-		return URLSession(configuration: configuration, delegate: AO3CredentialRedirectGuard(), delegateQueue: nil)
-	}()
+	private static let session: URLSession = AO3HTMLTransport.makeEphemeralSession(maximumConnectionsPerHost: 1)
 
 	/// Whether `url` may be sent the stored AO3 session's Cookie header --
 	/// the host/scheme gate half of D6, checked first in `fetch` so a

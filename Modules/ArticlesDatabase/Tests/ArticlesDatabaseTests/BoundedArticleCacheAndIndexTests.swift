@@ -84,7 +84,7 @@ struct BoundedArticleCacheAndIndexTests {
 			.path
 		defer { try? FileManager.default.removeItem(atPath: path) }
 
-		_ = ArticlesDatabase(databaseFilePath: path, accountID: "test-account", retentionStyle: .feedBased)
+		_ = ArticlesDatabase(databaseFilePath: path, accountID: "test-account")
 
 		let queue = DatabaseQueue(databasePath: path)
 		let indexNames: Set<String> = queue.runInDatabaseSyncResult { db in

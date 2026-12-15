@@ -79,17 +79,9 @@ final class AccountInspectorViewController: UITableViewController, SurfacePalett
 		account?.isActive = activeSwitch.isOn
 	}
 
-	// Unreachable: sync-content section is never shown (see displayedSections),
-	// but the action stays wired so the storyboard connection isn't left dangling.
-	@IBAction func syncContentSwitchDidChange(_ sender: UISwitch) {}
-
 	@objc func done() {
 		dismiss(animated: true)
 	}
-
-	// Unreachable: the credentials section is never shown (see displayedSections)
-	// now that only `.onMyMac` accounts exist; kept as a no-op for the storyboard wiring.
-	@IBAction func credentials(_ sender: Any) {}
 
 	@IBAction func deleteAccount(_ sender: Any) {
 		guard account != nil else {
@@ -121,9 +113,6 @@ final class AccountInspectorViewController: UITableViewController, SurfacePalett
 		present(alertController, animated: true)
 	}
 
-	// Unreachable: limitationsAndSolutionsButton is permanently hidden now that
-	// cloudKit accounts no longer exist; kept as a no-op for the storyboard wiring.
-	@IBAction func openLimitationsAndSolutions(_ sender: Any) {}
 }
 
 // MARK: - Table View

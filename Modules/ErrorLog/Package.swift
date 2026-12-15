@@ -7,7 +7,6 @@ let package = Package(
 	products: [
 		.library(
 			name: "ErrorLog",
-			type: .dynamic,
 			targets: ["ErrorLog"])
 	],
 	dependencies: [

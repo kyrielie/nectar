@@ -3,11 +3,13 @@
 Map of `Modules/`, `Shared/`, and `iOS/` and what each owns. Start here if
 you don't yet know which package/target a change belongs in.
 
-SPM packages live under `Modules/`. The ones with app-specific relevance:
+SPM packages live under `Modules/`. All 21 local packages use `swift-tools-version:6.2` with explicit `.swiftLanguageMode(.v6)` on every test target, link statically into `Nectar-iOS` (no `type: .dynamic`, no `embed: true`), and `Nectar-iOSTests` inherits their symbols through `TEST_HOST`/`BUNDLE_LOADER` rather than linking duplicate static copies. The ones with app-specific relevance:
 
 - **Modules/RSParser** — feed/OPML/HTML parsing, no app dependencies.
-- **Modules/AO3Kit** — AO3 HTML extraction, authenticated AO3 utilities,
-  preferences, and search-result import mechanics. It never depends on Account.
+- **Modules/AO3Kit** -- AO3 HTML extraction, authenticated AO3 utilities,
+  preferences, and search-result import mechanics. It never depends on Account
+  or ArticlesDatabase (`ArticleChanges` lives in `Articles`, with a
+  compatibility typealias in `ArticlesDatabase`).
   `AO3FetchPolicy` holds the pure fetch decisions (which articles may touch
   the network, `isStale`, `detectRegression`, `rebuildParsedItem`, workID/
   bookKey mapping); Account's `AO3ChapterFetcher` keeps the orchestration.
@@ -91,11 +93,11 @@ SPM packages live under `Modules/`. The ones with app-specific relevance:
   layers (AppKit/UIKit helpers, HTTP/download plumbing, SQLite wrapper,
   tree/outline data structure) carried over from NetNewsWire, largely
   unmodified by the Ambrosia work.
-- **Modules/Images, HTMLMetadata, FeedFinder, ActivityLog, ErrorLog** — supporting
+- **Modules/Images, HTMLMetadata, FeedFinder, ActivityLog, ErrorLog** -- supporting
   services (icon/favicon downloading, page metadata, feed autodiscovery,
-  activity and error logging). Not touched by the Ambrosia-specific work
-  described below. CloudKitSync, NewsBlur, Secrets, and SyncDatabase are
-  deleted from this fork.
+  activity and error logging). `Images` takes value-typed `FeedIconRequest`
+  inputs rather than depending on `Account`. CloudKitSync, NewsBlur, Secrets,
+  and SyncDatabase are deleted from this fork.
 - **Modules/HexColor** — `UIColor` <-> CSS hex string conversion and WCAG
   contrast-ratio comparison, extracted from `ArticleThemeColorExtractor.swift`
   (Modularization Stage 0a) because its reach turned out to span 14 files
@@ -172,19 +174,22 @@ SPM packages live under `Modules/`. The ones with app-specific relevance:
     checkpoint/vacuum orchestration backed by `RSDatabase.SQLiteFileMaintenance`.
   - `SceneCoordinator`/`SceneDelegate` -- navigation, state restoration,
     Handoff.
-- **Shared/Widgets/** -- `WidgetSnapshot.swift`, `WidgetStylePalette.swift`,
+- **Shared/Widgets/** -- `WidgetAppGroup.swift`, `WidgetSnapshotModels.swift`, `WidgetSelectionMath.swift`, `WidgetSnapshotStore.swift`, `WidgetStylePalette.swift`,
   and `WordCountFormatting.swift`, compiled into both `Nectar-iOS` and the
   `NectarWidgets` extension target.
 - **NectarWidgets/** -- embedded iOS 17.0 WidgetKit extension target (host app
   remains iOS 16.0) hosting `NectarWidgetsBundle`, 7 widgets, `WidgetIntents`,
   and pure-SwiftUI widget styling components; see `widgets.md`.
+- **ShareExtension/** -- intentionally unhooked from `project.yml` (kept on disk
+  only, not built or embedded) to save a Personal Team App ID under SideStore
+  sideloading.
 
 Note: several `#if os(macOS)` branches survive from the upstream NetNewsWire
 codebase but nothing macOS is currently built or shipped for Nectar.
 
 ## Concurrency boundaries
 
-- **Swift 6 strictness in core packages:** `RSParser` uses `.swiftLanguageMode(.v6)` with `NonisolatedNonsendingByDefault` and `InferIsolatedConformances`; `AO3Kit`, `ArticleTheming`, and `BackupRestore` enable those same upcoming concurrency features.
+- **Swift 6 strictness in core packages:** All 21 local packages use `swift-tools-version:6.2` with `NonisolatedNonsendingByDefault`, `InferIsolatedConformances`, and explicit `.swiftLanguageMode(.v6)` on every test target.
 - **Legacy UIKit / app target (`iOS/`, `Shared/`):** Most app-target coordinators (`SceneCoordinator`, `WebViewController`, `MainTimelineModernViewController`) remain `@MainActor` UIKit classes or carryover `DispatchQueue` / `@unchecked Sendable` types from upstream NetNewsWire. New asynchronous state or networking in `AO3Kit`/`Account` should prefer actors and `async/await` rather than adding new `DispatchQueue` state locks.
 
 ## Platform scope
@@ -215,9 +220,9 @@ to a failure, so each threshold must stay above the current worst file or
 it breaks the build.
 
 - `file_length` is 2000 (the largest files are `ArticlesTable.swift` at
-  ~1,968 lines, `iOS/SceneCoordinator.swift` at ~1,955 lines, and
-  `ArticlesDatabase.swift` at ~1,918 lines).
-- `type_body_length` is 1400.
+  ~1,980 lines, `ArticlesDatabase.swift` at ~1,882 lines, `Account.swift` at ~1,874 lines, `iOS/SceneCoordinator.swift` at ~1,851 lines, and
+  `ArticlesDatabase.swift` at ~1903 lines after extracting `ArticlesDatabase+Schema.swift`).
+- `type_body_length` is 1350.
 - Lower both numbers as the large files shrink, re-measuring with SwiftLint.
   Do not jump to SwiftLint's defaults (400 / 250), which would flag most of
   the largest files at once.
@@ -257,7 +262,7 @@ so the setting only applies to local runs.
 (`-skip-testing:`, not in the plan) unless theme-related files changed. See
 `theme-testing.md` ("CI scope").
 
-Packages with no test target today: `Images`, `HTMLMetadata`, `RSTree`.
+All 21 local packages now have a `.testTarget` (including `ImagesTests`, `HTMLMetadataTests`, and `RSTreeTests`) listed in `Nectar-CI.xctestplan`.
 The `AppChrome`, `ReadingStats` and `ReadingTime` targets each hold only a
 small smoke test, so a green run there says little about the moved code.
 

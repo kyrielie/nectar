@@ -33,15 +33,15 @@ import HexColor
 		}
 	}
 
-	nonisolated(unsafe) private var observer: NSObjectProtocol?
-	nonisolated(unsafe) private var paletteObserver: NSObjectProtocol?
+	private let observerBag: ObserverBag
 
 	init(notificationCenter: NotificationCenter = .default) {
 		self.userInterfaceColorPalette = AppDefaults.userInterfaceColorPalette
 		self.toolbarStyle = AppDefaults.shared.toolbarStyle
 		self.surfaceTint = AppDefaults.shared.surfaceTint
 
-		observer = notificationCenter.addObserver(forName: .surfaceTintDidChange, object: nil, queue: .main) { [weak self] _ in
+		self.observerBag = ObserverBag(center: notificationCenter)
+		observerBag.observe(name: .surfaceTintDidChange, object: nil, queue: .main) { [weak self] _ in
 			MainActor.assumeIsolated {
 				guard let self else { return }
 				let latestToolbarStyle = AppDefaults.shared.toolbarStyle
@@ -55,7 +55,7 @@ import HexColor
 			}
 		}
 
-		paletteObserver = notificationCenter.addObserver(forName: .userInterfaceColorPaletteDidUpdate, object: nil, queue: .main) { [weak self] _ in
+		observerBag.observe(name: .userInterfaceColorPaletteDidUpdate, object: nil, queue: .main) { [weak self] _ in
 			MainActor.assumeIsolated {
 				guard let self else { return }
 				let latestPalette = AppDefaults.userInterfaceColorPalette
@@ -66,14 +66,6 @@ import HexColor
 		}
 	}
 
-	deinit {
-		if let observer {
-			NotificationCenter.default.removeObserver(observer)
-		}
-		if let paletteObserver {
-			NotificationCenter.default.removeObserver(paletteObserver)
-		}
-	}
 }
 
 struct ColorPaletteSettingsView: View {

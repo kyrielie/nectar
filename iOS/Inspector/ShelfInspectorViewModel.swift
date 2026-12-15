@@ -53,8 +53,7 @@ final class ShelfInspectorViewModel: ObservableObject {
 	@Published var challengedAO3URL: URL?
 	@Published var pendingChallengedPage: Int?
 
-	nonisolated(unsafe) private var feedSettingObserver: NSObjectProtocol?
-	nonisolated(unsafe) private var rateLimitObserver: NSObjectProtocol?
+	private let observerBag = ObserverBag()
 	private var activeTasks: [Task<Void, Never>] = []
 
 	var usesCustomSort: Bool {
@@ -143,13 +142,13 @@ final class ShelfInspectorViewModel: ObservableObject {
 		self.editedURLString = feed.url
 		self.rateLimitResumeDate = AO3RateLimit.activeResumeDate()
 
-		feedSettingObserver = NotificationCenter.default.addObserver(forName: .feedSettingDidChange, object: feed, queue: .main) { [weak self] _ in
+		observerBag.observe(name: .feedSettingDidChange, object: feed, queue: .main) { [weak self] _ in
 			MainActor.assumeIsolated {
 				self?.refreshAO3PagesFromFeed()
 			}
 		}
 
-		rateLimitObserver = NotificationCenter.default.addObserver(forName: .hostRateLimitDidChange, object: nil, queue: .main) { [weak self] _ in
+		observerBag.observe(name: .hostRateLimitDidChange, object: nil, queue: .main) { [weak self] _ in
 			Task { @MainActor in
 				self?.rateLimitResumeDate = AO3RateLimit.activeResumeDate()
 			}
@@ -157,12 +156,6 @@ final class ShelfInspectorViewModel: ObservableObject {
 	}
 
 	deinit {
-		if let feedSettingObserver {
-			NotificationCenter.default.removeObserver(feedSettingObserver)
-		}
-		if let rateLimitObserver {
-			NotificationCenter.default.removeObserver(rateLimitObserver)
-		}
 		for task in activeTasks {
 			task.cancel()
 		}

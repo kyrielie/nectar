@@ -7,7 +7,6 @@ let package = Package(
 	products: [
 		.library(
 			name: "HTMLMetadata",
-			type: .dynamic,
 			targets: ["HTMLMetadata"])
 	],
 	dependencies: [
@@ -35,7 +34,8 @@ let package = Package(
 		),
 		.testTarget(
 			name: "HTMLMetadataTests",
-			dependencies: ["HTMLMetadata"]
+			dependencies: ["HTMLMetadata"],
+			swiftSettings: [.swiftLanguageMode(.v6)]
 		)
 	]
 )

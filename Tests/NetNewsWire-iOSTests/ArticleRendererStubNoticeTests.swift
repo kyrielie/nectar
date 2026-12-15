@@ -85,3 +85,95 @@ import AO3Kit
 		#expect(html?.contains("href='nectar-ao3-fetch://fetch'") == true)
 	}
 }
+
+@MainActor @Suite struct ArticleRendererStubPrefaceTests {
+
+	private static func makeStubArticle(bookKey: String) -> Article {
+		let articleID = "test-preface-\(UUID().uuidString)"
+		return Article(
+			accountID: "test-account",
+			articleID: articleID,
+			feedID: "test-feed",
+			uniqueID: "test-unique",
+			title: "Stub Work",
+			contentHTML: nil,
+			contentText: nil,
+			markdown: nil,
+			url: "https://archiveofourown.org/works/999",
+			externalURL: nil,
+			summary: "<p>Summary</p>",
+			imageURL: nil,
+			datePublished: nil,
+			dateModified: nil,
+			authors: nil,
+			wordCount: 4200,
+			chapterCurrent: 2,
+			chapterTotal: 5,
+			fandoms: ["Fandom A"],
+			relationships: ["Alice/Bob"],
+			characters: ["Alice"],
+			ratings: ["Teen And Up Audiences"],
+			warnings: ["No Archive Warnings Apply"],
+			categories: ["F/M"],
+			additionalTags: ["What If?", "Issue #1"],
+			series: [ArticleSeriesEntry(name: "My Series", index: 1, ao3ID: "777")],
+			commentCount: 12,
+			kudosCount: 88,
+			bookmarkCount: 19,
+			hitCount: 540,
+			language: "English",
+			collections: [ArticleCollectionEntry(name: "Summer Fest", slug: "summer_fest")],
+			bookKey: bookKey,
+			status: ArticleStatus(articleID: articleID, read: false, starred: false, dateArrived: Date())
+		)
+	}
+
+	@Test("AO3 stub preface synthesizes tag, series, and collection URLs and renders extended fields")
+	func ao3StubPrefaceLinksAndFields() {
+		let previousStatsVisible = AppDefaults.shared.statsVisible
+		AppDefaults.shared.statsVisible = true
+		defer { AppDefaults.shared.statsVisible = previousStatsVisible }
+
+		let article = Self.makeStubArticle(bookKey: "ao3-work:999")
+		let html = ArticleRenderer.ao3SyntheticPrefaceHTML(for: article)
+
+		#expect(html != nil)
+		#expect(html?.contains("href='https://archiveofourown.org/tags/Alice*s*Bob/works'") == true)
+		#expect(html?.contains("href='https://archiveofourown.org/tags/What%20If*q*/works'") == true)
+		#expect(html?.contains("href='https://archiveofourown.org/tags/Issue%20*h*1/works'") == true)
+		#expect(html?.contains("href='https://archiveofourown.org/series/777'") == true)
+		#expect(html?.contains("href='https://archiveofourown.org/collections/summer_fest'") == true)
+		#expect(html?.contains("Additional Tags:") == true)
+		#expect(html?.contains("Language:") == true)
+		#expect(html?.contains("English") == true)
+		#expect(html?.contains("Collections:") == true)
+		#expect(html?.contains("Comments:") == true)
+		#expect(html?.contains("Kudos:") == true)
+		#expect(html?.contains("Bookmarks:") == true)
+		#expect(html?.contains("Hits:") == true)
+	}
+
+	@Test("non-AO3 stub preface omits AO3 URLs while still rendering metadata text")
+	func nonAO3StubPrefaceOmitsAO3Links() {
+		let previousStatsVisible = AppDefaults.shared.statsVisible
+		AppDefaults.shared.statsVisible = true
+		defer { AppDefaults.shared.statsVisible = previousStatsVisible }
+
+		let article = Self.makeStubArticle(bookKey: "non-ao3-work-123")
+		let html = ArticleRenderer.ao3SyntheticPrefaceHTML(for: article)
+
+		#expect(html != nil)
+		#expect(html?.contains("https://archiveofourown.org/") == false)
+		#expect(html?.contains("Alice/Bob") == true)
+		#expect(html?.contains("Summer Fest") == true)
+		#expect(html?.contains("English") == true)
+	}
+
+	@Test("ao3SyntheticPrefaceHTML honors injected statsVisible without reading AppDefaults")
+	func syntheticPrefaceHonorsInjectedStatsVisible() {
+		let article = Self.makeStubArticle(bookKey: "ao3:999999")
+		#expect(ArticleRenderer.ao3SyntheticPrefaceHTML(for: article, statsVisible: false) == nil)
+		let rendered = ArticleRenderer.ao3SyntheticPrefaceHTML(for: article, statsVisible: true)
+		#expect(rendered?.contains("Alice/Bob") == true)
+	}
+}

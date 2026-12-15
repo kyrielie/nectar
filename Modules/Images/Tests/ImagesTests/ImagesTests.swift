@@ -55,4 +55,25 @@ struct ImagesTests {
 		db.clearFailure(url: url)
 		#expect(!db.recentlyFailed(url: url))
 	}
+
+	@Test("FeedIconRequest is Hashable and decouples cached icon lookup from Account")
+	func feedIconRequestDecoupledLookup() {
+		let requestA = FeedIconRequest(
+			feedID: "feed-1",
+			url: "https://example.com/feed.xml",
+			homePageURL: "https://example.com",
+			faviconURL: "https://example.com/favicon.ico",
+			nameForDisplay: "Example"
+		)
+		let requestB = FeedIconRequest(
+			feedID: "feed-1",
+			url: "https://example.com/feed.xml",
+			homePageURL: "https://example.com",
+			faviconURL: "https://example.com/favicon.ico",
+			nameForDisplay: "Example"
+		)
+		#expect(requestA == requestB)
+		#expect(FaviconDownloader.shared.cachedFaviconURL(for: requestA) == "https://example.com/favicon.ico")
+		#expect(FeedIconDownloader.shared.cachedIcon(for: requestA) == nil)
+	}
 }

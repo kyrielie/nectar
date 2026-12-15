@@ -78,7 +78,7 @@ import ReadingTime
 	@Published var pendingConfirmation: PendingConfirmation?
 
 	private var isUpdating = false
-	nonisolated(unsafe) private var observers = [NSObjectProtocol]()
+	private let observerBag: ObserverBag
 
 	init(notificationCenter: NotificationCenter = .default) {
 		self.enabled = AppDefaults.shared.readingTimeEnabled
@@ -93,6 +93,7 @@ import ReadingTime
 		self.breakEnforcedMinutes = AppDefaults.shared.readingTimeBreakEnforcedMinutes
 		self.activeLockoutReasons = ReadingTimeTracker.shared.activeReasons
 
+		self.observerBag = ObserverBag(center: notificationCenter)
 		let limitObserver = notificationCenter.addObserver(forName: .readingTimeLimitReached, object: nil, queue: .main) { [weak self] _ in
 			MainActor.assumeIsolated {
 				self?.activeLockoutReasons = ReadingTimeTracker.shared.activeReasons
@@ -103,13 +104,8 @@ import ReadingTime
 				self?.activeLockoutReasons = []
 			}
 		}
-		observers = [limitObserver, clearObserver]
-	}
-
-	deinit {
-		for observer in observers {
-			NotificationCenter.default.removeObserver(observer)
-		}
+		observerBag.add(limitObserver)
+		observerBag.add(clearObserver)
 	}
 
 	func refreshLockoutReasons() {

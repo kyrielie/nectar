@@ -198,7 +198,7 @@ struct ArticleSQLiteExportTableTests {
 		// own doc comment describes, rather than an arbitrary non-sqlite file.
 		let destinationPath = tempPath()
 		defer { try? FileManager.default.removeItem(atPath: destinationPath) }
-		let preExisting = ArticlesDatabase(databaseFilePath: destinationPath, accountID: "pre-existing", retentionStyle: .feedBased)
+		let preExisting = ArticlesDatabase(databaseFilePath: destinationPath, accountID: "pre-existing")
 		_ = await preExisting.updateAsync(parsedItems: [TestFixtures.makeParsedItem(uniqueID: "existing", feedURL: "https://example.com/existing-feed")], feedID: "existing-feed", deleteOlder: false)
 
 		#expect(throws: ArticleSQLiteExportError.self) {

@@ -42,29 +42,20 @@ import UIKit
 	@Published private(set) var offFunctions: [ToolbarFunction] = []
 	@Published private(set) var overflowMenuEnabled: Bool = false
 
-	nonisolated(unsafe) private var observer: NSObjectProtocol?
-	nonisolated(unsafe) private var toolbarConfigObserver: NSObjectProtocol?
+	private let observerBag: ObserverBag
 
 	init(notificationCenter: NotificationCenter = .default) {
+		self.observerBag = ObserverBag(center: notificationCenter)
 		reload()
-		observer = notificationCenter.addObserver(forName: UserDefaults.didChangeNotification, object: nil, queue: .main) { [weak self] _ in
+		observerBag.observe(name: UserDefaults.didChangeNotification, object: nil, queue: .main) { [weak self] _ in
 			MainActor.assumeIsolated {
 				self?.reload()
 			}
 		}
-		toolbarConfigObserver = notificationCenter.addObserver(forName: .toolbarConfigurationDidChange, object: nil, queue: .main) { [weak self] _ in
+		observerBag.observe(name: .toolbarConfigurationDidChange, object: nil, queue: .main) { [weak self] _ in
 			MainActor.assumeIsolated {
 				self?.reload()
 			}
-		}
-	}
-
-	deinit {
-		if let observer {
-			NotificationCenter.default.removeObserver(observer)
-		}
-		if let toolbarConfigObserver {
-			NotificationCenter.default.removeObserver(toolbarConfigObserver)
 		}
 	}
 

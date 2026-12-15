@@ -107,12 +107,11 @@ Automated test runs on push/PR in GitHub Actions are disabled; `.github/workflow
   and `AO3RequestCoordinator`. Never add bulk AO3 scraping to background refresh
   cycles (see `refresh-throttling.md` and `ao3-direct-feed-ingestion.md`).
 - **Single-account invariant.** Nectar ships a single local account in
-  production (`AccountManager.shared.defaultAccount`, `AccountType.onMyMac` —
-  see `module-layout.md`). Remaining upstream remote-sync plumbing
-  (`ArticleStatusSyncTimer`, `syncArticleStatus()`, `RetentionStyle.syncSystem`)
-  may be deleted freely while keeping per-account database folders on disk
-  for `TestAccountManager` and backup-zip compatibility. New features do
-  not need multi-account fan-out or sync-backend branching.
+  production (`AccountManager.shared.defaultAccount`, `AccountType.onMyMac`;
+  see `module-layout.md`). Legacy upstream remote-sync plumbing has been
+  removed while keeping per-account database folders on disk for
+  `TestAccountManager` and backup-zip compatibility. New features do not
+  need multi-account fan-out or sync-backend branching.
 - **Hot-path persistence, main-actor parsing, and cache-bounds invariant.**
   Zero SQLite writes or full-JSON `UserDefaults` encoding inside scroll
   callbacks (`scrollViewDidScroll`) or 1 Hz timer ticks; zero HTML, zip, or

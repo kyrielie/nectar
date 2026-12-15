@@ -1,6 +1,5 @@
 import XCTest
 import Articles
-import ArticlesDatabase
 import RSParser
 @testable import AO3Kit
 
@@ -73,5 +72,57 @@ final class AO3SearchResultsImporterTests: XCTestCase {
 			advancePageTo: nil)
 
 		XCTAssertEqual(feed.ao3SearchFetchedPages, [1, 2])
+	}
+
+	func testNoResultsUpdatesTotalPagesWithoutAccountUpdate() async {
+		let feed = FakeFeed()
+		let account = FakeAccount()
+		let emptyHTML = """
+		<html><head><title>Some Fandom - Works | Archive of Our Own</title></head><body>
+		<ol class="pagination"><li><a href="?page=1">1</a></li><li><a href="?page=3">3</a></li></ol>
+		</body></html>
+		"""
+
+		let outcome = await AO3SearchResultsImporter.importFetchedPage(
+			html: emptyHTML,
+			feedURL: feed.url,
+			feed: feed,
+			account: account,
+			advancePageTo: 4)
+
+		guard case .noResults(let pageTitle) = outcome else {
+			return XCTFail("expected noResults outcome")
+		}
+		XCTAssertEqual(pageTitle, "Some Fandom")
+		XCTAssertEqual(feed.ao3SearchTotalPages, 3)
+		XCTAssertNil(feed.ao3SearchFetchedPages)
+		XCTAssertEqual(account.updateCount, 0)
+		XCTAssertEqual(account.notificationCount, 0)
+	}
+
+	func testLongFilteredFallbackPageReturnsFiltersNotApplied() async {
+		let feed = FakeFeed()
+		let account = FakeAccount()
+		let fallbackHTML = """
+		<html><head><title>Latest Works | Archive of Our Own</title></head><body>
+		<li class="work-12345"><h4 class="heading"><a href="/works/12345">Fallback Work</a></h4></li>
+		</body></html>
+		"""
+		let padding = String(repeating: "a", count: AO3FilterURLLength.limit)
+		let longFilteredURL = URL(string: "https://archiveofourown.org/works?work_search%5Bquery%5D=\(padding)")!
+
+		let outcome = await AO3SearchResultsImporter.importFetchedPage(
+			html: fallbackHTML,
+			feedURL: feed.url,
+			feed: feed,
+			account: account,
+			advancePageTo: 1,
+			requestURL: longFilteredURL)
+
+		guard case .filtersNotApplied = outcome else {
+			return XCTFail("expected filtersNotApplied outcome")
+		}
+		XCTAssertEqual(account.updateCount, 0)
+		XCTAssertNil(feed.ao3SearchFetchedPages)
 	}
 }

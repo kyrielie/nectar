@@ -19,8 +19,7 @@ final class SurfacePaletteObserver: ObservableObject {
 	@Published var navigationBarTint: Color?
 	@Published var accentColor: Color
 
-	private nonisolated(unsafe) var accentObserver: NSObjectProtocol?
-	private nonisolated(unsafe) var surfaceObserver: NSObjectProtocol?
+	private let observerBag = ObserverBag()
 	private var latestTraitCollection: UITraitCollection
 
 	/// Takes an explicit trait collection rather than reading
@@ -34,12 +33,12 @@ final class SurfacePaletteObserver: ObservableObject {
 		navigationBarTint = navColors.tint
 		accentColor = Color(Assets.Colors.primaryAccent)
 
-		accentObserver = NotificationCenter.default.addObserver(forName: .accentColorDidChange, object: nil, queue: .main) { [weak self] _ in
+		observerBag.observe(name: .accentColorDidChange, object: nil, queue: .main) { [weak self] _ in
 			Task { @MainActor in
 				self?.accentColor = Color(Assets.Colors.primaryAccent)
 			}
 		}
-		surfaceObserver = NotificationCenter.default.addObserver(forName: .surfaceTintDidChange, object: nil, queue: .main) { [weak self] _ in
+		observerBag.observe(name: .surfaceTintDidChange, object: nil, queue: .main) { [weak self] _ in
 			Task { @MainActor in
 				guard let self else { return }
 				self.refresh(for: self.latestTraitCollection)
@@ -68,10 +67,6 @@ final class SurfacePaletteObserver: ObservableObject {
 		return (Color(uiBg), Color(uiTint))
 	}
 
-	deinit {
-		if let accentObserver { NotificationCenter.default.removeObserver(accentObserver) }
-		if let surfaceObserver { NotificationCenter.default.removeObserver(surfaceObserver) }
-	}
 }
 
 private struct SurfacePaletteObserverKey: EnvironmentKey {

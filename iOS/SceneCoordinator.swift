@@ -91,7 +91,7 @@ struct SidebarItemNode: Hashable, Sendable {
 	let rebuildBackingStoresQueue = CoalescingQueue(name: "Rebuild The Backing Stores", interval: 0.5)
 	var fetchSerialNumber = 0
 	let fetchRequestQueue = FetchRequestQueue()
-	nonisolated(unsafe) var userDefaultsObserver: NSObjectProtocol?
+	let observerBag = ObserverBag()
 	var subtitleRefreshWorkItem: DispatchWorkItem?
 	lazy var relativeDateTimeFormatter: RelativeDateTimeFormatter = {
 		let f = RelativeDateTimeFormatter(); f.dateTimeStyle = .named; return f
@@ -427,14 +427,12 @@ struct SidebarItemNode: Hashable, Sendable {
 
 		NotificationCenter.default.addObserver(self, selector: #selector(timelineSortDidChange(_:)), name: .timelineSortDidChange, object: nil)
 		NotificationCenter.default.addObserver(self, selector: #selector(articleNavigationGesturesDidChange(_:)), name: .articleNavigationGesturesDidChange, object: nil)
-		userDefaultsObserver = NotificationCenter.default.addObserver(forName: .toolbarConfigurationDidChange, object: nil, queue: .main) { [weak self] _ in
+		observerBag.observe(name: .toolbarConfigurationDidChange, object: nil, queue: .main) { [weak self] _ in
 			Task { @MainActor in
 				self?.userDefaultsDidChange()
 			}
 		}
 	}
-
-	deinit { if let userDefaultsObserver { NotificationCenter.default.removeObserver(userDefaultsObserver) } }
 
 	func restoreWindowState() {
 		if Platform.isUITestingWithSeedDemoData {

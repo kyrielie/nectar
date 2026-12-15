@@ -25,7 +25,7 @@ struct AO3ConfirmedMissingMigrationTests {
 	}
 
 	private func open(_ path: String) -> ArticlesDatabase {
-		ArticlesDatabase(databaseFilePath: path, accountID: "test-account", retentionStyle: .feedBased)
+		ArticlesDatabase(databaseFilePath: path, accountID: "test-account")
 	}
 
 	private func readUserVersion(path: String) throws -> UInt32 {

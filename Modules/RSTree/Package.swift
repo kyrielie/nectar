@@ -7,7 +7,6 @@ let package = Package(
 	products: [
 		.library(
 			name: "RSTree",
-			type: .dynamic,
 			targets: ["RSTree"])
 	],
 	targets: [
@@ -20,7 +19,8 @@ let package = Package(
 			]),
 		.testTarget(
 			name: "RSTreeTests",
-			dependencies: ["RSTree"]
+			dependencies: ["RSTree"],
+			swiftSettings: [.swiftLanguageMode(.v6)]
 		)
 	]
 )

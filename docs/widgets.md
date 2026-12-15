@@ -16,7 +16,7 @@ Nectar ships an iOS WidgetKit extension (`NectarWidgets`) ported from Ambrosia's
 
 ## Shared Data & App Group Resolution
 
-- **Shared snapshot file:** `widget_snapshot.json` inside the App Group container, read and written via `WidgetSnapshotStore` (`Shared/Widgets/WidgetSnapshot.swift`).
+- **Shared snapshot file:** `widget_snapshot.json` inside the App Group container, read and written via `WidgetSnapshotStore` (`Shared/Widgets/WidgetSnapshotStore.swift`). The shared widget layer in `Shared/Widgets/` is split into `WidgetAppGroup.swift`, `WidgetSnapshotModels.swift`, `WidgetSelectionMath.swift`, `WidgetSnapshotStore.swift`, `WidgetStylePalette.swift`, and `WordCountFormatting.swift`, included as a folder source by `NectarWidgets` in `project.yml`.
 - **Dynamic sideloading resolution:** Both `iOS/Resources/Info.plist` and `NectarWidgets/Info.plist` declare `ALTAppGroups` containing `group.com.kyrielie.nectar`. `WidgetAppGroup.resolvedGroupIdentifier` reads `Bundle.main.object(forInfoDictionaryKey: "ALTAppGroups")` first and falls back to `group.com.kyrielie.nectar`, so AltStore and SideStore re-signing works without hardcoded team prefixes.
 - **No `UserDefaults` migration:** `NectarAppGroupUserDefaults.store` remains `UserDefaults.standard`, and `ShareExtensionHandoff` is unchanged. Only widget snapshots, cursors, and pending actions use the App Group container.
 

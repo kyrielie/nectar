@@ -27,7 +27,10 @@ public final class DatabaseQueue: Sendable {
 		self.serialDispatchQueue = DispatchQueue(label: "DatabaseQueue (Serial) - \(databasePath)")
 
 		self.databasePath = databasePath
-		self.database = FMDatabase(path: databasePath)!
+		guard let database = FMDatabase(path: databasePath) else {
+			preconditionFailure("RSDatabase: FMDatabase(path:) returned nil for path: \(databasePath)")
+		}
+		self.database = database
 
 		self.serialDispatchQueue.sync {
 			self.openDatabase(self.database)

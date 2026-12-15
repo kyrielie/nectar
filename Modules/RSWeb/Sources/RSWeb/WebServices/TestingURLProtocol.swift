@@ -6,6 +6,7 @@
 //
 
 import Foundation
+import os
 
 public final class TestingURLProtocol: URLProtocol {
 
@@ -22,22 +23,41 @@ public final class TestingURLProtocol: URLProtocol {
 		}
 	}
 
+	private struct State: Sendable {
+		var responses = [String: Response]()
+		var requestHandler: (@Sendable (URLRequest) -> Response?)?
+		var requestedURLs = [URL]()
+	}
+
+	private static let state = OSAllocatedUnfairLock(initialState: State())
+
 	/// Maps a URL substring to the response to return for matching requests.
 	/// Populated by tests; consulted per request, so it may change between requests.
-	nonisolated(unsafe) public static var responses = [String: Response]()
+	public static var responses: [String: Response] {
+		get { state.withLock { $0.responses } }
+		set { state.withLock { $0.responses = newValue } }
+	}
 
 	/// Optional per-request handler consulted before `responses`.
-	nonisolated(unsafe) public static var requestHandler: (@Sendable (URLRequest) -> Response?)?
+	public static var requestHandler: (@Sendable (URLRequest) -> Response?)? {
+		get { state.withLock { $0.requestHandler } }
+		set { state.withLock { $0.requestHandler = newValue } }
+	}
 
 	/// URLs actually requested through this protocol. Useful for tests that
 	/// need to distinguish "no network request" from a cached response.
-	nonisolated(unsafe) public static var requestedURLs = [URL]()
+	public static var requestedURLs: [URL] {
+		get { state.withLock { $0.requestedURLs } }
+		set { state.withLock { $0.requestedURLs = newValue } }
+	}
 
 	/// Clears all registered responses. Call between tests.
 	public static func reset() {
-		responses = [:]
-		requestHandler = nil
-		requestedURLs = []
+		state.withLock {
+			$0.responses = [:]
+			$0.requestHandler = nil
+			$0.requestedURLs = []
+		}
 	}
 
 	public override static func canInit(with request: URLRequest) -> Bool {
@@ -54,10 +74,12 @@ public final class TestingURLProtocol: URLProtocol {
 			client?.urlProtocol(self, didFailWithError: URLError(.badURL))
 			return
 		}
-		Self.requestedURLs.append(url)
-
 		let urlString = url.absoluteString
-		let match = Self.requestHandler?(request) ?? Self.responses
+		let (handler, responsesSnapshot) = Self.state.withLock { state -> ((@Sendable (URLRequest) -> Response?)?, [String: Response]) in
+			state.requestedURLs.append(url)
+			return (state.requestHandler, state.responses)
+		}
+		let match = handler?(request) ?? responsesSnapshot
 			.filter { urlString.contains($0.key) }
 			.max { $0.key.count < $1.key.count }?
 			.value

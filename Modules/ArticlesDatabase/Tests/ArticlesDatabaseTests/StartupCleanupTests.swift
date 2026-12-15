@@ -21,7 +21,7 @@ struct StartupCleanupTests {
 		defer { try? FileManager.default.removeItem(at: dir) }
 
 		let dbPath = dir.appendingPathComponent("Articles.sqlite3").path
-		let db = ArticlesDatabase(databaseFilePath: dbPath, accountID: "test-account", retentionStyle: .feedBased)
+		let db = ArticlesDatabase(databaseFilePath: dbPath, accountID: "test-account")
 		_ = db
 
 		let queue = DatabaseQueue(databasePath: dbPath)

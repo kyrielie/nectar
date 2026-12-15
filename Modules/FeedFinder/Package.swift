@@ -7,7 +7,6 @@ let package = Package(
 	products: [
 		.library(
 			name: "FeedFinder",
-			type: .dynamic,
 			targets: ["FeedFinder"])
 	],
 	dependencies: [
@@ -33,6 +32,7 @@ let package = Package(
 		),
 		.testTarget(
 			name: "FeedFinderTests",
-			dependencies: ["FeedFinder"])
+			dependencies: ["FeedFinder"],
+			swiftSettings: [.swiftLanguageMode(.v6)])
 	]
 )

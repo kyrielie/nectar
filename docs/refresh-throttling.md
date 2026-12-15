@@ -157,3 +157,7 @@ repurposing the badge for something misleading.
 - In-triage metadata resolution in `SmartAddSheetView` (`AO3LightweightMetadataFetcher` / `AO3SeriesNavigator.fetchSeriesOverview`) uses `AO3RequestCoordinator` pacing only (`.defaultPaced`) with no additional sleep in the view-model loop, and stops immediately on HTTP 429 (see `smart-add-sheet.md`).
 - `SmartAddImportCoordinator` creates live AO3 shelves serially with 3.5s spacing (+ jitter), halting remaining AO3 shelves on 429 cooldown.
 - `AO3ImportMetadataQueue` resets batch counters across idle sessions, supports `pause()`/`resume()`/`cancelPending()`, uses a 5.5s default delay plus `0.0...0.8s` request jitter, uses authenticated-first fetch, and deduplicates against `AO3PrefetchQueue.enqueue` (which returns accepted `workID`s).
+
+## Code Organization
+
+Per-feed skip/throttling rules live in `FeedRefreshThrottlePolicy.swift`, and the Ambrosia SQLite transfer and serial AO3 search-results refresh paths live in `AmbrosiaTransferRefresher.swift` (both extensions on `LocalAccountRefresher`).

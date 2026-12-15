@@ -25,17 +25,11 @@ final class AO3WorkInfoViewModel: ObservableObject {
 	@Published var isExportingEPUB = false
 	@Published var statusMessage: String?
 
-	nonisolated(unsafe) private var observers: [NSObjectProtocol] = []
+	private let observerBag = ObserverBag()
 
 	init(article: Article) {
 		self.article = article
 		observeChapterFetches()
-	}
-
-	deinit {
-		for token in observers {
-			NotificationCenter.default.removeObserver(token)
-		}
 	}
 
 	func loadSupplementaryState() async {
@@ -123,7 +117,9 @@ final class AO3WorkInfoViewModel: ObservableObject {
 			}
 		}
 
-		observers = [updateCheckToken, completeToken, failToken]
+		observerBag.add(updateCheckToken)
+		observerBag.add(completeToken)
+		observerBag.add(failToken)
 	}
 }
 

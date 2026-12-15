@@ -59,13 +59,11 @@ enum ArticlesDatabaseFullSnapshotExportTable {
 			throw ArticlesDatabaseFullSnapshotExportError.destinationAlreadyExists(destinationPath)
 		}
 
-		nonisolated(unsafe) var exportError: Error?
-
-		queue.runInDatabaseSync { database in
+		let exportError: Error? = queue.runInDatabaseSyncResult { database in
 			guard database.executeUpdate("VACUUM INTO ?;", withArgumentsIn: [destinationPath]) else {
-				exportError = ArticlesDatabaseFullSnapshotExportError.vacuumIntoFailed(database.lastErrorMessage() ?? "unknown error")
-				return
+				return ArticlesDatabaseFullSnapshotExportError.vacuumIntoFailed(database.lastErrorMessage() ?? "unknown error")
 			}
+			return nil
 		}
 
 		if let exportError {

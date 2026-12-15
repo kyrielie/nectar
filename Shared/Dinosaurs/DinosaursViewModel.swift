@@ -89,7 +89,7 @@ struct StalledWorkRow: Identifiable, Sendable, Equatable {
 
 	private let fetchStalledWorkRows: @Sendable (_ cutoffDate: Date) async -> (rows: [StalledWorkRow], showAccountColumn: Bool)
 	private let performWorkUpdateCheck: @MainActor (_ row: StalledWorkRow) -> AO3UpdateCheckStart?
-	nonisolated(unsafe) private var updateCheckObserver: NSObjectProtocol?
+	private let observerBag = ObserverBag()
 
 	init(
 		fetchStalledWorkRows: @escaping @Sendable (_ cutoffDate: Date) async -> (rows: [StalledWorkRow], showAccountColumn: Bool) = { cutoffDate in
@@ -102,12 +102,6 @@ struct StalledWorkRow: Identifiable, Sendable, Equatable {
 		self.fetchStalledWorkRows = fetchStalledWorkRows
 		self.performWorkUpdateCheck = performWorkUpdateCheck
 		observeUpdateChecks()
-	}
-
-	deinit {
-		if let updateCheckObserver {
-			NotificationCenter.default.removeObserver(updateCheckObserver)
-		}
 	}
 
 	func refresh() async {
@@ -244,8 +238,8 @@ private extension DinosaursViewModel {
 	}
 
 	func observeUpdateChecks() {
-		updateCheckObserver = NotificationCenter.default.addObserver(
-			forName: .ao3UpdateCheckDidFinish,
+		observerBag.observe(
+			name: .ao3UpdateCheckDidFinish,
 			object: nil,
 			queue: .main
 		) { [weak self] note in

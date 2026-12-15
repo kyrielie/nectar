@@ -119,7 +119,7 @@ re-sliced against the simulated post-edit text by
 functions the ordinary re-anchor path uses) — not recomputed a second
 time on the Swift side. Once every write lands,
 `loadAndRenderAnnotations()` re-renders: the actual DOM mutation
-(`applyTextEdit`) happens there, not in `saveTextEdit` itself. `openNoteEditor` awaits `saveNoteEdit`, `saveTextEdit`, and `saveHasHighlightChange` sequentially so note/color writes never race with `loadAndRenderAnnotations()`. On a second edit to an already-edited row, `WebViewController.textEditBaseParameters(for:)` preserves the canonical `annotation.originalText` and computes `liveEndOffset` from the currently-rendered `replacementText` length.
+(`applyTextEdit`) happens there, not in `saveTextEdit` itself. `openNoteEditor` awaits `saveNoteEdit`, `saveTextEdit`, and `saveHasHighlightChange` sequentially so note/color writes never race with `loadAndRenderAnnotations()`. On a second edit to an already-edited row, `WebViewController.textEditBaseParameters(for:)` preserves the canonical `annotation.originalText` and computes `liveEndOffset` from the currently-rendered `replacementText` length. Async annotation handlers (`saveNoteEdit`, `saveTextEdit`, `saveHasHighlightChange`, `revertOrUnwrapAnnotationDOM`, and `persistRevertShift`) verify both `article?.articleID` and `loadWebViewGeneration` across `await` suspension points so paging away mid-operation discards stale DOM queries, alerts, and re-renders.
 
 Unchecking then re-checking "keep highlight" on the same row does not
 lose the row's color — `hasHighlight` toggles independently of `color`,

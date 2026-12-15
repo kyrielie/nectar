@@ -42,7 +42,7 @@ protocol SmallIconProvider {
 		if let icon = archiveOfOurOwnBundledIcon {
 			return icon
 		}
-		if let iconImage = FaviconDownloader.shared.favicon(for: self) {
+		if let iconImage = FaviconDownloader.shared.favicon(for: self.iconRequest) {
 			return iconImage
 		}
 		return FaviconGenerator.shared.favicon(self)

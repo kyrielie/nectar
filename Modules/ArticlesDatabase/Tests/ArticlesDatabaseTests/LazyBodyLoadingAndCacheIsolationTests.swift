@@ -24,7 +24,7 @@ struct LazyBodyLoadingAndCacheIsolationTests {
 
 		let workID = TestFixtures.workID(feedID: "feed-1", uniqueID: "lazy-1", ao3WorkID: "9101")
 		do {
-			let seedDB = ArticlesDatabase(databaseFilePath: path, accountID: "test-account", retentionStyle: .feedBased)
+			let seedDB = ArticlesDatabase(databaseFilePath: path, accountID: "test-account")
 			let item = TestFixtures.makeParsedItem(
 				uniqueID: "lazy-1",
 				feedURL: "https://example.com/feed",
@@ -37,7 +37,7 @@ struct LazyBodyLoadingAndCacheIsolationTests {
 		}
 
 		// Cold-cache reopen so the timeline fetch executes SQL without hitting the write-warmed cache.
-		let db = ArticlesDatabase(databaseFilePath: path, accountID: "test-account", retentionStyle: .feedBased)
+		let db = ArticlesDatabase(databaseFilePath: path, accountID: "test-account")
 
 		// Timeline fetch is metadata-only.
 		let timelineArticles = await db.fetchArticlesAsync(feedID: "feed-1")

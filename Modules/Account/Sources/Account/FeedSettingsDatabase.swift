@@ -335,12 +335,11 @@ final class FeedSettingsDatabase: Sendable {
 			throw FeedSettingsSnapshotExportError.destinationAlreadyExists(destinationPath)
 		}
 
-		nonisolated(unsafe) var exportError: Error?
-		queue.runInDatabaseSync { database in
+		let exportError: Error? = queue.runInDatabaseSyncResult { database in
 			guard database.executeUpdate("VACUUM INTO ?;", withArgumentsIn: [destinationPath]) else {
-				exportError = FeedSettingsSnapshotExportError.vacuumIntoFailed(database.lastErrorMessage() ?? "unknown error")
-				return
+				return FeedSettingsSnapshotExportError.vacuumIntoFailed(database.lastErrorMessage() ?? "unknown error")
 			}
+			return nil
 		}
 
 		if let exportError {
@@ -391,49 +390,33 @@ final class FeedSettingsDatabase: Sendable {
 	/// after an explicit commit/rollback, not inside a deferred-COMMIT
 	/// block).
 	func mergeFromBackup(atPath backupPath: String) async throws {
-		try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
-			queue.runInDatabase { database in
-				let attachedSchemaName = "feedSettings_restore"
-
-				guard database.executeUpdate("ATTACH DATABASE ? AS \(attachedSchemaName);", withArgumentsIn: [backupPath]) else {
-					continuation.resume(throwing: FeedSettingsRestoreError.attachFailed(database.lastErrorMessage() ?? "unknown error"))
-					return
-				}
-
-				var mergeError: Error?
+		let attachedSchemaName = "feedSettings_restore"
+		do {
+			try await queue.withAttachedDatabaseAsync(atPath: backupPath, alias: attachedSchemaName) { database in
 				let mainCols = Self.columnNames(in: database, schema: "main", table: "feedSettings")
 				let restoreCols = Self.columnNames(in: database, schema: attachedSchemaName, table: "feedSettings")
 				let commonCols = mainCols.filter { restoreCols.contains($0) }
-				if commonCols.isEmpty {
-					mergeError = FeedSettingsRestoreError.mergeFailed("no common columns between main and restore feedSettings")
-				} else {
-					let columnList = commonCols.joined(separator: ", ")
-					let selectList = commonCols.map { "b.\($0)" }.joined(separator: ", ")
-					database.beginTransaction()
-					let sql = """
-					INSERT OR IGNORE INTO feedSettings (\(columnList))
-					SELECT \(selectList)
-					FROM \(attachedSchemaName).feedSettings AS b;
-					"""
-					if database.executeUpdate(sql, withArgumentsIn: []) {
-						database.commit()
-					} else {
-						mergeError = FeedSettingsRestoreError.mergeFailed(database.lastErrorMessage() ?? "unknown error")
-						database.rollback()
-					}
+				guard !commonCols.isEmpty else {
+					throw FeedSettingsRestoreError.mergeFailed("no common columns between main and restore feedSettings")
 				}
-
-				database.clearCachedStatements()
-				if !database.executeUpdate("DETACH DATABASE \(attachedSchemaName);", withArgumentsIn: []) {
-					Self.logger.error("FeedSettingsDatabase: DETACH DATABASE \(attachedSchemaName, privacy: .public) failed -- \(database.lastErrorMessage() ?? "unknown error", privacy: .public)")
-				}
-
-				if let mergeError {
-					continuation.resume(throwing: mergeError)
+				let columnList = commonCols.joined(separator: ", ")
+				let selectList = commonCols.map { "b.\($0)" }.joined(separator: ", ")
+				database.beginTransaction()
+				let sql = """
+				INSERT OR IGNORE INTO feedSettings (\(columnList))
+				SELECT \(selectList)
+				FROM \(attachedSchemaName).feedSettings AS b;
+				"""
+				if database.executeUpdate(sql, withArgumentsIn: []) {
+					database.commit()
 				} else {
-					continuation.resume()
+					let detail = database.lastErrorMessage() ?? "unknown error"
+					database.rollback()
+					throw FeedSettingsRestoreError.mergeFailed(detail)
 				}
 			}
+		} catch let nsError as NSError where nsError.domain == "RSDatabase.AttachedDatabase" {
+			throw FeedSettingsRestoreError.attachFailed(nsError.localizedDescription)
 		}
 	}
 

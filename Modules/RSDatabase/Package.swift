@@ -7,11 +7,9 @@ let package = Package(
 	products: [
 		.library(
 			name: "RSDatabase",
-			type: .dynamic,
 			targets: ["RSDatabase"]),
 		.library(
 			name: "RSDatabaseObjC",
-			type: .dynamic,
 			targets: ["RSDatabaseObjC"])
 	],
 	dependencies: [
@@ -31,6 +29,7 @@ let package = Package(
 		),
 		.testTarget(
 			name: "RSDatabaseTests",
-			dependencies: ["RSDatabase", "RSDatabaseObjC"])
+			dependencies: ["RSDatabase", "RSDatabaseObjC"],
+			swiftSettings: [.swiftLanguageMode(.v6)])
 	]
 )

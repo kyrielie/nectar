@@ -209,8 +209,9 @@ public enum AO3Link {
 	}
 
 	/// `https://archiveofourown.org/tags/<encoded>/works`, encoding AO3's
-	/// reserved tag characters (`/ -> *s*`, `& -> *a*`, `. -> *d*`) before
-	/// percent-encoding the path segment. Nil when `tag` is empty after trimming.
+	/// reserved tag characters (`/ -> *s*`, `& -> *a*`, `. -> *d*`,
+	/// `? -> *q*`, `# -> *h*`) before percent-encoding the path segment.
+	/// Nil when `tag` is empty after trimming.
 	public static func tagURL(for tag: String) -> URL? {
 		let trimmed = tag.trimmingCharacters(in: .whitespacesAndNewlines)
 		guard !trimmed.isEmpty else {
@@ -219,6 +220,8 @@ public enum AO3Link {
 		var escaped = trimmed.replacingOccurrences(of: "/", with: "*s*")
 		escaped = escaped.replacingOccurrences(of: "&", with: "*a*")
 		escaped = escaped.replacingOccurrences(of: ".", with: "*d*")
+		escaped = escaped.replacingOccurrences(of: "?", with: "*q*")
+		escaped = escaped.replacingOccurrences(of: "#", with: "*h*")
 		let encoded = escaped.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? escaped
 		return URL(string: "\(baseURLString)/tags/\(encoded)/works")
 	}

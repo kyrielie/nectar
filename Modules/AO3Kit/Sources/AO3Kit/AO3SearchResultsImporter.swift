@@ -50,7 +50,8 @@ import Articles
 	/// point bypasses it. Nil (the default) skips the check.
 	public static func importFetchedPage(html: String, feedURL: String, feed: any AO3SearchFeedPageTracking, account: any AO3ArticleUpdating, advancePageTo: Int?, requestURL: URL? = nil) async -> ImportOutcome {
 		let checksForFallback = requestURL.map(AO3FilterURLLength.needsFallbackCheck) ?? false
-		switch AO3SearchResultsExtractor.extract(fromResultsPageHTML: html, feedURL: feedURL) {
+		let extractionOutcome = await extractResults(html: html, feedURL: feedURL)
+		switch extractionOutcome {
 		case .success(let items, let hasNextPage, let pageTitle, let totalPages):
 			if checksForFallback, AO3FilterFallbackPage.isFallbackPage(pageTitle: pageTitle) {
 				return .filtersNotApplied
@@ -75,5 +76,10 @@ import Articles
 		case .registrationRequired:
 			return .registrationRequired
 		}
+	}
+
+	@concurrent
+	private static func extractResults(html: String, feedURL: String) async -> AO3SearchResultsOutcome {
+		AO3SearchResultsExtractor.extract(fromResultsPageHTML: html, feedURL: feedURL)
 	}
 }

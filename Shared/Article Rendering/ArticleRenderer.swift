@@ -17,6 +17,27 @@ import os
 import ArticleTheming
 import ErrorLog
 
+struct ArticleRenderContext: Sendable {
+	let showChapterCommentLinksInReader: Bool
+	let articleThemeOverrides: ArticleThemeOverrides
+	let showFeedNameInReaderView: Bool
+	let statsVisible: Bool
+	let isFetchingChapter: @Sendable (String) -> Bool
+	let lastFetchFailureMessage: @Sendable (String) -> String?
+
+	@MainActor
+	static func live() -> ArticleRenderContext {
+		ArticleRenderContext(
+			showChapterCommentLinksInReader: AppDefaults.shared.showChapterCommentLinksInReader,
+			articleThemeOverrides: AppDefaults.shared.articleThemeOverrides,
+			showFeedNameInReaderView: AppDefaults.shared.showFeedNameInReaderView,
+			statsVisible: AppDefaults.shared.statsVisible,
+			isFetchingChapter: { AO3ChapterFetcher.shared.isFetching(articleID: $0) },
+			lastFetchFailureMessage: { AO3ChapterFetcher.shared.lastFetchFailureMessage(forArticleID: $0) }
+		)
+	}
+}
+
 @MainActor struct ArticleRenderer {
 
 	private static let logger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "com.kyrielie.nectar", category: "ArticleRenderer")
@@ -58,6 +79,7 @@ import ErrorLog
 	private let body: String
 	private let baseURL: String?
 	private let timelineFeed: SidebarItem?
+	private let context: ArticleRenderContext
 
 	// AO3's scraped date-only strings are parsed as midnight UTC (see
 	// AO3ChapterHTMLExtractor.workPageDate(fromStatValue:)), so every
@@ -120,18 +142,19 @@ import ErrorLog
 		timeZone: TimeZone(secondsFromGMT: 0)!
 	).year().month().day()
 
-	private init(article: Article?, theme: ArticleTheme, timelineFeed: SidebarItem? = nil) {
+	private init(article: Article?, theme: ArticleTheme, timelineFeed: SidebarItem? = nil, context: ArticleRenderContext = .live()) {
 		self.article = article
 		self.articleTheme = theme
+		self.context = context
 		self.title = ArticleStringFormatter.sanitizedTitle(article?.title, forHTML: true) ?? ""
 
 		var bodyPrefix = ""
 		if let article {
 			// Hidden, attribute-only state marker for theme CSS. First thing in the
 			// body so it precedes both the synthetic and the fetched preface.
-			bodyPrefix += Self.nectarStateMarkerHTML(for: article, showChapterCommentLinks: AppDefaults.shared.showChapterCommentLinksInReader)
+			bodyPrefix += Self.nectarStateMarkerHTML(for: article, showChapterCommentLinks: context.showChapterCommentLinksInReader)
 		}
-		if let article, let prefaceHTML = Self.ao3SyntheticPrefaceHTML(for: article) {
+		if let article, let prefaceHTML = Self.ao3SyntheticPrefaceHTML(for: article, statsVisible: context.statsVisible) {
 			bodyPrefix += prefaceHTML
 		}
 
@@ -147,7 +170,11 @@ import ErrorLog
 			bodySuffix += footerHTML
 		}
 
-		if let article, let stubNotice = Self.ao3StubNoticeHTML(for: article) {
+		if let article, let stubNotice = Self.ao3StubNoticeHTML(
+			for: article,
+			isFetching: context.isFetchingChapter(article.articleID),
+			lastFailureMessage: context.lastFetchFailureMessage(article.articleID)
+		) {
 			// contentHTML is nil on an AO3 stub -- surface whether a fetch is
 			// in flight, why it failed, or offer a manual Fetch/Retry button.
 			bodyPrefix += stubNotice
@@ -196,8 +223,8 @@ import ErrorLog
 
 	// MARK: - API
 
-	static func articleHTML(article: Article, theme: ArticleTheme, timelineFeed: SidebarItem? = nil) -> Rendering {
-		let renderer = ArticleRenderer(article: article, theme: theme, timelineFeed: timelineFeed)
+	static func articleHTML(article: Article, theme: ArticleTheme, timelineFeed: SidebarItem? = nil, context: ArticleRenderContext = .live()) -> Rendering {
+		let renderer = ArticleRenderer(article: article, theme: theme, timelineFeed: timelineFeed, context: context)
 		return (renderer.importStyle, renderer.articleCSS, renderer.articleHTML, renderer.title, renderer.baseURL ?? "")
 	}
 
@@ -289,7 +316,7 @@ private extension ArticleRenderer {
 		// imported ones that have no idea this feature exists -- same reasoning as
 		// removeFeedNameLink() in main_ios.js being theme-agnostic rather than
 		// keyed to a specific theme's markup.
-		let overrides = AppDefaults.shared.articleThemeOverrides
+		let overrides = context.articleThemeOverrides
 		if !overrides.isEmpty {
 			return base + "\n" + overrides.cssOverrideBlock(themeCSS: base)
 		}
@@ -349,7 +376,7 @@ private extension ArticleRenderer {
 		// (rather than skipping the template's own [[feed_link_title]]
 		// token) is what lets main.js's removeFeedNameLink() strip the
 		// link generically for every theme -- see that function's comment.
-		if AppDefaults.shared.showFeedNameInReaderView {
+		if context.showFeedNameInReaderView {
 			d["feed_link_title"] = ArticleFeedNaming.displayName(for: article, timelineFeed: timelineFeed) ?? ""
 		} else {
 			d["feed_link_title"] = ""
@@ -507,94 +534,73 @@ extension ArticleRenderer {
 	/// `article.contentHTML == nil` guard below: it's not just "don't
 	/// crash on missing data", it's the actual real-vs-synthesized switch.
 	///
-	/// Before that first successful fetch, this is still worth showing --
-	/// it's the strongest available check that Workstream 1's feed parsing
-	/// itself is correct, since it doesn't depend on a successful chapter
-	/// fetch at all. It also means real AO3 tag links are only available
-	/// post-fetch; this fallback intentionally doesn't attempt to
-	/// reconstruct AO3's tag-URL encoding scheme (see the design discussion
-	/// that led to full extraction instead of synthesis, for the case where
-	/// contentHTML does exist) -- rows here are plain text.
+	/// Synthesizes an AO3 preface from `Article`'s parsed metadata fields
+	/// before the first full chapter fetch (`contentHTML == nil`). When the
+	/// article represents an AO3 work (`AO3Link.workID(fromBookKey:)` is
+	/// non-nil), tag, series, and collection entries receive synthesized AO3
+	/// URLs via `AO3Link`; non-AO3 items render plain text without AO3 links.
 	///
-	/// This guard also happens to be exactly the right check for Ambrosia
-	/// items, which always arrive with contentHTML already populated
-	/// (Ambrosia's JSON feed sets content_html directly, including its own
-	/// complete preface) -- they never have a nil contentHTML to fall back
-	/// from, so this never fires for them and there's no risk of stacking a
-	/// second preface above Ambrosia's own.
-	nonisolated static func ao3SyntheticPrefaceHTML(for article: Article) -> String? {
+	/// Ambrosia items always arrive with `contentHTML` already populated, so
+	/// this fallback never fires for them and cannot stack a second preface.
+	nonisolated static func ao3SyntheticPrefaceHTML(for article: Article, statsVisible: Bool? = nil) -> String? {
 		guard article.contentHTML == nil else {
 			return nil
 		}
-		// Personalization plan item 6 ("Stats-visibility toggles"): this
-		// entire function exists to synthesize the same rating/warning/
-		// category/fandom/relationships/characters/series/stats block the
-		// toggle is meant to hide, so when it's off there's nothing left
-		// here worth rendering -- same shared AppDefaults.shared.statsVisible
-		// gate MainTimelineCellData.init(article:...) uses, so hiding stats
-		// in the timeline and hiding them in the reader always agree.
-		guard AppDefaults.shared.statsVisible else {
+		guard statsVisible ?? AppDefaults.shared.statsVisible else {
 			return nil
 		}
-		guard article.fandoms != nil || article.ratings != nil || article.warnings != nil || article.categories != nil else {
+		guard article.fandoms != nil
+				|| article.ratings != nil
+				|| article.warnings != nil
+				|| article.categories != nil
+				|| article.additionalTags != nil
+				|| article.language != nil
+				|| article.collections != nil else {
 			return nil
 		}
 
+		let isAO3Work = AO3Link.workID(fromBookKey: article.bookKey) != nil
+
 		var rows: [AO3PrefaceRow] = []
-		func appendRow(_ label: String, _ values: [String]?, kind: String, isWide: Bool = false) {
+		func appendRow(_ label: String, _ values: [String]?, kind: String, isWide: Bool = false, linked: Bool = true) {
 			guard let values, !values.isEmpty else {
 				return
 			}
-			rows.append(AO3PrefaceRow(label: label, values: values.map { AO3TagEntry(text: $0) }, isWide: isWide, kind: kind))
+			let entries = values.map { value in
+				let href = (isAO3Work && linked) ? AO3Link.tagURL(for: value)?.absoluteString : nil
+				return AO3TagEntry(text: value, href: href)
+			}
+			rows.append(AO3PrefaceRow(label: label, values: entries, isWide: isWide, kind: kind))
 		}
 
 		appendRow("Rating:", article.ratings, kind: "rating")
-		// isWide: matches AO3ChapterHTMLExtractor's real-fetch path -- see
-		// its comment on the "warning" class token for why (long fixed
-		// AO3 phrases, often two or three at once, not merely many
-		// values).
 		appendRow("Archive Warning:", article.warnings, kind: "warning", isWide: true)
 		appendRow("Category:", article.categories, kind: "category")
-		// Fandom/Relationships/Characters render wide (full preface width,
-		// own line below the label) -- matching AO3ChapterHTMLExtractor's
-		// real-fetch path, since these can carry dozens of values just as
-		// easily in Ambrosia's own parsed fields as off a live AO3 page.
 		appendRow("Fandom:", article.fandoms, kind: "fandom", isWide: true)
 		appendRow("Relationships:", article.relationships, kind: "relationship", isWide: true)
 		appendRow("Characters:", article.characters, kind: "character", isWide: true)
-		// Additional Tags (AO3's freeform tags) has no home on Article at
-		// all -- Workstream 1 doesn't parse a distinct freeform-tags bucket
-		// from the Atom feed, so there's nothing to synthesize this row
-		// from. Flagged here rather than silently dropped: if this becomes
-		// a priority, it needs a Workstream 1 change first, not a change
-		// here.
+		appendRow("Additional Tags:", article.additionalTags, kind: "freeform", isWide: true)
+
+		if let language = article.language, !language.isEmpty {
+			appendRow("Language:", [language], kind: "language", linked: false)
+		}
 
 		if let series = article.series, !series.isEmpty {
-			// isSeriesNavigation: true, same as AO3ChapterHTMLExtractor's
-			// real-fetch path -- ao3ID comes through even here (Ambrosia's
-			// `_ambrosia.series` entries do carry `ao3_id`, see
-			// docs/ambrosia-feed.md), so a synthetic-preface First
-			// link can still be live. previousWorkURL/nextWorkURL are
-			// always nil on an Ambrosia-sourced entry (no such key in
-			// that wire format), so Previous/Next fall out of
-			// AO3PrefaceRenderer's own nil-check as the grayed, unlinked
-			// state for every row built here -- nothing special-cased
-			// for that, it's just what an always-nil field produces.
 			let entries = series.map { entry in
-				AO3TagEntry(text: entry.name, prefix: "Part \(entry.index) of ", ao3ID: entry.ao3ID, previousWorkURL: entry.previousWorkURL, nextWorkURL: entry.nextWorkURL, index: entry.index)
+				let href = isAO3Work ? entry.ao3ID.flatMap { AO3Link.seriesURL(id: $0)?.absoluteString } : nil
+				return AO3TagEntry(text: entry.name, href: href, prefix: "Part \(entry.index) of ", ao3ID: entry.ao3ID, previousWorkURL: entry.previousWorkURL, nextWorkURL: entry.nextWorkURL, index: entry.index)
 			}
 			rows.append(AO3PrefaceRow(label: "Series:", values: entries, isSeriesNavigation: true, kind: "series"))
 		}
 
-		// Collections: deliberately not synthesized here -- flagged as an
-		// open decision (no Workstream 1 field exists for it; Ambrosia's
-		// own collections list comes from a different data source than the
-		// Atom feed this app parses). Revisit once that's decided.
+		if let collections = article.collections, !collections.isEmpty {
+			let entries = collections.map { entry in
+				let href = isAO3Work ? entry.slug.flatMap { AO3Link.collectionURL(slug: $0)?.absoluteString } : nil
+				return AO3TagEntry(text: entry.name, href: href)
+			}
+			rows.append(AO3PrefaceRow(label: "Collections:", values: entries, isWide: true, kind: "collections"))
+		}
 
-		// Each stat is its own row -- matching AO3's own dt/dd-per-stat
-		// shape (and AO3PrefaceRenderer's rendering of it) rather than a
-		// single bundled "Stats:" row, so the two paths produce identical
-		// markup (see AO3PrefaceRenderer).
 		var statsRows: [AO3PrefaceStatsRow] = []
 		if let datePublished = article.datePublished {
 			statsRows.append(AO3PrefaceStatsRow(label: "Published:", value: ao3StatsDateFormatStyle.format(datePublished)))
@@ -606,11 +612,20 @@ extension ArticleRenderer {
 			statsRows.append(AO3PrefaceStatsRow(label: "Words:", value: String(wordCount)))
 		}
 		if let chapterCurrent = article.chapterCurrent {
-			// "?" for an unposted/unknown total, matching AO3's own
-			// "Chapters: N/?" convention for an in-progress work whose
-			// planned length the author hasn't declared.
 			let total = article.chapterTotal.map(String.init) ?? "?"
 			statsRows.append(AO3PrefaceStatsRow(label: "Chapters:", value: "\(chapterCurrent)/\(total)"))
+		}
+		if let commentCount = article.commentCount {
+			statsRows.append(AO3PrefaceStatsRow(label: "Comments:", value: String(commentCount)))
+		}
+		if let kudosCount = article.kudosCount {
+			statsRows.append(AO3PrefaceStatsRow(label: "Kudos:", value: String(kudosCount)))
+		}
+		if let bookmarkCount = article.bookmarkCount {
+			statsRows.append(AO3PrefaceStatsRow(label: "Bookmarks:", value: String(bookmarkCount)))
+		}
+		if let hitCount = article.hitCount {
+			statsRows.append(AO3PrefaceStatsRow(label: "Hits:", value: String(hitCount)))
 		}
 
 		return AO3PrefaceRenderer.html(id: "ao3SyntheticPreface", data: AO3PrefaceData(rows: rows, statsRows: statsRows))

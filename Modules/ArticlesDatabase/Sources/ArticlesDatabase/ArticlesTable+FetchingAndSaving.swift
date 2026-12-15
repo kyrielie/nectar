@@ -18,21 +18,15 @@ nonisolated extension ArticlesTable {
 	// MARK: - Fetching
 
 	func fetchArticles(_ fetchMethod: @escaping ArticlesFetchMethod) -> Set<Article> {
-		nonisolated(unsafe) var articles = Set<Article>()
-
-		queue.runInDatabaseSync { database in
-			articles = fetchMethod(database)
+		queue.runInDatabaseSyncResult { database in
+			fetchMethod(database)
 		}
-		return articles
 	}
 
 	func fetchArticlesCount(_ fetchMethod: @escaping ArticlesCountFetchMethod) -> Int {
-		nonisolated(unsafe) var articlesCount = 0
-
-		queue.runInDatabaseSync { database in
-			articlesCount = fetchMethod(database)
+		queue.runInDatabaseSyncResult { database in
+			fetchMethod(database)
 		}
-		return articlesCount
 	}
 
 	func fetchArticlesAsync(_ fetchMethod: @escaping ArticlesFetchMethod, _ completion: @escaping ArticleSetResultBlock) {

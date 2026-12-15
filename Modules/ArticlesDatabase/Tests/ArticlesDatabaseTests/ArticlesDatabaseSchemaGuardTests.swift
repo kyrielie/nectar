@@ -32,7 +32,7 @@ struct ArticlesDatabaseSchemaGuardTests {
 			database.setUserVersion(futureVersion)
 		}
 
-		let database = ArticlesDatabase(databaseFilePath: path, accountID: "test-account", retentionStyle: .feedBased)
+		let database = ArticlesDatabase(databaseFilePath: path, accountID: "test-account")
 		#expect(database.unsupportedLegacySchemaVersion == futureVersion)
 
 		let verifyQueue = DatabaseQueue(databasePath: path)

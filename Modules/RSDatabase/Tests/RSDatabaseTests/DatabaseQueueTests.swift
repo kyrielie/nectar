@@ -163,4 +163,80 @@ import RSDatabaseObjC
 		token.cancel()
 		#expect(token.isCancelled)
 	}
+
+	@Test func withAttachedDatabaseAsyncReadsAndDetachesCleanly() async throws {
+		let mainPath = makeTemporaryDatabasePath()
+		let attachedPath = makeTemporaryDatabasePath()
+		defer {
+			try? FileManager.default.removeItem(atPath: mainPath)
+			try? FileManager.default.removeItem(atPath: attachedPath)
+		}
+
+		let attachedQueue = DatabaseQueue(databasePath: attachedPath)
+		attachedQueue.runCreateStatements("CREATE TABLE source_items (id TEXT PRIMARY KEY, count INTEGER NOT NULL);")
+		attachedQueue.runInTransactionSync { database in
+			#expect(database.executeUpdate("INSERT INTO source_items (id, count) VALUES (?, ?);", withArgumentsIn: ["x", 42]))
+		}
+
+		let mainQueue = DatabaseQueue(databasePath: mainPath)
+		let total: Int = try await mainQueue.withAttachedDatabaseAsync(atPath: attachedPath, alias: "ext_async") { database in
+			guard let rs = database.executeQuery("SELECT SUM(count) FROM ext_async.source_items;", withArgumentsIn: []),
+			      rs.next() else {
+				return 0
+			}
+			defer { rs.close() }
+			return Int(rs.longLongInt(forColumnIndex: 0))
+		}
+		#expect(total == 42)
+
+		// Verify the schema was detached on exit.
+		let attachedSchemas: [String] = mainQueue.runInDatabaseSyncResult { database in
+			var names = [String]()
+			if let rs = database.executeQuery("PRAGMA database_list;", withArgumentsIn: []) {
+				while rs.next() {
+					if let name = rs.string(forColumn: "name") {
+						names.append(name)
+					}
+				}
+				rs.close()
+			}
+			return names
+		}
+		#expect(!attachedSchemas.contains("ext_async"))
+	}
+
+	@Test func withAttachedDatabaseAsyncDetachesAfterBodyError() async throws {
+		struct SampleError: Error {}
+
+		let mainPath = makeTemporaryDatabasePath()
+		let attachedPath = makeTemporaryDatabasePath()
+		defer {
+			try? FileManager.default.removeItem(atPath: mainPath)
+			try? FileManager.default.removeItem(atPath: attachedPath)
+		}
+
+		let attachedQueue = DatabaseQueue(databasePath: attachedPath)
+		attachedQueue.runCreateStatements("CREATE TABLE items (id TEXT PRIMARY KEY);")
+
+		let mainQueue = DatabaseQueue(databasePath: mainPath)
+		await #expect(throws: SampleError.self) {
+			let _: Void = try await mainQueue.withAttachedDatabaseAsync(atPath: attachedPath, alias: "ext_err") { _ in
+				throw SampleError()
+			}
+		}
+
+		let attachedSchemas: [String] = mainQueue.runInDatabaseSyncResult { database in
+			var names = [String]()
+			if let rs = database.executeQuery("PRAGMA database_list;", withArgumentsIn: []) {
+				while rs.next() {
+					if let name = rs.string(forColumn: "name") {
+						names.append(name)
+					}
+				}
+				rs.close()
+			}
+			return names
+		}
+		#expect(!attachedSchemas.contains("ext_err"))
+	}
 }

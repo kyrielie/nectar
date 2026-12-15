@@ -65,7 +65,7 @@ import os
 	private var refreshActivityID: Int?
 	private var activeParseTasks = [UUID: Task<Void, Never>]()
 
-	@MainActor private func trackParseTask(_ operation: @escaping @MainActor () async -> Void) {
+	@MainActor func trackParseTask(_ operation: @escaping @MainActor () async -> Void) {
 		let id = UUID()
 		outstandingParseTasks += 1
 		let task = Task { @MainActor [weak self] in
@@ -81,8 +81,8 @@ import os
 	private var feedsTotal = 0
 	private var feedsSkipped = 0
 	private var feedsErrored = 0
-	private var newArticlesCount = 0
-	private var updatedArticlesCount = 0
+	var newArticlesCount = 0
+	var updatedArticlesCount = 0
 	private var outstandingParseTasks = 0
 	private var downloadSessionIsComplete = false
 
@@ -125,7 +125,7 @@ import os
 
 	private var urlToFeedDictionary = [String: Feed]()
 
-	private static let logger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "com.kyrielie.nectar", category: "LocalAccountRefresher")
+	static let logger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "com.kyrielie.nectar", category: "LocalAccountRefresher")
 
 	@MainActor public func refreshFeeds(_ feeds: Set<Feed>, forceRefresh: Bool = false) async {
 		await withCheckedContinuation { continuation in
@@ -273,140 +273,7 @@ import os
 		downloadSession.download(Set(urls))
 	}
 
-	/// Fetches and imports every page of an Ambrosia `.sqlite` transfer walk
-	/// for `feed`, bypassing DownloadSession entirely (see the routing
-	/// comment in refreshFeeds). Tracked the same way a JSON parse Task is
-	/// (outstandingParseTasks + completeRefreshIfReady), so the refresh pass
-	/// doesn't report itself done while a walk is still in flight.
-	///
-	/// `.incomplete` is reported via `didComplete`, not
-	/// `reportFeedRefreshError` -- it's a distinct, visible state, not a feed
-	/// error: the walk is retried automatically starting from wherever it
-	/// left off (AmbrosiaSQLiteTransferWalkStateStore) on the next scheduled
-	/// refresh, so surfacing it as an "error" would overstate how much
-	/// attention it needs while understating that it's already self-healing.
-	///
-	/// Posts `.AccountDidDownloadArticles` via `account.sendNotificationAbout(_:)`
-	/// with the new/updated Article values accumulated across every page of the
-	/// walk (see AmbrosiaSQLiteTransferFetcher.fetchAndImportWalk), the same
-	/// notification the JSON path's account.updateAsync(feed:parsedFeed:) posts
-	/// and the timeline observes to insert new articles -- this import path
-	/// previously wrote straight into ArticlesTable/StatusesTable without ever
-	/// constructing Article/ArticleChanges values, so the notification never
-	/// fired for it.
-	///
-	/// NOT YET RESOLVED: `.incomplete` is currently surfaced only through the
-	/// ActivityLog completion message (visible in Settings > Activity Log).
-	/// A distinct status in the feed list itself (not just logs) is also
-	/// called for -- wiring that into MainFeedCollectionViewCell/
-	/// MainFeedRowIdentifier needs a closer look at how that cell already
-	/// surfaces per-feed state (if at all) before adding to it; flagged
-	/// rather than guessed at here.
-	@MainActor private func fetchAndImportAmbrosiaSQLiteTransfer(feed: Feed) {
-		guard let url = Self.url(for: feed), let account = feed.account else {
-			return
-		}
-
-		let activityKind = ActivityKind.refreshFeedContent(feedURL: feed.url)
-		let activityOwner = self.activityOwner
-
-		trackParseTask { [weak self] in
-			guard let self else { return }
-
-			feed.lastCheckDate = Date()
-			if let activityOwner {
-				ActivityLog.shared.didStart(activityOwner, kind: activityKind)
-			}
-
-			do {
-				let result = try await AmbrosiaSQLiteTransferFetcher.fetchAndImportWalk(baseURL: url, feedID: feed.feedID, into: account.database)
-				switch result {
-				case .complete(let pagesImported, let rowsImported, let articleChanges):
-					self.newArticlesCount += articleChanges.new?.count ?? 0
-					self.updatedArticlesCount += articleChanges.updated?.count ?? 0
-					account.sendNotificationAbout(articleChanges)
-					Self.logger.notice("LocalAccountRefresher: SQLite transfer walk complete for \(feed.url) -- \(rowsImported) rows across \(pagesImported) page(s)")
-					if let activityOwner {
-						ActivityLog.shared.didComplete(activityOwner, kind: activityKind, message: "SQLite transfer: \(rowsImported) book\(rowsImported == 1 ? "" : "s") across \(pagesImported) page\(pagesImported == 1 ? "" : "s")")
-					}
-				case .incomplete(let pagesImported, let rowsImported, let expectedTotal, let lastPageAttempted, let articleChanges):
-					self.newArticlesCount += articleChanges.new?.count ?? 0
-					self.updatedArticlesCount += articleChanges.updated?.count ?? 0
-					if articleChanges.new?.isEmpty != false && articleChanges.updated?.isEmpty != false {
-						// sendNotificationAbout(_:) is a no-op for an empty ArticleChanges
-						// (see Account.sendNotificationAbout), so fall back to the old
-						// best-effort nudge for the case where this pass imported nothing
-						// at all before giving up (e.g. every attempt for page 1 failed).
-						account.updateUnreadCounts(feeds: [feed])
-					} else {
-						account.sendNotificationAbout(articleChanges)
-					}
-					Self.logger.notice("LocalAccountRefresher: SQLite transfer walk incomplete for \(feed.url) -- imported \(rowsImported) of \(expectedTotal) rows across \(pagesImported) page(s) this pass, stopped at page \(lastPageAttempted)")
-					if let activityOwner {
-						let progressDetail = expectedTotal > 0 ? "\(rowsImported) of \(expectedTotal) books" : "\(rowsImported) books"
-						ActivityLog.shared.didComplete(activityOwner, kind: activityKind, message: "Sync incomplete — \(progressDetail) imported so far, will resume next refresh", durationIsSignificant: false)
-					}
-				}
-			} catch is CancellationError {
-				if let activityOwner {
-					ActivityLog.shared.didComplete(activityOwner, kind: activityKind, message: "Cancelled", durationIsSignificant: false)
-				}
-				return
-			} catch let error as URLError where error.code == .cancelled {
-				if let activityOwner {
-					ActivityLog.shared.didComplete(activityOwner, kind: activityKind, message: "Cancelled", durationIsSignificant: false)
-				}
-				return
-			} catch {
-				Self.logger.error("LocalAccountRefresher: Ambrosia SQLite transfer failed for \(url.absoluteString): \(error.localizedDescription)")
-				self.reportFeedRefreshError(feed: feed, error: error, activityKind: activityKind)
-			}
-		}
-	}
-
-	/// Fetches page 1 of an AO3 search-results feed and imports whatever
-	/// works it lists, via `AO3SearchResultsFetcher` (retry/backoff for 5xx
-	/// and timeouts, plus Cloudflare-challenge detection -- see that type's
-	/// own doc comments).
-	///
-	/// `deleteOlder: false` on the `updateAsync` call below, deliberately --
-	/// page 1 is a partial view of the search, not the whole feed (pagination
-	/// is lazy), so treating it as authoritative for pruning
-	/// would delete every work that only shows up on page 2+.
-	@MainActor private func fetchAndImportAO3SearchResultsSerially(feeds: [Feed]) {
-		trackParseTask { [weak self] in
-			guard let self else { return }
-			for (index, feed) in feeds.enumerated() {
-				if Task.isCancelled { break }
-				if let resumeDate = AO3RateLimit.activeResumeDate(), resumeDate > Date() {
-					Self.logger.info("LocalAccountRefresher: stopping AO3 listing batch due to active rate-limit cooldown until \(resumeDate, privacy: .public)")
-					break
-				}
-				guard let url = Self.url(for: feed), let account = feed.account else {
-					continue
-				}
-				let activityKind = ActivityKind.refreshFeedContent(feedURL: feed.url)
-				feed.lastCheckDate = Date()
-
-				let result = await AO3SearchFeedRefresher.refresh(url: url, feedURL: feed.url, feedID: feed.feedID, tracker: feed, updater: account, activity: self.activityOwner.map { ($0, activityKind) })
-				switch result {
-				case .imported, .noResults:
-					break
-				case .failure(let failure):
-					if case .network = failure {
-						Self.logger.error("LocalAccountRefresher: AO3 search-results fetch failed for \(url.absoluteString): \(failure.localizedMessage)")
-					}
-					self.reportFeedRefreshError(feed: feed, error: NSError(domain: "Nectar", code: -1, userInfo: [NSLocalizedDescriptionKey: failure.localizedMessage]), activityKind: activityKind)
-				}
-
-				if index + 1 < feeds.count && !Task.isCancelled {
-					try? await Task.sleep(nanoseconds: 3_500_000_000)
-				}
-			}
-		}
-	}
-
-	private var activityOwner: ActivityOwner? {
+	var activityOwner: ActivityOwner? {
 		guard let accountID else {
 			return nil
 		}
@@ -687,7 +554,7 @@ import os
 		reportFeedRefreshError(feed: feed, error: error, activityKind: .refreshFeedContent(feedURL: feed.url))
 	}
 
-	private func reportFeedRefreshError(feed: Feed, error: Error, activityKind: ActivityKind) {
+	func reportFeedRefreshError(feed: Feed, error: Error, activityKind: ActivityKind) {
 		Self.logger.error("LocalAccountRefresher: error refreshing \(feed.url): \(error.localizedDescription)")
 		if let activityOwner {
 			ActivityLog.shared.didFail(activityOwner, kind: activityKind, error: error)
@@ -953,198 +820,4 @@ import os
 		}
 	}
 
-}
-
-// MARK: - Private
-
-extension LocalAccountRefresher {
-
-	/// These hosts will never return a feed.
-	///
-	/// People may still have feeds pointing to Twitter due to our prior
-	/// use of the Twitter API. (Which Twitter took away.)
-	private static let badHosts = ["twitter.com", "www.twitter.com", "x.com", "www.x.com"]
-
-	/// Returns whether this feed should be skipped and the reason if so.
-	///
-	/// Most Nectar feeds are routes on the user's own local Ambrosia server
-	/// (this fork restricts account creation to `.onMyMac`), which is why
-	/// there is deliberately no general minimum-time-between-checks /
-	/// Cache-Control throttle here of the kind upstream NetNewsWire applies
-	/// to every feed host: refreshing on demand (pull-to-refresh, or right
-	/// after a re-scan on the Mac) must always go through for those feeds.
-	///
-	/// AO3's public tag/user RSS and Atom feeds receive a 15-minute
-	/// per-feed courtesy interval below. Ordinary Ambrosia feeds remain
-	/// immediately refreshable.
-	static func feedShouldBeSkipped(_ feed: Feed, _ redditURLToRefresh: String?, forceRefresh: Bool = false) -> (Bool, String?) {
-		let (skipForDisallowedHost, disallowedHostReason) = feedShouldBeSkippedForDisallowedHostReasons(feed)
-		if skipForDisallowedHost {
-			return (true, disallowedHostReason)
-		}
-		if !forceRefresh {
-			let (skipForAO3Search, ao3SearchReason) = feedShouldBeSkippedForAO3SearchResultsReasons(feed)
-			if skipForAO3Search {
-				return (true, ao3SearchReason)
-			}
-			let (skipForAO3NativeFeed, ao3NativeFeedReason) = feedShouldBeSkippedForAO3NativeFeedReasons(feed)
-			if skipForAO3NativeFeed {
-				return (true, ao3NativeFeedReason)
-			}
-		}
-		let (skipForReddit, redditReason) = feedShouldBeSkippedForRedditReasons(feed, redditURLToRefresh)
-		if skipForReddit {
-			return (true, redditReason)
-		}
-		return (false, nil)
-	}
-
-	/// AO3 listing feeds (search/tag results, author works, bookmarks,
-	/// marked-for-later, subscriptions, collections, series -- see
-	/// `AO3Link.isListingFeed(_:)`) are a deliberate, permanent exception to
-	/// this file's stated "no minimum time between checks" design (see this
-	/// function's siblings below, and the `nectar-import://` scheme's
-	/// permanent exclusion in feedShouldBeSkippedForDisallowedHostReasons,
-	/// which this cross-references). A normal scheduled/background/
-	/// pull-to-refresh pass never re-fetches an AO3 listing feed's page 1 --
-	/// only the one-off add-time fetch (lastCheckDate == nil) and the
-	/// explicit "load more" / future "check for new results" paths
-	/// (AO3SearchResultsPaginator) touch it after that.
-	private static func feedShouldBeSkippedForAO3SearchResultsReasons(_ feed: Feed) -> (Bool, String?) {
-		guard let url = url(for: feed), AO3Link.isListingFeed(url), !AO3Link.isNativeRSSOrAtomFeed(url) else {
-			return (false, nil)
-		}
-		guard feed.lastCheckDate != nil else {
-			return (false, nil) // first fetch (add-time) always goes through
-		}
-		return (true, "Skipped — AO3 listing pages only refresh when added, checked manually, or paginated")
-	}
-
-	static let minimumAO3NativeFeedRefreshInterval: TimeInterval = 15 * 60
-
-	static func shouldThrottleAO3NativeFeed(lastCheckDate: Date?, now: Date) -> Bool {
-		guard let lastCheckDate else {
-			return false
-		}
-		return now.timeIntervalSince(lastCheckDate) < minimumAO3NativeFeedRefreshInterval
-	}
-
-	private static func feedShouldBeSkippedForAO3NativeFeedReasons(_ feed: Feed) -> (Bool, String?) {
-		guard let url = url(for: feed), AO3Link.isNativeRSSOrAtomFeed(url),
-			  shouldThrottleAO3NativeFeed(lastCheckDate: feed.lastCheckDate, now: Date()) else {
-			return (false, nil)
-		}
-		return (true, "Skipped — AO3 RSS/Atom feeds are checked no more than once every 15 minutes")
-	}
-
-	/// Reddit rate-limits to one feed per minute, so we
-	/// refresh the least recently checked one.
-	private static func redditURLToRefresh(in feeds: Set<Feed>) -> String? {
-		let redditFeeds = feeds.filter { SpecialCase.urlStringMatchesDomain($0.url, [SpecialCase.redditHostName]) }
-		let winner = redditFeeds.min { ($0.lastCheckDate ?? .distantPast) < ($1.lastCheckDate ?? .distantPast) }
-		return winner?.url
-	}
-
-	private static func feedShouldBeSkippedForRedditReasons(_ feed: Feed, _ redditURLToRefresh: String?) -> (Bool, String?) {
-		guard SpecialCase.urlStringMatchesDomain(feed.url, [SpecialCase.redditHostName]) else {
-			return (false, nil)
-		}
-		if feed.url == redditURLToRefresh {
-			return (false, nil)
-		}
-		var reason = "Skipped — Reddit allows only one feed per minute"
-		if let redditURLToRefresh {
-			reason += " — refreshing \(redditURLToRefresh) this time"
-		}
-		return (true, reason)
-	}
-
-	private static func feedShouldBeSkippedForDisallowedHostReasons(_ feed: Feed) -> (Bool, String?) {
-		guard let url = url(for: feed) else {
-			return (true, "Skipped — invalid URL")
-		}
-
-		// The pasted-AO3-link-list import feed (Account.importedLinksFeedURL)
-		// has no real server behind it -- its articles are written directly
-		// via updateAsync, never fetched. Permanently excluded here, not just
-		// this-pass-skipped: unlike badHosts below, a later refresh attempt
-		// would never succeed, so there's no reason to keep retrying it.
-		if url.scheme?.lowercased() == "nectar-import" {
-			return (true, "Skipped — one-time import, no server to refresh from")
-		}
-
-		guard let lowercaseHost = url.host()?.lowercased() else {
-			return (true, "Skipped — no host")
-		}
-
-		for badHost in badHosts {
-			if lowercaseHost == badHost {
-				Self.logger.info("LocalAccountRefresher: Dropping request because it’s X/Twitter, which doesn’t provide feeds: \(feed.url)")
-				return (true, "Skipped — host does not provide feeds")
-			}
-		}
-
-		return (false, nil)
-	}
-
-	/// Resolves the URL actually fetched for `feed`. When the Ambrosia
-	/// transfer-format preference is set to `.sqlite` and `feed.url` is a
-	/// recognized Ambrosia JSON route (per `AmbrosiaFeedIdentity`), swaps the
-	/// `.json` suffix for `.sqlite` -- applies uniformly to every
-	/// Ambrosia-paired feed, no per-feed override. Note: this only
-	/// affects which URL DownloadSession is asked to fetch; DownloadSession
-	/// itself still treats the result as an ordinary feed request; the actual
-	/// `.sqlite`-vs-`.json` handling (decompression, import) happens where
-	/// callers act on the fetched feed URL for Ambrosia-identified accounts,
-	/// not inside DownloadSession.
-	private static func url(for feed: Feed) -> URL? {
-		guard let url = URL(string: feed.url) else {
-			return nil
-		}
-		guard AmbrosiaTransferFormatPreference.current == .sqlite,
-		      AmbrosiaFeedIdentity.collectionKey(for: feed.url) != nil,
-		      var components = URLComponents(url: url, resolvingAgainstBaseURL: false),
-		      components.path.hasSuffix(".json") else {
-			return url
-		}
-		components.path = String(components.path.dropLast(".json".count)) + ".sqlite"
-		return components.url ?? url
-	}
-
-	/// Whether `error` represents a connection-level failure (couldn't reach the host
-	/// at all) as opposed to the host responding with an HTTP-level error. Used to
-	/// distinguish "your library's Mac is asleep/off" from an actual feed problem.
-	private static func isConnectionLevelError(_ error: NSError) -> Bool {
-		guard error.domain == NSURLErrorDomain else {
-			return false
-		}
-		let connectionLevelCodes: Set<Int> = [
-			NSURLErrorTimedOut,
-			NSURLErrorCannotFindHost,
-			NSURLErrorCannotConnectToHost,
-			NSURLErrorNetworkConnectionLost,
-			NSURLErrorNotConnectedToInternet,
-			NSURLErrorDNSLookupFailed
-		]
-		return connectionLevelCodes.contains(error.code)
-	}
-
-	/// Whether `error` is a plain `NSURLErrorCancelled` -- i.e. something (our own
-	/// `suspend()`, or the system) cancelled the request rather than the request
-	/// failing on its own. Cancellation is not a feed error: it means the feed
-	/// simply wasn't fetched this pass and needs retrying, not that anything is
-	/// wrong with it.
-	private static func isCancellationError(_ error: NSError) -> Bool {
-		error.domain == NSURLErrorDomain && error.code == NSURLErrorCancelled
-	}
-}
-
-// MARK: - Utility
-
-private extension Data {
-
-	func isDefinitelyNotFeed() -> Bool {
-		// We only detect a few image types for now. This should get fleshed-out at some later date.
-		return self.isImage
-	}
 }

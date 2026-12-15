@@ -14,8 +14,9 @@ tries the authenticated path before any anonymous request, not after.
 Two independent paths feed the same `AO3PrefaceRenderer` markup
 (`<dl class='tags'>` of flat `<dt>`/`<dd>` pairs): `ArticleRenderer.
 ao3SyntheticPrefaceHTML` synthesizes a preface from `Article`'s
-already-parsed fields when `contentHTML == nil` (plain-text values, no AO3
-links); `AO3ChapterHTMLExtractor.parseWorkHeader` parses AO3's real `<dl
+already-parsed fields when `contentHTML == nil` (including synthesized
+`AO3Link` tag, series, and collection URLs when `AO3Link.workID(fromBookKey:)`
+is non-nil, and plain text otherwise); `AO3ChapterHTMLExtractor.parseWorkHeader` parses AO3's real `<dl
 class="work meta group">` off a live-fetched page into the same row/stats
 shape (real tag `href`s included) once a chapter fetch has succeeded. The
 synthetic path is guarded to never fire when `contentHTML` is already
@@ -72,15 +73,12 @@ value count), plus `warning` (bounded count, but each value is a long
 fixed AO3 phrase and works commonly carry two or three at once) and
 `collections` (comma-joined without a `<ul>` wrapper, same overflow
 problem as the others) -- while `ArticleRenderer.ao3SyntheticPrefaceHTML`
-hardcodes the same wide set for the fields it can synthesize (Archive
-Warning, Fandom, Relationships, Characters) by literal label, since it has
-no AO3 class tokens to read. Rating and Category are bounded on both
-paths. Collections and Additional Tags (freeform) have no synthetic-path
-equivalent and so only ever appear after a real `AO3ChapterHTMLExtractor`
-fetch: `Article` carries no `collections` field to synthesize from
-(Ambrosia's own collections list comes from a different data source than
-the Atom feed this app parses), and Workstream 1 doesn't parse a distinct
-freeform-tags bucket off the Atom feed either. The Series row is wide
+hardcodes the same wide set (Archive Warning, Fandom, Relationships,
+Characters, Additional Tags, Collections) by literal label, since it has
+no AO3 class tokens to read. Rating, Category, and Language are bounded on
+both paths. Synthetic prefaces also render `Additional Tags`, `Language`,
+`Collections`, and optional engagement stats (`Comments`, `Kudos`,
+`Bookmarks`, `Hits`) whenever those fields are populated on `Article`. The Series row is wide
 unconditionally via a separate flag (`isSeriesNavigation`, not `isWide`)
 -- see `seriesNavigationRowsHTML` -- since its per-entry First/Previous/
 Next links need the same full-width treatment regardless of entry count.
@@ -289,8 +287,8 @@ article view without polluting global styles.
 `<dd>` of the row, including each per-entry pair of the series row. Producers:
 `AO3ChapterHTMLExtractor.parseWorkHeader` (from each `dt`'s class token; `language`,
 `series` and `collections` are set directly) and `ArticleRenderer.ao3SyntheticPrefaceHTML`
-(`appendRow` takes a `kind`; the synthetic preface has no freeform, language or collections
-rows). Values: `rating`, `category`, `warning`, `fandom`, `relationship`, `character`,
+(`appendRow` takes a `kind`; the synthetic preface emits all row kinds
+including `freeform`, `language`, and `collections` when populated). Values: `rating`, `category`, `warning`, `fandom`, `relationship`, `character`,
 `freeform`, `language`, `series`, `collections`. A nil kind renders exactly as before.
 
 In a `category` row each value carries `data-value` from a fixed map (`F/F` ff, `F/M` fm,

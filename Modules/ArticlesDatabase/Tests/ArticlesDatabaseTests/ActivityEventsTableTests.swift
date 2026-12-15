@@ -20,7 +20,7 @@ final class ActivityEventsTableTests: XCTestCase {
 		tempDir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
 		try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
 		dbPath = tempDir.appendingPathComponent("DB.sqlite3").path
-		articlesDB = ArticlesDatabase(databaseFilePath: dbPath, accountID: "test", retentionStyle: .feedBased)
+		articlesDB = ArticlesDatabase(databaseFilePath: dbPath, accountID: "test")
 		queue = DatabaseQueue(databasePath: dbPath)
 	}
 
@@ -166,7 +166,7 @@ final class ActivityEventsTableTests: XCTestCase {
 
 	func testImportV8BackupPreservesActivityEventsAndTimestamps() throws {
 		let v8Path = tempDir.appendingPathComponent("v8_backup.sqlite3").path
-		_ = ArticlesDatabase(databaseFilePath: v8Path, accountID: "backup", retentionStyle: .feedBased)
+		_ = ArticlesDatabase(databaseFilePath: v8Path, accountID: "backup")
 		let v8Queue = DatabaseQueue(databasePath: v8Path)
 		v8Queue.runInDatabaseSync { db in
 			db.executeStatements("""

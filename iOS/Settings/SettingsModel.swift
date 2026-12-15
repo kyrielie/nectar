@@ -89,7 +89,7 @@ import AO3Kit
 	@Published private(set) var colorPaletteDescription: String
 	@Published private(set) var accentColorDescription: String
 
-	nonisolated(unsafe) private var observers = [NSObjectProtocol]()
+	private let observerBag: ObserverBag
 
 	init(notificationCenter: NotificationCenter = .default) {
 		self.feedTransferFormat = AmbrosiaTransferFormatPreference.current
@@ -117,18 +117,13 @@ import AO3Kit
 			.surfaceTintDidChange,
 			UserDefaults.didChangeNotification
 		]
-		observers = names.map { name in
-			notificationCenter.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+		self.observerBag = ObserverBag(center: notificationCenter)
+		for name in names {
+			observerBag.observe(name: name, object: nil, queue: .main) { [weak self] _ in
 				MainActor.assumeIsolated {
 					self?.refresh()
 				}
 			}
-		}
-	}
-
-	deinit {
-		for observer in observers {
-			NotificationCenter.default.removeObserver(observer)
 		}
 	}
 

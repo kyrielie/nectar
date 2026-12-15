@@ -101,47 +101,27 @@ targets:
         buildPhase: resources
     dependencies:
       - package: Account
-        embed: true
       - package: ErrorLog
-        embed: true
       - package: Articles
-        embed: true
       - package: AnnotationsKit
-        embed: true
       - package: AO3Kit
-        embed: true
       - package: ArticlesDatabase
-        embed: true
       - package: ZIPFoundation
       - package: SwiftSoup
       - package: RSWeb
-        embed: true
       - package: HTMLMetadata
-        embed: true
       - package: ActivityLog
-        embed: true
       - package: Images
-        embed: true
       - package: RSParser
-        embed: true
       - package: RSCore
-        embed: true
       - package: RSTree
-        embed: true
       - package: RSDatabase
-        embed: true
       - package: HexColor
-        embed: true
       - package: ArticleTheming
-        embed: true
       - package: AppChrome
-        embed: true
       - package: BackupRestore
-        embed: true
       - package: ReadingStats
-        embed: true
       - package: ReadingTime
-        embed: true
       - target: NectarWidgets
         embed: true
     attributes:
@@ -167,17 +147,7 @@ targets:
           PRODUCT_BUNDLE_IDENTIFIER: com.kyrielie.nectar
           PROVISIONING_PROFILE_SPECIFIER: ""
     postCompileScripts: []
-    preBuildScripts:
-      - name: "Run Script: Verify No Build Settings"
-        script: |
-          #xcrun -sdk macosx swiftc -target x86_64-macosx10.11  buildscripts/VerifyNoBuildSettings.swift -o $CONFIGURATION_TEMP_DIR/VerifyNoBS
-          #$CONFIGURATION_TEMP_DIR/VerifyNoBS ${PROJECT_NAME}.xcodeproj/project.pbxproj
-          #if [ $? -ne 0 ]
-          #then
-          #   echo "error: Build Setting were found in the project.pbxproj file.  Most likely you didn't intend to change this file and should revert it."
-          #   exit 1
-          #fi
-        basedOnDependencyAnalysis: false
+    preBuildScripts: []
 
   NectarWidgets:
     type: app-extension
@@ -188,9 +158,7 @@ targets:
         excludes:
           - Info.plist
           - NectarWidgets.entitlements
-      - path: Shared/Widgets/WidgetSnapshot.swift
-      - path: Shared/Widgets/WidgetStylePalette.swift
-      - path: Shared/Widgets/WordCountFormatting.swift
+      - path: Shared/Widgets
     dependencies:
       - sdk: WidgetKit.framework
       - sdk: SwiftUI.framework
@@ -222,20 +190,6 @@ targets:
           - Fixtures/**
     dependencies:
       - target: Nectar-iOS
-      - package: Articles
-      - package: ArticlesDatabase
-      - package: AnnotationsKit
-      - package: AO3Kit
-      - package: Account
-      - package: RSCore
-      - package: RSWeb
-      - package: HexColor
-      - package: ArticleTheming
-      - package: AppChrome
-      - package: BackupRestore
-      - package: ReadingStats
-      - package: ReadingTime
-      - package: ActivityLog
     configFiles:
       Debug: xcconfig/NetNewsWire_iOSTests_target.xcconfig
       Release: xcconfig/NetNewsWire_iOSTests_target.xcconfig

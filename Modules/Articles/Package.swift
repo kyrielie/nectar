@@ -7,7 +7,6 @@ let package = Package(
 	products: [
 		.library(
 			name: "Articles",
-			type: .dynamic,
 			targets: ["Articles"])
 	],
 	dependencies: [
@@ -25,6 +24,7 @@ let package = Package(
 			]),
 		.testTarget(
 			name: "ArticlesTests",
-			dependencies: ["Articles"])
+			dependencies: ["Articles"],
+			swiftSettings: [.swiftLanguageMode(.v6)])
 	]
 )

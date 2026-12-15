@@ -7,14 +7,12 @@ let package = Package(
 	products: [
 		.library(
 			name: "Images",
-			type: .dynamic,
 			targets: ["Images"])
 	],
 	dependencies: [
 		.package(path: "../RSCore"),
 		.package(path: "../RSDatabase"),
 		.package(path: "../RSWeb"),
-		.package(path: "../Account"),
 		.package(path: "../Articles"),
 		.package(path: "../HTMLMetadata"),
 		.package(path: "../ActivityLog")
@@ -26,7 +24,6 @@ let package = Package(
 				"RSCore",
 				"RSDatabase",
 				"RSWeb",
-				"Account",
 				"Articles",
 				"HTMLMetadata",
 				"ActivityLog"
@@ -39,7 +36,8 @@ let package = Package(
 		),
 		.testTarget(
 			name: "ImagesTests",
-			dependencies: ["Images"]
+			dependencies: ["Images"],
+			swiftSettings: [.swiftLanguageMode(.v6)]
 		)
 	]
 )

@@ -72,9 +72,7 @@ public enum AO3SeriesListingFetcher {
 	public static func fetchSeriesListingPage(ao3SeriesID: String, page: Int) async -> AO3SeriesListingPageOutcome {
 		switch await fetchListingPage(ao3SeriesID: ao3SeriesID, page: page) {
 		case .html(let html):
-			let parsed = await Task.detached(priority: .userInitiated) {
-				AO3SeriesListingExtractor.workPermalinks(fromSeriesListingHTML: html)
-			}.value
+			let parsed = await extractWorkPermalinks(from: html)
 			return .success(entries: parsed.permalinks, hasNextPage: parsed.hasNextPage, totalPages: parsed.totalPages)
 		case .failure(let failure):
 			switch failure {
@@ -95,13 +93,21 @@ public enum AO3SeriesListingFetcher {
 		case .failure(let failure):
 			return .failure(failure)
 		case .html(let html):
-			let overview = await Task.detached(priority: .userInitiated) {
-				AO3SeriesListingExtractor.overview(fromSeriesListingHTML: html)
-			}.value
+			let overview = await extractOverview(from: html)
 			guard let overview else {
 				return .failure(.unrecognizedPage)
 			}
 			return .success(overview)
 		}
+	}
+
+	@concurrent
+	private static func extractWorkPermalinks(from html: String) async -> (permalinks: [AO3SeriesListingExtractor.WorkListingEntry], hasNextPage: Bool, totalPages: Int?) {
+		AO3SeriesListingExtractor.workPermalinks(fromSeriesListingHTML: html)
+	}
+
+	@concurrent
+	private static func extractOverview(from html: String) async -> AO3SeriesListingExtractor.SeriesOverview? {
+		AO3SeriesListingExtractor.overview(fromSeriesListingHTML: html)
 	}
 }
