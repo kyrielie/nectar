@@ -1271,6 +1271,13 @@ public struct StalledWorkInfo: Sendable, Equatable, Hashable {
 
 	// MARK: - Unread Counts
 
+	/// Fetch all non-zero unread counts synchronously for startup initialization.
+	public func fetchAllUnreadCountsSync() -> UnreadCountDictionary? {
+		queue.runInDatabaseSyncResult { database in
+			FetchAllUnreadCountsOperation.fetchUnreadCounts(database)
+		}
+	}
+
 	/// Fetch all non-zero unread counts.
 	public func fetchAllUnreadCountsAsync() async -> UnreadCountDictionary? {
 		await withCheckedContinuation { continuation in
@@ -1463,6 +1470,10 @@ public struct StalledWorkInfo: Sendable, Equatable, Hashable {
 				continuation.resume()
 			}
 		}
+	}
+
+	public func fetchScrollPositionSync(articleID: String) -> Double {
+		articlesTable.fetchScrollPositionSync(articleID: articleID)
 	}
 
 	public func fetchScrollPositionAsync(articleID: String) async -> Double {

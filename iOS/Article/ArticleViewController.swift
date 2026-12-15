@@ -189,6 +189,20 @@ final class ArticleViewController: UIViewController, SurfacePaletteNavigationBar
 		return pageViewController?.viewControllers?.first as? WebViewController
 	}
 
+	/// Determines whether `viewWillAppear(_:)` should animate navigation/bottom toolbar
+	/// visibility transitions. Suppressed during non-animated transitions and cold-launch
+	/// state restoration so the bottom toolbar does not slide in on reopen.
+	static func shouldAnimateBarVisibilityChange(viewWillAppearAnimated: Bool, isRestoringState: Bool) -> Bool {
+		return viewWillAppearAnimated && !isRestoringState
+	}
+
+	func applyResolvedArticleBackground() {
+		let isDark = traitCollection.userInterfaceStyle == .dark
+		let background = ArticleResolvedColors.current(isDark: isDark).background
+		view.backgroundColor = background
+		pageViewController?.view.backgroundColor = background
+	}
+
 	weak var coordinator: SceneCoordinator!
 
 	private let poppableDelegate = PoppableGestureRecognizerDelegate()
@@ -211,12 +225,20 @@ final class ArticleViewController: UIViewController, SurfacePaletteNavigationBar
 	/// of the article (the theme picker, for example).
 	private var navigationBarTapGesture: UITapGestureRecognizer?
 
+	/// One-shot pre-fetched scroll position for synchronous cold-launch restoration.
+	var pendingInitialScrollPosition: Double?
+
+	private func consumePendingInitialScrollPosition() -> Double? {
+		defer { pendingInitialScrollPosition = nil }
+		return pendingInitialScrollPosition
+	}
+
 	var article: Article? {
 		didSet {
 			Self.logger.debug("ArticleViewController: article didSet: \(self.article?.accountID ?? "nil") \(self.article?.articleID ?? "nil") \(self.article?.title ?? "nil")")
 
 			if let controller = currentWebViewController, controller.article != article {
-				controller.setArticle(article)
+				controller.setArticle(article, initialScrollPosition: consumePendingInitialScrollPosition())
 				if isPageTransitionInProgress {
 					// Calling setViewControllers during an active page transition trips a UIPageViewController
 					// internal assertion (NSInternalInconsistencyException) and crashes the app. Stash the
@@ -340,13 +362,19 @@ final class ArticleViewController: UIViewController, SurfacePaletteNavigationBar
 			view.bottomAnchor.constraint(equalTo: pageViewController.view.bottomAnchor)
 		])
 
-		let controller = createWebViewController(article, updateView: true)
+		let shouldUpdateInitialView = article != nil || traitCollection.horizontalSizeClass == .regular
+		let controller = createWebViewController(
+			article,
+			initialScrollPosition: consumePendingInitialScrollPosition(),
+			updateView: shouldUpdateInitialView
+		)
 
 		self.pageViewController.setViewControllers([controller], direction: .forward, animated: false, completion: nil)
 		syncLastKnownNeighborArticleIDs(for: article)
 		pageViewController.scrollViewInsidePageControl?.isScrollEnabled = AppDefaults.shared.articlePagingSwipeEnabled && !coordinator.isArticleGesturesLocked
+		applyResolvedArticleBackground()
 		if AppDefaults.shared.logicalArticleFullscreenEnabled {
-			controller.hideBars()
+			controller.hideBars(animated: false)
 		}
 
 		// Search bar
@@ -386,11 +414,15 @@ final class ArticleViewController: UIViewController, SurfacePaletteNavigationBar
 		if let article = self.article, let controller = currentWebViewController, controller.article != article {
 			controller.setArticle(article)
 		}
+		let shouldAnimateBars = Self.shouldAnimateBarVisibilityChange(
+			viewWillAppearAnimated: animated,
+			isRestoringState: coordinator?.isRestoringState ?? false
+		)
 		let hideToolbars = AppDefaults.shared.logicalArticleFullscreenEnabled
 		if hideToolbars {
-			currentWebViewController?.hideBars()
+			currentWebViewController?.hideBars(animated: shouldAnimateBars)
 		} else {
-			currentWebViewController?.showBars()
+			currentWebViewController?.showBars(animated: shouldAnimateBars)
 		}
 		// Home-indicator auto-hide (system fade-after-inactivity, reappear-on-touch) is
 		// independent of the fullscreen bars toggle above -- it should be available
@@ -405,6 +437,7 @@ final class ArticleViewController: UIViewController, SurfacePaletteNavigationBar
 
 	override func viewDidAppear(_ animated: Bool) {
 		super.viewDidAppear(true)
+		applyResolvedArticleBackground()
 		registerGuideAnchors()
 		if #available(iOS 26, *) {
 			navigationController?.navigationBar.topItem?.subtitle = nil
@@ -599,7 +632,7 @@ final class ArticleViewController: UIViewController, SurfacePaletteNavigationBar
 	@objc func willEnterForeground(_ note: Notification) {
 		// The toolbar will come back on you if you don't hide it again
 		if AppDefaults.shared.logicalArticleFullscreenEnabled {
-			currentWebViewController?.hideBars()
+			currentWebViewController?.hideBars(animated: false)
 		}
 	}
 
@@ -1307,13 +1340,13 @@ extension ArticleViewController: UIGestureRecognizerDelegate {
 
 private extension ArticleViewController {
 
-	func createWebViewController(_ article: Article?, updateView: Bool = true) -> WebViewController {
+	func createWebViewController(_ article: Article?, initialScrollPosition: Double? = nil, updateView: Bool = true) -> WebViewController {
 		let controller = WebViewController()
 		controller.coordinator = coordinator
 		controller.onTextReplacementReplacementsApplied = { [weak self] count in
 			self?.presentTextReplacementSummaryBanner(replacementCount: count)
 		}
-		controller.setArticle(article, updateView: updateView)
+		controller.setArticle(article, initialScrollPosition: initialScrollPosition, updateView: updateView)
 		return controller
 	}
 

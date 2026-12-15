@@ -224,9 +224,10 @@ final class WebViewController: UIViewController {
 		// Reading self.traitCollection is safe here since the view is loaded (see
 		// article-color-pipeline.md).
 		let initialColors = Self.resolvedArticleColors(isDark: traitCollection.userInterfaceStyle == .dark)
+		view.backgroundColor = initialColors.background
 		updateNotchAndPageCounterVisibility(resolvedBackground: initialColors.background, resolvedText: initialColors.text)
 
-		if activeInitialScrollFetchGeneration == nil {
+		if activeInitialScrollFetchGeneration == nil && (article != nil || traitCollection.horizontalSizeClass == .regular) {
 			loadWebView(reason: "viewDidLoad")
 		}
 		if isFullScreenAvailable && AppDefaults.shared.logicalArticleFullscreenEnabled {
@@ -431,7 +432,7 @@ final class WebViewController: UIViewController {
 		return !article.hasContent
 	}
 
-	func setArticle(_ article: Article?, updateView: Bool = true) {
+	func setArticle(_ article: Article?, initialScrollPosition: Double? = nil, updateView: Bool = true) {
 		if article != self.article {
 			if self.article != nil {
 				flushLastKnownScrollState()
@@ -450,6 +451,15 @@ final class WebViewController: UIViewController {
 					return
 				}
 				let articleID = article.articleID
+				if let initialScrollPosition, article.isBodyLoaded {
+					nextInitialScrollFetchGeneration &+= 1
+					activeInitialScrollFetchGeneration = nil
+					windowScrollY = Int(initialScrollPosition)
+					loadWebView(reason: "setArticle(\(articleID)) synchronous restore")
+					AO3ChapterFetcher.shared.fetchIfNeeded(for: article)
+					presentPendingContentUpdateAlertIfNeeded()
+					return
+				}
 				// Tell viewDidLoad not to render at windowScrollY == 0 while this
 				// fetch is in flight -- see activeInitialScrollFetchGeneration.
 				nextInitialScrollFetchGeneration &+= 1
@@ -880,6 +890,11 @@ private extension WebViewController {
 			return
 		}
 
+		if replaceExistingWebView, let previousWebView = self.webView {
+			previousWebView.removeFromSuperview()
+			self.webView = nil
+		}
+
 		coordinator.webViewProvider.dequeueWebView { [weak self] webView in
 			webView.ready { [weak self] in
 				guard let self else { return }
@@ -1040,21 +1055,27 @@ private extension WebViewController {
 	// viewDidLoad, since these native colors otherwise go stale until the next
 	// renderPage. See article-color-pipeline.md.
 	private func applyResolvedBackgroundColors() {
-		guard let webView else { return }
-
 		// Read isDark from self, not webView: the pooled PreloadedWebView is reused and
 		// reattached outside the normal lifecycle, so its traitCollection can lag one
 		// trait-change cycle behind. The observeTraits handler has already
 		// confirmed self's is fresh. A stale read applies exactly one toggle behind (dark
 		// to light shows the dark override, then back shows the light one) until a third
 		// toggle resyncs.
-		let isDark = Self.isDarkForColorResolution(selfTraitCollection: traitCollection, webViewTraitCollection: webView.traitCollection)
+		let isDark = Self.isDarkForColorResolution(selfTraitCollection: traitCollection, webViewTraitCollection: webView?.traitCollection ?? traitCollection)
+		let colors = Self.resolvedArticleColors(isDark: isDark)
+
+		// Paint the host view and notch cover even before webView is attached so
+		// cold-launch restoration never exposes ArticleViewController's systemBackground.
+		view.backgroundColor = colors.background
+		updateNotchAndPageCounterVisibility(resolvedBackground: colors.background, resolvedText: colors.text)
+
+		guard let webView else { return }
+
 		// Pin the web view's own interface style to the same value, so its prefers-color-scheme
 		// CSS and the native colors below come from one source instead of the pooled web view's
 		// inherited trait (docs/article-color-pipeline.md). Re-applied on every call, so a reused
 		// pooled web view is re-pinned.
 		webView.overrideUserInterfaceStyle = isDark ? .dark : .light
-		let colors = Self.resolvedArticleColors(isDark: isDark)
 		webView.backgroundColor = colors.background
 		webView.underPageBackgroundColor = colors.background
 		webView.scrollView.backgroundColor = colors.background
@@ -1066,9 +1087,6 @@ private extension WebViewController {
 		webView.scrollView.indicatorStyle = Self.isPerceptuallyDark(colors.background) ? .white : .black
 
 		updateScrollbarVisibility()
-
-		// Keep the notch cover/page counter in sync on every render, not just the next bars toggle.
-		updateNotchAndPageCounterVisibility(resolvedBackground: colors.background, resolvedText: colors.text)
 	}
 
 	/// Same 0.299/0.587/0.114 luminance weighting as BadgeColorTable.textColor(against:).

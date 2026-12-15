@@ -300,8 +300,6 @@ import AO3Kit
 		XCTAssertEqual(result, .success(WorkIdentity.workID(feedID: existingArticle.feedID, uniqueID: "87955346", ao3WorkID: "87955346")))
 	}
 
-
-
 	func testFirstResolvesFirstWorkFromPageOne() async throws {
 		TestingURLProtocol.setResponse("archiveofourown.org/series/999001", file: "ao3-series-nav-page1.html")
 		TestingURLProtocol.setResponse("archiveofourown.org/works/87955346", file: "ao3-work-single-chapter.html")

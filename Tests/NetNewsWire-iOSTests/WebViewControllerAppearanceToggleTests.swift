@@ -93,4 +93,11 @@ import UIKit
 		// color, not the stale light one.
 		#expect(resolvedBackground(selfStyle: .dark, webViewStyle: .light) == darkOverride)
 	}
+
+	@Test func barVisibilityAnimationSuppressedDuringStateRestorationAndNonAnimatedAppear() {
+		#expect(ArticleViewController.shouldAnimateBarVisibilityChange(viewWillAppearAnimated: false, isRestoringState: false) == false)
+		#expect(ArticleViewController.shouldAnimateBarVisibilityChange(viewWillAppearAnimated: true, isRestoringState: true) == false)
+		#expect(ArticleViewController.shouldAnimateBarVisibilityChange(viewWillAppearAnimated: false, isRestoringState: true) == false)
+		#expect(ArticleViewController.shouldAnimateBarVisibilityChange(viewWillAppearAnimated: true, isRestoringState: false) == true)
+	}
 }

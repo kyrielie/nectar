@@ -52,11 +52,14 @@ import WebKit
 	func dequeueWebView(completion: @escaping (PreloadedWebView) -> Void) {
 		let webView: PreloadedWebView
 		if let preloaded = pool.popLast() {
+			if !preloaded.isPreloadReady {
+				preloaded.prepareForImmediateLoad()
+			}
 			webView = preloaded
 		} else {
 			Self.logger.debug("Creating PreloadedWebView on demand; pool has run dry.")
 			let onDemand = PreloadedWebView(articleIconSchemeHandler: articleIconSchemeHandler)
-			onDemand.preload()
+			onDemand.prepareForImmediateLoad()
 			webView = onDemand
 		}
 		completion(webView)

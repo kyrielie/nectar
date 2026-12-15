@@ -44,7 +44,10 @@ mechanism referenced throughout the reading-progress section below.
    `book-identity.md`) — and separately checks the existing 99%-of-height
    threshold to mark the article read.
 3. `setArticle` restores position for the article being opened via
-   `account.fetchScrollPosition(forArticleID:)`, resolved `bookKey`-first
+   `account.fetchScrollPosition(forArticleID:)` (or synchronously via
+   `account.fetchScrollPositionSync(forArticleID:)` when cold-launch state
+   restoration passes a pre-fetched `initialScrollPosition` for an already
+   body-loaded article), resolved `bookKey`-first
    with a `StatusesTable` fallback that applies both when no `bookKey`
    resolves and when a `bookKey` resolves but has no `bookState` row yet
    (see `book-identity.md`; a missing row is not read as position 0).

@@ -63,7 +63,7 @@ import Articles
 
 	func testCorruptedPlistFile() {
 		let plistPath = (tempDirectory as NSString).appendingPathComponent("FeedMetadata.plist")
-		try! "not a valid plist".data(using: .utf8)!.write(to: URL(fileURLWithPath: plistPath))
+		try! Data("not a valid plist".utf8).write(to: URL(fileURLWithPath: plistPath))
 
 		FeedSettingsImporter.importIfNeeded(dataFolder: tempDirectory, database: database)
 		XCTAssertTrue(database.isEmpty)

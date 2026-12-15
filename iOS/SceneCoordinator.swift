@@ -482,6 +482,9 @@ struct SidebarItemNode: Hashable, Sendable {
 
 	func restoreSelectedSidebarItemAndArticle(_ stateInfo: StateRestorationInfo) {
 		guard let selectedSidebarItem = stateInfo.selectedSidebarItem else {
+			if isReadFeedsFiltered && AccountManager.shared.areUnreadCountsInitialized {
+				rebuildBackingStores()
+			}
 			isRestoringState = false
 			return
 		}
@@ -535,9 +538,10 @@ struct SidebarItemNode: Hashable, Sendable {
 			// Scroll position restoration comes from the article's own saved position (see
 			// selectArticle), not from stateInfo.articleWindowScrollY -- that field is a single
 			// value shared across every article and is no longer used as a restore source.
+			let initialScrollPosition = article.account?.fetchScrollPositionSync(forArticleID: article.articleID)
 			DispatchQueue.main.async { [weak self] in
 				UIView.performWithoutAnimation {
-					self?.selectArticle(article)
+					self?.selectArticle(article, initialScrollPosition: initialScrollPosition)
 				}
 			}
 		} else {
@@ -553,7 +557,9 @@ struct SidebarItemNode: Hashable, Sendable {
 			// left behind, causing the same "attempt to nest wrapped navigation
 			// controllers" crash as the article-restoration case.
 			DispatchQueue.main.async { [weak self] in
-				self?.rootSplitViewController.show(.supplementary)
+				UIView.performWithoutAnimation {
+					self?.rootSplitViewController.show(.supplementary)
+				}
 			}
 		}
 
@@ -1380,7 +1386,7 @@ struct SidebarItemNode: Hashable, Sendable {
 		}
 	}
 
-	func selectArticle(_ article: Article?, animations: Animations = []) {
+	func selectArticle(_ article: Article?, initialScrollPosition: Double? = nil, animations: Animations = []) {
 		if let article, expandSeriesPlaceholderIfNeeded(for: article) {
 			return
 		}
@@ -1438,6 +1444,7 @@ struct SidebarItemNode: Hashable, Sendable {
 		// every article) through to ArticleViewController.restoreScrollPosition, which forced
 		// whichever article was scrolled last, anywhere in the app, onto whatever article was
 		// being restored here.
+		articleViewController?.pendingInitialScrollPosition = initialScrollPosition
 		articleViewController?.article = article
 	}
 

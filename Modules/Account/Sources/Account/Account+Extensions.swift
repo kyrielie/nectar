@@ -238,6 +238,18 @@ extension Account {
 		}
 	}
 
+	func initializeUnreadCountsSync() {
+		guard let unreadCountDictionary = database.fetchAllUnreadCountsSync() else {
+			return
+		}
+		processUnreadCounts(unreadCountDictionary: unreadCountDictionary, feeds: flattenedFeeds())
+		updateUnreadCount()
+		if !areUnreadCountsInitialized {
+			areUnreadCountsInitialized = true
+			postUnreadCountDidInitializeNotification()
+		}
+	}
+
 	func _fetchAllUnreadCounts() {
 		fetchingAllUnreadCounts = true
 

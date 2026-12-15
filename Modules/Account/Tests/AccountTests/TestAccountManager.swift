@@ -52,11 +52,9 @@ import RSWeb
 
 		do {
 			try FileManager.default.removeItem(atPath: account.dataFolder)
-		}
-		catch let error as CocoaError where error.code == .fileNoSuchFile {
+		} catch let error as CocoaError where error.code == .fileNoSuchFile {
 
-		}
-		catch {
+		} catch {
 			assertionFailure("Could not delete folder at: \(account.dataFolder) because \(error)")
 			abort()
 		}

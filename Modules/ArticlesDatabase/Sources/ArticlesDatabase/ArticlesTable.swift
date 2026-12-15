@@ -1481,27 +1481,35 @@ final class ArticlesTable: DatabaseTable, Sendable {
 		}
 	}
 
+	func fetchScrollPositionSync(articleID: String) -> Double {
+		queue.runInDatabaseSyncResult { database in
+			self.fetchScrollPositionInDatabase(articleID: articleID, database)
+		}
+	}
+
 	func fetchScrollPosition(articleID: String, _ completion: @escaping @Sendable (Double) -> Void) {
 		queue.runInDatabase { database in
-			// A resolved bookKey with no bookState row (e.g. a position saved
-			// back when statuses.scrollPosition was the only store, for a book
-			// never since re-opened -- see saveScrollPosition's comment) must
-			// NOT be treated as "position 0": that's indistinguishable from a
-			// real top-of-document position and silently drops the value still
-			// sitting in statuses.scrollPosition. Only fall through to
-			// statusesTable when bookStateTable has no row at all for this key,
-			// not merely when its value happens to be 0.
-			let scrollPosition: Double
-			if let bookKey = self.bookKeysForArticleIDs([articleID], database).first,
-			   let bookStatePosition = self.bookStateTable.scrollPosition(for: bookKey, database) {
-				scrollPosition = bookStatePosition
-			} else {
-				scrollPosition = self.statusesTable.fetchScrollPosition(articleID: articleID, database)
-			}
+			let scrollPosition = self.fetchScrollPositionInDatabase(articleID: articleID, database)
 			DispatchQueue.main.async {
 				completion(scrollPosition)
 			}
 		}
+	}
+
+	private func fetchScrollPositionInDatabase(articleID: String, _ database: FMDatabase) -> Double {
+		// A resolved bookKey with no bookState row (e.g. a position saved
+		// back when statuses.scrollPosition was the only store, for a book
+		// never since re-opened -- see saveScrollPosition's comment) must
+		// NOT be treated as "position 0": that's indistinguishable from a
+		// real top-of-document position and silently drops the value still
+		// sitting in statuses.scrollPosition. Only fall through to
+		// statusesTable when bookStateTable has no row at all for this key,
+		// not merely when its value happens to be 0.
+		if let bookKey = bookKeysForArticleIDs([articleID], database).first,
+		   let bookStatePosition = bookStateTable.scrollPosition(for: bookKey, database) {
+			return bookStatePosition
+		}
+		return statusesTable.fetchScrollPosition(articleID: articleID, database)
 	}
 
 	// MARK: - Pending content update (Task 8: content archival & destructive-update protection)

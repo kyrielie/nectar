@@ -7,28 +7,53 @@ re-running a full file-by-file sweep from scratch. This complements the
 topic docs indexed in `CLAUDE.md`, which document what the code *does*;
 this file tracks *where it differs from upstream* at the file level.
 
+## Ownership Tiers
+
+| Tier | Modules / Paths | Audit Rule |
+|---|---|---|
+| **Nectar-Owned** | `AO3Kit`, `AnnotationsKit`, `AppChrome`, `ArticleTheming`, `ArticlesDatabase` (except `SearchTable.swift`), `BackupRestore`, `HexColor`, `ReadingStats`, `ReadingTime`, `NectarWidgets`, `Themes/` | Permanently diverged. Never diff against upstream NetNewsWire; audit strictly on Nectar's own product requirements. |
+| **Upstream-Tracked** | `RSWeb`, `RSParser`, `FeedFinder`, `RSCore`, `RSDatabase`, `Shared/Article Rendering`, `iOS/Article/WebViewController.swift`, `PreloadedWebView.swift`, `iOS/SceneCoordinator.swift`, `ArticlesDatabase/SearchTable.swift` | Shared engine surface. Only these paths are in scope for upstream security, WebKit, crash, and parser bugfix backports. |
+| **Frozen / Quarantined** | `RSTree`, `ShareExtension/` (intentionally unhooked), legacy UIKit cells/storyboards not under active rewrite | Do not refactor or diff unless a real user-facing bug hits them. |
+
+## Explicitly Rejected Upstream Changes
+
+| Upstream Feature | Decision | Rationale |
+|---|---|---|
+| iOS 18+ `Synchronization.Mutex` & `@Observable` | Rejected | Nectar targets iOS 16.0 (`OSAllocatedUnfairLock` + `ObservableObject`). |
+| Non-local sync backends (`CloudKit`, `Feedbin`, `Feedly`, `NewsBlur`, `ReaderAPI`, `Miniflux`) & `ArticleExtractor` | Permanently removed | Nectar is a single-local-account reader (see `module-layout.md`). |
+| `DownloadedImageCache` / `ImageDatabase` rewrite | Deferred | Revisit only if non-AO3 RSS image volume becomes a bottleneck. |
+| `MediaRSS`, `[[primary_media]]`, `[[enclosures]]`, `template7.3.html` | Deferred | Nectar's reader is optimized for AO3/Ambrosia text works and custom themes. |
+| `ErrorLogDatabase` (SQLite persistence) | Deferred | Revisit only if persistent cross-launch diagnostics are needed. |
+| `UIFindInteraction` system find bar | Deferred | Pending explicit compatibility verification with Nectar's custom annotation and text-replacement highlight pipeline. |
+| Upstream `Resources/Themes/` & SwiftUI Settings rewrite | Rejected | Replaced by Nectar's own theme gallery and settings architecture. |
+
+## Forward-Only Maintenance Policy
+
+- **Do not retroactively audit or revert historical divergences.** The existing diffs in `Upstream-Tracked` paths reflect deliberate Nectar features (`_ambrosia` JSON Feed fields, per-host 429 pacing in `Downloader`, AO3 preface/annotation rendering, theme state hooks), intentional multi-account/macOS trims, and iOS 16 compatibility. They are the accepted baseline.
+- **Treat upstream NetNewsWire as a forward-only CVE and engine-bug feed.** On new upstream releases, skim `Technotes/ReleaseNotes-iOS.markdown` for `[Security / Privacy / Crash / WebKit / RSWeb / RSParser / LocalAccount]` fixes and inspect only `Upstream-Tracked` paths via `python3 scripts/upstream-diff.py --upstream ../NetNewsWire --tracked-only`.
+- **Decompose God-files opportunistically.** Extract Nectar-specific code out of large carryover files (`Account.swift`, `SceneCoordinator.swift`, `MainFeedCollectionViewController.swift`, `WebViewController.swift`, `MainTimelineModernViewController.swift`, `ArticlesTable.swift`) into extension seams when modifying them for real features or bugfixes, rather than doing speculative big-bang refactors.
+
 ## Snapshot provenance
 
 | | |
 |---|---|
-| Upstream snapshot source | Repomix dump of `Ranchero-Software/NetNewsWire`, supplied out-of-band (not committed to this repo) |
-| Upstream version, per the snapshot's own `Technotes/Status.md` | iOS 7.1 (7105) shipping / iOS 7.1.1 (7107) beta / Mac 7.1.1 shipping |
-| Upstream commit SHA | **not recorded in this snapshot** -- repomix doesn't embed one by default. See "Regeneration procedure" below; the next snapshot should be taken with the commit SHA noted at capture time. |
-| Snapshot generated | 2026-08-10 (this audit) |
-| Nectar tree compared | as uploaded for this audit (`nectar-claude.zip`) |
+| Upstream snapshot source | Local `Ranchero-Software/NetNewsWire` checkout via `scripts/upstream-diff.py` |
+| Upstream version / describe | `iOS-7.4-7250-4-ga80656c6c` |
+| Upstream commit SHA | `a80656c6cb61c01344c1277b0e872d7e97080613` (`2026-12-15 12:07:01 -0800`) |
+| Snapshot generated | 2026-12-15 |
+| Nectar tree compared | Working tree at `scripts/upstream-diff.py` run |
 
 ## Summary
 
-Comparing every path common to both trees (content compared with trailing-newline
-and line-ending differences ignored, since the repomix round-trip normalizes those
-and they're not real diffs):
+Comparing every path common to both trees via `python3 scripts/upstream-diff.py --upstream ../NetNewsWire` (content compared with line endings and trailing newlines normalized):
 
 | Category | Count | Meaning |
 |---|---|---|
-| Byte-identical carryover | 466 | Unmodified from upstream |
-| Modified from upstream | 173 | Same path, different content |
-| Nectar-original | 224 | No upstream counterpart (excludes 28 scratch/build-artifact files -- crash log samples, `.swiftpm` scheme files, `Package.resolved` -- not worth tracking as fork features) |
-| Upstream-only | 553 | No Nectar counterpart |
+| Identical carryover | 322 | Unmodified from upstream |
+| Modified from upstream | 251 | Same path, different content (87 in `Upstream-Tracked` paths) |
+| Nectar-original | 3,083 | No upstream counterpart (includes Themes, AO3/Ambrosia modules, docs, tests, assets) |
+| Upstream-only (out-of-scope) | 487 | `Mac/`, `Widget/`, `NetNewsWire.xcodeproj/`, `AppStore/`, `Appcasts/`, `AppleScript/`, `Intents/`, `AppKit/`, `RSCoreObjC/`, `MacWebBrowser`, `Tests/NetNewsWireTests/`, and deleted sync/extractor modules |
+| Upstream-only (deleted) | 371 | Upstream-only paths outside the out-of-scope list (36 in `Upstream-Tracked`) |
 
 Corrected from this audit's original 225/1 split: `nectar-architecture.md`
 was counted as Nectar-original when this snapshot was generated but has
@@ -522,7 +547,6 @@ rule against asserting things that haven't been verified by reading the code.
 - `Shared/Article Rendering/template.html`
 - `Shared/ArticleStyles/ArticleTheme.swift`
 - `Shared/ArticleStyles/ArticleThemePlist.swift`
-- `Shared/ArticleStyles/ArticleThemesManager.swift`
 - `Shared/Assets.swift` -- accent-color and surface-palette asset accessors added
 - `Shared/Commands/MarkStatusCommand.swift`
 - `Shared/DefaultAccountNames.xcstrings`
@@ -573,9 +597,8 @@ rule against asserting things that haven't been verified by reading the code.
 - `buildscripts/crash-logs.sh`
 - `buildscripts/quiet_build_and_test.sh`
 
-### `iOS/` (48 files)
+### `iOS/` (46 files)
 
-- `iOS/Account/Account.storyboard`
 - `iOS/AccountStats/AccountStatsView.swift`
 - `iOS/Import/SmartAddSheetView.swift`
 - `Modules/AppChrome/Sources/AppChrome/Palettes.swift` -- AccentColor/SurfacePalette/BadgeColorPalette/HighlightPalette enums (see app-chrome-palette.md); `iOS/AppDefaults.swift` only stores the selections
@@ -613,7 +636,6 @@ rule against asserting things that haven't been verified by reading the code.
 - `iOS/Settings/ColorPaletteTableViewController.swift` -- Surface Palette settings screen -- see naming-scheme note (ColorPalette/SurfacePalette/surfaceTint three-namer)
 - `iOS/Settings/DinosaursView.swift`
 - `iOS/Settings/ErrorLogView.swift`
-- `iOS/Settings/Settings.storyboard`
 - `iOS/Settings/SettingsComboTableViewCell.swift`
 - `iOS/Settings/SettingsViewController.swift`
 - `iOS/Settings/TimelineCustomizerCell.swift`
@@ -631,35 +653,20 @@ rule against asserting things that haven't been verified by reading the code.
 
 ## Regeneration procedure
 
-1. **Capture a fresh upstream snapshot.** Run Repomix against
-   `Ranchero-Software/NetNewsWire` at a known commit, and record that commit
-   SHA and date in the "Snapshot provenance" section above -- this was the one
-   gap in this pass, since the snapshot used here didn't carry that metadata.
-2. **Unpack the snapshot into a real file tree.** Repomix's `<file
-   path="...">...</file>` blocks parse directly into a directory tree with a
-   short script (this pass used one, see below) -- no need to hand-copy files.
-3. **Diff against the Nectar tree**, comparing on normalized content (line
-   endings normalized, trailing-newline-at-EOF differences ignored -- the
-   round-trip through Repomix changes both of those without changing the
-   actual content, so a byte-for-byte comparison overcounts "modified" files
-   by roughly 4x, as it did on the first pass this session).
-4. **Categorize into the four buckets above** (identical / modified /
-   Nectar-original / upstream-only), and split upstream-only into
-   out-of-scope-target vs. genuinely-deleted-feature before writing anything
-   into the "Deleted from upstream" section.
-5. **Diff this run's four lists against the previous version of this file**
-   to see what moved between buckets since the last audit -- a file leaving
-   "identical" and entering "modified" is itself useful signal (something
-   changed that wasn't previously flagged as fork-specific).
-6. **Update the change log below** with the date, the snapshot's upstream
-   version/commit, and a one-line summary of what moved.
+Run the checked-in diff script against a local NetNewsWire checkout or Repomix XML snapshot:
 
-The unpack-and-diff step is mechanical enough to script once and rerun --
-worth turning into an actual checked-in script (e.g.
-`scripts/upstream-diff.py`) next time this is done by hand, rather than
-redoing the one-off version used to generate this file.
+```bash
+python3 scripts/upstream-diff.py --upstream ../NetNewsWire --tracked-only
+python3 scripts/upstream-diff.py --upstream ../NetNewsWire --json
+```
+
+1. **Refresh the upstream checkout** (or capture a fresh Repomix XML) and record its commit SHA, `git describe`, and date in **Snapshot provenance** above.
+2. **Triage `Upstream-Tracked` diffs** (`--tracked-only`) alongside upstream's `Technotes/ReleaseNotes-iOS.markdown` for `[Security / Privacy / Crash / WebKit / RSWeb / RSParser / LocalAccount]` fixes.
+3. **Update the Summary table and Change log** below with the date, upstream commit/tag, and key movements.
 
 ## Change log
+
+- **2026-12-15**: Checked in `scripts/upstream-diff.py` and refreshed this ledger against upstream NetNewsWire (`iOS-7.4-7250-4-ga80656c6c`, `a80656c6cb61c01344c1277b0e872d7e97080613`). Added **Ownership Tiers** and **Explicitly Rejected Upstream Changes** tables, and removed stale entries for moved/deleted files (`Shared/ArticleStyles/ArticleThemesManager.swift`, `iOS/Account/Account.storyboard`, `iOS/Settings/Settings.storyboard`).
 
 - **2026-08-19**: Unified the previously-separate top/bottom article
   toolbar customization screens (`ArticleToolbarCustomizerViewController`

@@ -101,6 +101,8 @@ free; Nectar's per-theme colors can't be expressed that way, since custom
 themes need their own light/dark colors, so this pipeline needs its own
 live-invalidation hook that the dynamic-color approach got automatically.
 
+**Pre-webview host backdrop & launch ordering:** `SceneDelegate.scene(_:willConnectTo:options:)` calls `updateUserInterfaceStyle()` before `SceneCoordinator.restoreWindowState()` so forced Light/Dark preferences settle before restored views resolve their colors. Both `ArticleViewController` (`view` and `pageViewController.view`) and `WebViewController` (`view.backgroundColor` in `viewDidLoad` and before `guard let webView` in `applyResolvedBackgroundColors()`) paint the resolved article background immediately so no `systemBackground` flash appears before `webView` attaches.
+
 **Cold-launch state-restoration fix:** a related but distinct problem from the
 live-toggle question below -- `WebViewController.viewDidLoad`'s own initial
 `initialColors` read and the first `applyResolvedBackgroundColors()` call (from

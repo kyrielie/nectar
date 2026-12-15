@@ -344,6 +344,8 @@ public enum FetchType {
 		// harmless leftover settings rows -- not worth the risk of discarding
 		// live settings. See feed-repointing.md.
 
+		initializeUnreadCountsSync()
+
 		DispatchQueue.main.async {
 			self.database.cleanupDatabaseAtStartup(subscribedToFeedIDs: self.flattenedFeedsIDs)
 			self._fetchAllUnreadCounts()
@@ -1420,6 +1422,10 @@ public enum FetchType {
 	/// syncable ArticleStatus.Key set and doesn't send a .StatusesDidChange notification.
 	public func saveScrollPosition(_ scrollPosition: Double, forArticleID articleID: String) async {
 		await database.saveScrollPositionAsync(scrollPosition, articleID: articleID)
+	}
+
+	public func fetchScrollPositionSync(forArticleID articleID: String) -> Double {
+		database.fetchScrollPositionSync(articleID: articleID)
 	}
 
 	public func fetchScrollPosition(forArticleID articleID: String) async -> Double {

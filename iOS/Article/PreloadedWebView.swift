@@ -39,6 +39,10 @@ final class PreloadedWebView: WKWebView {
 	private var isReady: Bool = false
 	private var readyCompletion: (() -> Void)?
 
+	var isPreloadReady: Bool {
+		isReady
+	}
+
 	/// See PreloadedWebViewAnnotationDelegate. Weak, and reasserted on
 	/// every dequeue by WebViewController.loadWebView -- not set once at
 	/// init -- because PreloadedWebView instances are pooled and reused
@@ -73,6 +77,15 @@ final class PreloadedWebView: WKWebView {
 	func preload() {
 		navigationDelegate = self
 		loadFileURL(ArticleRenderer.blank.url, allowingReadAccessTo: ArticleRenderer.blank.baseURL)
+	}
+
+	/// Cancels any pending blank.html warmup so a cold-launch or empty-pool dequeue
+	/// can proceed straight to `loadHTMLString` without waiting for an extra blank beat.
+	func prepareForImmediateLoad() {
+		stopLoading()
+		navigationDelegate = nil
+		readyCompletion = nil
+		isReady = true
 	}
 
 	func ready(completion: @escaping () -> Void) {

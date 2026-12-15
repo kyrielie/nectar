@@ -43,7 +43,7 @@ import RSWeb
 
 	func testCorruptedPlistFile() {
 		let plistPath = (tempDirectory as NSString).appendingPathComponent("Settings.plist")
-		try! "not a plist at all".data(using: .utf8)!.write(to: URL(fileURLWithPath: plistPath))
+		try! Data("not a plist at all".utf8).write(to: URL(fileURLWithPath: plistPath))
 
 		let result = AccountSettingsImporter.readSettingsFromPlist(accountID: accountID, dataFolder: tempDirectory)
 		XCTAssertNil(result)

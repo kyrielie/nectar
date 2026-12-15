@@ -472,6 +472,7 @@ extension ArticleViewController {
 	}
 
 	func applyToolbarStyle() {
+		applyResolvedArticleBackground()
 		applySurfacePaletteNavigationBarAppearance()
 		applyBottomToolbarStyle()
 	}

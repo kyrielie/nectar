@@ -119,6 +119,14 @@ Automated test runs on push/PR in GitHub Actions are disabled; `.github/workflow
   a size/TTL bound or observe both `.lowMemory` and `.appDidGoToBackground`.
 - **Anti-archaeology comments.** Record multi-paragraph history in git
   commits or `docs/`, not as long block comments inside `.swift` files.
+- **Audit scope.** Treat existing `Upstream-Tracked` divergences as
+  the accepted baseline and track upstream NetNewsWire **forward-only**
+  for `[Security / Privacy / Crash / WebKit / RSWeb / RSParser / LocalAccount]`
+  fixes (`docs/upstream-drift.md`, "Forward-Only Maintenance Policy"). Do
+  not flag **Nectar-Owned** modules for upstream drift, do not re-propose
+  items listed under **Explicitly Rejected Upstream Changes** in
+  `docs/upstream-drift.md`, and do not propose refactors in **Frozen /
+  Quarantined** files without a reproduced bug.
 - **Plans are local working material.** Keep active plans in the
   gitignored `plans/` directory and completed plans in `docs/plans/finished/`.
   Put durable behavior and decisions in the tracked topic docs; don't cite
@@ -176,7 +184,7 @@ it's trusted by default. Specifically:
 | `GuideOverlayView`, `GuideContent`, `HelpRow.guide` | `guide.md` |
 | `HTMLMetadata`/favicon extraction | `metadata-extraction.md` |
 | `AnnotationsTable`, `Annotation`, `AnnotationsKit`, `annotations.js`, the `textWasSelected`/`annotationWasTapped` message-handler cases, `AnnotationCSVExporter`, the `annotations` table in `ArticleSQLiteExportTable` | `annotations.md` |
-| Anything you deliberately did differently from upstream NetNewsWire behavior | `upstream-drift.md` |
+| Anything you deliberately did differently from upstream NetNewsWire behavior, or `scripts/upstream-diff.py` | `upstream-drift.md` |
 | `Platform.isUITestingWithSeedDemoData`, `TestingURLProtocol` wiring in `DownloadSession`/`Downloader`/`URLSession+Webservice`, `iOS/UITestDemoData/`, `demo-feeds/`, `Tests/NetNewsWire-iOSUITests/NectarUITests.swift`, `fastlane/Fastfile` (all lanes), `appstore/screenshot-manifest.json` | `ui-test-demo-data.md` |
 | `.github/workflows/release.yml`, `scripts/update_source.py`, `appstore/source.template.json`, the `appstore-assets` job in `.github/workflows/ci.yml` | `release-pipeline.md` |
 | Local dev conventions, `CLAUDE.local.md`, or gitignored `plans/` rules | `local-dev-references.md` |

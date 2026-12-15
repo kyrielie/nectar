@@ -22,6 +22,7 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
 
 	func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options connectionOptions: UIScene.ConnectionOptions) {
 
+		updateUserInterfaceStyle()
 		window!.tintColor = Assets.Colors.primaryAccent
 
 		// window.tintColor is a set-once property (see handleAccentColorDidChange's
@@ -56,8 +57,6 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
 
 		coordinator.restoreWindowState()
 		presentUnsupportedLegacySchemaAlertIfNeeded(on: rootViewController)
-
-		updateUserInterfaceStyle()
 
 		NotificationCenter.default.addObserver(self, selector: #selector(handleUserInterfaceColorPaletteDidUpdate(_:)), name: .userInterfaceColorPaletteDidUpdate, object: AppDefaults.self)
 		NotificationCenter.default.addObserver(self, selector: #selector(handleAccentColorDidChange(_:)), name: .accentColorDidChange, object: nil)
@@ -136,6 +135,7 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
 		AutomaticBackupManager.shared.runForegroundCatchUpIfNeeded()
 		appDelegate.resumeIfNecessary()
 		appDelegate.prepareAccountsForForeground()
+		coordinator.webViewProvider.replenishQueueIfNeeded()
 		coordinator.resetFocus()
 		Task {
 			await AO3ImportMetadataQueue.shared.resumeFromBackground()

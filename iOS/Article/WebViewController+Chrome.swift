@@ -248,18 +248,18 @@ extension WebViewController {
 		coordinator.applyArticleBackSwipeGating()
 	}
 
-	func hideBars() {
+	func hideBars(animated: Bool = true) {
 		if isFullScreenAvailable {
 			let wasFullscreen = AppDefaults.shared.articleFullscreenEnabled
 			AppDefaults.shared.articleFullscreenEnabled = true
-			if !wasFullscreen {
+			if animated && !wasFullscreen {
 				Haptics.impact(.light)
 			}
 			coordinator.hideStatusBar()
 			topShowBarsViewConstraint?.constant = -44.0
 			bottomShowBarsViewConstraint?.constant = 44.0
-			navigationController?.setNavigationBarHidden(true, animated: true)
-			navigationController?.setToolbarHidden(true, animated: true)
+			navigationController?.setNavigationBarHidden(true, animated: animated)
+			navigationController?.setToolbarHidden(true, animated: animated)
 			// Mirror showBars()'s synchronous inset reset instead of relying on the reactive
 			// viewSafeAreaInsetsDidChange path; otherwise adjustedContentInset.bottom can stay
 			// stale for a beat and shift the visible scroll position.
