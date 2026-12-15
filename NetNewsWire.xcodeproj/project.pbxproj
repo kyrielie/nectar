@@ -123,6 +123,7 @@
 		485DE551440175C81B16B1C6 /* SceneCoordinator+Extensions.swift in Sources */ = {isa = PBXBuildFile; fileRef = F521AD6716D9D6428AFBD42A /* SceneCoordinator+Extensions.swift */; };
 		487CE57C318F285533E23CE9 /* ActivityType.swift in Sources */ = {isa = PBXBuildFile; fileRef = 566733B2D147DFF3EF472230 /* ActivityType.swift */; };
 		48E64625D42A3C8B35CD39E7 /* BackupRestoreCoordinator.swift in Sources */ = {isa = PBXBuildFile; fileRef = 25A685AE31EF39317EC0558C /* BackupRestoreCoordinator.swift */; };
+		49627CD974ED86CAC89A8216 /* WebViewFullscreenKeeper.swift in Sources */ = {isa = PBXBuildFile; fileRef = B8C7710C73835A7B0BEB7825 /* WebViewFullscreenKeeper.swift */; };
 		4ACD98DC91B56F842A4CC55B /* stylesheet.css in Resources */ = {isa = PBXBuildFile; fileRef = 30ED27154B94D45D159B5733 /* stylesheet.css */; };
 		4AD629C184EA750051FC78D9 /* ArticleStringFormatter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 04172445165E83F14A9A4D00 /* ArticleStringFormatter.swift */; };
 		4C775F6AD9C45DC69EF48D07 /* EmptyStateViewTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 372E41EF541CC97BB5968EC6 /* EmptyStateViewTests.swift */; };
@@ -130,10 +131,12 @@
 		4D6D01DD5E23AD2CEBC8D8BE /* SmartFeedsController.swift in Sources */ = {isa = PBXBuildFile; fileRef = D59DE360433A9E706D1F8AA7 /* SmartFeedsController.swift */; };
 		4DBF15DF1511F6638C973C81 /* ManageStorageViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6E2F778291B96C0F1887747A /* ManageStorageViewModel.swift */; };
 		4E7362661B0643809D41364A /* OpenInSafariActivity.swift in Sources */ = {isa = PBXBuildFile; fileRef = D17832F911B416F4391D0850 /* OpenInSafariActivity.swift */; };
+		4EA411FE495BBFFE20366D53 /* AutomaticBackupManagerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 025327366D69CD5BFD31275C /* AutomaticBackupManagerTests.swift */; };
 		4F234E9911A2A59B972EF6BF /* ShareAO3SeriesLinkActivity.swift in Sources */ = {isa = PBXBuildFile; fileRef = A76D25654EA755DDA2BA82DF /* ShareAO3SeriesLinkActivity.swift */; };
 		5039491896F7A7303B6EB475 /* WidgetOdometerStat.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1DFFE578ED3811DFB504A69D /* WidgetOdometerStat.swift */; };
 		51056CF43DE20C83F6F16BE6 /* ReadingTimeIndicatorDisplayModeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 527D8CF08B10F35D13D792E5 /* ReadingTimeIndicatorDisplayModeTests.swift */; };
 		5219F2E285F14E69E76CBC4C /* WebViewController+AO3LinkImport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2101CCF62441E67F9E266228 /* WebViewController+AO3LinkImport.swift */; };
+		522711654BD901E24EEAD4B7 /* TimelineMarkAllAndScrollGuardTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D4E2ADFB7FDD20801F297052 /* TimelineMarkAllAndScrollGuardTests.swift */; };
 		5274BDFBBE84F98E8CC8D0CE /* ArticleThemePickerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 84E7C0A7B2A42C6EF5C9E18A /* ArticleThemePickerView.swift */; };
 		52CA917560FBBB2C63029C21 /* ProvisionalAO3StubDetectionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6721020E9F026C2516274185 /* ProvisionalAO3StubDetectionTests.swift */; };
 		52EF752E6D9F8D1036C0C39A /* AO3SearchResultsFetchCoordinator.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2DF249B398D8ED1527BA9FE /* AO3SearchResultsFetchCoordinator.swift */; };
@@ -407,6 +410,7 @@
 		F7ED7EF464C94C2867119E7D /* AO3WorksNeedingAttentionViewModelTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = CD7DDBFB8421AFB48AA90755 /* AO3WorksNeedingAttentionViewModelTests.swift */; };
 		F81CE56B4BF2637592A1CE7D /* Feed+TimelineSort.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1C9A5B1D105466BBBAC56283 /* Feed+TimelineSort.swift */; };
 		F8205A531F757B014F19D3F5 /* ArticleRenderingSpecialCases.swift in Sources */ = {isa = PBXBuildFile; fileRef = A41A67C71540DE45997625FE /* ArticleRenderingSpecialCases.swift */; };
+		F8F62B0F05A7C62A48A92CA1 /* WebViewFullscreenKeeperTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 86AC971FFF86BABBFA96EF88 /* WebViewFullscreenKeeperTests.swift */; };
 		F8FCF49FC55AE57150D89E33 /* ReadingTimeSettingsModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5FA42FB3B8AF8A4A969BD2A /* ReadingTimeSettingsModel.swift */; };
 		F9E1218B6E53201D60BD2783 /* SettingsView+Destinations.swift in Sources */ = {isa = PBXBuildFile; fileRef = EB8AFEA1D564807E5F2C97B5 /* SettingsView+Destinations.swift */; };
 		FA4C348BC3F1200C40E45A34 /* AutomaticBackupManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 682589403E8D7D8EF7571CFB /* AutomaticBackupManager.swift */; };
@@ -469,6 +473,7 @@
 		006CCC04B9C49DC9B7BA34AC /* MainFeedRowIdentifier.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MainFeedRowIdentifier.swift; sourceTree = "<group>"; };
 		017190EB28D66FBE61B22795 /* ReadingStats */ = {isa = PBXFileReference; lastKnownFileType = folder; name = ReadingStats; path = Modules/ReadingStats; sourceTree = SOURCE_ROOT; };
 		0171FACD99EBFB579CF7F947 /* ViewAvailability.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ViewAvailability.swift; sourceTree = "<group>"; };
+		025327366D69CD5BFD31275C /* AutomaticBackupManagerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AutomaticBackupManagerTests.swift; sourceTree = "<group>"; };
 		03C308B9583C626190542515 /* AboutContributor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AboutContributor.swift; sourceTree = "<group>"; };
 		03D3188C1E368B09CA50E7E1 /* ColorPaletteSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ColorPaletteSettingsView.swift; sourceTree = "<group>"; };
 		03D31A2ED429E9DFD560A029 /* ArticleSwipeNavigationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ArticleSwipeNavigationTests.swift; sourceTree = "<group>"; };
@@ -682,6 +687,7 @@
 		8521720A8BD99B7FE4C42704 /* ActivityLogViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ActivityLogViewModel.swift; sourceTree = "<group>"; };
 		8558D10A2225396DFF02A326 /* SingleLineUILabelSizer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SingleLineUILabelSizer.swift; sourceTree = "<group>"; };
 		85804202280B7C468DCBA3E8 /* Nectar-iOS.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = "Nectar-iOS.app"; sourceTree = BUILT_PRODUCTS_DIR; };
+		86AC971FFF86BABBFA96EF88 /* WebViewFullscreenKeeperTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WebViewFullscreenKeeperTests.swift; sourceTree = "<group>"; };
 		88593006C6456B0CCF3DEEC9 /* GuideContent.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GuideContent.swift; sourceTree = "<group>"; };
 		891918D29FDF1B23C4EE6166 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		8AD1F1DEE29D5AC5F3AF3280 /* MainTimelineCellLayout.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MainTimelineCellLayout.swift; sourceTree = "<group>"; };
@@ -760,6 +766,7 @@
 		B7500D59B8D9C28A13E9D7E8 /* SmartAddSheetView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SmartAddSheetView.swift; sourceTree = "<group>"; };
 		B7EF8AEC62BAFF8805D52EC6 /* IconImageView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IconImageView.swift; sourceTree = "<group>"; };
 		B8B1B49AB8B30C88EC7F5F47 /* TitleActivityItemSource.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TitleActivityItemSource.swift; sourceTree = "<group>"; };
+		B8C7710C73835A7B0BEB7825 /* WebViewFullscreenKeeper.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WebViewFullscreenKeeper.swift; sourceTree = "<group>"; };
 		BB24EFAEF110D3DF2B42BBE5 /* SmartAddViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SmartAddViewModel.swift; sourceTree = "<group>"; };
 		BBA5B8A874CE124C100A11D6 /* TableOfContentsViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TableOfContentsViewController.swift; sourceTree = "<group>"; };
 		BBBC5386FE8A011F4426330E /* ArticleThemePreviewWebView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ArticleThemePreviewWebView.swift; sourceTree = "<group>"; };
@@ -811,6 +818,7 @@
 		D32947E4F26712938AAE16A0 /* NectarWidgetsBundle.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NectarWidgetsBundle.swift; sourceTree = "<group>"; };
 		D3D660FF4B1ED75B4D97CECA /* RandomBookWidget.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RandomBookWidget.swift; sourceTree = "<group>"; };
 		D4309889E24C354997778128 /* SettingsView+Sections.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "SettingsView+Sections.swift"; sourceTree = "<group>"; };
+		D4E2ADFB7FDD20801F297052 /* TimelineMarkAllAndScrollGuardTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TimelineMarkAllAndScrollGuardTests.swift; sourceTree = "<group>"; };
 		D59DE360433A9E706D1F8AA7 /* SmartFeedsController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SmartFeedsController.swift; sourceTree = "<group>"; };
 		D6AB0994CB696685CB2A4456 /* AnnotationsListView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AnnotationsListView.swift; sourceTree = "<group>"; };
 		D6ACAC362F96FA3FE13CE52E /* AccentColorAssetsResolutionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccentColorAssetsResolutionTests.swift; sourceTree = "<group>"; };
@@ -1009,6 +1017,7 @@
 				8B1B062C1B933DEAD948D8CD /* WebViewController+Chrome.swift */,
 				B665A6BF781324ED7F73369D /* WebViewController+Find.swift */,
 				D32668AF83E3FAB547B0D048 /* WebViewController+Progress.swift */,
+				B8C7710C73835A7B0BEB7825 /* WebViewFullscreenKeeper.swift */,
 				5166F0CA06F91706F124A446 /* WebViewProvider.swift */,
 				765E43D31787235BA44D6247 /* WrapperScriptMessageHandler.swift */,
 				D029F43809C7D7D77876B280 /* Annotations */,
@@ -1207,6 +1216,7 @@
 				FEA8F54E669A0B16741176F6 /* ArticleThemeSelectorCoverageTests.swift */,
 				ED18632627A6D17A19236919 /* ArticleThemesManagerGateTests.swift */,
 				72F2E1704E43D65BF36E4984 /* ArticleThemeSmokeTests.swift */,
+				025327366D69CD5BFD31275C /* AutomaticBackupManagerTests.swift */,
 				A5994234741BCD86648B5DDA /* BadgeColorPaletteMigrationTests.swift */,
 				ADC91A90B641331B6CCBCF9A /* BadgeColorTableTests.swift */,
 				A1668FFB1E77EA43C2894ED9 /* CopyHighlightTextTests.swift */,
@@ -1245,6 +1255,7 @@
 				A05F55974C187B1FD8572CED /* TestDefaultsIsolation.swift */,
 				163DE2F34A4B0B812A3549E0 /* ThemeColorTableTests.swift */,
 				E1131AC6CD60A71F96D32E15 /* TimelineCustomizerCellAccentTintTests.swift */,
+				D4E2ADFB7FDD20801F297052 /* TimelineMarkAllAndScrollGuardTests.swift */,
 				B6BEA6D5FCFD4890557A5237 /* ToolbarFunctionTests.swift */,
 				EA55DF417BCFB9B641CBFBB2 /* ToolbarsSettingsModelTests.swift */,
 				D252BA34B0990FE286CB70CB /* ToolbarStylePickerSelectionTests.swift */,
@@ -1252,6 +1263,7 @@
 				7DB49284BFA566643F3C9B14 /* WebViewControllerAnchorNavigationTests.swift */,
 				3A75C259A2AE5FD961B69A51 /* WebViewControllerAO3LinkImportTests.swift */,
 				18BE7D20FC2E7C29F28A0762 /* WebViewControllerAppearanceToggleTests.swift */,
+				86AC971FFF86BABBFA96EF88 /* WebViewFullscreenKeeperTests.swift */,
 				71CAD0FE2098C8A20ED54151 /* Widgets */,
 			);
 			path = "NetNewsWire-iOSTests";
@@ -2297,6 +2309,7 @@
 				A92254EF6AEEA7C5B246DF3A /* WebViewController+Find.swift in Sources */,
 				6C33D8DA9CE65788E95CABF7 /* WebViewController+Progress.swift in Sources */,
 				81513FD075E07F07A297824A /* WebViewController.swift in Sources */,
+				49627CD974ED86CAC89A8216 /* WebViewFullscreenKeeper.swift in Sources */,
 				CF9DBE50EDA1B32E431DBF2F /* WebViewProvider.swift in Sources */,
 				C2F85C9C2E14BB15BA55BBFC /* WidgetAppGroup.swift in Sources */,
 				E92B0EFD3818E5A593B5A429 /* WidgetDeepLinkRouter.swift in Sources */,
@@ -2362,6 +2375,7 @@
 				46A03584715658D3B0EF7AD5 /* ArticleThemeSelectorCoverageTests.swift in Sources */,
 				C7DAB0D24B35B805E40DAD03 /* ArticleThemeSmokeTests.swift in Sources */,
 				06856CD73FF319B72BF147B9 /* ArticleThemesManagerGateTests.swift in Sources */,
+				4EA411FE495BBFFE20366D53 /* AutomaticBackupManagerTests.swift in Sources */,
 				E519EB4F5198C1393FA2E331 /* BadgeColorPaletteMigrationTests.swift in Sources */,
 				4D597014D78741A995F895A4 /* BadgeColorTableTests.swift in Sources */,
 				874C3DE4544F6828594EE0FF /* CSSImportExtractorTests.swift in Sources */,
@@ -2400,6 +2414,7 @@
 				2232928330B011A8419E445F /* TestDefaultsIsolation.swift in Sources */,
 				689B75E62FCF9874D8FD0288 /* ThemeColorTableTests.swift in Sources */,
 				5762A9C29875C984347305CC /* TimelineCustomizerCellAccentTintTests.swift in Sources */,
+				522711654BD901E24EEAD4B7 /* TimelineMarkAllAndScrollGuardTests.swift in Sources */,
 				71068C503DE73C124520FD20 /* ToolbarFunctionTests.swift in Sources */,
 				E42A6B51E35DC22A93CE27B6 /* ToolbarStylePickerSelectionTests.swift in Sources */,
 				CC7D3C5F6A33AD43E4C3B6AF /* ToolbarsSettingsModelTests.swift in Sources */,
@@ -2407,6 +2422,7 @@
 				BB4259ECEFA2B0C67D2B82BD /* WebViewControllerAO3LinkImportTests.swift in Sources */,
 				34A0B6AD46E728AF9230BC6A /* WebViewControllerAnchorNavigationTests.swift in Sources */,
 				9D0236F1E062AD8B329FA1E8 /* WebViewControllerAppearanceToggleTests.swift in Sources */,
+				F8F62B0F05A7C62A48A92CA1 /* WebViewFullscreenKeeperTests.swift in Sources */,
 				1DE2356A3F3EAB1E44E91A1D /* WidgetDeepLinkRouterTests.swift in Sources */,
 				230103A6A86E443B70B11D1D /* WidgetSnapshotTests.swift in Sources */,
 				5A076595AFEBFAEEAEAE278C /* WidgetStylePaletteTests.swift in Sources */,

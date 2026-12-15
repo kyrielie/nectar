@@ -328,11 +328,10 @@ private extension Downloader {
 	func callAndReleaseCallbacks(_ key: RequestCoalesceKey, _ data: Data? = nil, _ response: URLResponse? = nil, _ error: Error? = nil) {
 		assert(Thread.isMainThread)
 
-		defer {
-			callbacks[key] = nil
-		}
+		let callbacksForKey = callbacks.removeValue(forKey: key)
+		activeTasks.removeValue(forKey: key)
 
-		guard let callbacksForKey = callbacks[key] else {
+		guard let callbacksForKey else {
 			Self.logger.debug("Downloader: downloaded URL \(key.url) after all callbacks were cancelled")
 			return
 		}

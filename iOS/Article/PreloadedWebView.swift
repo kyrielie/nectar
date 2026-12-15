@@ -38,6 +38,7 @@ final class PreloadedWebView: WKWebView {
 
 	private var isReady: Bool = false
 	private var readyCompletion: (() -> Void)?
+	private var fullscreenStateObservation: NSKeyValueObservation?
 
 	var isPreloadReady: Bool {
 		isReady
@@ -67,11 +68,12 @@ final class PreloadedWebView: WKWebView {
 		isOpaque = false
 		backgroundColor = .systemBackground
 		underPageBackgroundColor = .systemBackground
+		observeFullscreenState()
 	}
 
 	required init?(coder: NSCoder) {
 		super.init(coder: coder)
-
+		observeFullscreenState()
 	}
 
 	func preload() {
@@ -172,5 +174,19 @@ private extension PreloadedWebView {
 		isReady = false
 		navigationDelegate = nil
 		completion()
+	}
+
+	func observeFullscreenState() {
+		fullscreenStateObservation = observe(\.fullscreenState, options: [.new]) { webView, _ in
+			if Thread.isMainThread {
+				MainActor.assumeIsolated {
+					WebViewFullscreenKeeper.shared.updateRetention(for: webView, state: webView.fullscreenState)
+				}
+			} else {
+				DispatchQueue.main.async {
+					WebViewFullscreenKeeper.shared.updateRetention(for: webView, state: webView.fullscreenState)
+				}
+			}
+		}
 	}
 }

@@ -10,6 +10,20 @@ import Foundation
 import RSParser
 
 private let feedURLWordsToMatch = ["feed", "xml", "rss", "atom", "json"]
+private let nonFeedDomains: Set<String> = [
+	"x.com",
+	"twitter.com",
+	"facebook.com",
+	"instagram.com"
+]
+private let nonFeedExtensions: Set<String> = [
+	"pdf",
+	"jpg", "jpeg", "png", "gif", "webp", "svg", "ico", "bmp", "tiff", "avif", "heic",
+	"mp3", "m4a", "wav", "ogg", "flac", "aac",
+	"mp4", "m4v", "mov", "avi", "mkv", "webm",
+	"zip", "gz", "tar", "bz2", "xz", "7z", "rar", "dmg", "pkg", "exe",
+	"doc", "docx", "xls", "xlsx", "ppt", "pptx"
+]
 
 final class HTMLFeedFinder {
 
@@ -55,7 +69,32 @@ private extension HTMLFeedFinder {
 		}
 	}
 
-	func urlStringMightBeFeed(_ urlString: String) -> Bool {
+	func linkMightBeFeed(_ link: HTMLLink) -> Bool {
+		if let linkURLString = link.urlString, Self.urlStringMightBeFeed(linkURLString) {
+			return true
+		}
+		return false
+	}
+}
+
+extension HTMLFeedFinder {
+
+	static func urlStringMightBeFeed(_ urlString: String) -> Bool {
+		if let url = URL(string: urlString) {
+			if let rawHost = url.host?.lowercased() {
+				let host = rawHost.hasPrefix("www.") ? String(rawHost.dropFirst(4)) : rawHost
+				for domain in nonFeedDomains {
+					if host == domain || host.hasSuffix("." + domain) {
+						return false
+					}
+				}
+			}
+			let ext = url.pathExtension.lowercased()
+			if !ext.isEmpty && nonFeedExtensions.contains(ext) {
+				return false
+			}
+		}
+
 		let massagedURLString = urlString.replacingOccurrences(of: "buzzfeed", with: "_")
 
 		for oneMatch in feedURLWordsToMatch {
@@ -65,13 +104,6 @@ private extension HTMLFeedFinder {
 			}
 		}
 
-		return false
-	}
-
-	func linkMightBeFeed(_ link: HTMLLink) -> Bool {
-		if let linkURLString = link.urlString, urlStringMightBeFeed(linkURLString) {
-			return true
-		}
 		return false
 	}
 }

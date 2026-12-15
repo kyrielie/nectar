@@ -76,4 +76,21 @@ struct ImagesTests {
 		#expect(FaviconDownloader.shared.cachedFaviconURL(for: requestA) == "https://example.com/favicon.ico")
 		#expect(FeedIconDownloader.shared.cachedIcon(for: requestA) == nil)
 	}
+
+	@Test("scaleImageData scales oversized PNG off the main actor")
+	func scaleImageDataDownscalesOversizedImage() async {
+		let size = CGSize(width: 256, height: 256)
+		let renderer = UIGraphicsImageRenderer(size: size)
+		let pngData = renderer.pngData { ctx in
+			UIColor.systemBlue.setFill()
+			ctx.fill(CGRect(origin: .zero, size: size))
+		}
+
+		let scaledData = await ImageDownloader.scaleImageData(pngData, maxPixelSize: 64)
+		let scaledImage = UIImage(data: scaledData)
+		#expect(scaledImage != nil)
+		if let cgImage = scaledImage?.cgImage {
+			#expect(max(cgImage.width, cgImage.height) <= 64)
+		}
+	}
 }

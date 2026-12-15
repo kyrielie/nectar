@@ -21,8 +21,8 @@ import Articles
 		let itemA2 = TestFixtures.makeParsedItem(uniqueID: "a-2", feedURL: feedA)
 		let itemB1 = TestFixtures.makeParsedItem(uniqueID: "b-1", feedURL: feedB)
 
-		_ = await db.updateAsync(with: [itemA1, itemA2], feedID: feedA)
-		_ = await db.updateAsync(with: [itemB1], feedID: feedB)
+		_ = await db.updateAsync(parsedItems: [itemA1, itemA2], feedID: feedA, deleteOlder: false)
+		_ = await db.updateAsync(parsedItems: [itemB1], feedID: feedB, deleteOlder: false)
 
 		let syncCounts = db.fetchAllUnreadCountsSync()
 		let asyncCounts = await db.fetchAllUnreadCountsAsync()

@@ -310,4 +310,22 @@ struct SearchTableAndDatabaseTests {
 		let finalResult = r2 ?? r1
 		#expect(finalResult?[Self.feedID] == 1)
 	}
+
+	@Test("indexes curly-quoted terms so plain ASCII FTS5 queries match")
+	func indexesCurlyQuotedTermsForPlainQueries() async {
+		let db = TestFixtures.makeDatabase()
+		let item = TestFixtures.makeParsedItem(
+			uniqueID: "curly-1",
+			feedURL: Self.feedURL,
+			title: "\u{201C}Zephyr\u{201D} Almanac",
+			contentHTML: "<p>She said \u{201C}quintessential\u{201D} and wouldn\u{2019}t leave.</p>"
+		)
+		_ = await db.updateAsync(parsedItems: [item], feedID: Self.feedID, deleteOlder: false)
+
+		let titleMatches = await db.fetchArticlesMatchingAsync(searchString: "Zephyr", feedIDs: [Self.feedID])
+		#expect(titleMatches.map(\.uniqueID) == ["curly-1"])
+
+		let bodyMatches = await db.fetchArticlesMatchingAsync(searchString: "quintessential", feedIDs: [Self.feedID])
+		#expect(bodyMatches.map(\.uniqueID) == ["curly-1"])
+	}
 }

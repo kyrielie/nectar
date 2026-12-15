@@ -23,4 +23,16 @@ struct SpecialCasesTests {
 		#expect(!URL(string: "https://reddit.com.evil.example/feed")!.isRedditURL)
 		#expect(!URL(string: "https://example.com/r/reddit.com")!.isRedditURL)
 	}
+
+	@Test func isYoutubeURLMatchesSubdomains() {
+		#expect(URL(string: "https://youtube.com/watch?v=1")!.isYoutubeURL)
+		#expect(URL(string: "https://www.youtube.com/feeds/videos.xml")!.isYoutubeURL)
+		#expect(URL(string: "https://m.youtube.com/watch?v=1")!.isYoutubeURL)
+	}
+
+	@Test func isYoutubeURLRejectsLookalikes() {
+		#expect(!URL(string: "https://notyoutube.example.com/feed")!.isYoutubeURL)
+		#expect(!URL(string: "https://youtube.com.evil.example/feed")!.isYoutubeURL)
+		#expect(!URL(string: "https://example.com/youtube.com")!.isYoutubeURL)
+	}
 }

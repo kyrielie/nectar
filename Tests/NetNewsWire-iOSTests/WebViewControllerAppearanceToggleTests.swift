@@ -94,7 +94,7 @@ import UIKit
 		#expect(resolvedBackground(selfStyle: .dark, webViewStyle: .light) == darkOverride)
 	}
 
-	@Test func barVisibilityAnimationSuppressedDuringStateRestorationAndNonAnimatedAppear() {
+	@Test @MainActor func barVisibilityAnimationSuppressedDuringStateRestorationAndNonAnimatedAppear() {
 		#expect(ArticleViewController.shouldAnimateBarVisibilityChange(viewWillAppearAnimated: false, isRestoringState: false) == false)
 		#expect(ArticleViewController.shouldAnimateBarVisibilityChange(viewWillAppearAnimated: true, isRestoringState: true) == false)
 		#expect(ArticleViewController.shouldAnimateBarVisibilityChange(viewWillAppearAnimated: false, isRestoringState: true) == false)

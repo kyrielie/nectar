@@ -11,6 +11,20 @@ import os
 import SQLite3
 import RSDatabaseObjC
 
+public enum DatabaseQueueError: Error, LocalizedError, Sendable {
+	case transactionBeginFailed(String)
+	case transactionCommitFailed(String)
+
+	public var errorDescription: String? {
+		switch self {
+		case .transactionBeginFailed(let message):
+			return "Failed to begin SQLite transaction: \(message)"
+		case .transactionCommitFailed(let message):
+			return "Failed to commit SQLite transaction: \(message)"
+		}
+	}
+}
+
 /// Manage a serial queue and a SQLite database.
 public final class DatabaseQueue: Sendable {
 	// Strictly confined to `serialDispatchQueue` after `init`.
@@ -90,6 +104,39 @@ public final class DatabaseQueue: Sendable {
 		}
 	}
 
+	/// Run a throwing block wrapped in a SQLite transaction synchronously and return a `Sendable` result.
+	/// Rolls back the transaction and logs the error if the block throws or commit fails.
+	public func runInTransaction<T: Sendable>(_ databaseBlock: @Sendable (FMDatabase) throws -> T) throws -> T {
+		try serialDispatchQueue.sync {
+			try self._runInTransactionThrowing(databaseBlock)
+		}
+	}
+
+	/// Run a throwing block asynchronously on the serial database queue and return a `Sendable` result.
+	public func runInDatabase<T: Sendable>(_ databaseBlock: @escaping @Sendable (FMDatabase) throws -> T) async throws -> T {
+		try await withCheckedThrowingContinuation { continuation in
+			serialDispatchQueue.async {
+				let outcome = Result {
+					try self._runInDatabaseThrowing(databaseBlock)
+				}
+				continuation.resume(with: outcome)
+			}
+		}
+	}
+
+	/// Run a throwing block wrapped in a SQLite transaction asynchronously and return a `Sendable` result.
+	/// Rolls back the transaction and logs the error if the block throws or commit fails.
+	public func runInTransactionAsync<T: Sendable>(_ databaseBlock: @escaping @Sendable (FMDatabase) throws -> T) async throws -> T {
+		try await withCheckedThrowingContinuation { continuation in
+			serialDispatchQueue.async {
+				let outcome = Result {
+					try self._runInTransactionThrowing(databaseBlock)
+				}
+				continuation.resume(with: outcome)
+			}
+		}
+	}
+
 	/// Run all the lines that start with "create".
 	/// Use this to create tables, indexes, etc.
 	public func runCreateStatements(_ statements: String) {
@@ -135,12 +182,68 @@ private extension DatabaseQueue {
 		}
 
 		autoreleasepool {
-			if useTransaction {
-				database.beginTransaction()
+			if useTransaction && !database.beginTransaction() {
+				Self.logger.error("DatabaseQueue: beginTransaction failed: \(self.database.lastErrorMessage() ?? "unknown error", privacy: .public)")
 			}
 			databaseBlock(database)
-			if useTransaction {
-				database.commit()
+			if useTransaction && !database.commit() {
+				Self.logger.error("DatabaseQueue: commit failed: \(self.database.lastErrorMessage() ?? "unknown error", privacy: .public)")
+			}
+		}
+	}
+
+	private func _runInDatabaseThrowing<T>(_ databaseBlock: (FMDatabase) throws -> T) throws -> T {
+		let alreadyCalling = isCallingDatabase.withLock { flag -> Bool in
+			if flag { return true }
+			flag = true
+			return false
+		}
+		precondition(!alreadyCalling)
+		defer {
+			isCallingDatabase.withLock { $0 = false }
+		}
+
+		return try autoreleasepool {
+			try databaseBlock(database)
+		}
+	}
+
+	private func _runInTransactionThrowing<T>(_ databaseBlock: (FMDatabase) throws -> T) throws -> T {
+		let alreadyCalling = isCallingDatabase.withLock { flag -> Bool in
+			if flag { return true }
+			flag = true
+			return false
+		}
+		precondition(!alreadyCalling)
+		defer {
+			isCallingDatabase.withLock { $0 = false }
+		}
+
+		return try autoreleasepool {
+			guard database.beginTransaction() else {
+				let message = database.lastErrorMessage() ?? "unknown error"
+				Self.logger.error("DatabaseQueue: beginTransaction failed: \(message, privacy: .public)")
+				throw DatabaseQueueError.transactionBeginFailed(message)
+			}
+			do {
+				let result = try databaseBlock(database)
+				guard database.commit() else {
+					let message = database.lastErrorMessage() ?? "unknown error"
+					Self.logger.error("DatabaseQueue: commit failed: \(message, privacy: .public)")
+					if !database.rollback() {
+						Self.logger.error("DatabaseQueue: rollback after commit failure failed: \(self.database.lastErrorMessage() ?? "unknown error", privacy: .public)")
+					}
+					throw DatabaseQueueError.transactionCommitFailed(message)
+				}
+				return result
+			} catch let commitError as DatabaseQueueError {
+				throw commitError
+			} catch {
+				Self.logger.error("DatabaseQueue: rolling back transaction after error: \(error.localizedDescription, privacy: .public)")
+				if !database.rollback() {
+					Self.logger.error("DatabaseQueue: rollback failed: \(self.database.lastErrorMessage() ?? "unknown error", privacy: .public)")
+				}
+				throw error
 			}
 		}
 	}

@@ -22,6 +22,7 @@ final class ArticleSearchInfo: Hashable, Sendable {
 	let summary: String?
 	let authorsNames: String?
 	let searchRowID: Int?
+	let titleForIndex: String
 	let bodyForIndex: String
 
 	init(articleID: String, title: String?, contentHTML: String?, contentText: String?, summary: String?, authorsNames: String?, searchRowID: Int?) {
@@ -32,6 +33,7 @@ final class ArticleSearchInfo: Hashable, Sendable {
 		self.contentText = contentText
 		self.summary = summary
 		self.searchRowID = searchRowID
+		self.titleForIndex = (title ?? "").decodingHTMLEntities().normalizedForSearchIndex
 
 		let preferredText: String = {
 			if let body = contentHTML, !body.isEmpty {
@@ -53,11 +55,13 @@ final class ArticleSearchInfo: Hashable, Sendable {
 			let s = boundedText.decodingHTMLEntities()
 			let sanitizedBody = s.strippingHTML()
 
+			let combinedBody: String
 			if let authorsNames {
-				return sanitizedBody.appending(" \(authorsNames)")
+				combinedBody = sanitizedBody.appending(" \(authorsNames)")
 			} else {
-				return sanitizedBody
+				combinedBody = sanitizedBody
 			}
+			return combinedBody.normalizedForSearchIndex
 		}()
 	}
 
@@ -162,7 +166,7 @@ private extension SearchTable {
 	}
 
 	func insert(_ article: ArticleSearchInfo, _ database: FMDatabase) -> Int {
-		let rowDictionary: DatabaseDictionary = [DatabaseKey.body: article.bodyForIndex, DatabaseKey.title: article.title ?? ""]
+		let rowDictionary: DatabaseDictionary = [DatabaseKey.body: article.bodyForIndex, DatabaseKey.title: article.titleForIndex]
 		insertRow(rowDictionary, insertType: .normal, in: database)
 		return Int(database.lastInsertRowId())
 	}
@@ -215,7 +219,7 @@ private extension SearchTable {
 			return
 		}
 
-		let title = article.title ?? ""
+		let title = article.titleForIndex
 		if title == searchInfo.title && article.bodyForIndex == searchInfo.body {
 			return
 		}
@@ -240,5 +244,24 @@ private extension SearchTable {
 			return nil
 		}
 		return resultSet.mapToSet { SearchInfo(row: $0) }
+	}
+}
+
+extension String {
+
+	/// Normalizes curly quotes, guillemets, and apostrophes so FTS5's unicode61
+	/// tokenizer indexes words inside smart punctuation for plain ASCII queries.
+	var normalizedForSearchIndex: String {
+		var result = self
+		result = result.replacingOccurrences(of: "\u{2018}", with: "'")
+		result = result.replacingOccurrences(of: "\u{2019}", with: "'")
+		result = result.replacingOccurrences(of: "\u{02BC}", with: "'")
+		result = result.replacingOccurrences(of: "\u{201C}", with: " ")
+		result = result.replacingOccurrences(of: "\u{201D}", with: " ")
+		result = result.replacingOccurrences(of: "\u{201E}", with: " ")
+		result = result.replacingOccurrences(of: "\u{201F}", with: " ")
+		result = result.replacingOccurrences(of: "\u{00AB}", with: " ")
+		result = result.replacingOccurrences(of: "\u{00BB}", with: " ")
+		return result
 	}
 }

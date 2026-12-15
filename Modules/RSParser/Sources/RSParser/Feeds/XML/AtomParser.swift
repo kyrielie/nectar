@@ -46,8 +46,9 @@ private final class AtomDelegate: XMLSAXParserDelegate {
 	// inside of namespaced section (<s:variant>, for instance).
 	private var namespaceElementDepth = 0
 
-	// Attributes per open element.
+	// Attributes and inherited xml:base per open element.
 	private var attributesStack: [XMLAttributes] = []
+	private var xmlBaseStack: [String?] = []
 
 	init(urlString: String) {
 		self.feedURLString = urlString
@@ -108,6 +109,7 @@ private final class AtomDelegate: XMLSAXParserDelegate {
 		}
 
 		attributesStack.append(attributes)
+		pushXMLBase(from: attributes)
 
 		if namespaceElementDepth > 0 {
 			namespaceElementDepth += 1
@@ -190,6 +192,9 @@ private final class AtomDelegate: XMLSAXParserDelegate {
 		defer {
 			if !attributesStack.isEmpty {
 				attributesStack.removeLast()
+			}
+			if !xmlBaseStack.isEmpty {
+				xmlBaseStack.removeLast()
 			}
 		}
 
@@ -370,11 +375,11 @@ private final class AtomDelegate: XMLSAXParserDelegate {
 			}
 		} else if localName.equals("icon") {
 			if let s = parser.currentStringWithTrimmedWhitespace, !s.isEmpty {
-				iconURLString = s
+				iconURLString = resolvedURLString(s) ?? s
 			}
 		} else if localName.equals("logo") {
 			if logoURLString == nil, let s = parser.currentStringWithTrimmedWhitespace, !s.isEmpty {
-				logoURLString = s
+				logoURLString = resolvedURLString(s) ?? s
 			}
 		}
 	}
@@ -403,11 +408,39 @@ private final class AtomDelegate: XMLSAXParserDelegate {
 
 	// MARK: - URL resolution
 
+	private var currentXMLBase: String? {
+		xmlBaseStack.last.flatMap { $0 }
+	}
+
+	private func pushXMLBase(from attributes: XMLAttributes) {
+		let parentBase = currentXMLBase
+		guard let rawBase = attributes["xml:base"]?.trimmingCharacters(in: .whitespacesAndNewlines),
+		      !rawBase.isEmpty else {
+			xmlBaseStack.append(parentBase)
+			return
+		}
+		if isValidURLString(rawBase) {
+			xmlBaseStack.append(rawBase)
+			return
+		}
+		let fallbackBaseString = (parentBase?.isEmpty == false ? parentBase : nil) ?? feedURLString
+		if let baseURL = URL(string: fallbackBaseString),
+		   let resolved = URL(string: rawBase, relativeTo: baseURL)?.absoluteString,
+		   isValidURLString(resolved) {
+			xmlBaseStack.append(resolved)
+		} else {
+			xmlBaseStack.append(rawBase)
+		}
+	}
+
 	private func resolvedURLString(_ s: String) -> String? {
 		if isValidURLString(s) {
 			return s
 		}
-		var base: String? = homepageURLString
+		var base: String? = currentXMLBase
+		if base?.isEmpty ?? true {
+			base = homepageURLString
+		}
 		if base?.isEmpty ?? true {
 			base = feedURLString
 		}

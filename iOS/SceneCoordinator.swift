@@ -1668,16 +1668,14 @@ struct SidebarItemNode: Hashable, Sendable {
 		markArticlesWithUndo(articles, statusKey: .read, flag: true, completion: completion)
 	}
 
-	func markAllAsReadInTimeline(completion: (() -> Void)? = nil) {
-		Haptics.impact(.medium)
+	func markAllAsReadInTimeline(_ articlesToMark: [Article], completion: (() -> Void)? = nil) {
 		// Previously also set preferredDisplayMode = .twoBesideSecondary and called
 		// show(.primary) here, which forced navigation back to the feed list on every
 		// mark-all-as-read -- nothing about marking articles read should change which
 		// split-view column is visible. markAllAsRead(_:completion:) already drives
 		// status changes through the normal .StatusesDidChange notification the
-		// timeline diffing observes, so no manual navigation call is needed for the UI
-		// to update.
-		markAllAsRead(articles, completion: completion)
+		// timeline diffing observes, and fires Haptics.impact(.medium).
+		markAllAsRead(articlesToMark, completion: completion)
 	}
 
 	func markAllAsUnread(_ articles: [Article], completion: (() -> Void)? = nil) {

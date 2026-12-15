@@ -43,7 +43,7 @@ extension ArticlesTable {
 	func deleteArticlesNotInSubscribedToFeedIDs(_ feedIDs: Set<String>) {
 		if feedIDs.isEmpty {
 			queue.runInTransaction { database in
-				database.executeUpdate("DELETE FROM shelfMemberships;", withArgumentsIn: [])
+				_ = database.executeUpdate("DELETE FROM shelfMemberships;", withArgumentsIn: [])
 			}
 			return
 		}
@@ -51,7 +51,7 @@ extension ArticlesTable {
 			return
 		}
 		queue.runInTransaction { database in
-			database.executeUpdate("DELETE FROM shelfMemberships WHERE NOT (\(filter.sql));", withArgumentsIn: [filter.parameter])
+			_ = database.executeUpdate("DELETE FROM shelfMemberships WHERE NOT (\(filter.sql));", withArgumentsIn: [filter.parameter])
 		}
 	}
 

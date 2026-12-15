@@ -375,4 +375,32 @@ import RSParser
 		#expect(item.contentHTML == "<p>Body HTML</p>")
 		#expect(item.authors?.first?.name == "Jane Maker")
 	}
+
+	@Test func textInputDoesNotOverwriteChannelTitle() throws {
+		let xml = """
+		<?xml version="1.0" encoding="UTF-8"?>
+		<rss version="2.0">
+		  <channel>
+		    <title>Real Channel Title</title>
+		    <link>https://example.com/</link>
+		    <textinput>
+		      <title>Search Form Title</title>
+		      <description>Search this site</description>
+		      <name>q</name>
+		      <link>https://example.com/search</link>
+		    </textinput>
+		    <item>
+		      <guid>item-1</guid>
+		      <title>First Post</title>
+		      <link>https://example.com/1</link>
+		    </item>
+		  </channel>
+		</rss>
+		"""
+		let data = ParserData(url: "https://example.com/rss.xml", data: Data(xml.utf8))
+		let parsedFeed = try #require(RSSParser.parse(data))
+		#expect(parsedFeed.title == "Real Channel Title")
+		#expect(parsedFeed.homePageURL == "https://example.com/")
+		#expect(parsedFeed.items.count == 1)
+	}
 }

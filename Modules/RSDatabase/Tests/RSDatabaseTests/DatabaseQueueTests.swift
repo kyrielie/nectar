@@ -239,4 +239,93 @@ import RSDatabaseObjC
 		}
 		#expect(!attachedSchemas.contains("ext_err"))
 	}
+
+	@Test func throwingTransactionRollsBackOnError() {
+		struct RollbackError: Error {}
+
+		let path = makeTemporaryDatabasePath()
+		defer { try? FileManager.default.removeItem(atPath: path) }
+
+		let queue = DatabaseQueue(databasePath: path)
+		queue.runCreateStatements("CREATE TABLE items (id TEXT PRIMARY KEY);")
+
+		#expect(throws: RollbackError.self) {
+			let _: Void = try queue.runInTransaction { database in
+				#expect(database.executeUpdate("INSERT INTO items (id) VALUES (?);", withArgumentsIn: ["partial"]))
+				throw RollbackError()
+			}
+		}
+
+		let count: Int = queue.runInDatabaseSyncResult { database in
+			guard let rs = database.executeQuery("SELECT COUNT(*) FROM items;", withArgumentsIn: []),
+			      rs.next() else {
+				return -1
+			}
+			defer { rs.close() }
+			return Int(rs.longLongInt(forColumnIndex: 0))
+		}
+		#expect(count == 0)
+	}
+
+	@Test func throwingTransactionCommitsAndReturnsResult() throws {
+		let path = makeTemporaryDatabasePath()
+		defer { try? FileManager.default.removeItem(atPath: path) }
+
+		let queue = DatabaseQueue(databasePath: path)
+		queue.runCreateStatements("CREATE TABLE items (id TEXT PRIMARY KEY, value INTEGER NOT NULL);")
+
+		let insertedSum: Int = try queue.runInTransaction { database in
+			#expect(database.executeUpdate("INSERT INTO items (id, value) VALUES (?, ?);", withArgumentsIn: ["a", 7]))
+			#expect(database.executeUpdate("INSERT INTO items (id, value) VALUES (?, ?);", withArgumentsIn: ["b", 13]))
+			return 20
+		}
+		#expect(insertedSum == 20)
+
+		let storedSum: Int = try awaitResult(queue)
+		#expect(storedSum == 20)
+	}
+
+	private func awaitResult(_ queue: DatabaseQueue) throws -> Int {
+		queue.runInDatabaseSyncResult { database in
+			guard let rs = database.executeQuery("SELECT SUM(value) FROM items;", withArgumentsIn: []),
+			      rs.next() else {
+				return 0
+			}
+			defer { rs.close() }
+			return Int(rs.longLongInt(forColumnIndex: 0))
+		}
+	}
+
+	@Test func asyncDatabaseAndTransactionHelpersReturnAndRollback() async throws {
+		struct AsyncRollbackError: Error {}
+
+		let path = makeTemporaryDatabasePath()
+		defer { try? FileManager.default.removeItem(atPath: path) }
+
+		let queue = DatabaseQueue(databasePath: path)
+		queue.runCreateStatements("CREATE TABLE items (id TEXT PRIMARY KEY, value INTEGER NOT NULL);")
+
+		let inserted: Int = try await queue.runInTransactionAsync { database in
+			#expect(database.executeUpdate("INSERT INTO items (id, value) VALUES (?, ?);", withArgumentsIn: ["k1", 11]))
+			return 11
+		}
+		#expect(inserted == 11)
+
+		await #expect(throws: AsyncRollbackError.self) {
+			let _: Void = try await queue.runInTransactionAsync { database in
+				#expect(database.executeUpdate("INSERT INTO items (id, value) VALUES (?, ?);", withArgumentsIn: ["k2", 99]))
+				throw AsyncRollbackError()
+			}
+		}
+
+		let total: Int = try await queue.runInDatabase { database in
+			guard let rs = database.executeQuery("SELECT SUM(value) FROM items;", withArgumentsIn: []),
+			      rs.next() else {
+				return 0
+			}
+			defer { rs.close() }
+			return Int(rs.longLongInt(forColumnIndex: 0))
+		}
+		#expect(total == 11)
+	}
 }

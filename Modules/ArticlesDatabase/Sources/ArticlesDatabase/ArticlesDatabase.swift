@@ -328,7 +328,7 @@ public struct StalledWorkInfo: Sendable, Equatable, Hashable {
 		} else if searchTablePresent {
 			// Reconcile asynchronously so dropping FTS never blocks launch.
 			queue.runInTransaction { database in
-				database.executeStatements(ArticlesDatabase.searchTableDropStatements)
+				_ = database.executeStatements(ArticlesDatabase.searchTableDropStatements)
 			}
 		}
 	}

@@ -13,6 +13,15 @@ private struct URLConstants {
 	static let schemeHTTPS = "https"
 	static let prefixHTTP = "http://"
 	static let prefixHTTPS = "https://"
+	static let allowedSchemesForOpening: Set<String> = [
+		"http",
+		"https",
+		"mailto",
+		"netnewswire",
+		"nectar",
+		"feed",
+		"feeds"
+	]
 }
 
 public extension URL {
@@ -63,7 +72,12 @@ public extension URL {
 		urlString = urlString.replacingOccurrences(of: "&amp;", with: "&")
 		urlString = urlString.replacingOccurrences(of: "&#38;", with: "&")
 
-		return URL(string: urlString)
+		guard let url = URL(string: urlString),
+		      let scheme = url.scheme?.lowercased(with: localeForLowercasing),
+		      URLConstants.allowedSchemesForOpening.contains(scheme) else {
+			return nil
+		}
+		return url
 	}
 }
 

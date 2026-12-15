@@ -171,7 +171,7 @@ private extension ImageDownloader {
 		}
 
 		if let data = downloadResponse.data, !data.isEmpty, let response = downloadResponse.response, response.statusIsOK {
-			let scaledData = RSImage.scaledImageData(data, maxPixelSize: RSImage.maxIconPixelSize) ?? data
+			let scaledData = await Self.scaleImageData(data, maxPixelSize: RSImage.maxIconPixelSize)
 			saveToDisk(url, scaledData)
 			return (scaledData, downloadResponse)
 		}
@@ -198,5 +198,14 @@ private extension ImageDownloader {
 	func postImageDidBecomeAvailableNotification(_ url: String) {
 		assert(Thread.isMainThread)
 		NotificationCenter.default.post(name: .imageDidBecomeAvailable, object: self, userInfo: ["url": url])
+	}
+}
+
+extension ImageDownloader {
+
+	/// Scales image data off the main actor before caching to disk.
+	@concurrent
+	static func scaleImageData(_ data: Data, maxPixelSize: Int) async -> Data {
+		RSImage.scaledImageData(data, maxPixelSize: maxPixelSize) ?? data
 	}
 }

@@ -23,6 +23,8 @@ import ErrorLog
 
 		let configuration = WKWebViewConfiguration()
 
+		// Use a non-persistent data store so feed HTML cannot persist cookies or localStorage.
+		configuration.websiteDataStore = .nonPersistent()
 		configuration.preferences = preferences
 		configuration.defaultWebpagePreferences = webpagePreferences
 		configuration.mediaTypesRequiringUserActionForPlayback = .all

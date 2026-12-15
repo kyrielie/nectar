@@ -24,11 +24,11 @@ import Articles
 			feedURL: "https://example.com/feed-b.json",
 			ao3WorkID: "101"
 		)
-		_ = await db.updateAsync(with: [itemA], feedID: itemA.feedURL)
-		_ = await db.updateAsync(with: [itemB], feedID: itemB.feedURL)
+		_ = await db.updateAsync(parsedItems: [itemA], feedID: itemA.feedURL, deleteOlder: false)
+		_ = await db.updateAsync(parsedItems: [itemB], feedID: itemB.feedURL, deleteOlder: false)
 
-		let articleIDA = Article.calculatedArticleID(feedID: itemA.feedURL, uniqueID: itemA.uniqueID)
-		let articleIDB = Article.calculatedArticleID(feedID: itemB.feedURL, uniqueID: itemB.uniqueID)
+		let articleIDA = itemA.articleID(feedID: itemA.feedURL)
+		let articleIDB = itemB.articleID(feedID: itemB.feedURL)
 
 		#expect(db.fetchScrollPositionSync(articleID: articleIDA) == 0)
 

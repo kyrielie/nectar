@@ -198,6 +198,44 @@ function removeWpSmiley() {
 	}
 }
 
+function removeInstapaperIgnore() {
+	document.querySelectorAll(".instapaper_ignore").forEach(element => {
+		element.remove();
+	});
+}
+
+function unwrapOptimoleIframes() {
+	document.querySelectorAll("iframe[data-opt-src]").forEach(iframe => {
+		var optSrc = iframe.getAttribute("data-opt-src");
+		if (!optSrc) {
+			return;
+		}
+		var currentSrc = iframe.getAttribute("src") || "";
+		if (!currentSrc || currentSrc === "about:blank" || currentSrc.indexOf("data:") === 0) {
+			iframe.setAttribute("src", optSrc);
+		}
+		iframe.removeAttribute("data-opt-src");
+	});
+}
+
+function convertSubstackFootnotes() {
+	document.querySelectorAll("a.footnote-anchor[href*='#footnote-']").forEach(anchor => {
+		var hash = anchor.hash;
+		if (!hash || hash.indexOf("#footnote-") !== 0) {
+			return;
+		}
+		anchor.setAttribute("href", hash);
+		anchor.classList.add("footnote");
+	});
+	document.querySelectorAll("div.footnote a.footnote-number[href*='#footnote-anchor-']").forEach(backLink => {
+		var hash = backLink.hash;
+		if (!hash || hash.indexOf("#footnote-anchor-") !== 0) {
+			return;
+		}
+		backLink.setAttribute("href", hash);
+	});
+}
+
 // The feed icon/avatar (#nnwImageIcon) is the generic fallback icon rendered as a
 // raster image via the nnwImageIcon:// URL scheme (see ArticleRenderer.swift and
 // ArticleIconSchemeHandler.swift). Every bundled and third-party theme's
@@ -486,6 +524,8 @@ function runStep(name, fn) {
 function processPage() {
 	removeArticleIconAvatar();
 	removeFeedNameLink();
+	runStep("removeInstapaperIgnore", removeInstapaperIgnore);
+	runStep("unwrapOptimoleIframes", unwrapOptimoleIframes);
 	runStep("wrapFrames", wrapFrames);
 	runStep("wrapTables", wrapTables);
 	runStep("inlineVideos", inlineVideos);
@@ -494,6 +534,7 @@ function processPage() {
 	runStep("convertImgSrc", convertImgSrc);
 	runStep("flattenPreElements", flattenPreElements);
 	runStep("localizeSplitFileLinks", localizeSplitFileLinks);
+	runStep("convertSubstackFootnotes", convertSubstackFootnotes);
 	runStep("styleLocalFootnotes", styleLocalFootnotes);
 	runStep("removeWpSmiley", removeWpSmiley);
 	runStep("removeAO3SeriesModule", removeAO3SeriesModule);

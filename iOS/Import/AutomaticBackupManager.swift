@@ -4,6 +4,7 @@
 //
 
 import Foundation
+import os
 import BackgroundTasks
 import BackupRestore
 import Account
@@ -15,6 +16,13 @@ import ErrorLog
 final class AutomaticBackupManager {
 	static let shared = AutomaticBackupManager()
 	nonisolated static let backgroundTaskIdentifier = "com.kyrielie.nectar.auto-backup"
+	private static let logger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "com.kyrielie.nectar", category: "AutomaticBackupManager")
+
+	private let defaults: UserDefaults
+
+	init(defaults: UserDefaults = .standard) {
+		self.defaults = defaults
+	}
 
 	private enum Keys {
 		static let enabled = "automaticBackupEnabled"
@@ -31,60 +39,60 @@ final class AutomaticBackupManager {
 	private var inFlightTask: Task<Void, Never>?
 
 	var isEnabled: Bool {
-		get { UserDefaults.standard.bool(forKey: Keys.enabled) }
-		set { UserDefaults.standard.set(newValue, forKey: Keys.enabled) }
+		get { defaults.bool(forKey: Keys.enabled) }
+		set { defaults.set(newValue, forKey: Keys.enabled) }
 	}
 
 	var folderDisplayName: String? {
-		get { UserDefaults.standard.string(forKey: Keys.folderDisplayName) }
-		set { UserDefaults.standard.set(newValue, forKey: Keys.folderDisplayName) }
+		get { defaults.string(forKey: Keys.folderDisplayName) }
+		set { defaults.set(newValue, forKey: Keys.folderDisplayName) }
 	}
 
 	var schedule: AutomaticBackupSchedule {
 		get {
-			guard let raw = UserDefaults.standard.string(forKey: Keys.schedule),
+			guard let raw = defaults.string(forKey: Keys.schedule),
 				  let value = AutomaticBackupSchedule(rawValue: raw) else { return .daily }
 			return value
 		}
-		set { UserDefaults.standard.set(newValue.rawValue, forKey: Keys.schedule) }
+		set { defaults.set(newValue.rawValue, forKey: Keys.schedule) }
 	}
 
 	var retentionMode: AutomaticBackupRetentionMode {
 		get {
-			guard let raw = UserDefaults.standard.string(forKey: Keys.retention),
+			guard let raw = defaults.string(forKey: Keys.retention),
 				  let value = AutomaticBackupRetentionMode(rawValue: raw) else { return .overwriteLatest }
 			return value
 		}
-		set { UserDefaults.standard.set(newValue.rawValue, forKey: Keys.retention) }
+		set { defaults.set(newValue.rawValue, forKey: Keys.retention) }
 	}
 
 	var lastBackupDate: Date? {
-		get { UserDefaults.standard.object(forKey: Keys.lastBackupDate) as? Date }
-		set { UserDefaults.standard.set(newValue, forKey: Keys.lastBackupDate) }
+		get { defaults.object(forKey: Keys.lastBackupDate) as? Date }
+		set { defaults.set(newValue, forKey: Keys.lastBackupDate) }
 	}
 
 	var lastBackupSize: Int64 {
-		get { Int64(UserDefaults.standard.integer(forKey: Keys.lastBackupSize)) }
-		set { UserDefaults.standard.set(Int(newValue), forKey: Keys.lastBackupSize) }
+		get { Int64(defaults.integer(forKey: Keys.lastBackupSize)) }
+		set { defaults.set(Int(newValue), forKey: Keys.lastBackupSize) }
 	}
 
 	var includeSettings: Bool {
 		get {
-			if UserDefaults.standard.object(forKey: Keys.includeSettings) == nil {
+			if defaults.object(forKey: Keys.includeSettings) == nil {
 				return true
 			}
-			return UserDefaults.standard.bool(forKey: Keys.includeSettings)
+			return defaults.bool(forKey: Keys.includeSettings)
 		}
-		set { UserDefaults.standard.set(newValue, forKey: Keys.includeSettings) }
+		set { defaults.set(newValue, forKey: Keys.includeSettings) }
 	}
 
 	var lastFailureReason: String? {
-		get { UserDefaults.standard.string(forKey: Keys.lastFailureReason) }
-		set { UserDefaults.standard.set(newValue, forKey: Keys.lastFailureReason) }
+		get { defaults.string(forKey: Keys.lastFailureReason) }
+		set { defaults.set(newValue, forKey: Keys.lastFailureReason) }
 	}
 
 	func clearFolderURL() {
-		UserDefaults.standard.removeObject(forKey: Keys.bookmarkData)
+		defaults.removeObject(forKey: Keys.bookmarkData)
 		folderDisplayName = nil
 		isEnabled = false
 		lastFailureReason = nil
@@ -97,7 +105,7 @@ final class AutomaticBackupManager {
 			if accessed { url.stopAccessingSecurityScopedResource() }
 		}
 		let data = try url.bookmarkData(options: .minimalBookmark, includingResourceValuesForKeys: nil, relativeTo: nil)
-		UserDefaults.standard.set(data, forKey: Keys.bookmarkData)
+		defaults.set(data, forKey: Keys.bookmarkData)
 		folderDisplayName = url.lastPathComponent
 		lastFailureReason = nil
 	}
@@ -122,7 +130,11 @@ final class AutomaticBackupManager {
 		request.earliestBeginDate = Date(timeIntervalSinceNow: schedule.interval)
 		request.requiresNetworkConnectivity = false
 		request.requiresExternalPower = estimatedDatabaseSize() > 100 * 1024 * 1024
-		try? BGTaskScheduler.shared.submit(request)
+		do {
+			try BGTaskScheduler.shared.submit(request)
+		} catch {
+			Self.logger.error("Failed to submit automatic backup background task: \(error.localizedDescription, privacy: .public)")
+		}
 	}
 
 	func runForegroundCatchUpIfNeeded() {
@@ -138,7 +150,7 @@ final class AutomaticBackupManager {
 
 	@discardableResult
 	func performBackup() async -> Bool {
-		guard let bookmarkData = UserDefaults.standard.data(forKey: Keys.bookmarkData) else {
+		guard let bookmarkData = defaults.data(forKey: Keys.bookmarkData) else {
 			recordFailure("No destination folder selected.")
 			return false
 		}
@@ -155,10 +167,11 @@ final class AutomaticBackupManager {
 		}
 
 		if isStale, let refreshed = try? folderURL.bookmarkData(options: .minimalBookmark, includingResourceValuesForKeys: nil, relativeTo: nil) {
-			UserDefaults.standard.set(refreshed, forKey: Keys.bookmarkData)
+			defaults.set(refreshed, forKey: Keys.bookmarkData)
 		}
 
 		do {
+			try Task.checkCancellation()
 			let dbSize = estimatedDatabaseSize()
 			_ = try AutomaticBackupCoordinator.hasSufficientDiskSpace(at: folderURL, estimatedDatabaseSize: dbSize)
 
@@ -171,6 +184,7 @@ final class AutomaticBackupManager {
 			}
 			defer { try? FileManager.default.removeItem(at: backupURL) }
 
+			try Task.checkCancellation()
 			try FileManager.default.copyItem(at: backupURL, to: tempURL)
 			guard AutomaticBackupCoordinator.validateZipHeader(at: tempURL) else {
 				try? FileManager.default.removeItem(at: tempURL)
@@ -196,6 +210,9 @@ final class AutomaticBackupManager {
 				}
 			}
 			return true
+		} catch is CancellationError {
+			Self.logger.info("Automatic backup cancelled before completion")
+			return false
 		} catch {
 			recordFailure(error.localizedDescription)
 			return false

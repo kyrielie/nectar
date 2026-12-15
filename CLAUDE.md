@@ -127,6 +127,12 @@ Automated test runs on push/PR in GitHub Actions are disabled; `.github/workflow
   items listed under **Explicitly Rejected Upstream Changes** in
   `docs/upstream-drift.md`, and do not propose refactors in **Frozen /
   Quarantined** files without a reproduced bug.
+- **Large-file refactoring rule.** Line count alone is not a refactoring
+  trigger. Do not split large files horizontally into `+Extension.swift` files
+  just to lower file length while leaving shared mutable state coupled. Extract
+  opportunistically only when creating a state-isolated vertical seam (pure
+  value type, single-owner collaborator, or injectable dependency) that breaks
+  coupling or unlocks unit testing (see `docs/module-layout.md`).
 - **Plans are local working material.** Keep active plans in the
   gitignored `plans/` directory and completed plans in `docs/plans/finished/`.
   Put durable behavior and decisions in the tracked topic docs; don't cite

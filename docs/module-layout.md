@@ -240,6 +240,35 @@ test it there, rather than adding more to the view controller; see
 `SurfacePaletteNavigationBarAwareToolbarStyleTests` for the two extraction
 patterns already used in this repo.
 
+### Addressing large files: coupling over line count
+
+Raw file length is a symptom, not the defect. The real maintenance cost of a
+large file comes from **coupling and shared mutable state**: multiple unrelated
+responsibilities mutating the same stored properties, UIKit lifecycle intertwined
+with domain logic, or hard-wired global singletons that block unit testing.
+
+- **Do not split horizontally just to shrink line count.** Moving methods into
+  `Type+PartA.swift` / `Type+PartB.swift` extensions while every extension still
+  reads and writes the same `self` properties keeps the same coupling, weakens
+  `private` encapsulation to `internal`, and adds file-jumping overhead without
+  improving isolation or testability.
+- **Extract vertically along state-isolation seams.** When you are already
+  touching a large file for a feature or bugfix, extract code opportunistically
+  (never as a big-bang rewrite) into one of three shapes:
+  1. **Pure value types or evaluators** (inputs in, value out; zero UIKit or
+     singleton dependencies, e.g. `ReadingProgressEvaluator`,
+     `ProvisionalAO3StubDetection`).
+  2. **Single-owner collaborators** that hold their own private mutable state
+     behind a narrow interface rather than sharing properties with the parent
+     (e.g. a dedicated WebKit message router, cache, or coordinator helper).
+  3. **Injectable dependency seams** (defaulted parameters such as
+     `UserDefaults = .standard` or closure/protocol seams) that decouple state
+     transitions from global singletons so they can be unit tested in isolation.
+- **Leave cohesive facades intact.** If a large type is a single tightly bound
+  state machine where splitting would only scatter invariants across files, leave
+  it whole and rely on the lint ratchet to prevent unrelated responsibilities
+  from accumulating inside it.
+
 ## Test plans
 
 CI runs `Nectar-CI.xctestplan` (`-testPlan Nectar-CI` in

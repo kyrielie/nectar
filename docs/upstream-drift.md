@@ -41,7 +41,18 @@ this file tracks *where it differs from upstream* at the file level.
 | Upstream version / describe | `iOS-7.4-7250-4-ga80656c6c` |
 | Upstream commit SHA | `a80656c6cb61c01344c1277b0e872d7e97080613` (`2026-12-15 12:07:01 -0800`) |
 | Snapshot generated | 2026-12-15 |
+| Upstream release baseline | NetNewsWire iOS 7.4 (7250), 2026-12-14 (covering 7.1.2 through 7.4) |
 | Nectar tree compared | Working tree at `scripts/upstream-diff.py` run |
+
+## Backported from upstream (7.1.2 through 7.4)
+
+| Area | Upstream release | Summary |
+|---|---|---|
+| WebKit privacy & crash hardening | 7.1.3, 7.1.4, 7.3, 7.4 | Non-persistent `WKWebsiteDataStore`, non-main-frame navigation blocking, media-tap `.linkActivated` cancellation, `webViewProcessDidTerminate` reload guard, `WebViewFullscreenKeeper` KVO retention, and `URL.preparedForOpeningInBrowser()` scheme allowlist (`nectar` included). |
+| `RSWeb` networking reliability | 7.1.3, 7.1.4, 7.2, 7.3 | `NetworkMonitor` optional initial `isConnected` (`?? true`) + `.networkStatusDidChange` (preserving `OSAllocatedUnfairLock` for iOS 16), `Downloader` pre-callback state cleanup, `DownloadSession` empty-batch completion / `URLSessionTask` dict key / sync `cancelAll()`, `HTTPResponse429` locale-safe lowercasing and `Date() > resumeDate`, and domain-matched `URL.isYoutubeURL`. |
+| iOS timeline & coordinator | 7.1.2 | Snapshotted `markAllAsReadInTimeline(_:completion:)` without duplicate haptic; scroll/selection restoration guarded against active tracking/dragging/decelerating. |
+| Feed discovery, XML parsers & FTS5 | 7.1.3, 7.2 | Post-redirect URL resolution in `FeedFinder`, `nonFeedDomains` / `nonFeedExtensions` filtering in `HTMLFeedFinder`, `AtomParser` `xml:base` tracking, `RSSParser` `<textinput>` skip, and `SearchTable` `normalizedForSearchIndex` (preserving the 500k FTS cap and `isFTSEnabled` guards). |
+| Article rendering CSS/JS | 7.1.3, 7.2, 7.3 | `core.css` `.articleBody`/`.article-body` `position: relative`, empty `.articleTitle` hide, `pre, code` `tab-size: 4`, `.twemoji` sizing (preserving `overflow-x: hidden`); `main.js` `instapaper_ignore` removal, Optimole `data-opt-src` iframe unwrapping, and Substack footnote normalization. |
 
 ## Summary
 

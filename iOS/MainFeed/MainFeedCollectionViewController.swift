@@ -662,9 +662,10 @@ final class MainFeedCollectionViewController: UICollectionViewController, Undoab
 			return
 		}
 
+		let articlesToMark = coordinator.articles
 		let title = NSLocalizedString("Mark All as Read", comment: "Command")
 		MarkAsReadAlertController.confirm(self, coordinator: coordinator, confirmTitle: title, sourceType: contentView) { [weak self] in
-			self?.coordinator.markAllAsReadInTimeline()
+			self?.coordinator.markAllAsReadInTimeline(articlesToMark)
 		}
 	}
 

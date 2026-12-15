@@ -467,4 +467,24 @@ import RSParser
 		let item = try #require(parsedFeed.items.first { $0.uniqueID == "https://draw-down.com/products/9225111929086" })
 		#expect(item.title == "Revue Faire — no. 56 (Reading Until I Sleep: Manuel Raeder)")
 	}
+
+	@Test func xmlBaseResolvesRelativeFeedAndEntryLinks() throws {
+		let xml = """
+		<?xml version="1.0" encoding="utf-8"?>
+		<feed xmlns="http://www.w3.org/2005/Atom" xml:base="https://example.org/blog/">
+		  <title>XML Base Test</title>
+		  <link href="index.html"/>
+		  <entry xml:base="posts/2026/">
+		    <id>tag:example.org,2026:1</id>
+		    <title>Relative Entry</title>
+		    <link rel="alternate" href="hello.html"/>
+		  </entry>
+		</feed>
+		"""
+		let data = ParserData(url: "https://cdn.example.net/feed.atom", data: Data(xml.utf8))
+		let parsedFeed = try #require(AtomParser.parse(data))
+		#expect(parsedFeed.homePageURL == "https://example.org/blog/index.html")
+		let item = try #require(parsedFeed.items.first)
+		#expect(item.url == "https://example.org/blog/posts/2026/hello.html")
+	}
 }

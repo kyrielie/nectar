@@ -46,6 +46,29 @@ html, body {
     max-height: 1em !important;
 }
 
+.articleBody,
+.article-body {
+	position: relative;
+}
+
+.articleTitle:has(a:empty) {
+	display: none;
+}
+
+pre,
+code {
+	tab-size: 4;
+}
+
+img.twemoji,
+svg.twemoji {
+	height: 1em;
+	width: 1em;
+	margin: 0 0.05em 0 0.1em;
+	vertical-align: -0.1em;
+	display: inline;
+}
+
 /* Hide the external link at the bottom of Daring Fireball posts */
 
 .x-netnewswire-hide {

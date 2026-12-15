@@ -308,9 +308,20 @@ final class MainTimelineModernViewController: UIViewController, UndoableCommandR
 		}
 	}
 
+	static func shouldRestoreSelection(isTracking: Bool, isDragging: Bool, isDecelerating: Bool) -> Bool {
+		!(isTracking || isDragging || isDecelerating)
+	}
+
 	func restoreSelectionIfNecessary(adjustScroll: Bool) {
 		Self.logger.debug("MainTimelineModernViewController: restoreSelectionIfNecessary")
 		guard let collectionView else {
+			return
+		}
+		guard Self.shouldRestoreSelection(
+			isTracking: collectionView.isTracking,
+			isDragging: collectionView.isDragging,
+			isDecelerating: collectionView.isDecelerating
+		) else {
 			return
 		}
 		if let article = currentArticle, let dataSource, let indexPath = dataSource.indexPath(for: article) {
@@ -639,9 +650,10 @@ final class MainTimelineModernViewController: UIViewController, UndoableCommandR
 		}
 	}
 
-	func markAllAsReadInTimeline() {
+	func markAllAsReadInTimeline(_ articlesToMark: [Article]? = nil) {
 		assert(coordinator != nil)
-		coordinator?.markAllAsReadInTimeline()
+		let snapshot = articlesToMark ?? articles ?? []
+		coordinator?.markAllAsReadInTimeline(snapshot)
 	}
 
 	@IBAction func markAllAsRead(_ sender: Any?) {
@@ -654,32 +666,47 @@ final class MainTimelineModernViewController: UIViewController, UndoableCommandR
 		let handler: () -> Void
 	}
 
-	func presentMarkAllSheet(sourceType: Any?) {
-		let currentArticles = articles
-
-		let actions: [MarkAllSheetAction] = [
+	static func makeMarkAllSheetActions(
+		snapshotArticles: [Article]?,
+		markRead: @escaping ([Article]) -> Void,
+		markLoved: @escaping ([Article]) -> Void,
+		markReadLater: @escaping ([Article]) -> Void
+	) -> [MarkAllSheetAction] {
+		let capturedArticles = snapshotArticles ?? []
+		return [
 			MarkAllSheetAction(
 				title: NSLocalizedString("Mark All as Read", comment: "Command"),
-				isEnabled: currentArticles?.canMarkAllAsRead() ?? false,
-				handler: { [weak self] in self?.markAllAsReadInTimeline() }
+				isEnabled: snapshotArticles?.canMarkAllAsRead() ?? false,
+				handler: { markRead(capturedArticles) }
 			),
 			MarkAllSheetAction(
 				title: NSLocalizedString("Mark All as Loved", comment: "Command"),
-				isEnabled: currentArticles?.canMarkAllAsLoved() ?? false,
-				handler: { [weak self] in
-					guard let self, let articles = self.articles else { return }
-					self.coordinator?.markAllAsLoved(articles)
-				}
+				isEnabled: snapshotArticles?.canMarkAllAsLoved() ?? false,
+				handler: { markLoved(capturedArticles) }
 			),
 			MarkAllSheetAction(
 				title: NSLocalizedString("Mark All as Read Later", comment: "Command"),
-				isEnabled: currentArticles?.canMarkAllAsReadLater() ?? false,
-				handler: { [weak self] in
-					guard let self, let articles = self.articles else { return }
-					self.coordinator?.markAllAsReadLater(articles)
-				}
+				isEnabled: snapshotArticles?.canMarkAllAsReadLater() ?? false,
+				handler: { markReadLater(capturedArticles) }
 			)
 		]
+	}
+
+	func presentMarkAllSheet(sourceType: Any?) {
+		let currentArticles = articles
+
+		let actions = Self.makeMarkAllSheetActions(
+			snapshotArticles: currentArticles,
+			markRead: { [weak self] articlesToMark in
+				self?.markAllAsReadInTimeline(articlesToMark)
+			},
+			markLoved: { [weak self] articlesToMark in
+				self?.coordinator?.markAllAsLoved(articlesToMark)
+			},
+			markReadLater: { [weak self] articlesToMark in
+				self?.coordinator?.markAllAsReadLater(articlesToMark)
+			}
+		)
 
 		let alert = UIAlertController(
 			title: NSLocalizedString("Mark All In This Timeline As…", comment: "Mark all sheet title"),

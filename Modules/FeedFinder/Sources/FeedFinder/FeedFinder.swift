@@ -86,8 +86,11 @@ public final class FeedFinder {
 			throw FeedFinderError.feedNotFound
 		}
 
-		if FeedFinder.isFeed(data, url.absoluteString) {
-			let feedSpecifier = FeedSpecifier(title: nil, urlString: url.absoluteString, source: .userEntered, orderFound: 1)
+		let effectiveURL = response.url ?? url
+		let effectiveURLString = effectiveURL.absoluteString
+
+		if FeedFinder.isFeed(data, effectiveURLString) {
+			let feedSpecifier = FeedSpecifier(title: nil, urlString: effectiveURLString, source: .userEntered, orderFound: 1)
 			return (Set([feedSpecifier]), .directFeed)
 		}
 
@@ -95,7 +98,7 @@ public final class FeedFinder {
 			throw FeedFinderError.feedNotFound
 		}
 
-		return try await FeedFinder.findFeedsInHTMLPage(htmlData: data, urlString: url.absoluteString)
+		return try await FeedFinder.findFeedsInHTMLPage(htmlData: data, urlString: effectiveURLString)
 	}
 
 	/// Wraps `Downloader.shared.download(url)` with a per-URL activity entry so the
@@ -229,7 +232,16 @@ private extension FeedFinder {
 					do {
 						let downloadResponse = try await downloadAndLog(url)
 						if let data = downloadResponse.data, let response = downloadResponse.response, response.statusIsOK {
-							if self.isFeed(data, downloadFeedSpecifier.urlString) {
+							let resolvedURLString = response.url?.absoluteString ?? downloadFeedSpecifier.urlString
+							if self.isFeed(data, resolvedURLString) {
+								if resolvedURLString != downloadFeedSpecifier.urlString {
+									return FeedSpecifier(
+										title: downloadFeedSpecifier.title,
+										urlString: resolvedURLString,
+										source: downloadFeedSpecifier.source,
+										orderFound: downloadFeedSpecifier.orderFound
+									)
+								}
 								return downloadFeedSpecifier
 							}
 						}

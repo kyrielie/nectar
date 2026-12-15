@@ -62,6 +62,9 @@ final class WebViewController: UIViewController {
 	// inserted (see loadWebViewGeneration).
 	var webView: PreloadedWebView?
 
+	private var webViewProcessDidTerminate = false
+	private var mediaSourceURLs = Set<URL>()
+
 	/// Non-nil (view coordinates) only in .nativeMenu mode while a live, non-empty
 	/// selection exists. Set/cleared in textWasSelected(body:); backs
 	/// isSelectionHighlightable, which buildMenu(with:) uses to decide whether to
@@ -432,8 +435,33 @@ final class WebViewController: UIViewController {
 		return !article.hasContent
 	}
 
+	/// Extracts `<video>`, `<audio>`, and `<source>` `src` URLs from article HTML so
+	/// tapping controls on an unloaded media element does not open the URL in a browser.
+	static func extractMediaSourceURLs(from html: String, baseURL: URL?) -> Set<URL> {
+		guard let regex = try? NSRegularExpression(
+			pattern: #"<(?:video|audio|source)\b[^>]*\bsrc\s*=\s*(?:"([^"]+)"|'([^']+)')"#,
+			options: [.caseInsensitive]
+		) else {
+			return []
+		}
+		let nsHTML = html as NSString
+		let range = NSRange(location: 0, length: nsHTML.length)
+		var urls = Set<URL>()
+		for match in regex.matches(in: html, options: [], range: range) {
+			let captureRange = match.range(at: 1).location != NSNotFound ? match.range(at: 1) : match.range(at: 2)
+			guard captureRange.location != NSNotFound else { continue }
+			let raw = nsHTML.substring(with: captureRange).trimmingCharacters(in: .whitespacesAndNewlines)
+			guard !raw.isEmpty else { continue }
+			if let url = URL(string: raw, relativeTo: baseURL)?.absoluteURL {
+				urls.insert(url)
+			}
+		}
+		return urls
+	}
+
 	func setArticle(_ article: Article?, initialScrollPosition: Double? = nil, updateView: Bool = true) {
-		if article != self.article {
+		if article != self.article || webViewProcessDidTerminate {
+			webViewProcessDidTerminate = false
 			if self.article != nil {
 				flushLastKnownScrollState()
 			}
@@ -647,6 +675,19 @@ extension WebViewController: WKNavigationDelegate {
 
 	func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction, decisionHandler: @escaping @MainActor @Sendable (WKNavigationActionPolicy) -> Void) {
 
+		if navigationAction.navigationType != .linkActivated {
+			let sourceFrame: WKFrameInfo? = navigationAction.sourceFrame
+			if let targetFrame = navigationAction.targetFrame,
+			   targetFrame.isMainFrame,
+			   let sourceFrame,
+			   !sourceFrame.isMainFrame {
+				decisionHandler(.cancel)
+				return
+			}
+			decisionHandler(.allow)
+			return
+		}
+
 		if navigationAction.navigationType == .linkActivated {
 			let url = navigationAction.request.url
 
@@ -678,6 +719,11 @@ extension WebViewController: WKNavigationDelegate {
 			if let url, Self.isSameDocumentFragmentNavigation(url: url, documentURL: renderedDocumentURL) {
 				decisionHandler(.cancel)
 				handleSameDocumentAnchor(url)
+				return
+			}
+
+			if let url, mediaSourceURLs.contains(url) {
+				decisionHandler(.cancel)
 				return
 			}
 
@@ -726,6 +772,7 @@ extension WebViewController: WKNavigationDelegate {
 	}
 
 	func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+		webViewProcessDidTerminate = true
 		fullReload()
 	}
 
@@ -1041,8 +1088,11 @@ private extension WebViewController {
 
 		applyResolvedBackgroundColors()
 
-		renderedDocumentURL = rendering.baseURL.isEmpty ? nil : URL(string: rendering.baseURL)
-		webView.loadHTMLString(html, baseURL: URL(string: rendering.baseURL))
+		webViewProcessDidTerminate = false
+		let baseURL = rendering.baseURL.isEmpty ? nil : URL(string: rendering.baseURL)
+		renderedDocumentURL = baseURL
+		mediaSourceURLs = Self.extractMediaSourceURLs(from: rendering.html, baseURL: baseURL)
+		webView.loadHTMLString(html, baseURL: baseURL)
 	}
 
 	// Resolve the theme's background before loadHTMLString commits, so there is no

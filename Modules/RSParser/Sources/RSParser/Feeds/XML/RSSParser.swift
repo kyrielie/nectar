@@ -36,6 +36,7 @@ private final class RSSDelegate: XMLSAXParserDelegate {
 	private var parsingArticle = false
 	private var parsingAuthor = false
 	private var parsingChannelImage = false
+	private var parsingTextInput = false
 	private var currentAttributes: [String: String] = [:]
 
 	// Keep track of depth to ignore unprefixed <title> (for instance)
@@ -132,15 +133,17 @@ private final class RSSDelegate: XMLSAXParserDelegate {
 			}
 		} else if isUnprefixed && localName.equals("image") {
 			parsingChannelImage = true
+		} else if !parsingArticle && isUnprefixed && (localName.equals("textinput") || localName.equals("textInput")) {
+			parsingTextInput = true
 		} else if isUnprefixed && localName.equals("author") {
 			if parsingArticle {
 				parsingAuthor = true
 			}
 		}
 
-		if !parsingChannelImage {
+		if !parsingChannelImage && !parsingTextInput {
 			parser.beginStoringCharacters()
-		} else if isUnprefixed && localName.equals("url") {
+		} else if parsingChannelImage && isUnprefixed && localName.equals("url") {
 			parser.beginStoringCharacters()
 		}
 	}
@@ -181,6 +184,11 @@ private final class RSSDelegate: XMLSAXParserDelegate {
 			return
 		}
 
+		if !parsingArticle && isUnprefixed && (localName.equals("textinput") || localName.equals("textInput")) {
+			parsingTextInput = false
+			return
+		}
+
 		if isUnprefixed && localName.equals("item") {
 			parsingArticle = false
 			return
@@ -194,7 +202,7 @@ private final class RSSDelegate: XMLSAXParserDelegate {
 			return
 		}
 
-		if !parsingChannelImage {
+		if !parsingChannelImage && !parsingTextInput {
 			handleFeedElementEnd(parser: parser, localName: localName, namespace: namespace)
 		}
 	}

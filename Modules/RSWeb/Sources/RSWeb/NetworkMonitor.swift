@@ -9,6 +9,10 @@ import Foundation
 import Network
 import os
 
+public extension Notification.Name {
+	static let networkStatusDidChange = Notification.Name("NetworkStatusDidChange")
+}
+
 nonisolated public final class NetworkMonitor: Sendable {
 	public static let shared = NetworkMonitor()
 
@@ -16,7 +20,7 @@ nonisolated public final class NetworkMonitor: Sendable {
 	private let queue = DispatchQueue(label: "RSWeb NetworkMonitor")
 
 	private struct State: Sendable {
-		var isConnected = false
+		var isConnected: Bool?
 		var connectionType: NWInterface.InterfaceType?
 		var isExpensive = false
 		var isConstrained = false
@@ -25,7 +29,7 @@ nonisolated public final class NetworkMonitor: Sendable {
 	private let state = OSAllocatedUnfairLock<State>(initialState: State())
 
 	public var isConnected: Bool {
-		state.withLock { $0.isConnected }
+		state.withLock { $0.isConnected ?? true }
 	}
 
 	public var connectionType: NWInterface.InterfaceType? {
@@ -44,7 +48,7 @@ nonisolated public final class NetworkMonitor: Sendable {
 
 	@MainActor private var monitorIsActive = false
 
-	private init() {
+	init() {
 		monitor = NWPathMonitor()
 
 		monitor.pathUpdateHandler = { [weak self] path in
@@ -66,11 +70,22 @@ nonisolated public final class NetworkMonitor: Sendable {
 	}
 
 	private func updateStatus(with path: NWPath) {
-		state.withLock { state in
-			state.isConnected = path.status == .satisfied
+		let newIsConnected = path.status == .satisfied
+		let newIsConstrained = path.isConstrained
+
+		let didChange = state.withLock { state -> Bool in
+			let changed = (state.isConnected != newIsConnected) || (state.isConstrained != newIsConstrained)
+			state.isConnected = newIsConnected
 			state.connectionType = path.availableInterfaces.first?.type
 			state.isExpensive = path.isExpensive
-			state.isConstrained = path.isConstrained
+			state.isConstrained = newIsConstrained
+			return changed
+		}
+
+		if didChange {
+			Task { @MainActor in
+				NotificationCenter.default.post(name: .networkStatusDidChange, object: self)
+			}
 		}
 	}
 }
