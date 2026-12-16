@@ -199,9 +199,9 @@ extension SceneCoordinator {
 		}
 	}
 
-	func importTheme(filename: String) {
+	func importTheme(url: URL) {
 		do {
-			try ArticleThemeImporter.importTheme(controller: rootSplitViewController, url: URL(fileURLWithPath: filename))
+			try ArticleThemeImporter.importTheme(controller: rootSplitViewController, url: url)
 		} catch {
 			NotificationCenter.default.post(name: .didFailToImportThemeWithError, object: nil, userInfo: ["error": error])
 		}

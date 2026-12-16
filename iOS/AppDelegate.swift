@@ -204,6 +204,7 @@ import BackupRestore
 		updateBadge()
 
 		scheduleBackgroundFeedRefresh()
+		AutomaticBackupManager.shared.scheduleBackgroundTaskIfNeeded()
 		waitForSyncTasksToFinish()
 	}
 
@@ -415,9 +416,7 @@ private extension AppDelegate {
 			}
 			self.performBackgroundFeedRefresh(with: refreshTask)
 		}
-		Task { @MainActor in
-			AutomaticBackupManager.shared.registerBackgroundTask()
-		}
+		AutomaticBackupManager.registerBackgroundTask()
 	}
 
 	/// Ask the system for the next background app refresh.

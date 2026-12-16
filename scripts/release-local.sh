@@ -175,6 +175,9 @@ base_project_version=$(xcodebuild -showBuildSettings \
   | grep -m1 '^\s*CURRENT_PROJECT_VERSION' | awk -F'= ' '{print $2}')
 base_project_version="${base_project_version:-7108}"
 
+# Refresh origin/gh-pages before reading highest buildVersion suffix from source.json
+git fetch origin gh-pages >/dev/null 2>&1 || true
+
 # Fetch highest buildVersion suffix from origin/gh-pages source.json
 highest_build_suffix=$(python3 -c "
 import json, subprocess
@@ -335,14 +338,20 @@ if ! git diff --cached --quiet; then
   git config user.name "$EXPECTED_USER"
   git config user.email "$EXPECTED_EMAIL"
   git commit -m "Publish ${TAG} to source.json"
+  pushed=0
   for attempt in 1 2 3; do
     if git push origin gh-pages >/dev/null 2>&1; then
       log_ok "Successfully pushed updated source.json to gh-pages."
+      pushed=1
       break
     fi
     log_warn "Push rejected (attempt $attempt); rebasing onto gh-pages..."
     git pull --rebase origin gh-pages >/dev/null 2>&1 || true
   done
+  if [ "$pushed" -eq 0 ]; then
+    log_err "Failed to push updated source.json to gh-pages after 3 attempts."
+    exit 1
+  fi
 else
   log_ok "source.json already up-to-date on gh-pages."
 fi

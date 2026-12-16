@@ -101,7 +101,9 @@ struct AO3WorksNeedingAttentionView: View {
 			}
 		}
 		.sheet(item: $exportedEPUB) { item in
-			ActivityView(activityItems: [item.url])
+			ActivityView(activityItems: [item.url]) {
+				try? FileManager.default.removeItem(at: item.url)
+			}
 		}
 	}
 
@@ -186,9 +188,14 @@ private struct ExportedEPUBURL: Identifiable {
 
 private struct ActivityView: UIViewControllerRepresentable {
 	let activityItems: [Any]
+	var onComplete: (() -> Void)?
 
 	func makeUIViewController(context: Context) -> UIActivityViewController {
-		UIActivityViewController(activityItems: activityItems, applicationActivities: nil)
+		let controller = UIActivityViewController(activityItems: activityItems, applicationActivities: nil)
+		controller.completionWithItemsHandler = { _, _, _, _ in
+			onComplete?()
+		}
+		return controller
 	}
 
 	func updateUIViewController(_ uiViewController: UIActivityViewController, context: Context) {}

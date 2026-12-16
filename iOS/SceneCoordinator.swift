@@ -956,7 +956,7 @@ struct SidebarItemNode: Hashable, Sendable {
 		}
 
 		DispatchQueue.main.async {
-			self.importTheme(filename: url.path)
+			self.importTheme(url: url)
 		}
 	}
 

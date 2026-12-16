@@ -63,7 +63,7 @@ public enum WidgetAppGroup {
 
 	private static func executableApplicationGroups() -> [String] {
 		guard let executableURL = Bundle.main.executableURL,
-			  let data = try? Data(contentsOf: executableURL) else {
+			  let data = try? Data(contentsOf: executableURL, options: .mappedIfSafe) else {
 			return []
 		}
 		return parseApplicationGroups(fromExecutableData: data)

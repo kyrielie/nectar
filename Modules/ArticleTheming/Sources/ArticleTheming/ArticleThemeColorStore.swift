@@ -20,9 +20,25 @@ public enum ArticleThemeColorStore {
 	/// Shared state. Immutable reference; all mutation happens under the core's lock.
 	static let core = ThemeColorStoreCore()
 
+	/// Task-scoped overrides so tests run against an isolated store and measurer without
+	/// interfering with `ArticleThemesManager.shared` in the app host or parallel suites.
+	@TaskLocal static var scopedCore: ThemeColorStoreCore?
+	@TaskLocal static var scopedMeasurer: (@MainActor @Sendable (ArticleTheme) async -> ArticleThemeColorMeasurement?)?
+
+	static var activeCore: ThemeColorStoreCore {
+		scopedCore ?? core
+	}
+
+	@MainActor private static var activeMeasurer: @MainActor @Sendable (ArticleTheme) async -> ArticleThemeColorMeasurement? {
+		if let scopedMeasurer {
+			return scopedMeasurer
+		}
+		return measurer
+	}
+
 	/// Test hook: how a theme gets measured. Defaults to the probe with the configured environment.
-	@MainActor static var measurer: (ArticleTheme) async -> ArticleThemeColorMeasurement? = { theme in
-		guard let environment = ArticleThemeColorStore.core.environment else {
+	@MainActor static var measurer: @MainActor @Sendable (ArticleTheme) async -> ArticleThemeColorMeasurement? = { theme in
+		guard let environment = ArticleThemeColorStore.activeCore.environment else {
 			return nil
 		}
 		return await ArticleThemeColorProbe.measure(theme, environment: environment)
@@ -31,17 +47,15 @@ public enum ArticleThemeColorStore {
 	/// Maximum measurement attempts per theme per launch (one retry).
 	static let maximumAttempts = 2
 
-	@MainActor private static var inFlight = [String: Task<Void, Never>]()
-
 	public static func configure(_ environment: ArticleThemeProbeEnvironment) {
-		core.setEnvironment(environment)
+		activeCore.setEnvironment(environment)
 	}
 
 	/// Never blocks. A measured theme gets its measured colors; any other theme gets the
 	/// legacy scanner's, with `hasDarkModeVariant` taken from the theme's own stylesheet.
 	public static func colors(for theme: ArticleTheme) -> ArticleThemeColorExtractor.ThemeColors {
 		if ArticleThemeColorProbe.isEnabled,
-		   let measurement = core.measurement(forKey: theme.colorCacheKey),
+		   let measurement = activeCore.measurement(forKey: theme.colorCacheKey),
 		   let colors = themeColors(from: measurement) {
 			return colors
 		}
@@ -54,7 +68,7 @@ public enum ArticleThemeColorStore {
 		guard ArticleThemeColorProbe.isEnabled else {
 			return false
 		}
-		return core.measurement(forKey: theme.colorCacheKey) != nil
+		return activeCore.measurement(forKey: theme.colorCacheKey) != nil
 	}
 
 	/// Measures `theme` unless it already has a measurement or has used up its attempts.
@@ -64,27 +78,29 @@ public enum ArticleThemeColorStore {
 		guard ArticleThemeColorProbe.isEnabled else {
 			return
 		}
+		let currentCore = activeCore
 		let key = theme.colorCacheKey
-		if core.measurement(forKey: key) != nil {
+		if currentCore.measurement(forKey: key) != nil {
 			return
 		}
-		if let running = inFlight[key] {
+		if let running = currentCore.inFlight[key] {
 			await running.value
 			return
 		}
-		guard core.attempts(forKey: key) < maximumAttempts else {
+		guard currentCore.attempts(forKey: key) < maximumAttempts else {
 			return
 		}
+		let measure = activeMeasurer
 		let task = Task { @MainActor in
-			if let measurement = await measurer(theme) {
-				core.store(measurement, forKey: key)
+			if let measurement = await measure(theme) {
+				currentCore.store(measurement, forKey: key)
 			} else {
-				core.recordFailure(forKey: key)
+				currentCore.recordFailure(forKey: key)
 			}
 		}
-		inFlight[key] = task
+		currentCore.inFlight[key] = task
 		await task.value
-		inFlight[key] = nil
+		currentCore.inFlight[key] = nil
 	}
 
 	/// When the persisted cache was written under a different probe version or `core.css`,
@@ -93,16 +109,18 @@ public enum ArticleThemeColorStore {
 	/// so the caller can repost the current-theme notification.
 	@MainActor @discardableResult
 	public static func remeasureIfStale(_ themes: [ArticleTheme]) async -> Set<String> {
-		guard core.isPersistedCacheStale() else {
+		let currentCore = activeCore
+		guard currentCore.isPersistedCacheStale() else {
 			return []
 		}
+		let measure = activeMeasurer
 		let task = Task(priority: .utility) { @MainActor () -> Set<String> in
 			var fresh = [String: ArticleThemeColorMeasurement]()
 			var changed = Set<String>()
 			for theme in themes {
 				let key = theme.colorCacheKey
-				let previous = core.measurement(forKey: key)
-				if let measurement = await measurer(theme) {
+				let previous = currentCore.measurement(forKey: key)
+				if let measurement = await measure(theme) {
 					fresh[key] = measurement
 					if previous != measurement {
 						changed.insert(key)
@@ -112,7 +130,7 @@ public enum ArticleThemeColorStore {
 				}
 				await Task.yield()
 			}
-			core.replacePersistedEntries(with: fresh)
+			currentCore.replacePersistedEntries(with: fresh)
 			return changed
 		}
 		return await task.value
@@ -172,6 +190,7 @@ final class ThemeColorStoreCore: Sendable {
 	}
 
 	private let state: OSAllocatedUnfairLock<State>
+	@MainActor var inFlight = [String: Task<Void, Never>]()
 
 	init(fileURL: URL? = ThemeColorStoreCore.defaultFileURL(),
 	     bundledLoader: (@Sendable () -> [String: ArticleThemeColorMeasurement])? = ThemeColorStoreCore.loadBundledFromMainBundle,

@@ -205,7 +205,10 @@ public enum WidgetSnapshotStore {
 			result = Result { try body(coordinatedURL) }
 		}
 		if let coordinatorError { throw coordinatorError }
-		return try result!.get()
+		guard let result else {
+			throw CocoaError(.fileReadUnknown)
+		}
+		return try result.get()
 	}
 
 	private static func coordinateWrite<T>(at url: URL, _ body: (URL) throws -> T) throws -> T {
@@ -216,7 +219,10 @@ public enum WidgetSnapshotStore {
 			result = Result { try body(coordinatedURL) }
 		}
 		if let coordinatorError { throw coordinatorError }
-		return try result!.get()
+		guard let result else {
+			throw CocoaError(.fileWriteUnknown)
+		}
+		return try result.get()
 	}
 
 	public static func applyOptimistic(action: WidgetPendingAction, to snapshot: WidgetSnapshot) -> WidgetSnapshot {

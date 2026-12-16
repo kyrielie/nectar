@@ -35,7 +35,7 @@ Or using the unified suite release helper:
 3. **Archive Build:** Runs `xcodebuild archive` in Release configuration with `MARKETING_VERSION` set to the release version and `CURRENT_PROJECT_VERSION` automatically incremented from the previous AltStore build version.
 4. **IPA Packaging & Checksum:** Extracts the application bundle into `Payload/`, zips it into `dist/Nectar-unsigned.ipa`, and generates `dist/Nectar-unsigned.ipa.sha256`.
 5. **GitHub Release:** Tags the commit (if not already tagged) and creates the GitHub Release with `gh release create`, attaching the IPA and SHA256 checksum.
-6. **AltStore `source.json` Publish:** Clones the `gh-pages` branch, runs `scripts/update_source.py` with `appstore/source.template.json`, syncs `icon.png` and screenshots, and pushes the updated `source.json` to `origin/gh-pages`.
+6. **AltStore `source.json` Publish:** Refreshes `origin/gh-pages` before computing the next `buildVersion` suffix, clones the `gh-pages` branch, runs `scripts/update_source.py` with `appstore/source.template.json`, syncs `icon.png` and screenshots, and pushes the updated `source.json` to `origin/gh-pages` (exiting non-zero if all 3 push attempts fail).
 
 ---
 

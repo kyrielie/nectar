@@ -31,6 +31,7 @@ import Articles
 	private var sampleFeed: Feed?
 	private var sampleArticle: Article?
 	private var currentDestination: GuideDestination?
+	private var sampleSetupTask: Task<Void, Never>?
 	private var navigationTask: Task<Void, Never>?
 
 	var currentPage: GuidePage {
@@ -71,15 +72,19 @@ import Articles
 
 		attachOverlay(to: rootSplit)
 
-		navigationTask?.cancel()
-		navigationTask = Task { @MainActor [weak self] in
+		sampleSetupTask?.cancel()
+		sampleSetupTask = Task { @MainActor [weak self] in
 			guard let self else { return }
-			if let sample = await GuideSampleWork.createSampleWork(in: account) {
+			if let sample = await GuideSampleWork.createSampleWork(in: account),
+			   !Task.isCancelled, self.isActive {
 				self.sampleFeed = sample.feed
 				self.sampleArticle = sample.article
 			}
-			guard !Task.isCancelled, self.isActive else { return }
-			await self.applyStep(at: 0)
+		}
+
+		navigationTask?.cancel()
+		navigationTask = Task { @MainActor [weak self] in
+			await self?.applyStep(at: 0)
 		}
 	}
 
@@ -122,6 +127,8 @@ import Articles
 	func endTour(completed: Bool) {
 		guard isActive else { return }
 		isActive = false
+		sampleSetupTask?.cancel()
+		sampleSetupTask = nil
 		navigationTask?.cancel()
 		navigationTask = nil
 
@@ -192,6 +199,12 @@ import Articles
 	private func applyStep(at index: Int) async {
 		guard isActive, index < pages.count, let rootSplit = rootSplitViewController else { return }
 		let page = pages[index]
+
+		if page.destination == .sampleTimeline || page.destination == .sampleReader {
+			await sampleSetupTask?.value
+			guard !Task.isCancelled, isActive, pageIndex == index else { return }
+		}
+
 		let destinationChanged = (currentDestination != page.destination)
 
 		if destinationChanged {

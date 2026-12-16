@@ -295,17 +295,26 @@ nonisolated public final class AO3ChapterFetcher: Sendable {
 
 		return await withTaskCancellationHandler {
 			await withCheckedContinuation { continuation in
-				if Task.isCancelled {
-					continuation.resume(returning: .failure(.network(NSLocalizedString("Cancelled", comment: "AO3 fetch cancelled"))))
-					return
+				enum EnqueueOutcome {
+					case cancelled
+					case startDownload
+					case waiting
 				}
-				let shouldStart = waiters.withLock { map -> Bool in
+				let outcome = waiters.withLock { map -> EnqueueOutcome in
+					if Task.isCancelled {
+						return .cancelled
+					}
 					let isFirst = map[articleID]?.isEmpty ?? true
 					map[articleID, default: []].append(FetchWaiter(id: waiterID, continuation: continuation))
-					return isFirst
+					return isFirst ? .startDownload : .waiting
 				}
-				if shouldStart {
+				switch outcome {
+				case .cancelled:
+					continuation.resume(returning: .failure(.network(NSLocalizedString("Cancelled", comment: "AO3 fetch cancelled"))))
+				case .startDownload:
 					startDownload()
+				case .waiting:
+					break
 				}
 			}
 		} onCancel: {

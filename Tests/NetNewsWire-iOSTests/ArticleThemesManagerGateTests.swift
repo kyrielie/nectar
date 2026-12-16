@@ -72,21 +72,20 @@ import UIKit
 		try? await Task.sleep(for: .milliseconds(50))
 	}
 
-	/// A fresh manager over an isolated store and stub name storage, with a counter of the
-	/// current-theme notifications that manager posts. Restores the globals afterwards.
-	private static func withManager(storedName: String?,
-	                                _ body: (ArticleThemesManager, Counter) async throws -> Void) async throws {
-		await ThemeColorStoreTestLock.shared.acquire()
-		defer { ThemeColorStoreTestLock.shared.release() }
-		let originalMeasurer = ArticleThemeColorStore.measurer
-		let originalStorage = ArticleThemesManager.nameStorage
+	/// A fresh manager over a task-scoped store and stub name storage, with a counter of the
+	/// current-theme notifications that manager posts. Never touches the app host's shared store.
+	private static func withManager(
+		storedName: String?,
+		measurer: (@MainActor @Sendable (ArticleTheme) async -> ArticleThemeColorMeasurement?)? = nil,
+		body: (ArticleThemesManager, Counter) async throws -> Void
+	) async throws {
 		let file = FileManager.default.temporaryDirectory.appendingPathComponent("ThemeColors-\(UUID().uuidString).json")
+		let themesDir = FileManager.default.temporaryDirectory.appendingPathComponent("Themes-\(UUID().uuidString)", isDirectory: true)
 		let storage = StubNameStorage()
 		storage.currentThemeName = storedName
-		ArticleThemesManager.nameStorage = storage
-		ArticleThemeColorStore.core.resetForTesting(fileURL: file, bundledLoader: nil)
+		let scopedCore = ThemeColorStoreCore(fileURL: file, bundledLoader: nil)
 
-		let manager = ArticleThemesManager()
+		let manager = ArticleThemesManager(folderPath: themesDir.path, nameStorage: storage)
 		manager.updateThemeNames()
 		let notifications = Counter()
 		let observer = NotificationCenter.default.addObserver(forName: .CurrentArticleThemeDidChangeNotification,
@@ -95,23 +94,24 @@ import UIKit
 		}
 		defer {
 			NotificationCenter.default.removeObserver(observer)
-			ArticleThemeColorStore.measurer = originalMeasurer
-			ArticleThemesManager.nameStorage = originalStorage
-			ArticleThemeColorStore.core.resetForTesting(fileURL: nil, bundledLoader: nil)
 			try? FileManager.default.removeItem(at: file)
+			try? FileManager.default.removeItem(at: themesDir)
 		}
-		try await body(manager, notifications)
+		try await ArticleThemeColorStore.$scopedCore.withValue(scopedCore) {
+			try await ArticleThemeColorStore.$scopedMeasurer.withValue(measurer) {
+				try await body(manager, notifications)
+			}
+		}
 	}
 
 	// MARK: Gate
 
 	@Test func unmeasuredThemeWaitsForItsMeasurement() async throws {
-		try await Self.withManager(storedName: nil) { manager, notifications in
-			let gate = MeasurerGate()
-			ArticleThemeColorStore.measurer = { _ in
-				await gate.wait()
-				return Self.measurement(page: "#ABCDEF")
-			}
+		let gate = MeasurerGate()
+		try await Self.withManager(storedName: nil, measurer: { _ in
+			await gate.wait()
+			return Self.measurement(page: "#ABCDEF")
+		}, body: { manager, notifications in
 			let before = manager.currentTheme
 
 			manager.currentThemeName = "Duskbloom"
@@ -124,25 +124,23 @@ import UIKit
 			#expect(manager.currentTheme.name == "Duskbloom")
 			await Self.settleNotifications()
 			#expect(notifications.value == 1)
-		}
+		})
 	}
 
 	@Test func measurementFailureStillSwitchesTheTheme() async throws {
-		try await Self.withManager(storedName: nil) { manager, _ in
-			ArticleThemeColorStore.measurer = { _ in nil }
+		try await Self.withManager(storedName: nil, measurer: { _ in nil }, body: { manager, _ in
 			manager.currentThemeName = "Duskbloom"
 			await manager.settleTaskForTesting?.value
 			#expect(manager.currentTheme.name == "Duskbloom")
-		}
+		})
 	}
 
 	@Test func cachedThemeSwitchesSynchronously() async throws {
-		try await Self.withManager(storedName: nil) { manager, _ in
-			let calls = Counter()
-			ArticleThemeColorStore.measurer = { _ in
-				calls.value += 1
-				return Self.measurement(page: "#ABCDEF")
-			}
+		let calls = Counter()
+		try await Self.withManager(storedName: nil, measurer: { _ in
+			calls.value += 1
+			return Self.measurement(page: "#ABCDEF")
+		}, body: { manager, _ in
 			let duskbloom = try #require(manager.articleThemeWithThemeName("Duskbloom"))
 			await ArticleThemeColorStore.ensureMeasured(duskbloom)
 			#expect(calls.value == 1)
@@ -151,18 +149,17 @@ import UIKit
 			// No await between the assignment and this check.
 			#expect(manager.currentTheme.name == "Duskbloom")
 			#expect(calls.value == 1)
-		}
+		})
 	}
 
 	@Test func staleAsyncResultIsDropped() async throws {
-		try await Self.withManager(storedName: nil) { manager, _ in
-			let gate = MeasurerGate()
-			ArticleThemeColorStore.measurer = { _ in
-				await gate.wait()
-				return Self.measurement(page: "#ABCDEF")
-			}
+		let gate = MeasurerGate()
+		try await Self.withManager(storedName: nil, measurer: { _ in
+			await gate.wait()
+			return Self.measurement(page: "#ABCDEF")
+		}, body: { manager, _ in
 			let midnight = try #require(manager.articleThemeWithThemeName("Midnight Blue"))
-			ArticleThemeColorStore.core.store(Self.measurement(page: "#222222"), forKey: midnight.colorCacheKey)
+			ArticleThemeColorStore.activeCore.store(Self.measurement(page: "#222222"), forKey: midnight.colorCacheKey)
 
 			manager.currentThemeName = "Duskbloom"            // unmeasured: waits
 			let duskbloomTask = manager.settleTaskForTesting
@@ -172,18 +169,17 @@ import UIKit
 			gate.open()
 			await duskbloomTask?.value
 			#expect(manager.currentTheme.name == "Midnight Blue")
-		}
+		})
 	}
 
 	// MARK: Prewarm
 
 	@Test func repeatedPresentedSubitemDidChangeStartsOneMeasurement() async throws {
-		try await Self.withManager(storedName: nil) { manager, _ in
-			let gate = MeasurerGate()
-			ArticleThemeColorStore.measurer = { _ in
-				await gate.wait()
-				return Self.measurement(page: "#ABCDEF")
-			}
+		let gate = MeasurerGate()
+		try await Self.withManager(storedName: nil, measurer: { _ in
+			await gate.wait()
+			return Self.measurement(page: "#ABCDEF")
+		}, body: { manager, _ in
 			let name = "GateTest-\(UUID().uuidString)"
 			let installed = URL(fileURLWithPath: manager.folderPath).appendingPathComponent("\(name).nnwtheme")
 			try FileManager.default.copyItem(at: try Self.fixtureURL("LightOnly"), to: installed)
@@ -201,7 +197,7 @@ import UIKit
 			}
 			#expect(gate.calls == 1)
 			#expect(manager.prewarmTasksForTesting.isEmpty)
-		}
+		})
 	}
 
 	@Test func changedURLMapsToItsThemeName() {
@@ -214,12 +210,11 @@ import UIKit
 	// MARK: Launch
 
 	@Test func startWithColdCacheAssignsScannerColorsThenCorrectsOnce() async throws {
-		try await Self.withManager(storedName: "Duskbloom") { manager, notifications in
-			let gate = MeasurerGate()
-			ArticleThemeColorStore.measurer = { _ in
-				await gate.wait()
-				return Self.measurement(page: "#ABCDEF")
-			}
+		let gate = MeasurerGate()
+		try await Self.withManager(storedName: "Duskbloom", measurer: { _ in
+			await gate.wait()
+			return Self.measurement(page: "#ABCDEF")
+		}, body: { manager, notifications in
 			manager.start()
 			defer { NSFileCoordinator.removeFilePresenter(manager) }
 
@@ -238,6 +233,6 @@ import UIKit
 			// Never again.
 			await Self.settleNotifications()
 			#expect(notifications.value == 2)
-		}
+		})
 	}
 }

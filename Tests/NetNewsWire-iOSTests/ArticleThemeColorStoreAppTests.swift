@@ -85,19 +85,20 @@ final class ThemeColorStoreTestLock: @unchecked Sendable {
 		var value = 0
 	}
 
-	/// Resets the shared store to a temp file, runs `body`, then restores the real measurer.
-	private static func withIsolatedStore(file: URL? = nil, _ body: () async throws -> Void) async rethrows {
-		await ThemeColorStoreTestLock.shared.acquire()
-		defer { ThemeColorStoreTestLock.shared.release() }
-		let original = ArticleThemeColorStore.measurer
+	/// Runs `body` against a task-scoped store and measurer so it never touches the app host's shared store.
+	private static func withIsolatedStore(
+		file: URL? = nil,
+		measurer: (@MainActor @Sendable (ArticleTheme) async -> ArticleThemeColorMeasurement?)? = nil,
+		body: () async throws -> Void
+	) async rethrows {
 		let url = file ?? FileManager.default.temporaryDirectory.appendingPathComponent("ThemeColors-\(UUID().uuidString).json")
-		ArticleThemeColorStore.core.resetForTesting(fileURL: url, bundledLoader: nil)
-		defer {
-			ArticleThemeColorStore.measurer = original
-			ArticleThemeColorStore.core.resetForTesting(fileURL: nil, bundledLoader: nil)
-			try? FileManager.default.removeItem(at: url)
+		let scopedCore = ThemeColorStoreCore(fileURL: url, bundledLoader: nil)
+		defer { try? FileManager.default.removeItem(at: url) }
+		try await ArticleThemeColorStore.$scopedCore.withValue(scopedCore) {
+			try await ArticleThemeColorStore.$scopedMeasurer.withValue(measurer) {
+				try await body()
+			}
 		}
-		try await body()
 	}
 
 	// MARK: Cache key and own stylesheet
@@ -161,8 +162,7 @@ final class ThemeColorStoreTestLock: @unchecked Sendable {
 
 	@Test func resolvedColorsReadTheStoreAndOverridesStillWin() async throws {
 		let theme = try Self.theme("LightOnly")
-		await Self.withIsolatedStore {
-			ArticleThemeColorStore.measurer = { _ in Self.measurement(page: "#ABCDEF") }
+		await Self.withIsolatedStore(measurer: { _ in Self.measurement(page: "#ABCDEF") }, body: {
 			await ArticleThemeColorStore.ensureMeasured(theme)
 
 			let light = ArticleResolvedColors.resolved(theme: theme, isDark: false, overrideBackgroundColorHex: nil, overrideBackgroundColorDarkHex: nil)
@@ -176,16 +176,15 @@ final class ThemeColorStoreTestLock: @unchecked Sendable {
 			let overridden = ArticleResolvedColors.resolved(theme: theme, isDark: false, overrideBackgroundColorHex: "#102030", overrideBackgroundColorDarkHex: nil)
 			#expect(Self.hex(overridden.background) == "#102030")
 			#expect(Self.hex(overridden.text) == "#111111")
-		}
+		})
 	}
 
 	// MARK: ensureMeasured
 
 	@Test func measuredThemeUsesMeasuredColorsAndIsRemembered() async throws {
 		let theme = try Self.theme("LightOnly")
-		await Self.withIsolatedStore {
+		await Self.withIsolatedStore(measurer: { _ in Self.measurement(page: "#ABCDEF") }, body: {
 			#expect(!ArticleThemeColorStore.hasMeasurement(for: theme))
-			ArticleThemeColorStore.measurer = { _ in Self.measurement(page: "#ABCDEF") }
 			await ArticleThemeColorStore.ensureMeasured(theme)
 			#expect(ArticleThemeColorStore.hasMeasurement(for: theme))
 			let colors = ArticleThemeColorStore.colors(for: theme)
@@ -193,48 +192,45 @@ final class ThemeColorStoreTestLock: @unchecked Sendable {
 			colors.backgroundColor.getRed(&r, green: &g, blue: &b, alpha: &a)
 			#expect(Int((r * 255).rounded()) == 0xAB)
 			#expect(colors.hasDarkModeVariant)
-		}
+		})
 	}
 
 	@Test func measuredThemeIsNotMeasuredAgain() async throws {
 		let theme = try Self.theme("LightOnly")
 		let calls = Counter()
-		await Self.withIsolatedStore {
-			ArticleThemeColorStore.measurer = { _ in calls.value += 1; return Self.measurement(page: "#ABCDEF") }
+		await Self.withIsolatedStore(measurer: { _ in calls.value += 1; return Self.measurement(page: "#ABCDEF") }, body: {
 			await ArticleThemeColorStore.ensureMeasured(theme)
 			await ArticleThemeColorStore.ensureMeasured(theme)
 			#expect(calls.value == 1)
-		}
+		})
 	}
 
 	@Test func failureIsRetriedAtMostOncePerLaunchAndNeverStored() async throws {
 		let theme = try Self.theme("LightOnly")
 		let calls = Counter()
-		await Self.withIsolatedStore {
-			ArticleThemeColorStore.measurer = { _ in calls.value += 1; return nil }
+		await Self.withIsolatedStore(measurer: { _ in calls.value += 1; return nil }, body: {
 			for _ in 0..<4 {
 				await ArticleThemeColorStore.ensureMeasured(theme)
 			}
 			#expect(calls.value == ArticleThemeColorStore.maximumAttempts)
 			#expect(!ArticleThemeColorStore.hasMeasurement(for: theme))
-		}
+		})
 	}
 
 	@Test func concurrentCallersShareOneMeasurement() async throws {
 		let theme = try Self.theme("LightOnly")
 		let calls = Counter()
-		await Self.withIsolatedStore {
-			ArticleThemeColorStore.measurer = { _ in
-				calls.value += 1
-				try? await Task.sleep(for: .milliseconds(150))
-				return Self.measurement(page: "#ABCDEF")
-			}
+		await Self.withIsolatedStore(measurer: { _ in
+			calls.value += 1
+			try? await Task.sleep(for: .milliseconds(150))
+			return Self.measurement(page: "#ABCDEF")
+		}, body: {
 			async let first: Void = ArticleThemeColorStore.ensureMeasured(theme)
 			async let second: Void = ArticleThemeColorStore.ensureMeasured(theme)
 			_ = await (first, second)
 			#expect(calls.value == 1)
 			#expect(ArticleThemeColorStore.hasMeasurement(for: theme))
-		}
+		})
 	}
 
 	// MARK: remeasureIfStale
@@ -245,31 +241,29 @@ final class ThemeColorStoreTestLock: @unchecked Sendable {
 		let stale = ThemeColorCacheEnvelope(probeVersion: ArticleThemeColorProbe.version, coreCSSHash: "old",
 											entries: [theme.colorCacheKey: Self.measurement(page: "#111111"), "gone": Self.measurement(page: "#222222")])
 		try JSONEncoder().encode(stale).write(to: file)
-		await Self.withIsolatedStore(file: file) {
+		await Self.withIsolatedStore(file: file, measurer: { _ in Self.measurement(page: "#333333") }, body: {
 			ArticleThemeColorStore.configure(ArticleThemeProbeEnvironment(
 				pageHTML: "", styleSubstitutions: [:], lang: "en", coreCSSHash: "new",
 				makePagePreferences: { WKWebpagePreferences() }))
 			// Entries stay in use until the re-measure finishes.
-			#expect(ArticleThemeColorStore.core.measurement(forKey: theme.colorCacheKey)?.pageLight == "#111111")
-			ArticleThemeColorStore.measurer = { _ in Self.measurement(page: "#333333") }
+			#expect(ArticleThemeColorStore.activeCore.measurement(forKey: theme.colorCacheKey)?.pageLight == "#111111")
 			let changed = await ArticleThemeColorStore.remeasureIfStale([theme])
 			#expect(changed == [theme.colorCacheKey])
-			#expect(ArticleThemeColorStore.core.measurement(forKey: theme.colorCacheKey)?.pageLight == "#333333")
-			#expect(ArticleThemeColorStore.core.measurement(forKey: "gone") == nil)
-			#expect(!ArticleThemeColorStore.core.isPersistedCacheStale())
-		}
+			#expect(ArticleThemeColorStore.activeCore.measurement(forKey: theme.colorCacheKey)?.pageLight == "#333333")
+			#expect(ArticleThemeColorStore.activeCore.measurement(forKey: "gone") == nil)
+			#expect(!ArticleThemeColorStore.activeCore.isPersistedCacheStale())
+		})
 	}
 
 	@Test func freshCacheIsNotRemeasured() async throws {
 		let theme = try Self.theme("LightOnly")
 		let calls = Counter()
-		await Self.withIsolatedStore {
+		await Self.withIsolatedStore(measurer: { _ in calls.value += 1; return Self.measurement(page: "#333333") }, body: {
 			ArticleThemeColorStore.configure(ArticleThemeProbeEnvironment(
 				pageHTML: "", styleSubstitutions: [:], lang: "en", coreCSSHash: "same",
 				makePagePreferences: { WKWebpagePreferences() }))
-			ArticleThemeColorStore.measurer = { _ in calls.value += 1; return Self.measurement(page: "#333333") }
 			#expect(await ArticleThemeColorStore.remeasureIfStale([theme]).isEmpty)
 			#expect(calls.value == 0)
-		}
+		})
 	}
 }

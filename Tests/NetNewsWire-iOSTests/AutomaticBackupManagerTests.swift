@@ -75,4 +75,56 @@ struct AutomaticBackupManagerTests {
 		#expect(succeeded == false)
 		#expect(manager.lastFailureReason == "Previous failure")
 	}
+
+	@Test func finalizeBackupFileWritesValidatedArchiveAndPrunesOldBackups() async throws {
+		let rootDir = FileManager.default.temporaryDirectory
+			.appendingPathComponent("AutomaticBackupFinalizeTests-\(UUID().uuidString)", isDirectory: true)
+		let destDir = rootDir.appendingPathComponent("Dest", isDirectory: true)
+		try FileManager.default.createDirectory(at: destDir, withIntermediateDirectories: true)
+		defer { try? FileManager.default.removeItem(at: rootDir) }
+
+		// Pre-seed 6 older versioned backups so keepLast5 must prune oldest entries.
+		let validZipData = Data([0x50, 0x4B, 0x03, 0x04, 0x14, 0x00, 0x00, 0x00])
+		for day in 1...6 {
+			let oldURL = destDir.appendingPathComponent("Nectar-AutoBackup-2020-01-0\(day).zip")
+			try validZipData.write(to: oldURL)
+		}
+
+		let exportedURL = rootDir.appendingPathComponent("Exported.zip")
+		try validZipData.write(to: exportedURL)
+
+		let size = try await AutomaticBackupManager.finalizeBackupFile(
+			exportedBackupURL: exportedURL,
+			destinationFolderURL: destDir,
+			retentionMode: .keepLast5
+		)
+
+		#expect(size == Int64(validZipData.count))
+		let remaining = try FileManager.default.contentsOfDirectory(atPath: destDir.path)
+			.filter { $0.hasPrefix(AutomaticBackupCoordinator.versionedPrefix) && $0.hasSuffix(".zip") }
+		#expect(remaining.count == 5)
+		#expect(!FileManager.default.fileExists(atPath: destDir.appendingPathComponent(AutomaticBackupCoordinator.tempFilename).path))
+	}
+
+	@Test func finalizeBackupFileRemovesTempFileOnInvalidZipHeader() async throws {
+		let rootDir = FileManager.default.temporaryDirectory
+			.appendingPathComponent("AutomaticBackupInvalidTests-\(UUID().uuidString)", isDirectory: true)
+		let destDir = rootDir.appendingPathComponent("Dest", isDirectory: true)
+		try FileManager.default.createDirectory(at: destDir, withIntermediateDirectories: true)
+		defer { try? FileManager.default.removeItem(at: rootDir) }
+
+		let exportedURL = rootDir.appendingPathComponent("Corrupt.zip")
+		try Data("not-a-zip".utf8).write(to: exportedURL)
+
+		await #expect(throws: AutomaticBackupError.invalidArchiveHeader) {
+			_ = try await AutomaticBackupManager.finalizeBackupFile(
+				exportedBackupURL: exportedURL,
+				destinationFolderURL: destDir,
+				retentionMode: .overwriteLatest
+			)
+		}
+
+		let tempURL = destDir.appendingPathComponent(AutomaticBackupCoordinator.tempFilename)
+		#expect(!FileManager.default.fileExists(atPath: tempURL.path))
+	}
 }

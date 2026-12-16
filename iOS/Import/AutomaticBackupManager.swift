@@ -110,7 +110,7 @@ final class AutomaticBackupManager {
 		lastFailureReason = nil
 	}
 
-	nonisolated func registerBackgroundTask() {
+	nonisolated static func registerBackgroundTask() {
 		BGTaskScheduler.shared.register(forTaskWithIdentifier: Self.backgroundTaskIdentifier, using: nil) { task in
 			nonisolated(unsafe) let bgTask = task
 			let backupTask = Task { @MainActor in
@@ -143,6 +143,7 @@ final class AutomaticBackupManager {
 		inFlightTask = Task(priority: .utility) { [weak self] in
 			await self?.performBackup()
 			await MainActor.run {
+				self?.scheduleBackgroundTaskIfNeeded()
 				self?.inFlightTask = nil
 			}
 		}
@@ -175,40 +176,22 @@ final class AutomaticBackupManager {
 			let dbSize = estimatedDatabaseSize()
 			_ = try AutomaticBackupCoordinator.hasSufficientDiskSpace(at: folderURL, estimatedDatabaseSize: dbSize)
 
-			let tempURL = folderURL.appendingPathComponent(AutomaticBackupCoordinator.tempFilename)
-			try? FileManager.default.removeItem(at: tempURL)
-
 			let hasSettings = BackupManager.settingsStore.eligibleKeys.contains { BackupManager.settingsStore.object(forKey: $0) != nil }
 			let backupURL = try await ActivityLog.shared.logActivity(owner: .app, kind: .exportBackup, detail: "Automatic Backup") {
 				try await BackupManager.exportBackup(includeSettings: includeSettings && hasSettings)
 			}
-			defer { try? FileManager.default.removeItem(at: backupURL) }
+			defer { try? FileManager.default.removeItem(at: backupURL.deletingLastPathComponent()) }
 
-			try Task.checkCancellation()
-			try FileManager.default.copyItem(at: backupURL, to: tempURL)
-			guard AutomaticBackupCoordinator.validateZipHeader(at: tempURL) else {
-				try? FileManager.default.removeItem(at: tempURL)
-				throw AutomaticBackupError.invalidArchiveHeader
-			}
+			let mode = retentionMode
+			let finalSize = try await Self.finalizeBackupFile(
+				exportedBackupURL: backupURL,
+				destinationFolderURL: folderURL,
+				retentionMode: mode
+			)
 
-			let destFilename = AutomaticBackupCoordinator.destinationFilename(for: retentionMode)
-			let destURL = folderURL.appendingPathComponent(destFilename)
-			if FileManager.default.fileExists(atPath: destURL.path) {
-				_ = try FileManager.default.replaceItemAt(destURL, withItemAt: tempURL)
-			} else {
-				try FileManager.default.moveItem(at: tempURL, to: destURL)
-			}
-
-			let attrs = try? FileManager.default.attributesOfItem(atPath: destURL.path)
-			lastBackupSize = (attrs?[.size] as? NSNumber)?.int64Value ?? 0
+			lastBackupSize = finalSize
 			lastBackupDate = Date()
 			lastFailureReason = nil
-
-			if let existing = try? FileManager.default.contentsOfDirectory(atPath: folderURL.path) {
-				for fileToRemove in AutomaticBackupCoordinator.filesToPrune(existingFilenames: existing, mode: retentionMode) {
-					try? FileManager.default.removeItem(at: folderURL.appendingPathComponent(fileToRemove))
-				}
-			}
 			return true
 		} catch is CancellationError {
 			Self.logger.info("Automatic backup cancelled before completion")
@@ -217,6 +200,52 @@ final class AutomaticBackupManager {
 			recordFailure(error.localizedDescription)
 			return false
 		}
+	}
+
+	@concurrent
+	static func finalizeBackupFile(
+		exportedBackupURL: URL,
+		destinationFolderURL: URL,
+		retentionMode: AutomaticBackupRetentionMode
+	) async throws -> Int64 {
+		let fileManager = FileManager.default
+		let tempURL = destinationFolderURL.appendingPathComponent(AutomaticBackupCoordinator.tempFilename)
+		try? fileManager.removeItem(at: tempURL)
+
+		var movedTemp = false
+		defer {
+			if !movedTemp {
+				try? fileManager.removeItem(at: tempURL)
+			}
+		}
+
+		try Task.checkCancellation()
+		try fileManager.copyItem(at: exportedBackupURL, to: tempURL)
+		try Task.checkCancellation()
+
+		guard AutomaticBackupCoordinator.validateZipHeader(at: tempURL) else {
+			throw AutomaticBackupError.invalidArchiveHeader
+		}
+
+		let destFilename = AutomaticBackupCoordinator.destinationFilename(for: retentionMode)
+		let destURL = destinationFolderURL.appendingPathComponent(destFilename)
+		if fileManager.fileExists(atPath: destURL.path) {
+			_ = try fileManager.replaceItemAt(destURL, withItemAt: tempURL)
+		} else {
+			try fileManager.moveItem(at: tempURL, to: destURL)
+		}
+		movedTemp = true
+
+		let attrs = try? fileManager.attributesOfItem(atPath: destURL.path)
+		let finalSize = (attrs?[.size] as? NSNumber)?.int64Value ?? 0
+
+		if let existing = try? fileManager.contentsOfDirectory(atPath: destinationFolderURL.path) {
+			for fileToRemove in AutomaticBackupCoordinator.filesToPrune(existingFilenames: existing, mode: retentionMode) {
+				try? fileManager.removeItem(at: destinationFolderURL.appendingPathComponent(fileToRemove))
+			}
+		}
+
+		return finalSize
 	}
 
 	private func estimatedDatabaseSize() -> Int64 {

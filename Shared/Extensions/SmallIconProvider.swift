@@ -14,8 +14,8 @@ import RSCore
 import Images
 import UIKit
 
-protocol SmallIconProvider {
-	@MainActor var smallIcon: IconImage? { get }
+@MainActor protocol SmallIconProvider {
+	var smallIcon: IconImage? { get }
 }
 
 @MainActor extension Account: SmallIconProvider {

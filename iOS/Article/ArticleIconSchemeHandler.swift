@@ -25,6 +25,7 @@ final class ArticleIconSchemeHandler: NSObject, WKURLSchemeHandler {
 		}
 
 		guard let components = URLComponents(url: url, resolvingAgainstBaseURL: false) else {
+			urlSchemeTask.didFailWithError(URLError(.badURL))
 			return
 		}
 		let articleID = components.path
@@ -61,6 +62,6 @@ final class ArticleIconSchemeHandler: NSObject, WKURLSchemeHandler {
 	}
 
 	func webView(_ webView: WKWebView, stop urlSchemeTask: WKURLSchemeTask) {
-		urlSchemeTask.didFailWithError(URLError(.unknown))
+		// start(_:) completes synchronously; calling any method on urlSchemeTask after stop(_:) throws NSInternalInconsistencyException.
 	}
 }

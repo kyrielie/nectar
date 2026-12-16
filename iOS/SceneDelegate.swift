@@ -55,6 +55,10 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
 		NotificationCenter.default.addObserver(self, selector: #selector(readingTimeBreakReached(_:)), name: .readingTimeBreakReached, object: nil)
 		NotificationCenter.default.addObserver(self, selector: #selector(readingTimeBreakDidClear(_:)), name: .readingTimeBreakDidClear, object: nil)
 
+		if !ReadingTimeTracker.shared.activeReasons.isEmpty {
+			presentReadingTimeOverlayIfNeeded()
+		}
+
 		coordinator.restoreWindowState()
 		presentUnsupportedLegacySchemaAlertIfNeeded(on: rootViewController)
 
@@ -84,6 +88,10 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
 	}
 
 	@objc private func readingTimeLimitReached(_ note: Notification) {
+		presentReadingTimeOverlayIfNeeded()
+	}
+
+	private func presentReadingTimeOverlayIfNeeded() {
 		guard let window else { return }
 		readingTimeBreakView?.hide()
 		if readingTimeOverlay == nil { readingTimeOverlay = ReadingTimeEnforcementOverlay() }
@@ -185,6 +193,32 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
 
 	// Handle Opening of URLs
 
+	private nonisolated static func isInDocumentsInbox(_ url: URL) -> Bool {
+		guard let documentsURL = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first else {
+			return false
+		}
+		let inboxPath = documentsURL.appendingPathComponent("Inbox", isDirectory: true).standardizedFileURL.path
+		let candidatePath = url.standardizedFileURL.path
+		return candidatePath.hasPrefix(inboxPath + "/")
+	}
+
+	@concurrent
+	private static func copyOpenInFileToTemp(from sourceURL: URL) async throws -> URL {
+		let didAccess = sourceURL.startAccessingSecurityScopedResource()
+		defer {
+			if didAccess {
+				sourceURL.stopAccessingSecurityScopedResource()
+			}
+		}
+		let tempCopy = FileManager.default.temporaryDirectory
+			.appendingPathComponent("OpenIn-\(UUID().uuidString)-\(sourceURL.lastPathComponent)")
+		try FileManager.default.copyItem(at: sourceURL, to: tempCopy)
+		if isInDocumentsInbox(sourceURL) {
+			try? FileManager.default.removeItem(at: sourceURL)
+		}
+		return tempCopy
+	}
+
 	func scene(_ scene: UIScene, openURLContexts urlContexts: Set<UIOpenURLContext>) {
 		guard let context = urlContexts.first else { return }
 
@@ -206,33 +240,40 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
 				}
 			}
 
-			let filename = context.url.standardizedFileURL.path
-			if filename.hasSuffix(ArticleTheme.nnwThemeSuffix) {
-				self.coordinator.importTheme(filename: filename)
+			let sourceURL = context.url
+			if sourceURL.standardizedFileURL.path.hasSuffix(ArticleTheme.nnwThemeSuffix) {
+				if Self.isInDocumentsInbox(sourceURL) {
+					Task { @MainActor [weak self] in
+						guard let self else { return }
+						do {
+							let tempCopy = try await Self.copyOpenInFileToTemp(from: sourceURL)
+							self.coordinator.importTheme(url: tempCopy)
+						} catch {
+							self.coordinator.rootSplitViewController.presentError(error)
+						}
+					}
+				} else {
+					self.coordinator.importTheme(url: sourceURL)
+				}
 				return
 			}
 
-			if context.url.isFileURL {
-				let ext = context.url.pathExtension.lowercased()
+			if sourceURL.isFileURL {
+				let ext = sourceURL.pathExtension.lowercased()
 				if ext == "zip" || ext == "opml" {
-					let didAccess = context.url.startAccessingSecurityScopedResource()
-					defer {
-						if didAccess {
-							context.url.stopAccessingSecurityScopedResource()
+					Task { @MainActor [weak self] in
+						guard let self else { return }
+						do {
+							let tempCopy = try await Self.copyOpenInFileToTemp(from: sourceURL)
+							let presenter = self.coordinator.rootSplitViewController.topmostPresentedViewController
+							if ext == "zip" {
+								BackupRestoreCoordinator.begin(presentingController: presenter, zipURL: tempCopy)
+							} else {
+								OPMLImportCoordinator.begin(presentingController: presenter, fileURL: tempCopy)
+							}
+						} catch {
+							self.coordinator.rootSplitViewController.presentError(error)
 						}
-					}
-					let tempCopy = FileManager.default.temporaryDirectory
-						.appendingPathComponent("OpenIn-\(UUID().uuidString)-\(context.url.lastPathComponent)")
-					do {
-						try FileManager.default.copyItem(at: context.url, to: tempCopy)
-						let presenter = self.coordinator.rootSplitViewController.topmostPresentedViewController
-						if ext == "zip" {
-							BackupRestoreCoordinator.begin(presentingController: presenter, zipURL: tempCopy)
-						} else {
-							OPMLImportCoordinator.begin(presentingController: presenter, fileURL: tempCopy)
-						}
-					} catch {
-						self.coordinator.rootSplitViewController.presentError(error)
 					}
 					return
 				}

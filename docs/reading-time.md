@@ -59,7 +59,11 @@ force-quit loophole: previously, force-quitting the app during an
 `recurringBreakEndDate` was in-memory-only. `start()` now reads a
 persisted `recurringBreakEndDate` back in — restoring the lockout if it's
 still in the future, or clearing it (and `secondsSinceLastBreak`) if it
-already expired while the app was gone. `didBecomeActive()` also compares
+already expired while the app was gone. Because `ReadingTimeTracker.start()`
+runs in `didFinishLaunchingWithOptions` before scenes connect, `SceneDelegate`
+also checks `ReadingTimeTracker.shared.activeReasons` right after registering
+its observers in `scene(_:willConnectTo:options:)` and presents the enforcement
+overlay immediately if any lockout reason is already active. `didBecomeActive()` also compares
 `readingTimeLastResignDate` to now: if the app was away for at least
 `readingTimeBreakEnforcedMinutes`, that counts as taking a break on its
 own, and `secondsSinceLastBreak` resets (dismissing an active `.reminder`

@@ -43,7 +43,7 @@ public enum AutomaticBackupRetentionMode: String, CaseIterable, Codable, Sendabl
 	}
 }
 
-public enum AutomaticBackupError: Error, LocalizedError, Sendable {
+public enum AutomaticBackupError: Error, LocalizedError, Sendable, Equatable {
 	case insufficientDiskSpace(availableBytes: Int64, requiredBytes: Int64)
 	case invalidArchiveHeader
 	case folderUnreachable

@@ -66,17 +66,22 @@ public final class ArticleThemesManager: NSObject, NSFilePresenter, Sendable {
 	public static let defaultThemeName = "Default"
 
 	public let folderPath: String
+	private let instanceNameStorage: ArticleThemeNameStoring?
 
 	public let presentedItemOperationQueue = OperationQueue.main // NSFilePresenter
 	public let presentedItemURL: URL? // NSFilePresenter
 
+	private var effectiveNameStorage: ArticleThemeNameStoring {
+		instanceNameStorage ?? Self.nameStorage
+	}
+
 	public var currentThemeName: String {
 		get {
-			Self.nameStorage.currentThemeName ?? Self.defaultThemeName
+			effectiveNameStorage.currentThemeName ?? Self.defaultThemeName
 		}
 		set {
 			if newValue != currentThemeName {
-				Self.nameStorage.currentThemeName = newValue
+				effectiveNameStorage.currentThemeName = newValue
 				updateThemeNames()
 				updateCurrentTheme()
 			}
@@ -126,9 +131,14 @@ public final class ArticleThemesManager: NSObject, NSFilePresenter, Sendable {
 
 	@MainActor private var didStart = false
 
-	override init() {
+	public convenience override init() {
 		let folderPath = Platform.dataSubfolder(forApplication: nil, folderName: "Themes")!
+		self.init(folderPath: folderPath)
+	}
+
+	public init(folderPath: String, nameStorage: ArticleThemeNameStoring? = nil) {
 		self.folderPath = folderPath
+		self.instanceNameStorage = nameStorage
 		self.presentedItemURL = URL(fileURLWithPath: folderPath)
 
 		super.init()
@@ -426,7 +436,7 @@ extension ArticleThemesManager {
 	/// When the persisted cache predates the current probe version or `core.css`,
 	/// re-measure the installed themes at utility priority. Entries stay in use meanwhile.
 	func remeasureInstalledThemesIfStale() {
-		guard ArticleThemeColorProbe.isEnabled, ArticleThemeColorStore.core.isPersistedCacheStale() else {
+		guard ArticleThemeColorProbe.isEnabled, ArticleThemeColorStore.activeCore.isPersistedCacheStale() else {
 			return
 		}
 		Task(priority: .utility) { @MainActor in
