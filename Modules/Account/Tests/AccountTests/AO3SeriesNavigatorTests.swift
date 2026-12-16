@@ -265,7 +265,7 @@ import AO3Kit
 		XCTAssertEqual(copied?.summary, "a summary")
 		XCTAssertEqual(copied?.wordCount, 4200)
 		XCTAssertEqual(copied?.fandoms, ["Some Fandom"])
-		XCTAssertEqual(copied?.uniqueID, "87955346")
+		XCTAssertEqual(copied?.uniqueID, "some-other-uniqueid")
 
 		// The other feed's own membership is untouched, not moved or deleted.
 		let otherFeedArticles = await account.fetchArticlesAsync(.feed(otherFeed))

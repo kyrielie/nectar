@@ -75,6 +75,8 @@ extension ArticleViewController {
 		case (.ignore, .bottom): return [ignoreBottomBarButtonItem]
 		case (.workInfo, .top): return [workInfoBarButtonItem]
 		case (.workInfo, .bottom): return [workInfoBottomBarButtonItem]
+		case (.hideAuthorStyle, .top): return [hideAuthorStyleBarButtonItem]
+		case (.hideAuthorStyle, .bottom): return [hideAuthorStyleBottomBarButtonItem]
 		}
 	}
 
@@ -121,6 +123,7 @@ extension ArticleViewController {
 			allBarButtonItemInstances(for: .action).forEach { $0.isEnabled = false }
 			allBarButtonItemInstances(for: .checkForUpdates).forEach { $0.isEnabled = false }
 			updateIgnoreItems()
+			updateHideAuthorStyleItems()
 			rebuildOverflowMenu(for: .top)
 			rebuildOverflowMenu(for: .bottom)
 			return
@@ -200,6 +203,7 @@ extension ArticleViewController {
 		}
 
 		updateIgnoreItems()
+		updateHideAuthorStyleItems()
 		allBarButtonItemInstances(for: .workInfo).forEach { $0.isEnabled = true }
 		rebuildOverflowMenu(for: .top)
 		rebuildOverflowMenu(for: .bottom)
@@ -215,6 +219,20 @@ extension ArticleViewController {
 			item.menu = actions.isEmpty ? nil : UIMenu(title: "", children: actions)
 			item.isEnabled = !actions.isEmpty
 			item.accLabelText = ToolbarFunction.ignore.title
+		}
+	}
+
+	func updateHideAuthorStyleItems() {
+		let isHidden = AppDefaults.shared.articleThemeOverrides.hideAuthorStyle == true
+		let image = UIImage(systemName: isHidden ? "doc.plaintext" : "doc.richtext")
+		let label = isHidden
+			? NSLocalizedString("Show Creator's Style", comment: "Toolbar button: show AO3 author workskin")
+			: NSLocalizedString("Hide Creator's Style", comment: "Toolbar button: hide AO3 author workskin")
+		let enabled = article != nil
+		for item in allBarButtonItemInstances(for: .hideAuthorStyle) {
+			item.image = image
+			item.accLabelText = label
+			item.isEnabled = enabled
 		}
 	}
 
@@ -441,6 +459,16 @@ extension ArticleViewController {
 			let enabled = article != nil
 			return [UIAction(title: function.title, image: function.icon, attributes: enabled ? [] : .disabled) { [weak self] _ in
 				self?.showWorkInfo(self as Any)
+			}]
+		case .hideAuthorStyle:
+			let isHidden = AppDefaults.shared.articleThemeOverrides.hideAuthorStyle == true
+			let title = isHidden
+				? NSLocalizedString("Show Creator's Style", comment: "Overflow menu: show AO3 author workskin")
+				: NSLocalizedString("Hide Creator's Style", comment: "Overflow menu: hide AO3 author workskin")
+			let image = UIImage(systemName: isHidden ? "doc.plaintext" : "doc.richtext")
+			let enabled = article != nil
+			return [UIAction(title: title, image: image, attributes: enabled ? [] : .disabled) { [weak self] _ in
+				self?.toggleHideAuthorStyle(self as Any)
 			}]
 		}
 	}

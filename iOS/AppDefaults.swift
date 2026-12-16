@@ -183,6 +183,10 @@ final class AppDefaults: Sendable {
 		static let toolbarFnWorkInfoTopOverflow = "toolbarFnWorkInfoTopOverflow"
 		static let toolbarFnWorkInfoBottom = "toolbarFnWorkInfoBottom"
 		static let toolbarFnWorkInfoBottomOverflow = "toolbarFnWorkInfoBottomOverflow"
+		static let toolbarFnHideAuthorStyleTop = "toolbarFnHideAuthorStyleTop"
+		static let toolbarFnHideAuthorStyleTopOverflow = "toolbarFnHideAuthorStyleTopOverflow"
+		static let toolbarFnHideAuthorStyleBottom = "toolbarFnHideAuthorStyleBottom"
+		static let toolbarFnHideAuthorStyleBottomOverflow = "toolbarFnHideAuthorStyleBottomOverflow"
 		/// Whether each bar collapses its overflow-flagged functions into
 		/// a single trailing menu icon. Two independent switches (top and
 		/// bottom no longer share one Bool) -- replaces the pre-unification

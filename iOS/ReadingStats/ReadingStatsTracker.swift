@@ -88,7 +88,8 @@ import Account
 			bookKey: key,
 			wordCount: wordCount,
 			fandoms: article.fandoms ?? [],
-			tags: article.additionalTags ?? []
+			tags: article.additionalTags ?? [],
+			relationships: article.relationships ?? []
 		)
 		let persistedHighWater = progressByBookKeyCache()[key]
 		session.sessionBaseline = ReadingStatsEngine.computeBaseline(
@@ -98,6 +99,7 @@ import Account
 		if session.sessionStartProgress == nil {
 			session.sessionStartProgress = session.sessionBaseline
 			session.sessionCreditedWords = 0
+			session.sessionStartDate = Self.now()
 		}
 		refreshTickerPolicy()
 	}
@@ -134,11 +136,13 @@ import Account
 		entry.wordsRead += words
 		for fandom in article.fandoms { entry.wordsByFandom[fandom, default: 0] += words }
 		for tag in article.tags { entry.wordsByTag[tag, default: 0] += words }
+		for relationship in article.relationships { entry.wordsByRelationship[relationship, default: 0] += words }
 
 		if result.isCompleted {
 			entry.completedBookKeys.insert(article.bookKey)
 			for fandom in article.fandoms { entry.worksByFandom[fandom, default: []].insert(article.bookKey) }
 			for tag in article.tags { entry.worksByTag[tag, default: []].insert(article.bookKey) }
+			for relationship in article.relationships { entry.worksByRelationship[relationship, default: []].insert(article.bookKey) }
 		}
 		history[key] = entry
 		cachedDailyHistory = history

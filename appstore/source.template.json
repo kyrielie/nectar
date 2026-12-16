@@ -38,7 +38,7 @@
             ],
             "appPermissions": {
                 "entitlements": [
-                    "keychain-access-groups"
+                    "com.apple.security.application-groups"
                 ],
                 "privacy": {
                     "NSPhotoLibraryAddUsageDescription": "Grant permission to save images from the article."

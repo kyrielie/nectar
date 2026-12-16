@@ -670,7 +670,9 @@ private extension AccountStatsView {
 		}
 		isVacuuming = true
 		Task {
-			await (UIApplication.shared.delegate as? AppDelegate)?.vacuumAllDatabases()
+			await DatabaseMaintenanceCoordinator.shared.withMaintenance(kind: .compactAndVacuum, detail: "Manual Vacuum") {
+				await AccountManager.shared.vacuumAccountDatabases()
+			}
 			didClearBulkSinceVacuum = false
 			isVacuuming = false
 			await refresh()

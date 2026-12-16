@@ -282,15 +282,13 @@ public enum AO3SeriesNavigator {
 		// feed is this series in" model assumes that) rather than
 		// navigating the reader to the other feed directly.
 		if let knownTargetWorkID, existingByWorkID[knownTargetWorkID] == nil, let workBookKey = AO3Link.workBookKey(forWorkID: knownTargetWorkID) {
-			let crossFeedMatches = await account.fetchArticlesAsync(bookKeys: [workBookKey], includeContent: true)
-			// Prefer whichever cross-feed copy actually has content, same
-			// self-healing precedent existingArticlesByWorkID's own dedup
-			// already uses for an in-feed duplicate.
+			let crossFeedMatches = await account.fetchArticlesAsync(bookKeys: [workBookKey], includeContent: false)
+			// Reuse the existing canonical work row via Schema v7 workMemberships
+			// instead of decompressing and cloning contentHTML into a duplicate row.
 			if let sourceArticle = crossFeedMatches.first(where: { $0.hasContent }) {
-				ao3SeriesNavigatorLogger.debug("AO3SeriesNavigator: openSeriesWork cross-feed cache hit, workID=\(knownTargetWorkID, privacy: .public) sourceArticleID=\(sourceArticle.articleID, privacy: .public), copying into feedID=\(existingArticle.feedID, privacy: .public)")
-				let copiedItem = copiedParsedItem(from: sourceArticle, feedID: existingArticle.feedID)
-				_ = await account.updateAsync(feedID: existingArticle.feedID, parsedItems: [copiedItem], deleteOlder: false)
-				return .success(WorkIdentity.workID(feedID: existingArticle.feedID, uniqueID: knownTargetWorkID, ao3WorkID: knownTargetWorkID))
+				ao3SeriesNavigatorLogger.debug("AO3SeriesNavigator: openSeriesWork cross-feed cache hit, workID=\(knownTargetWorkID, privacy: .public) sourceArticleID=\(sourceArticle.articleID, privacy: .public), linking membership into feedID=\(existingArticle.feedID, privacy: .public)")
+				await account.addMembership(workID: sourceArticle.articleID, toFeedID: existingArticle.feedID)
+				return .success(sourceArticle.articleID)
 			}
 		}
 

@@ -157,6 +157,7 @@ final class WebViewController: UIViewController {
 	// persisting a sample taken against a shorter-than-final document after
 	// isRestoringScrollPosition clears (e.g. a late embed reflow). Reset in renderPage.
 	var maxObservedScrollHeight: Double = 0
+	private var lastLayoutWidth: CGFloat = 0
 
 	// Set by setArticle before its async scroll-position fetch and cleared just
 	// before that Task calls loadWebView. While true, viewDidLoad skips its own
@@ -254,6 +255,14 @@ final class WebViewController: UIViewController {
 		super.viewDidAppear(animated)
 		cachedPageCounterDisplayMode = AppDefaults.shared.pageCounterDisplayMode
 		applyResolvedBackgroundColors()
+	}
+
+	override func viewDidLayoutSubviews() {
+		super.viewDidLayoutSubviews()
+		if abs(view.bounds.width - lastLayoutWidth) > 0.5 {
+			lastLayoutWidth = view.bounds.width
+			maxObservedScrollHeight = 0
+		}
 	}
 
 	// notchCoverView's height is the top safe-area inset. The top inset is no longer

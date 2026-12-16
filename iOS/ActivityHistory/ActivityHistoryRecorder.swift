@@ -23,6 +23,7 @@ enum ActivityHistoryRecorder {
 		author: String?
 	) {
 		guard ActivityEventsTable.isRecordingEnabled else { return }
+		guard !workID.contains(GuideSampleWork.uniqueID) else { return }
 		guard activeSecondsDelta > 0 || wordsReadDelta > 0 else { return }
 		let account = AccountManager.shared.defaultAccount
 		account.upsertOrCoalesceSessionEvent(
@@ -49,6 +50,7 @@ enum ActivityHistoryRecorder {
 		title: String?
 	) {
 		guard ActivityEventsTable.isRecordingEnabled else { return }
+		if let workID, workID.contains(GuideSampleWork.uniqueID) { return }
 		let account = AccountManager.shared.defaultAccount
 		let event = ActivityEvent(
 			kind: .annotation,
@@ -73,6 +75,7 @@ enum ActivityHistoryRecorder {
 
 	static func recordImport(source: String, workID: String?, bookKey: String?, title: String?, author: String?) {
 		guard ActivityEventsTable.isRecordingEnabled else { return }
+		if let workID, workID.contains(GuideSampleWork.uniqueID) { return }
 		let account = AccountManager.shared.defaultAccount
 		let event = ActivityEvent(
 			kind: .import,

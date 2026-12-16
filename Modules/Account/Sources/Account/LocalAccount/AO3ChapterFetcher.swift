@@ -266,7 +266,13 @@ nonisolated public final class AO3ChapterFetcher: Sendable {
 			return .failure(.network(NSLocalizedString("Invalid AO3 work ID", comment: "AO3 fetch invalid work ID")))
 		}
 		return await awaitDownload(articleID: articleID, timeout: timeout) {
-			self.download(workID: workID, articleID: articleID, accountID: accountID, feedID: feedID)
+			let started = self.downloadIfNeeded(workID: workID, articleID: articleID, accountID: accountID, feedID: feedID, priority: .interactive)
+			if !started {
+				let isInFlight = self.inFlightArticleIDs.withLock { $0.contains(articleID) }
+				if !isInFlight {
+					self.resolveWaiters(for: articleID, result: .failure(.network(NSLocalizedString("Recently attempted loading work", comment: "AO3 fetch throttled"))))
+				}
+			}
 		}
 	}
 
@@ -282,16 +288,13 @@ nonisolated public final class AO3ChapterFetcher: Sendable {
 			return .failure(.network(NSLocalizedString("Cancelled", comment: "AO3 fetch cancelled")))
 		}
 		let waiterID = UUID()
-		let timeoutTask = Task {
-			try? await Task.sleep(for: timeout)
-			guard !Task.isCancelled else { return }
-			self.resolveSingleWaiter(
-				articleID: articleID,
-				waiterID: waiterID,
-				result: .failure(.network(NSLocalizedString("Timed out loading work", comment: "AO3 fetch timeout")))
-			)
+		let timeoutTaskBox = OSAllocatedUnfairLock<Task<Void, Never>?>(initialState: nil)
+		defer {
+			timeoutTaskBox.withLock { task in
+				task?.cancel()
+				task = nil
+			}
 		}
-		defer { timeoutTask.cancel() }
 
 		return await withTaskCancellationHandler {
 			await withCheckedContinuation { continuation in
@@ -311,10 +314,20 @@ nonisolated public final class AO3ChapterFetcher: Sendable {
 				switch outcome {
 				case .cancelled:
 					continuation.resume(returning: .failure(.network(NSLocalizedString("Cancelled", comment: "AO3 fetch cancelled"))))
-				case .startDownload:
-					startDownload()
-				case .waiting:
-					break
+				case .startDownload, .waiting:
+					let task = Task {
+						try? await Task.sleep(for: timeout)
+						guard !Task.isCancelled else { return }
+						self.resolveSingleWaiter(
+							articleID: articleID,
+							waiterID: waiterID,
+							result: .failure(.network(NSLocalizedString("Timed out loading work", comment: "AO3 fetch timeout")))
+						)
+					}
+					timeoutTaskBox.withLock { $0 = task }
+					if outcome == .startDownload {
+						startDownload()
+					}
 				}
 			}
 		} onCancel: {

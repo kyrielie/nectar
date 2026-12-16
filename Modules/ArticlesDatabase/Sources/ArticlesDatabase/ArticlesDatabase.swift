@@ -333,6 +333,33 @@ public struct StalledWorkInfo: Sendable, Equatable, Hashable {
 		}
 	}
 
+	// MARK: - Reading Goal Metrics
+
+	/// Counts distinct works marked read with `readAt >= startDate` directly from
+	/// SQLite `workState` (indexed by `workState_readAt_index`), avoiding the 35-day
+	/// trim window on UserDefaults reading stats history.
+	public func fetchCompletedWorksCountAsync(since startDate: Date, excludingUniqueIDs: Set<String> = []) async -> Int {
+		await withCheckedContinuation { continuation in
+			queue.runInDatabase { database in
+				let sql: String
+				var args: [Any] = [startDate]
+				if excludingUniqueIDs.isEmpty {
+					sql = "SELECT COUNT(*) FROM workState WHERE read = 1 AND readAt >= ?;"
+				} else {
+					let placeholders = Array(repeating: "?", count: excludingUniqueIDs.count).joined(separator: ", ")
+					sql = "SELECT COUNT(*) FROM workState ws LEFT JOIN works w ON w.workID = ws.workID WHERE ws.read = 1 AND ws.readAt >= ? AND (w.uniqueID IS NULL OR w.uniqueID NOT IN (\(placeholders)));"
+					args.append(contentsOf: excludingUniqueIDs.sorted())
+				}
+				var count = 0
+				if let rs = database.executeQuery(sql, withArgumentsIn: args), rs.next() {
+					count = Int(rs.int(forColumnIndex: 0))
+					rs.close()
+				}
+				continuation.resume(returning: count)
+			}
+		}
+	}
+
 	// MARK: - Vacuum
 
 	public func vacuum() async {

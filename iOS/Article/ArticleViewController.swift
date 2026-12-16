@@ -94,6 +94,11 @@ final class ArticleViewController: UIViewController, SurfacePaletteNavigationBar
 		item.accLabelText = ToolbarFunction.workInfo.title
 		return item
 	}()
+	lazy var hideAuthorStyleBarButtonItem: UIBarButtonItem = {
+		let item = UIBarButtonItem(image: UIImage(systemName: "doc.richtext"), style: .plain, target: self, action: #selector(toggleHideAuthorStyle(_:)))
+		item.accLabelText = ToolbarFunction.hideAuthorStyle.title
+		return item
+	}()
 	// Optional collapsed-toolbar mode, independently per bar
 	// (AppDefaults.toolbarTopUseOverflowMenu/toolbarBottomUseOverflowMenu).
 	// Menu is rebuilt in place by rebuildOverflowMenu(for:) rather than
@@ -172,6 +177,11 @@ final class ArticleViewController: UIViewController, SurfacePaletteNavigationBar
 	lazy var workInfoBottomBarButtonItem: UIBarButtonItem = {
 		let item = UIBarButtonItem(image: UIImage(systemName: "info.circle"), style: .plain, target: self, action: #selector(showWorkInfo(_:)))
 		item.accLabelText = ToolbarFunction.workInfo.title
+		return item
+	}()
+	lazy var hideAuthorStyleBottomBarButtonItem: UIBarButtonItem = {
+		let item = UIBarButtonItem(image: UIImage(systemName: "doc.richtext"), style: .plain, target: self, action: #selector(toggleHideAuthorStyle(_:)))
+		item.accLabelText = ToolbarFunction.hideAuthorStyle.title
 		return item
 	}()
 
@@ -620,6 +630,13 @@ final class ArticleViewController: UIViewController, SurfacePaletteNavigationBar
 
 	@objc func articleThemeOverridesDidChange(_ note: Notification) {
 		applyToolbarStyle()
+		updateUI()
+	}
+
+	@objc func toggleHideAuthorStyle(_ sender: Any?) {
+		var overrides = AppDefaults.shared.articleThemeOverrides
+		overrides.hideAuthorStyle = (overrides.hideAuthorStyle == true) ? nil : true
+		AppDefaults.shared.articleThemeOverrides = overrides
 	}
 
 	/// Single call site for both halves of toolbarStyle: the shared top nav

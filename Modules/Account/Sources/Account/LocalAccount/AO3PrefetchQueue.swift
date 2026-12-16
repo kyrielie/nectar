@@ -109,6 +109,10 @@ actor AO3PrefetchQueue {
 			isDraining = false
 		}
 		while !pending.isEmpty, countThisCycle < Self.maxArticlesPerRefreshCycle {
+			let rateLimitResumeDate = await MainActor.run { AO3RateLimit.activeResumeDate() }
+			if rateLimitResumeDate != nil {
+				break
+			}
 			let article = pending.removeFirst()
 			AO3ChapterFetcher.shared.fetchIfNeeded(for: article, priority: .background)
 			countThisCycle += 1

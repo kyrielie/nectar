@@ -151,8 +151,11 @@ final class SettingsHostingController: UIHostingController<AnyView> {}
 		Task {
 			defer { isExportingBackup = false }
 			do {
-				let zipURL = try await ActivityLog.shared.logActivity(owner: .app, kind: .exportBackup) {
-					try await BackupManager.exportBackup(includeSettings: includeSettings)
+				let zipURL = try await DatabaseMaintenanceCoordinator.shared.withMaintenance(kind: .backupExport, detail: "Manual Backup") {
+					await GuideSampleWork.cleanupAllAccounts()
+					return try await ActivityLog.shared.logActivity(owner: .app, kind: .exportBackup) {
+						try await BackupManager.exportBackup(includeSettings: includeSettings)
+					}
 				}
 				Haptics.notification(.success)
 				presentDocumentPicker(for: zipURL, cleanupURL: zipURL.deletingLastPathComponent())

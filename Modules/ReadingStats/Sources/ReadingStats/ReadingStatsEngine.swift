@@ -14,12 +14,14 @@ public struct ReadingStatsArticle: Sendable, Equatable {
 	public let wordCount: Int
 	public let fandoms: [String]
 	public let tags: [String]
+	public let relationships: [String]
 
-	public init(bookKey: String, wordCount: Int, fandoms: [String] = [], tags: [String] = []) {
+	public init(bookKey: String, wordCount: Int, fandoms: [String] = [], tags: [String] = [], relationships: [String] = []) {
 		self.bookKey = bookKey
 		self.wordCount = wordCount
 		self.fandoms = fandoms
 		self.tags = tags
+		self.relationships = relationships
 	}
 }
 
@@ -28,6 +30,7 @@ public struct ReadingStatsSession: Sendable, Equatable {
 	public var sessionBaseline: Double = 0
 	public var sessionStartProgress: Double?
 	public var sessionCreditedWords: Int = 0
+	public var sessionStartDate: Date?
 	public var lastSampleDate: Date?
 
 	public init(
@@ -35,12 +38,14 @@ public struct ReadingStatsSession: Sendable, Equatable {
 		sessionBaseline: Double = 0,
 		sessionStartProgress: Double? = nil,
 		sessionCreditedWords: Int = 0,
+		sessionStartDate: Date? = nil,
 		lastSampleDate: Date? = nil
 	) {
 		self.article = article
 		self.sessionBaseline = sessionBaseline
 		self.sessionStartProgress = sessionStartProgress
 		self.sessionCreditedWords = sessionCreditedWords
+		self.sessionStartDate = sessionStartDate
 		self.lastSampleDate = lastSampleDate
 	}
 
@@ -51,6 +56,7 @@ public struct ReadingStatsSession: Sendable, Equatable {
 	public mutating func endSession() {
 		sessionStartProgress = nil
 		sessionCreditedWords = 0
+		sessionStartDate = nil
 		lastSampleDate = nil
 	}
 }
@@ -136,18 +142,21 @@ public enum ReadingStatsEngine {
 			return nil
 		}
 
-		let elapsedSinceLastSample = session.lastSampleDate.map { now.timeIntervalSince($0) } ?? 0
-		let isFirstSampleThisSession = session.lastSampleDate == nil
+		if session.sessionStartDate == nil {
+			session.sessionStartDate = now
+		}
+		let referenceDate = session.lastSampleDate ?? session.sessionStartDate ?? now
+		let elapsedSinceReference = max(0, now.timeIntervalSince(referenceDate))
 		session.lastSampleDate = now
 
 		let netDisplacement = max(0, clamped - sessionStart)
 		let totalWordsForSession = Int(netDisplacement * Double(article.wordCount))
 		let deltaWords = max(0, totalWordsForSession - session.sessionCreditedWords)
 
-		// Per-sample cap: bound credit by plausible reading speed over elapsed time,
-		// except on the session's first sample.
-		let maxWordsForElapsed = (elapsedSinceLastSample / 60.0) * maxWordsPerMinute
-		let words = isFirstSampleThisSession ? deltaWords : min(deltaWords, Int(max(maxWordsForElapsed, 0)))
+		// Per-sample cap: bound credit by plausible reading speed over elapsed time
+		// since the previous sample (or since sessionStartDate on the first sample).
+		let maxWordsForElapsed = (elapsedSinceReference / 60.0) * maxWordsPerMinute
+		let words = min(deltaWords, Int(max(maxWordsForElapsed, 0)))
 
 		guard words > 0 else {
 			return nil

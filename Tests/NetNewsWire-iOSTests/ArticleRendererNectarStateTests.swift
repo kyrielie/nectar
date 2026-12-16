@@ -87,6 +87,14 @@ import Articles
 		#expect(ArticleRenderer.nectarStateMarkerHTML(for: article).contains("data-starred=\"true\""))
 	}
 
+	@Test("data-hide-author-style is emitted only when hideAuthorStyle is true")
+	func hideAuthorStyleAttribute() {
+		let article = Self.makeArticle()
+		#expect(!ArticleRenderer.nectarStateMarkerHTML(for: article).contains("data-hide-author-style"))
+		#expect(!ArticleRenderer.nectarStateMarkerHTML(for: article, hideAuthorStyle: false).contains("data-hide-author-style"))
+		#expect(ArticleRenderer.nectarStateMarkerHTML(for: article, hideAuthorStyle: true).contains("data-hide-author-style=\"true\""))
+	}
+
 	@Test("synthetic preface rows carry data-kind")
 	func syntheticPrefaceCarriesKinds() throws {
 		let originalStatsVisible = AppDefaults.shared.statsVisible

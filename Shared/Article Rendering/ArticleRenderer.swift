@@ -152,7 +152,7 @@ struct ArticleRenderContext: Sendable {
 		if let article {
 			// Hidden, attribute-only state marker for theme CSS. First thing in the
 			// body so it precedes both the synthetic and the fetched preface.
-			bodyPrefix += Self.nectarStateMarkerHTML(for: article, showChapterCommentLinks: context.showChapterCommentLinksInReader)
+			bodyPrefix += Self.nectarStateMarkerHTML(for: article, showChapterCommentLinks: context.showChapterCommentLinksInReader, hideAuthorStyle: context.articleThemeOverrides.hideAuthorStyle == true)
 		}
 		if let article, let prefaceHTML = Self.ao3SyntheticPrefaceHTML(for: article, statsVisible: context.statsVisible) {
 			bodyPrefix += prefaceHTML
@@ -207,7 +207,7 @@ struct ArticleRenderContext: Sendable {
 	/// `data-restricted` is omitted when `isRestricted` is nil. Built on every
 	/// render and never stored in `contentHTML`, so it cannot go stale; star and
 	/// love changes after render are pushed by `setNectarState` in main.js.
-	nonisolated static func nectarStateMarkerHTML(for article: Article, showChapterCommentLinks: Bool = false) -> String {
+	nonisolated static func nectarStateMarkerHTML(for article: Article, showChapterCommentLinks: Bool = false, hideAuthorStyle: Bool = false) -> String {
 		var attributes = [
 			"data-starred=\"\(article.status.starred)\"",
 			"data-loved=\"\(article.status.loved)\""
@@ -217,6 +217,9 @@ struct ArticleRenderContext: Sendable {
 		}
 		if showChapterCommentLinks {
 			attributes.append("data-chapter-comment-links=\"true\"")
+		}
+		if hideAuthorStyle {
+			attributes.append("data-hide-author-style=\"true\"")
 		}
 		return "<span id=\"nectarState\" \(attributes.joined(separator: " ")) hidden aria-hidden=\"true\"></span>"
 	}

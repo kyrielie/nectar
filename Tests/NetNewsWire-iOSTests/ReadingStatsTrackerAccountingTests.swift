@@ -116,6 +116,7 @@ import ReadingStats
 		ReadingStatsTracker.now = { start }
 		let article = makeArticle(bookKey: "book-threshold-at", wordCount: 1_000)
 		ReadingStatsTracker.shared.setArticle(article)
+		ReadingStatsTracker.now = { start.addingTimeInterval(120) }
 		ReadingStatsTracker.shared.recordProgress(ReadingProgressEvaluator.completionThreshold)
 		ReadingStatsTracker.shared.flushPendingStats()
 
@@ -131,6 +132,7 @@ import ReadingStats
 		ReadingStatsTracker.now = { start }
 		let article = makeArticle(bookKey: "book-threshold-below", wordCount: 1_000)
 		ReadingStatsTracker.shared.setArticle(article)
+		ReadingStatsTracker.now = { start.addingTimeInterval(120) }
 		ReadingStatsTracker.shared.recordProgress(ReadingProgressEvaluator.completionThreshold - 0.001)
 		ReadingStatsTracker.shared.flushPendingStats()
 
@@ -149,6 +151,8 @@ import ReadingStats
 		ReadingStatsTracker.now = { start }
 		let article = makeArticle(bookKey: "book-3", wordCount: 1_000)
 		ReadingStatsTracker.shared.setArticle(article)
+		let finishedAt = start.addingTimeInterval(120)
+		ReadingStatsTracker.now = { finishedAt }
 		ReadingStatsTracker.shared.recordProgress(1.0) // finishes the work
 		ReadingStatsTracker.shared.flushPendingStats()
 
@@ -157,7 +161,7 @@ import ReadingStats
 		#expect(key.flatMap { history[$0]?.completedBookKeys.contains("book-3") } == true)
 
 		ReadingStatsTracker.shared.setArticle(nil)
-		let later = start.addingTimeInterval(60)
+		let later = finishedAt.addingTimeInterval(60)
 		ReadingStatsTracker.now = { later }
 		let rereadArticle = makeArticle(bookKey: "book-3", wordCount: 1_000, readingProgress: 0.0)
 		ReadingStatsTracker.shared.setArticle(rereadArticle)
@@ -201,6 +205,7 @@ import ReadingStats
 		ReadingStatsTracker.now = { start }
 		let article = makeArticle(bookKey: "book-daily", wordCount: 100_000)
 		ReadingStatsTracker.shared.setArticle(article)
+		ReadingStatsTracker.now = { start.addingTimeInterval(120) }
 		ReadingStatsTracker.shared.recordProgress(0.01)
 		ReadingStatsTracker.shared.flushPendingStats()
 
@@ -266,8 +271,9 @@ import ReadingStats
 		let article = makeArticle(bookKey: "book-batch", wordCount: 1_000)
 		ReadingStatsTracker.shared.setArticle(article)
 
-		ReadingStatsTracker.shared.recordProgress(0.2)
 		ReadingStatsTracker.now = { start.addingTimeInterval(30) }
+		ReadingStatsTracker.shared.recordProgress(0.2)
+		ReadingStatsTracker.now = { start.addingTimeInterval(60) }
 		ReadingStatsTracker.shared.recordProgress(0.4)
 
 		// Rapid progress samples stay buffered in memory until flushed.

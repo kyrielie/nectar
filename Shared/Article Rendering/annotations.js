@@ -923,22 +923,60 @@
 	// buildTextIndex produces elsewhere in this file. This is the
 	// selection-time counterpart to resolveAnnotation's render-time lookup
 	// -- same coordinate space, opposite direction.
+	function buildCanonicalTextIndex(root) {
+		var walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, annotationTextFilter);
+		var text = "";
+		var entries = [];
+		var node;
+		while ((node = walker.nextNode())) {
+			var start = text.length;
+			var displayContent = node.textContent || "";
+			var parent = node.parentElement;
+			var canonicalContent = displayContent;
+			var isEphemeral = false;
+			if (parent && parent.getAttribute && parent.getAttribute("data-ephemeral-replacement") === "1") {
+				var orig = parent.getAttribute("data-original-text");
+				if (typeof orig === "string") {
+					canonicalContent = orig;
+					isEphemeral = true;
+				}
+			}
+			text += canonicalContent;
+			entries.push({
+				node: node,
+				start: start,
+				end: start + canonicalContent.length,
+				displayLength: displayContent.length,
+				canonicalLength: canonicalContent.length,
+				isEphemeral: isEphemeral
+			});
+		}
+		return { text: text, entries: entries };
+	}
+
+	function mapLocalOffsetToCanonical(entry, localOffset) {
+		if (!entry.isEphemeral) {
+			return localOffset;
+		}
+		if (localOffset <= 0) return 0;
+		if (localOffset >= entry.displayLength) return entry.canonicalLength;
+		return Math.min(localOffset, entry.canonicalLength);
+	}
+
 	function selectorForRange(range, root, rootSelector) {
-		var index = buildTextIndex(root);
+		var index = buildCanonicalTextIndex(root);
 
 		var startOffset = null;
 		var endOffset = null;
-		var runningOffset = 0;
 
 		for (var i = 0; i < index.entries.length; i++) {
 			var entry = index.entries[i];
 			if (startOffset === null && entry.node === range.startContainer) {
-				startOffset = entry.start + range.startOffset;
+				startOffset = entry.start + mapLocalOffsetToCanonical(entry, range.startOffset);
 			}
 			if (entry.node === range.endContainer) {
-				endOffset = entry.start + range.endOffset;
+				endOffset = entry.start + mapLocalOffsetToCanonical(entry, range.endOffset);
 			}
-			runningOffset = entry.end;
 		}
 
 		if (startOffset === null || endOffset === null || endOffset <= startOffset) {
@@ -997,11 +1035,27 @@
 			return toBase64("null");
 		}
 
+		var liveIndex = buildTextIndex(root);
+		var liveStart = null;
+		var liveEnd = null;
+		for (var k = 0; k < liveIndex.entries.length; k++) {
+			var liveEntry = liveIndex.entries[k];
+			if (liveStart === null && liveEntry.node === range.startContainer) {
+				liveStart = liveEntry.start + range.startOffset;
+			}
+			if (liveEntry.node === range.endContainer) {
+				liveEnd = liveEntry.start + range.endOffset;
+			}
+		}
+
 		selection.removeAllRanges();
 
 		updateLineHeightProperty(root);
-		var index = buildTextIndex(root);
-		wrapRange(index.entries, selector.startOffset, selector.endOffset, args.annotationID, args.color);
+		if (liveStart !== null && liveEnd !== null && liveEnd > liveStart) {
+			wrapRange(liveIndex.entries, liveStart, liveEnd, args.annotationID, args.color);
+		} else {
+			wrapRange(liveIndex.entries, selector.startOffset, selector.endOffset, args.annotationID, args.color);
+		}
 		applyOverlapUnderlines(root);
 
 		return toBase64(
@@ -1190,12 +1244,27 @@
 					? range.endContainer.parentElement.closest("[data-annotation-id]")
 					: null;
 
+				function makeEphemeralSpan(originalText, replacementText) {
+					var span = document.createElement("span");
+					span.setAttribute("data-ephemeral-replacement", "1");
+					span.setAttribute("data-original-text", originalText);
+					span.textContent = replacementText;
+					return span;
+				}
+
 				if (startWrap || endWrap) {
-					// Inside a single annotation's text node: replace in-place so the <mark> wrapper stays intact.
+					// Inside a single annotation's text node: wrap replacement while preserving <mark> and original text.
 					if (startWrap && startWrap === endWrap && range.startContainer === range.endContainer && range.startContainer.nodeType === 3) {
 						var textNode = range.startContainer;
 						var value = textNode.nodeValue || "";
-						textNode.nodeValue = value.slice(0, range.startOffset) + item.replacementText + value.slice(range.endOffset);
+						var beforeText = value.slice(0, range.startOffset);
+						var originalText = value.slice(range.startOffset, range.endOffset);
+						var afterText = value.slice(range.endOffset);
+						var frag = document.createDocumentFragment();
+						if (beforeText) frag.appendChild(document.createTextNode(beforeText));
+						frag.appendChild(makeEphemeralSpan(originalText, item.replacementText));
+						if (afterText) frag.appendChild(document.createTextNode(afterText));
+						textNode.parentNode.replaceChild(frag, textNode);
 						applied += 1;
 						index = buildTextIndex(root);
 					}
@@ -1214,9 +1283,9 @@
 					}
 				}
 
+				var originalRangeText = range.toString();
 				range.deleteContents();
-				var textNode = document.createTextNode(item.replacementText);
-				range.insertNode(textNode);
+				range.insertNode(makeEphemeralSpan(originalRangeText, item.replacementText));
 				applied += 1;
 				index = buildTextIndex(root);
 			});

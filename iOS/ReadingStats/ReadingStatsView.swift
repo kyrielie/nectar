@@ -119,6 +119,17 @@ struct ReadingStatsView: View {
 						value: model.goalTargetWorks > 0 ? "\(model.goalTargetWorks) works" : "Off"
 					)
 				}
+				if model.goalTargetWorks > 0 {
+					let progress = ReadingGoalMath.progress(completed: model.currentYearWorksCompleted, target: model.goalTargetWorks)
+					let pct = ReadingGoalMath.percentage(completed: model.currentYearWorksCompleted, target: model.goalTargetWorks)
+					VStack(alignment: .leading, spacing: 6) {
+						ProgressView(value: progress)
+						Text("\(model.currentYearWorksCompleted.formatted()) / \(model.goalTargetWorks.formatted()) works (\(pct)%)")
+							.font(.caption)
+							.foregroundStyle(.secondary)
+					}
+					.padding(.vertical, 2)
+				}
 				Stepper(value: $model.goalTargetWords, in: 0...10_000_000, step: 25_000) {
 					LabeledContent(
 						"Words goal",

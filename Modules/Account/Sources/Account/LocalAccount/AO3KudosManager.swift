@@ -103,7 +103,7 @@ public enum AO3KudosManager {
 		// One task, one article at a time, with the same pause AO3's paged
 		// requests use between them. A multi-select love used to start one
 		// concurrent request per article.
-		Task {
+		Task.detached(priority: .utility) {
 			for (index, item) in eligible.enumerated() {
 				if index > 0 {
 					try? await Task.sleep(nanoseconds: UInt64(AO3ChapterFetcher.secondsBetweenAO3PagedRequests * 1_000_000_000))
@@ -128,14 +128,30 @@ private extension AO3KudosManager {
 	/// authenticated is decided separately, in `attempt(...)`, from
 	/// AO3SessionStore.isSignedIn at attempt time -- not from how this
 	/// token happened to be fetched.
-	static func attemptWithFreshFetch(article: Article, workID: String) async {
+	nonisolated static func attemptWithFreshFetch(article: Article, workID: String) async {
 		guard let url = AO3Link.workURL(id: workID) else { return }
+
+		// Short-circuit before any network fetch or HTML parse if this work
+		// already has a recorded kudos attempt that satisfies the re-attempt policy.
+		let shouldProceed: (proceed: Bool, isSignedIn: Bool) = await MainActor.run {
+			let signedIn = AO3SessionStore.isSignedIn
+			guard AccountManager.shared.existingAccount(accountID: article.accountID) != nil else {
+				return (false, signedIn)
+			}
+			return (true, signedIn)
+		}
+		guard shouldProceed.proceed else { return }
+
+		if let account = await MainActor.run(body: { AccountManager.shared.existingAccount(accountID: article.accountID) }),
+		   let existingAttempt = await account.kudosAttempt(bookKey: article.bookKey) {
+			guard !existingAttempt.authenticated, shouldProceed.isSignedIn else { return }
+		}
 
 		// Rails binds each CSRF authenticity_token to the session cookie that
 		// served the page. When signed in, fetch the work page authenticated so
 		// the scraped token matches AO3SessionStore.cookieHeaderValue instead of
 		// triggering HTTP 422 auth_error on the subsequent kudos POST.
-		let isSignedIn = await MainActor.run { AO3SessionStore.isSignedIn }
+		let isSignedIn = shouldProceed.isSignedIn
 		logger.debug("Requesting AO3: GET \(url.absoluteString, privacy: .public) (list-view kudos CSRF fetch, authenticated=\(isSignedIn, privacy: .public), articleID=\(article.articleID, privacy: .public))")
 
 		let html: String?
@@ -147,11 +163,15 @@ private extension AO3KudosManager {
 			}
 			html = String(data: data, encoding: .utf8)
 		} else {
-			// Routed through Downloader so guest requests share its per-host
-			// cooldown, User-Agent, redirect handling and connection cap.
-			guard let downloadResponse = try? await Downloader.shared.download(url, shouldCache: { _, _ in false }),
-			      let data = downloadResponse.data,
-			      let response = downloadResponse.response, response.statusIsOK else {
+			// Route guest fetches through AO3RequestCoordinator so they respect
+			// global AO3 pacing and rate-limit cooldowns.
+			let guestResult: (Data?, HTTPURLResponse?)? = try? await AO3RequestCoordinator.shared.withSlot {
+				let downloadResponse = try await Downloader.shared.download(url, shouldCache: { _, _ in false })
+				return (downloadResponse.data, downloadResponse.response as? HTTPURLResponse)
+			}
+			guard let (data, response) = guestResult,
+			      let data,
+			      let response, (200..<300).contains(response.statusCode) else {
 				return
 			}
 			html = String(data: data, encoding: .utf8)

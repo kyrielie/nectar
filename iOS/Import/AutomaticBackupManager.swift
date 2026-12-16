@@ -114,7 +114,7 @@ final class AutomaticBackupManager {
 		BGTaskScheduler.shared.register(forTaskWithIdentifier: Self.backgroundTaskIdentifier, using: nil) { task in
 			nonisolated(unsafe) let bgTask = task
 			let backupTask = Task { @MainActor in
-				let success = await AutomaticBackupManager.shared.performBackup()
+				let success = await AutomaticBackupManager.shared.runSerializedBackup()
 				AutomaticBackupManager.shared.scheduleBackgroundTaskIfNeeded()
 				bgTask.setTaskCompleted(success: success)
 			}
@@ -140,13 +140,35 @@ final class AutomaticBackupManager {
 	func runForegroundCatchUpIfNeeded() {
 		guard isEnabled, inFlightTask == nil else { return }
 		guard AutomaticBackupCoordinator.isDue(lastBackupDate: lastBackupDate, schedule: schedule) else { return }
-		inFlightTask = Task(priority: .utility) { [weak self] in
-			await self?.performBackup()
+		_ = startSerializedBackupTask(scheduleAfter: true)
+	}
+
+	/// Serializes background, foreground catch-up, and manual automatic backups
+	/// through `inFlightTask` so two callers never write to `tempFilename` at once.
+	@discardableResult
+	func runSerializedBackup() async -> Bool {
+		if let existing = inFlightTask {
+			await existing.value
+			return lastFailureReason == nil
+		}
+		let task = startSerializedBackupTask(scheduleAfter: false)
+		await task.value
+		return lastFailureReason == nil
+	}
+
+	private func startSerializedBackupTask(scheduleAfter: Bool) -> Task<Void, Never> {
+		let task = Task(priority: .utility) { [weak self] in
+			guard let self else { return }
+			_ = await self.performBackup()
 			await MainActor.run {
-				self?.scheduleBackgroundTaskIfNeeded()
-				self?.inFlightTask = nil
+				if scheduleAfter {
+					self.scheduleBackgroundTaskIfNeeded()
+				}
+				self.inFlightTask = nil
 			}
 		}
+		inFlightTask = task
+		return task
 	}
 
 	@discardableResult
@@ -177,8 +199,11 @@ final class AutomaticBackupManager {
 			_ = try AutomaticBackupCoordinator.hasSufficientDiskSpace(at: folderURL, estimatedDatabaseSize: dbSize)
 
 			let hasSettings = BackupManager.settingsStore.eligibleKeys.contains { BackupManager.settingsStore.object(forKey: $0) != nil }
-			let backupURL = try await ActivityLog.shared.logActivity(owner: .app, kind: .exportBackup, detail: "Automatic Backup") {
-				try await BackupManager.exportBackup(includeSettings: includeSettings && hasSettings)
+			let backupURL = try await DatabaseMaintenanceCoordinator.shared.withMaintenance(kind: .backupExport, detail: "Automatic Backup") {
+				await GuideSampleWork.cleanupAllAccounts()
+				return try await ActivityLog.shared.logActivity(owner: .app, kind: .exportBackup, detail: "Automatic Backup") {
+					try await BackupManager.exportBackup(includeSettings: includeSettings && hasSettings)
+				}
 			}
 			defer { try? FileManager.default.removeItem(at: backupURL.deletingLastPathComponent()) }
 

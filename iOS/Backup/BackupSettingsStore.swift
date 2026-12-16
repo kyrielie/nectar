@@ -1,4 +1,5 @@
 import AO3Kit
+import ArticlesDatabase
 import BackupRestore
 import Foundation
 
@@ -12,8 +13,8 @@ extension AppDefaults: BackupSettingsStoring {
 	///
 	/// Deliberately not listed: `ao3SessionLastEnded*` (session bookkeeping, tied to credentials
 	/// that are never backed up) and `ambrosiaSQLiteTransferWalkState.*` (in-flight transfer
-	/// state). The AO3 ignore list (`ao3Ignored*`) is user content, not a preference: it is backed
-	/// up separately, merged on restore, through `AO3IgnoreListBackupStore`.
+	/// state). Activity history recording preferences live in `UserDefaults.standard`
+	/// (via `ActivityEventsTable`) and are listed in `activityBackupEligibleKeys` below.
 	static let appGroupBackupEligibleKeys: [String] = [
 		"ao3KudosOnLikeEnabled", // AO3KudosOnLikePreference
 		"ao3PrefetchNewWorksEnabled", // AO3PrefetchNewWorksPreference
@@ -42,8 +43,15 @@ extension AppDefaults: BackupSettingsStoring {
 		"widget.tagPillStyle"
 	]
 
+	/// Activity history recording toggles stored in `UserDefaults.standard`
+	/// by `ActivityEventsTable`.
+	static let activityBackupEligibleKeys: [String] = [
+		ActivityEventsTable.recordActivityKey,
+		ActivityEventsTable.recordSearchKey
+	]
+
 	var eligibleKeys: [String] {
-		Self.backupEligibleKeys + Self.appGroupBackupEligibleKeys + Self.widgetBackupEligibleKeys
+		Self.backupEligibleKeys + Self.appGroupBackupEligibleKeys + Self.widgetBackupEligibleKeys + Self.activityBackupEligibleKeys
 	}
 
 	func object(forKey key: String) -> Any? { Self.backupStore(for: key).object(forKey: key) }
@@ -56,6 +64,9 @@ extension AppDefaults: BackupSettingsStoring {
 		}
 		if widgetBackupEligibleKeys.contains(key) {
 			return WidgetPreferences.userDefaults
+		}
+		if activityBackupEligibleKeys.contains(key) {
+			return .standard
 		}
 		return store
 	}

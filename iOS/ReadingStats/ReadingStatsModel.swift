@@ -7,6 +7,7 @@
 //
 
 import Foundation
+import Account
 import ReadingStats
 
 @MainActor final class ReadingStatsModel: ObservableObject {
@@ -24,6 +25,7 @@ import ReadingStats
 	@Published private(set) var dailyHistory: [String: ReadingStatsDailyEntry]
 	@Published private(set) var dailyWords: [String: Int]
 	@Published private(set) var allTimeWords: Int
+	@Published private(set) var currentYearWorksCompleted: Int = 0
 	@Published var goalTargetWorks: Int {
 		didSet { AppDefaults.shared.readingGoalTargetWorks = max(0, goalTargetWorks) }
 	}
@@ -78,6 +80,21 @@ import ReadingStats
 		dailyHistory = AppDefaults.shared.readingStatsDailyHistory
 		dailyWords = AppDefaults.shared.readingStatsDailyWordCounts
 		allTimeWords = AppDefaults.shared.readingStatsAllTimeWords
+		refreshCurrentYearWorksCompleted()
+	}
+
+	private func refreshCurrentYearWorksCompleted() {
+		let account = AccountManager.shared.defaultAccount
+		let calendar = Calendar.current
+		let now = Date()
+		let startOfYear = calendar.date(from: DateComponents(year: calendar.component(.year, from: now), month: 1, day: 1)) ?? now
+		Task { [weak self] in
+			let count = await account.fetchCompletedWorksCountAsync(
+				since: startOfYear,
+				excludingUniqueIDs: [GuideSampleWork.uniqueID]
+			)
+			self?.currentYearWorksCompleted = count
+		}
 	}
 
 	func resetReadingStats() {

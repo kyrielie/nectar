@@ -20,7 +20,7 @@ struct ToolbarBarConfiguration: Codable, Equatable, Sendable {
 		case .top:
 			return ToolbarBarConfiguration(
 				inline: [.workInfo, .tableOfContents, .lock],
-				overflow: [.theme, .find, .checkForUpdates, .annotations, .ignore, .readingStats, .scrollBack, .scrollToTop, .scrollToBottom, .settings],
+				overflow: [.theme, .hideAuthorStyle, .find, .checkForUpdates, .annotations, .ignore, .readingStats, .scrollBack, .scrollToTop, .scrollToBottom, .settings],
 				overflowEnabled: true,
 				order: AppDefaults.defaultToolbarFunctionOrder(for: .top)
 			)
@@ -57,7 +57,8 @@ extension AppDefaults {
 		.readingTimeRemaining: [.top: (Key.toolbarFnReadingTimeRemainingTop, Key.toolbarFnReadingTimeRemainingTopOverflow), .bottom: (Key.toolbarFnReadingTimeRemainingBottom, Key.toolbarFnReadingTimeRemainingBottomOverflow)],
 		.readingStats: [.top: (Key.toolbarFnReadingStatsTop, Key.toolbarFnReadingStatsTopOverflow), .bottom: (Key.toolbarFnReadingStatsBottom, Key.toolbarFnReadingStatsBottomOverflow)],
 		.ignore: [.top: (Key.toolbarFnIgnoreTop, Key.toolbarFnIgnoreTopOverflow), .bottom: (Key.toolbarFnIgnoreBottom, Key.toolbarFnIgnoreBottomOverflow)],
-		.workInfo: [.top: (Key.toolbarFnWorkInfoTop, Key.toolbarFnWorkInfoTopOverflow), .bottom: (Key.toolbarFnWorkInfoBottom, Key.toolbarFnWorkInfoBottomOverflow)]
+		.workInfo: [.top: (Key.toolbarFnWorkInfoTop, Key.toolbarFnWorkInfoTopOverflow), .bottom: (Key.toolbarFnWorkInfoBottom, Key.toolbarFnWorkInfoBottomOverflow)],
+		.hideAuthorStyle: [.top: (Key.toolbarFnHideAuthorStyleTop, Key.toolbarFnHideAuthorStyleTopOverflow), .bottom: (Key.toolbarFnHideAuthorStyleBottom, Key.toolbarFnHideAuthorStyleBottomOverflow)]
 	]
 
 	private func toolbarKeys(_ function: ToolbarFunction, _ bar: ToolbarBar) -> (inline: String, overflow: String) {

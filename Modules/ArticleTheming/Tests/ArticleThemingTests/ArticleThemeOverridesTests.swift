@@ -233,15 +233,12 @@ struct ArticleThemeOverridesTests {
 		#expect(rootIndex.lowerBound < bodyIndex.lowerBound)
 	}
 
-	@Test func hideAuthorStyleEmitsWorkskinNeutralizationRules() {
+	@Test func hideAuthorStyleIsTrackedWithoutBrokenDisplayNoneCSS() {
 		let overrides = ArticleThemeOverrides(hideAuthorStyle: true)
 		#expect(!overrides.isEmpty)
 		let css = overrides.cssOverrideBlock(themeCSS: nil)
-		#expect(css.contains("#bodyContainer #workskin style {\n\tdisplay: none !important;"))
-		#expect(css.contains("#bodyContainer #workskin [style] {\n\tall: revert !important;"))
-		#expect(css.contains("#bodyContainer #workskin, #bodyContainer #workskin * {"))
-		#expect(css.contains("font-family: inherit !important;"))
-		#expect(css.contains("background: transparent !important;"))
+		#expect(!css.contains("#bodyContainer #workskin style"))
+		#expect(!css.contains("all: revert !important"))
 	}
 
 	@Test func hideAuthorStyleRoundTripsThroughCodableAndDefaultsNilInLegacyJSON() throws {

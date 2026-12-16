@@ -1132,6 +1132,10 @@ public enum FetchType {
 		await database.fetchArticlesAsync(ao3SeriesID: ao3SeriesID, includeContent: includeContent)
 	}
 
+	public func fetchCompletedWorksCountAsync(since startDate: Date, excludingUniqueIDs: Set<String> = []) async -> Int {
+		await database.fetchCompletedWorksCountAsync(since: startDate, excludingUniqueIDs: excludingUniqueIDs)
+	}
+
 	public func fetchUnreadCountForStarredArticlesAsync() async -> Int {
 		await database.fetchUnreadCountForStarredArticlesAsync(feedIDs: flattenedFeedsIDs)
 	}

@@ -5,22 +5,26 @@ public struct ReadingStatsDailyEntry: Codable, Sendable, Equatable {
 	public var secondsActive: Int
 	public var wordsByFandom: [String: Int]
 	public var wordsByTag: [String: Int]
+	public var wordsByRelationship: [String: Int]
 	public var completedBookKeys: Set<String>
 	public var worksByFandom: [String: Set<String>]
 	public var worksByTag: [String: Set<String>]
+	public var worksByRelationship: [String: Set<String>]
 
-	public init(wordsRead: Int = 0, secondsActive: Int = 0, wordsByFandom: [String: Int] = [:], wordsByTag: [String: Int] = [:], completedBookKeys: Set<String> = [], worksByFandom: [String: Set<String>] = [:], worksByTag: [String: Set<String>] = [:]) {
+	public init(wordsRead: Int = 0, secondsActive: Int = 0, wordsByFandom: [String: Int] = [:], wordsByTag: [String: Int] = [:], wordsByRelationship: [String: Int] = [:], completedBookKeys: Set<String> = [], worksByFandom: [String: Set<String>] = [:], worksByTag: [String: Set<String>] = [:], worksByRelationship: [String: Set<String>] = [:]) {
 		self.wordsRead = wordsRead
 		self.secondsActive = secondsActive
 		self.wordsByFandom = wordsByFandom
 		self.wordsByTag = wordsByTag
+		self.wordsByRelationship = wordsByRelationship
 		self.completedBookKeys = completedBookKeys
 		self.worksByFandom = worksByFandom
 		self.worksByTag = worksByTag
+		self.worksByRelationship = worksByRelationship
 	}
 
 	private enum CodingKeys: String, CodingKey {
-		case wordsRead, secondsActive, wordsByFandom, wordsByTag, completedBookKeys, worksByFandom, worksByTag
+		case wordsRead, secondsActive, wordsByFandom, wordsByTag, wordsByRelationship, completedBookKeys, worksByFandom, worksByTag, worksByRelationship
 	}
 
 	// Custom decode so one entry missing worksByFandom/worksByTag (i.e. any
@@ -38,8 +42,10 @@ public struct ReadingStatsDailyEntry: Codable, Sendable, Equatable {
 		wordsByFandom = try container.decode([String: Int].self, forKey: .wordsByFandom)
 		wordsByTag = try container.decode([String: Int].self, forKey: .wordsByTag)
 		completedBookKeys = try container.decode(Set<String>.self, forKey: .completedBookKeys)
+		wordsByRelationship = try container.decodeIfPresent([String: Int].self, forKey: .wordsByRelationship) ?? [:]
 		worksByFandom = try container.decodeIfPresent([String: Set<String>].self, forKey: .worksByFandom) ?? [:]
 		worksByTag = try container.decodeIfPresent([String: Set<String>].self, forKey: .worksByTag) ?? [:]
+		worksByRelationship = try container.decodeIfPresent([String: Set<String>].self, forKey: .worksByRelationship) ?? [:]
 	}
 }
 
@@ -49,8 +55,10 @@ public struct ReadingStatsTotals: Sendable, Equatable {
 	public let worksCompleted: Int
 	public let byFandom: [String: Int]
 	public let byTag: [String: Int]
+	public let byRelationship: [String: Int]
 	public let worksByFandom: [String: Int]
 	public let worksByTag: [String: Int]
+	public let worksByRelationship: [String: Int]
 
 	public var wordsPerHour: Double {
 		secondsActive > 0 ? Double(wordsRead) / (Double(secondsActive) / 3600.0) : 0
@@ -259,8 +267,10 @@ public enum ReadingStatsCalendar {
 		var works = Set<String>()
 		var fandoms = [String: Int]()
 		var tags = [String: Int]()
+		var relationships = [String: Int]()
 		var worksByFandomSets = [String: Set<String>]()
 		var worksByTagSets = [String: Set<String>]()
+		var worksByRelationshipSets = [String: Set<String>]()
 		for (key, entry) in history {
 			guard let date = formatter.date(from: key), range.contains(date) else { continue }
 			words += entry.wordsRead
@@ -268,8 +278,10 @@ public enum ReadingStatsCalendar {
 			works.formUnion(entry.completedBookKeys)
 			for (name, value) in entry.wordsByFandom { fandoms[name, default: 0] += value }
 			for (name, value) in entry.wordsByTag { tags[name, default: 0] += value }
+			for (name, value) in entry.wordsByRelationship { relationships[name, default: 0] += value }
 			for (name, keys) in entry.worksByFandom { worksByFandomSets[name, default: []].formUnion(keys) }
 			for (name, keys) in entry.worksByTag { worksByTagSets[name, default: []].formUnion(keys) }
+			for (name, keys) in entry.worksByRelationship { worksByRelationshipSets[name, default: []].formUnion(keys) }
 		}
 		// Union-then-count, not a per-day sum: the same completed work can
 		// appear in more than one day's entry within the range (e.g.
@@ -278,7 +290,8 @@ public enum ReadingStatsCalendar {
 		// summing per-day counts would double-count it.
 		let worksByFandom = worksByFandomSets.mapValues(\.count)
 		let worksByTag = worksByTagSets.mapValues(\.count)
-		return ReadingStatsTotals(wordsRead: words, secondsActive: seconds, worksCompleted: works.count, byFandom: fandoms, byTag: tags, worksByFandom: worksByFandom, worksByTag: worksByTag)
+		let worksByRelationship = worksByRelationshipSets.mapValues(\.count)
+		return ReadingStatsTotals(wordsRead: words, secondsActive: seconds, worksCompleted: works.count, byFandom: fandoms, byTag: tags, byRelationship: relationships, worksByFandom: worksByFandom, worksByTag: worksByTag, worksByRelationship: worksByRelationship)
 	}
 
 	private static func keyFormatter(_ calendar: Calendar) -> DateFormatter {

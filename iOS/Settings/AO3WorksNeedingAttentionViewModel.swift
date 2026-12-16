@@ -147,7 +147,7 @@ enum AO3AttentionRetryOutcome: Sendable, Equatable {
 		case .started:
 			notice = NSLocalizedString("Nectar is checking AO3 for this work now.", comment: "Works Needing Attention: retry started")
 		case .notStarted:
-			notice = NSLocalizedString("Nothing was started. Nectar may have already checked this work in the last minute, or it isn't set to fetch updates from AO3. Try again shortly.", comment: "Works Needing Attention: retry did not start")
+			notice = NSLocalizedString("Nothing was started. A check may already be in progress, or this work isn't set to fetch updates from AO3.", comment: "Works Needing Attention: retry did not start")
 		case .unavailable:
 			notice = NSLocalizedString("This work is no longer available.", comment: "Works Needing Attention: account or article is gone")
 		}
@@ -177,11 +177,10 @@ enum AO3AttentionRetryOutcome: Sendable, Equatable {
 		      let account = AccountManager.shared.existingAccount(accountID: row.accountID) else {
 			return .unavailable
 		}
-		// Both flags go: either one can be what stops auto-fetch, and a
-		// successful fetch would clear them anyway. A failed or throttled
-		// one leaves them cleared, which is the point of "retry".
-		await account.clearAO3ConfirmedMissingAsync(forArticleID: row.articleID)
-		await account.clearWordCountRegressionFlagAsync(forArticleID: row.articleID)
+		// Do not clear ao3ConfirmedMissingAt or wordCountRegressionFlaggedAt
+		// before the network check: AO3ChapterFetcher clears both flags once a
+		// fetch actually succeeds, while preserving them if the retry fails or
+		// is rate-limited.
 		guard let article = await account.fetchArticlesAsync(.articleIDs([row.articleID])).first else {
 			return .unavailable
 		}

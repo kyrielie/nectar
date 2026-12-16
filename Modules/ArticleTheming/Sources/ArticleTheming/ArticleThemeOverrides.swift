@@ -382,11 +382,10 @@ public struct ArticleThemeOverrides: Codable, Equatable, Sendable {
 			css += "\(Self.workskinTextBlockSelectors) {\n\t\(alignmentDeclarations.joined(separator: "\n\t"))\n}\n"
 		}
 
-		if hideAuthorStyle == true {
-			css += "#bodyContainer #workskin style {\n\tdisplay: none !important;\n}\n"
-			css += "#bodyContainer #workskin [style] {\n\tall: revert !important;\n}\n"
-			css += "#bodyContainer #workskin, #bodyContainer #workskin * {\n\tfont-family: inherit !important;\n\tfont-size: inherit !important;\n\tline-height: inherit !important;\n\tcolor: inherit !important;\n\tbackground: transparent !important;\n\tbackground-color: transparent !important;\n\tborder: none !important;\n\tbox-shadow: none !important;\n\ttext-shadow: none !important;\n\tletter-spacing: normal !important;\n\tword-spacing: normal !important;\n}\n"
-		}
+		// hideAuthorStyle is enforced in DOM/JS via #nectarState[data-hide-author-style="true"]
+		// and stripStyles() in Shared/Article Rendering/main.js, which removes the preceding
+		// AO3 <style> sibling and #workskin inline style attributes without flattening semantic
+		// headings, blockquotes, or horizontal rules.
 
 		if let linkColorHex {
 			// Plain colored, underlined link: strips fills, borders and shadows so a

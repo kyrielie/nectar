@@ -94,21 +94,33 @@ import ReadingStats
 
 	// MARK: - ReadingStatsDailyEntry JSON shape
 
-	@Test func dailyEntryEncodesExactlyTheSevenStoredFields() throws {
+	@Test func dailyEntryEncodesExactlyTheNineStoredFields() throws {
 		let entry = ReadingStatsDailyEntry(
 			wordsRead: 1200,
 			secondsActive: 300,
 			wordsByFandom: ["Fandom": 1200],
 			wordsByTag: ["Tag": 1200],
+			wordsByRelationship: ["A/B": 1200],
 			completedBookKeys: ["ao3:1"],
 			worksByFandom: ["Fandom": ["ao3:1"]],
-			worksByTag: ["Tag": ["ao3:1"]]
+			worksByTag: ["Tag": ["ao3:1"]],
+			worksByRelationship: ["A/B": ["ao3:1"]]
 		)
 
 		let data = try JSONEncoder().encode(entry)
 		let object = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
 
-		#expect(Set(object.keys) == ["wordsRead", "secondsActive", "wordsByFandom", "wordsByTag", "completedBookKeys", "worksByFandom", "worksByTag"])
+		#expect(Set(object.keys) == [
+			"wordsRead",
+			"secondsActive",
+			"wordsByFandom",
+			"wordsByTag",
+			"wordsByRelationship",
+			"completedBookKeys",
+			"worksByFandom",
+			"worksByTag",
+			"worksByRelationship"
+		])
 	}
 
 	@Test func dailyEntryDecodesAStoredLiteral() throws {

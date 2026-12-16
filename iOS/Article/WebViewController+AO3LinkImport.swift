@@ -162,6 +162,7 @@ extension WebViewController {
 				var recordedWorkID: String?
 				var recordedBookKey: String?
 				var recordedTitle = link.canonicalURLString
+				var recordedAuthor: String?
 				if case .work(let id, _) = link,
 				   let bookKey = AO3Link.workBookKey(forWorkID: id) {
 					recordedBookKey = bookKey
@@ -171,6 +172,10 @@ extension WebViewController {
 						if let title = imported.title, !title.isEmpty {
 							recordedTitle = title
 						}
+						let authorNames = imported.authors?.compactMap(\.name).filter { !$0.isEmpty }.sorted() ?? []
+						if !authorNames.isEmpty {
+							recordedAuthor = authorNames.joined(separator: ", ")
+						}
 					}
 				}
 				ActivityHistoryRecorder.recordImport(
@@ -178,7 +183,7 @@ extension WebViewController {
 					workID: recordedWorkID,
 					bookKey: recordedBookKey,
 					title: recordedTitle,
-					author: shelfName
+					author: recordedAuthor
 				)
 			}
 			self.notificationBannerPresenter.show(

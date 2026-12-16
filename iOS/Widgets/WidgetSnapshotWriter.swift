@@ -566,7 +566,7 @@ final class WidgetSnapshotWriter {
 		}
 
 		// Currently reading: in-progress works (0 < progress < 0.99), rating- and blocklist-filtered
-		let visibleLastOpened = lastOpenedArticles.filter { !hiddenArticleIDs.contains($0.articleID) }
+		let visibleLastOpened = lastOpenedArticles.filter { !hiddenArticleIDs.contains($0.articleID) && !GuideSampleWork.isSampleArticle($0) }
 		let currentlyReading = visibleLastOpened
 			.filter { article in
 				let progress = article.status.readingProgress ?? 0
@@ -578,18 +578,20 @@ final class WidgetSnapshotWriter {
 
 		// Discovery / Read Later pool (rating- and blocklist-filtered, capped at 60 items for fast JSON decode)
 		let eligiblePool = poolArticles
-			.filter { !hiddenArticleIDs.contains($0.articleID) && Self.allows(article: $0, ceiling: ceiling) }
+			.filter { !hiddenArticleIDs.contains($0.articleID) && !GuideSampleWork.isSampleArticle($0) && Self.allows(article: $0, ceiling: ceiling) }
 			.sorted { ($0.dateModified ?? $0.datePublished ?? .distantPast) > ($1.dateModified ?? $1.datePublished ?? .distantPast) }
 		let readLaterPool = Array(eligiblePool.prefix(60).map { Self.makeWorkItem(from: $0) })
 
 		let combinedArticles = Self.deduplicatedArticles(eligiblePool + visibleLastOpened)
-		let sentenceArticles = Self.deduplicatedArticles(combinedArticles + extraHighlightArticles.filter { !hiddenArticleIDs.contains($0.articleID) })
+		let sentenceArticles = Self.deduplicatedArticles(combinedArticles + extraHighlightArticles.filter { !hiddenArticleIDs.contains($0.articleID) && !GuideSampleWork.isSampleArticle($0) })
 
 		// Sentences / quotes
-		let sentences = buildSentences(
+		let account = AccountManager.shared.defaultAccount
+		let sentences = await buildSentences(
 			annotations: allAnnotations,
 			articles: sentenceArticles,
-			ceiling: ceiling
+			ceiling: ceiling,
+			account: account
 		)
 
 		// Freeform tags (excludes blacklisted freeform tags and hidden works)
@@ -604,7 +606,16 @@ final class WidgetSnapshotWriter {
 		let anniversaries = Self.buildAnniversaryWorks(from: eligiblePool, now: now, calendar: calendar)
 
 		// Today stats & insights from ReadingStats
-		let (todayStats, insights) = buildReadingStatsSnapshot(now: now, calendar: calendar)
+		let startOfYear = calendar.date(from: DateComponents(year: calendar.component(.year, from: now), month: 1, day: 1)) ?? now
+		let completedWorksThisYear = await account.fetchCompletedWorksCountAsync(
+			since: startOfYear,
+			excludingUniqueIDs: [GuideSampleWork.uniqueID]
+		)
+		let (todayStats, insights) = buildReadingStatsSnapshot(
+			now: now,
+			calendar: calendar,
+			currentYearCompletedWorks: completedWorksThisYear
+		)
 
 		return WidgetSnapshot(
 			schemaVersion: 1,
@@ -660,7 +671,7 @@ final class WidgetSnapshotWriter {
 		)
 	}
 
-	private func buildReadingStatsSnapshot(now: Date, calendar: Calendar) -> (WidgetTodayStats, WidgetInsightsSnapshot) {
+	private func buildReadingStatsSnapshot(now: Date, calendar: Calendar, currentYearCompletedWorks: Int? = nil) -> (WidgetTodayStats, WidgetInsightsSnapshot) {
 		let defaults = AppDefaults.shared
 		let history = defaults.readingStatsDailyHistory
 		let dailyWords = defaults.readingStatsDailyWordCounts
@@ -677,7 +688,8 @@ final class WidgetSnapshotWriter {
 			targetWords: defaults.readingGoalTargetWords,
 			history: history,
 			currentYearWords: currentYearData?.total ?? 0,
-			currentYear: currentYear
+			currentYear: currentYear,
+			currentYearCompletedWorks: currentYearCompletedWorks
 		)
 
 		let weekday = calendar.component(.weekday, from: now)
@@ -729,11 +741,10 @@ final class WidgetSnapshotWriter {
 			.sorted { $0.value > $1.value }
 			.prefix(5)
 			.map { WidgetFandomStat(name: $0.key, words: $0.value, works: totals.worksByFandom[$0.key] ?? 0) }
-		let topRelationships = totals.byTag
-			.filter { $0.key.contains("/") || $0.key.contains("&") }
+		let topRelationships = totals.byRelationship
 			.sorted { $0.value > $1.value }
 			.prefix(5)
-			.map { WidgetRelationshipStat(name: $0.key, words: $0.value, works: totals.worksByTag[$0.key] ?? 0, isRomantic: $0.key.contains("/")) }
+			.map { WidgetRelationshipStat(name: $0.key, words: $0.value, works: totals.worksByRelationship[$0.key] ?? 0, isRomantic: $0.key.contains("/")) }
 
 		let insights = WidgetInsightsSnapshot(
 			wordsPerHour: totals.wordsPerHour,
@@ -749,8 +760,9 @@ final class WidgetSnapshotWriter {
 	private func buildSentences(
 		annotations: [Annotation],
 		articles: [Article],
-		ceiling: WidgetRatingCeiling
-	) -> [WidgetSentenceItem] {
+		ceiling: WidgetRatingCeiling,
+		account: Account
+	) async -> [WidgetSentenceItem] {
 		let articleByID = Dictionary(articles.map { ($0.articleID, $0) }, uniquingKeysWith: { first, _ in first })
 
 		switch WidgetPreferences.quoteField {
@@ -780,8 +792,7 @@ final class WidgetSnapshotWriter {
 				.prefix(40)
 				.map { $0 }
 
-		case .summaries, .fulltext:
-			// Uses already-loaded `Article.summary` without decompressing Schema v7 `workContent` blobs.
+		case .summaries:
 			return articles
 				.filter { Self.allows(article: $0, ceiling: ceiling) }
 				.compactMap { article -> WidgetSentenceItem? in
@@ -804,6 +815,38 @@ final class WidgetSnapshotWriter {
 					)
 				}
 				.prefix(40)
+				.map { $0 }
+
+		case .fulltext:
+			let candidateIDs = Set(
+				articles
+					.filter { Self.allows(article: $0, ceiling: ceiling) }
+					.prefix(15)
+					.map(\.articleID)
+			)
+			guard !candidateIDs.isEmpty else { return [] }
+			let loadedWithContent = await account.fetchArticlesAsync(articleIDs: candidateIDs, includeContent: true)
+			return loadedWithContent
+				.filter { Self.allows(article: $0, ceiling: ceiling) }
+				.compactMap { article -> WidgetSentenceItem? in
+					guard let excerpt = Self.extractFulltextExcerpt(from: article.contentHTML ?? article.contentText, maxChars: 240) else {
+						return nil
+					}
+					return WidgetSentenceItem(
+						id: "fulltext-\(article.articleID)",
+						articleID: article.articleID,
+						title: article.title ?? "Untitled",
+						author: article.authors?.compactMap(\.name).sorted().joined(separator: ", ") ?? "",
+						sentence: excerpt,
+						highlightStartUTF16: nil,
+						highlightLengthUTF16: nil,
+						colorKey: "yellow",
+						annotationID: nil,
+						offsetUTF16: 0,
+						sourceLabel: "Excerpt"
+					)
+				}
+				.prefix(15)
 				.map { $0 }
 		}
 	}
@@ -831,15 +874,21 @@ final class WidgetSnapshotWriter {
 		targetWords: Int,
 		history: [String: ReadingStatsDailyEntry],
 		currentYearWords: Int,
-		currentYear: Int
+		currentYear: Int,
+		currentYearCompletedWorks: Int? = nil
 	) -> ResolvedReadingGoal {
 		if targetWorks > 0 {
-			let yearPrefix = "\(currentYear)-"
-			let completedKeys = history.reduce(into: Set<String>()) { result, pair in
-				guard pair.key.hasPrefix(yearPrefix) else { return }
-				result.formUnion(pair.value.completedBookKeys)
+			let completed: Int
+			if let currentYearCompletedWorks {
+				completed = max(0, currentYearCompletedWorks)
+			} else {
+				let yearPrefix = "\(currentYear)-"
+				let completedKeys = history.reduce(into: Set<String>()) { result, pair in
+					guard pair.key.hasPrefix(yearPrefix) else { return }
+					result.formUnion(pair.value.completedBookKeys)
+				}
+				completed = completedKeys.count
 			}
-			let completed = completedKeys.count
 			return ResolvedReadingGoal(
 				kind: .works,
 				completed: completed,
@@ -1000,6 +1049,16 @@ final class WidgetSnapshotWriter {
 		case "Explicit", "E": return "E"
 		default: return "NR"
 		}
+	}
+
+	/// Extracts a clean prose passage from stored `contentHTML`, stripping
+	/// `<style>` / `<script>` blocks and HTML tags before clipping.
+	static func extractFulltextExcerpt(from rawHTML: String?, maxChars: Int = 240) -> String? {
+		guard let rawHTML, !rawHTML.isEmpty else { return nil }
+		let withoutStyles = rawHTML
+			.replacingOccurrences(of: "<style[^>]*>[\\s\\S]*?</style>", with: " ", options: [.regularExpression, .caseInsensitive])
+			.replacingOccurrences(of: "<script[^>]*>[\\s\\S]*?</script>", with: " ", options: [.regularExpression, .caseInsensitive])
+		return extractSummaryQuote(from: withoutStyles, maxChars: maxChars)
 	}
 
 	static func extractSummaryQuote(from rawHTML: String?, maxChars: Int = 240) -> String? {

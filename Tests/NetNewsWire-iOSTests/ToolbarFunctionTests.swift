@@ -42,12 +42,27 @@ import UIKit
 		}
 	}
 
-	@Test func workInfoFunctionIsLastInTheDefaultOrderOfBothBars() {
+	@Test func hideAuthorStyleFunctionIsLastInTheDefaultOrderOfBothBars() {
 		// New cases take the tail of the default order, so adding one does not
 		// move any function the person has already seen in a fixed position.
 		for bar in [ToolbarBar.top, ToolbarBar.bottom] {
-			#expect(AppDefaults.defaultToolbarFunctionOrder(for: bar).last == .workInfo)
+			let order = AppDefaults.defaultToolbarFunctionOrder(for: bar)
+			#expect(order.last == .hideAuthorStyle)
+			#expect(order.dropLast().last == .workInfo)
 		}
+	}
+
+	@Test func hideAuthorStyleFunctionKeysAreBackedUp() {
+		#expect(AppDefaults.backupEligibleKeys.contains(AppDefaults.Key.toolbarTopConfiguration))
+		#expect(AppDefaults.backupEligibleKeys.contains(AppDefaults.Key.toolbarBottomConfiguration))
+	}
+
+	@Test func hideAuthorStyleFunctionPersistedStringsAreFrozen() {
+		#expect(ToolbarFunction.hideAuthorStyle.rawValue == "hideAuthorStyle")
+		#expect(AppDefaults.Key.toolbarFnHideAuthorStyleTop == "toolbarFnHideAuthorStyleTop")
+		#expect(AppDefaults.Key.toolbarFnHideAuthorStyleTopOverflow == "toolbarFnHideAuthorStyleTopOverflow")
+		#expect(AppDefaults.Key.toolbarFnHideAuthorStyleBottom == "toolbarFnHideAuthorStyleBottom")
+		#expect(AppDefaults.Key.toolbarFnHideAuthorStyleBottomOverflow == "toolbarFnHideAuthorStyleBottomOverflow")
 	}
 
 	@Test func workInfoFunctionKeysAreBackedUp() {

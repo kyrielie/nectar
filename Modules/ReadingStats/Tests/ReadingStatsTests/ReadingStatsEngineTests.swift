@@ -74,25 +74,42 @@ import Testing
 		#expect(ReadingStatsEngine.processSample(session: &session, progress: 0.5, now: now, persistedHighWaterMark: nil) == nil)
 	}
 
-	@Test func processSample_firstSampleIsExemptFromSpeedCap() {
-		var session = ReadingStatsSession()
-		session.article = ReadingStatsArticle(bookKey: "test", wordCount: 1_000)
-		session.sessionBaseline = 0.0
-
-		let now = Date(timeIntervalSince1970: 1_700_000_000)
-		let result = ReadingStatsEngine.processSample(
-			session: &session,
-			progress: 0.5,
-			now: now,
-			persistedHighWaterMark: 0.0
+	@Test func processSample_firstSampleIsBoundedBySessionStartDate() {
+		let start = Date(timeIntervalSince1970: 1_700_000_000)
+		var instantSession = ReadingStatsSession(
+			article: ReadingStatsArticle(bookKey: "test", wordCount: 100_000),
+			sessionBaseline: 0.0,
+			sessionStartProgress: 0.0,
+			sessionStartDate: start
 		)
 
-		// First sample gets full delta without speed cap
-		#expect(result?.words == 500)
-		#expect(result?.isCompleted == false)
-		#expect(result?.clampedProgress == 0.5)
-		#expect(session.sessionCreditedWords == 500)
-		#expect(session.lastSampleDate == now)
+		// Immediate scrub 6 seconds after opening: max 50 words at 500 wpm
+		let instantResult = ReadingStatsEngine.processSample(
+			session: &instantSession,
+			progress: 0.95,
+			now: start.addingTimeInterval(6),
+			persistedHighWaterMark: 0.0
+		)
+		#expect(instantResult?.words == 50)
+		#expect(instantSession.sessionCreditedWords == 50)
+
+		// First sample after 120 seconds of reading 500 words receives full credit
+		var realisticSession = ReadingStatsSession(
+			article: ReadingStatsArticle(bookKey: "test", wordCount: 1_000),
+			sessionBaseline: 0.0,
+			sessionStartProgress: 0.0,
+			sessionStartDate: start
+		)
+		let realisticResult = ReadingStatsEngine.processSample(
+			session: &realisticSession,
+			progress: 0.5,
+			now: start.addingTimeInterval(120),
+			persistedHighWaterMark: 0.0
+		)
+		#expect(realisticResult?.words == 500)
+		#expect(realisticResult?.isCompleted == false)
+		#expect(realisticResult?.clampedProgress == 0.5)
+		#expect(realisticSession.sessionCreditedWords == 500)
 	}
 
 	@Test func processSample_subsequentSampleSpeedIsBoundedBy500WPM() {
@@ -178,15 +195,16 @@ import Testing
 	}
 
 	@Test func processSample_marksCompletionAtThreshold() {
+		let t0 = Date(timeIntervalSince1970: 1_700_000_000)
 		var session = ReadingStatsSession()
 		session.article = ReadingStatsArticle(bookKey: "finishing-work", wordCount: 1_000)
 		session.sessionBaseline = 0.8
+		session.sessionStartDate = t0
 
-		let t0 = Date(timeIntervalSince1970: 1_700_000_000)
 		let result = ReadingStatsEngine.processSample(
 			session: &session,
 			progress: 0.995,
-			now: t0,
+			now: t0.addingTimeInterval(60),
 			persistedHighWaterMark: 0.8
 		)
 
