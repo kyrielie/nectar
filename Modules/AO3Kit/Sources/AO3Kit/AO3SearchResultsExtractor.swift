@@ -237,13 +237,24 @@ private extension AO3SearchResultsExtractor {
 		// Authors: every a[rel=author] in the heading -- co-authored
 		// works render one link per author/pseud in the same byline.
 		let authorAnchors = descendants(of: headingH4, where: { $0.tag == "a" && $0.attributes["rel"] == "author" })
-		let authors: Set<ParsedAuthor> = Set(authorAnchors.compactMap { anchor -> ParsedAuthor? in
+		var authors: Set<ParsedAuthor> = Set(authorAnchors.compactMap { anchor -> ParsedAuthor? in
 			let name = flattenedText(anchor).trimmingCharacters(in: .whitespacesAndNewlines)
 			guard !name.isEmpty else {
 				return nil
 			}
 			return ParsedAuthor(name: name, url: AO3Link.absoluteURL(anchor.attributes["href"]), avatarURL: nil, emailAddress: nil)
 		})
+		if authors.isEmpty {
+			// AO3 blurb headings render Anonymous works as plain text:
+			// <h4 class="heading"><a href="/works/...">Title</a> by Anonymous</h4>
+			// (or "by Anonymous for <a ...>Recipient</a>").
+			let headingText = flattenedText(headingH4)
+				.split(whereSeparator: \.isWhitespace)
+				.joined(separator: " ")
+			if headingText.range(of: #"\bby\s+Anonymous\b"#, options: [.regularExpression, .caseInsensitive]) != nil {
+				authors.insert(ParsedAuthor(name: "Anonymous", url: nil, avatarURL: nil, emailAddress: nil))
+			}
+		}
 
 		let summary = summaryHTML(fromLI: li)
 		let fandoms = tagTexts(in: li, tag: "h5", classToken: "fandoms")

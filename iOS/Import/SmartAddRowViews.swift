@@ -74,6 +74,7 @@ struct SelectableCheckmarkRow<Content: View>: View {
 struct SmartAddOneTimeRow: View {
 	let item: LinkTriageParser.OneTimeItem
 	let isSelected: Bool
+	var isRecentlyAdded: Bool = false
 	let resolvedState: SmartAddViewModel.ResolvedItemState?
 	let onToggle: () -> Void
 	let onRequestSignIn: () -> Void
@@ -99,10 +100,20 @@ struct SmartAddOneTimeRow: View {
 
 	@ViewBuilder
 	private var unresolvedContent: some View {
-		Text(item.canonicalDisplayString)
-			.font(.subheadline)
-			.lineLimit(1)
-			.truncationMode(.middle)
+		HStack(spacing: 6) {
+			Text(item.canonicalDisplayString)
+				.font(.subheadline)
+				.lineLimit(1)
+				.truncationMode(.middle)
+			if isRecentlyAdded {
+				Text("New")
+					.font(.caption2.weight(.semibold))
+					.padding(.horizontal, 6)
+					.padding(.vertical, 1)
+					.background(Color.accentColor.opacity(0.14), in: Capsule())
+					.foregroundStyle(Color.accentColor)
+			}
+		}
 		if case .series = item.kind {
 			Text("AO3 Series")
 				.font(.caption)

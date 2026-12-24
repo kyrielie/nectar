@@ -490,11 +490,23 @@ extension AO3ChapterHTMLExtractor {
 			return []
 		}
 		let authorAnchors = descendants(of: bylineH3, where: { $0.tag == "a" && $0.attributes["rel"] == "author" })
-		return Set(authorAnchors.compactMap { anchor -> ParsedAuthor? in
+		let linkedAuthors = Set(authorAnchors.compactMap { anchor -> ParsedAuthor? in
 			let name = flattenedText(anchor).trimmingCharacters(in: .whitespacesAndNewlines)
 			guard !name.isEmpty else { return nil }
 			return ParsedAuthor(name: name, url: AO3Link.absoluteURL(anchor.attributes["href"]), avatarURL: nil, emailAddress: nil)
 		})
+		if !linkedAuthors.isEmpty {
+			return linkedAuthors
+		}
+		// AO3 renders Anonymous works as plain text inside <h3 class="byline heading">Anonymous</h3>
+		// with no <a rel="author"> anchor.
+		let plainByline = flattenedText(bylineH3)
+			.split(whereSeparator: \.isWhitespace)
+			.joined(separator: " ")
+		guard !plainByline.isEmpty else {
+			return []
+		}
+		return [ParsedAuthor(name: plainByline, url: nil, avatarURL: nil, emailAddress: nil)]
 	}
 
 	/// `div.summary.module`'s `blockquote.userstuff`, serialized as HTML

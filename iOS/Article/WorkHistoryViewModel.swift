@@ -110,7 +110,10 @@ final class WorkHistoryViewModel: ObservableObject {
 			outgoingStatus: outgoingStatus
 		)
 		if switched {
+			Haptics.notification(.success)
 			await load()
+		} else {
+			Haptics.notification(.error)
 		}
 	}
 
@@ -118,6 +121,7 @@ final class WorkHistoryViewModel: ObservableObject {
 		guard let account = article.account else { return }
 		let deleted = await account.deleteWorkRevision(forArticleID: article.articleID, revisionID: revision.revisionID)
 		if deleted {
+			Haptics.notification(.success)
 			await load()
 		}
 	}

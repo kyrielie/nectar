@@ -71,6 +71,13 @@ final class SmartAddViewModel: ObservableObject {
 	@Published private(set) var unprocessedSeriesIDs: [String] = []
 	@Published private(set) var unprocessedSeriesStartPage: Int = 1
 	@Published var toast: Toast?
+	@Published private(set) var pasteStatusMessage: String?
+	@Published private(set) var pasteStatusIsWarning: Bool = false
+	@Published private(set) var recentlyAddedIDs: Set<String> = []
+	@Published private(set) var rawTextScrollNonce: Int = 0
+
+	private var batchOrderByID: [String: Int] = [:]
+	private var nextBatchSequence: Int = 0
 
 	@Published var isSubmitting: Bool = false
 	@Published var hasSubmitted: Bool = false
@@ -84,17 +91,26 @@ final class SmartAddViewModel: ObservableObject {
 	@Published var rateLimitResumeDate: Date?
 	@Published private(set) var isAO3SignedIn: Bool = AO3SessionStore.isSignedIn
 
+	var displayedOneTimeItems: [LinkTriageParser.OneTimeItem] {
+		let indexed = Array(triageResult.oneTimeItems.enumerated())
+		return indexed.sorted { lhs, rhs in
+			let lhsBatch = batchOrderByID[lhs.element.id] ?? 0
+			let rhsBatch = batchOrderByID[rhs.element.id] ?? 0
+			if lhsBatch != rhsBatch {
+				return lhsBatch > rhsBatch
+			}
+			return lhs.offset < rhs.offset
+		}.map(\.element)
+	}
+
+	var selectedTotalCount: Int {
+		let liveCount = triageResult.liveShelves.filter { !$0.exceedsLongURLLimit && selectedLiveShelfIDs.contains($0.id) }.count
+		let ignoredCount = triageResult.ignoredLinks.filter { !$0.exceedsLongURLLimit && selectedIgnoredIDs.contains($0.id) }.count
+		return selectedOneTimeIDs.count + liveCount + ignoredCount
+	}
+
 	var hasAnySelection: Bool {
-		if !selectedOneTimeIDs.isEmpty {
-			return true
-		}
-		if triageResult.liveShelves.contains(where: { !$0.exceedsLongURLLimit && selectedLiveShelfIDs.contains($0.id) }) {
-			return true
-		}
-		if triageResult.ignoredLinks.contains(where: { !$0.exceedsLongURLLimit && selectedIgnoredIDs.contains($0.id) }) {
-			return true
-		}
-		return false
+		selectedTotalCount > 0
 	}
 
 	var hasUnresolvedSelectedOneTimeItems: Bool {
@@ -192,24 +208,13 @@ final class SmartAddViewModel: ObservableObject {
 
 	// MARK: - Input & Selection
 
-	func checkClipboardOnAppearIfNeeded() {
-		guard !hasCheckedClipboardOnAppear else { return }
-		hasCheckedClipboardOnAppear = true
-
-		guard UIPasteboard.general.hasURLs,
-			  rawText.isEmpty,
-			  let text = UIPasteboard.general.string,
-			  !text.isEmpty else {
-			return
-		}
-		rawText = text
-	}
-
 	func appendPastedText(_ text: String) {
 		let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
 		let incoming = LinkTriageParser.parse(trimmed)
 		guard !incoming.isEmpty else {
-			showToast("No supported links found")
+			Haptics.notification(.warning)
+			pasteStatusIsWarning = true
+			pasteStatusMessage = "No supported links found"
 			return
 		}
 
@@ -220,24 +225,51 @@ final class SmartAddViewModel: ObservableObject {
 			.union(incoming.liveShelves.map(\.id))
 			.union(incoming.ignoredLinks.map(\.id))
 
-		if incomingIDs.isSubset(of: currentIDs) {
-			showToast("Link(s) already in list")
+		let addedIDs = incomingIDs.subtracting(currentIDs)
+		let duplicateCount = incomingIDs.intersection(currentIDs).count
+
+		if addedIDs.isEmpty {
+			Haptics.notification(.warning)
+			pasteStatusIsWarning = true
+			pasteStatusMessage = "Link(s) already in list"
 			return
 		}
+
+		nextBatchSequence += 1
+		for id in addedIDs {
+			batchOrderByID[id] = nextBatchSequence
+		}
+		recentlyAddedIDs = addedIDs
 
 		if rawText.isEmpty {
 			rawText = trimmed
 		} else {
 			rawText += "\n" + trimmed
 		}
+		rawTextScrollNonce += 1
+
+		Haptics.notification(.success)
+		pasteStatusIsWarning = false
+		let noun = addedIDs.count == 1 ? "link" : "links"
+		if duplicateCount > 0 {
+			pasteStatusMessage = "Added \(addedIDs.count) \(noun) (\(duplicateCount) skipped)"
+		} else {
+			pasteStatusMessage = "Added \(addedIDs.count) \(noun)"
+		}
 	}
 
 	func clearText() {
+		Haptics.impact(.light)
 		rawText = ""
+		recentlyAddedIDs = []
+		batchOrderByID = [:]
+		pasteStatusMessage = nil
+		pasteStatusIsWarning = false
 		cancelResolution()
 	}
 
 	func toggleOneTime(_ id: String) {
+		Haptics.selection()
 		if selectedOneTimeIDs.contains(id) {
 			selectedOneTimeIDs.remove(id)
 		} else {
@@ -247,6 +279,7 @@ final class SmartAddViewModel: ObservableObject {
 
 	func toggleLiveShelf(_ candidate: LinkTriageParser.LiveShelfCandidate) {
 		guard !candidate.exceedsLongURLLimit else { return }
+		Haptics.selection()
 		if selectedLiveShelfIDs.contains(candidate.id) {
 			selectedLiveShelfIDs.remove(candidate.id)
 		} else {

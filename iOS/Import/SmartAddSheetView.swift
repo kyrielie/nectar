@@ -98,7 +98,7 @@ struct SmartAddSheetView: View {
 				}
 				if !model.hasSubmitted {
 					ToolbarItem(placement: .confirmationAction) {
-						Button("Add") {
+						Button(model.selectedTotalCount > 0 ? "Add (\(model.selectedTotalCount))" : "Add") {
 							Task {
 								await model.submit()
 							}
@@ -107,20 +107,10 @@ struct SmartAddSheetView: View {
 					}
 				}
 			}
-			.notificationBanner(
-				message: model.toast?.message,
-				style: .info,
-				alignment: .bottom
-			) {
-				model.dismissToast()
-			}
-			.onChange(of: model.toast) { toast in
-				if let toast {
-					UIAccessibility.post(notification: .announcement, argument: toast.message)
+			.onChange(of: model.pasteStatusMessage) { message in
+				if let message {
+					UIAccessibility.post(notification: .announcement, argument: message)
 				}
-			}
-			.onAppear {
-				model.checkClipboardOnAppearIfNeeded()
 			}
 			.sheet(isPresented: $isShowingLogin) {
 				AO3LoginRepresentable()
@@ -142,10 +132,8 @@ struct SmartAddSheetView: View {
 							.padding(.leading, 4)
 							.allowsHitTesting(false)
 					}
-					TextEditor(text: $model.rawText)
-						.font(.subheadline)
+					AutoScrollingTextEditor(text: $model.rawText, scrollToBottomNonce: model.rawTextScrollNonce)
 						.frame(minHeight: 84, maxHeight: 120)
-						.scrollContentBackground(.hidden)
 				}
 
 				Divider()
@@ -157,7 +145,14 @@ struct SmartAddSheetView: View {
 						}
 						.font(.footnote.weight(.medium))
 						.buttonStyle(.borderless)
-					} else {
+					}
+
+					if let status = model.pasteStatusMessage {
+						Text(status)
+							.font(.caption)
+							.foregroundStyle(model.pasteStatusIsWarning ? Color.orange : Color.secondary)
+							.lineLimit(1)
+					} else if model.rawText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
 						Text("Links are sorted automatically below.")
 							.font(.caption)
 							.foregroundStyle(.secondary)
@@ -185,10 +180,11 @@ struct SmartAddSheetView: View {
 				resolutionProgressRow
 			}
 
-			ForEach(model.triageResult.oneTimeItems) { item in
+			ForEach(model.displayedOneTimeItems) { item in
 				SmartAddOneTimeRow(
 					item: item,
 					isSelected: model.selectedOneTimeIDs.contains(item.id),
+					isRecentlyAdded: model.recentlyAddedIDs.contains(item.id),
 					resolvedState: model.resolvedItems[item.id],
 					onToggle: {
 						model.toggleOneTime(item.id)
@@ -230,7 +226,7 @@ struct SmartAddSheetView: View {
 			}
 		} header: {
 			HStack {
-				Text("Works")
+				Text("Works (\(model.triageResult.oneTimeItems.count))")
 				Spacer()
 				if model.resolution == .idle {
 					if model.hasUnresolvedSelectedOneTimeItems {
@@ -513,5 +509,50 @@ private struct SmartAddPastedPayload: Transferable {
 		ProxyRepresentation(importing: { (string: String) in
 			SmartAddPastedPayload(text: string)
 		})
+	}
+}
+
+private struct AutoScrollingTextEditor: UIViewRepresentable {
+	@Binding var text: String
+	let scrollToBottomNonce: Int
+
+	func makeCoordinator() -> Coordinator {
+		Coordinator(parent: self)
+	}
+
+	func makeUIView(context: Context) -> UITextView {
+		let textView = UITextView()
+		textView.backgroundColor = .clear
+		textView.font = UIFont.preferredFont(forTextStyle: .subheadline)
+		textView.adjustsFontForContentSizeCategory = true
+		textView.textColor = .label
+		textView.textContainerInset = UIEdgeInsets(top: 8, left: 0, bottom: 8, right: 0)
+		textView.delegate = context.coordinator
+		textView.text = text
+		return textView
+	}
+
+	func updateUIView(_ uiView: UITextView, context: Context) {
+		if uiView.text != text {
+			uiView.text = text
+		}
+		if context.coordinator.lastScrollNonce != scrollToBottomNonce {
+			context.coordinator.lastScrollNonce = scrollToBottomNonce
+			let endLocation = (uiView.text as NSString).length
+			uiView.scrollRangeToVisible(NSRange(location: endLocation, length: 0))
+		}
+	}
+
+	final class Coordinator: NSObject, UITextViewDelegate {
+		var parent: AutoScrollingTextEditor
+		var lastScrollNonce: Int = 0
+
+		init(parent: AutoScrollingTextEditor) {
+			self.parent = parent
+		}
+
+		func textViewDidChange(_ textView: UITextView) {
+			parent.text = textView.text ?? ""
+		}
 	}
 }

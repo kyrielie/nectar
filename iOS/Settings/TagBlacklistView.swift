@@ -104,6 +104,10 @@ struct TagBlocklistView: View {
 
 	@StateObject private var viewModel = TagBlocklistViewModel()
 	@State private var showClearConfirmation = false
+	@State private var expandedBlocklistCategories = Set<ArticleTagCategory>()
+	@State private var expandedAllowlistCategories = Set<ArticleTagCategory>()
+
+	private static let inlinePillCollapseThreshold = 3
 
 	var body: some View {
 		List {
@@ -129,6 +133,7 @@ struct TagBlocklistView: View {
 			titleVisibility: .visible
 		) {
 			Button("Clear All Rules", role: .destructive) {
+				Haptics.notification(.warning)
 				Task {
 					await viewModel.clearAllRules()
 				}
@@ -201,16 +206,45 @@ struct TagBlocklistView: View {
 					}
 
 					if !categoryRules.isEmpty {
-						TagChipFlowLayout(spacing: 6, rowSpacing: 6) {
-							ForEach(categoryRules) { rule in
-								LibraryFilterTagChip(name: rule.label ?? rule.value, selectionState: .excluded) {
-									Task {
-										await viewModel.removeIgnoreRule(rule)
+						let isCollapsible = categoryRules.count > Self.inlinePillCollapseThreshold
+						let isExpanded = !isCollapsible || expandedBlocklistCategories.contains(category)
+						if isCollapsible {
+							Button {
+								Haptics.selection()
+								withAnimation(.easeInOut(duration: 0.18)) {
+									if expandedBlocklistCategories.contains(category) {
+										expandedBlocklistCategories.remove(category)
+									} else {
+										expandedBlocklistCategories.insert(category)
+									}
+								}
+							} label: {
+								HStack(spacing: 4) {
+									Text(isExpanded ? "Hide \(categoryRules.count) tags" : "Show \(categoryRules.count) tags")
+									Image(systemName: isExpanded ? "chevron.up" : "chevron.down")
+										.font(.caption2.weight(.semibold))
+								}
+								.font(.caption.weight(.semibold))
+								.padding(.horizontal, 10)
+								.padding(.vertical, 4)
+								.background(Color.red.opacity(0.12), in: Capsule())
+								.foregroundStyle(.red)
+							}
+							.buttonStyle(.plain)
+						}
+						if isExpanded {
+							TagChipFlowLayout(spacing: 6, rowSpacing: 6) {
+								ForEach(categoryRules) { rule in
+									LibraryFilterTagChip(name: rule.label ?? rule.value, selectionState: .excluded) {
+										Haptics.impact(.light)
+										Task {
+											await viewModel.removeIgnoreRule(rule)
+										}
 									}
 								}
 							}
+							.padding(.top, 2)
 						}
-						.padding(.top, 2)
 					}
 				}
 				.padding(.vertical, 2)
@@ -244,16 +278,45 @@ struct TagBlocklistView: View {
 					}
 
 					if !categoryRules.isEmpty {
-						TagChipFlowLayout(spacing: 6, rowSpacing: 6) {
-							ForEach(categoryRules) { rule in
-								LibraryFilterTagChip(name: rule.label ?? rule.value, selectionState: .included) {
-									Task {
-										await viewModel.removeAllowlistRule(rule)
+						let isCollapsible = categoryRules.count > Self.inlinePillCollapseThreshold
+						let isExpanded = !isCollapsible || expandedAllowlistCategories.contains(category)
+						if isCollapsible {
+							Button {
+								Haptics.selection()
+								withAnimation(.easeInOut(duration: 0.18)) {
+									if expandedAllowlistCategories.contains(category) {
+										expandedAllowlistCategories.remove(category)
+									} else {
+										expandedAllowlistCategories.insert(category)
+									}
+								}
+							} label: {
+								HStack(spacing: 4) {
+									Text(isExpanded ? "Hide \(categoryRules.count) tags" : "Show \(categoryRules.count) tags")
+									Image(systemName: isExpanded ? "chevron.up" : "chevron.down")
+										.font(.caption2.weight(.semibold))
+								}
+								.font(.caption.weight(.semibold))
+								.padding(.horizontal, 10)
+								.padding(.vertical, 4)
+								.background(Color.green.opacity(0.14), in: Capsule())
+								.foregroundStyle(.green)
+							}
+							.buttonStyle(.plain)
+						}
+						if isExpanded {
+							TagChipFlowLayout(spacing: 6, rowSpacing: 6) {
+								ForEach(categoryRules) { rule in
+									LibraryFilterTagChip(name: rule.label ?? rule.value, selectionState: .included) {
+										Haptics.impact(.light)
+										Task {
+											await viewModel.removeAllowlistRule(rule)
+										}
 									}
 								}
 							}
+							.padding(.top, 2)
 						}
-						.padding(.top, 2)
 					}
 				}
 				.padding(.vertical, 2)
@@ -357,6 +420,8 @@ private struct TagBlocklistPickerView: View {
 	@State private var sortOrder: TagSuggestionSortOrder = .mostCommon
 	@State private var pendingAddValue: String?
 	@State private var pendingImpact: TagIgnoreImpact?
+	@State private var isRulesDrawerExpanded = false
+	@State private var hasInitializedDrawerState = false
 
 	private var normalizedRuleMap: [String: TagIgnoreRule] {
 		Dictionary(uniqueKeysWithValues: rules.map { ($0.normalizedValue, $0) })
@@ -380,17 +445,46 @@ private struct TagBlocklistPickerView: View {
 	var body: some View {
 		List {
 			if !rules.isEmpty {
-				Section(isAllowlist ? "Allowlisted" : "Blacklisted") {
-					TagChipFlowLayout(spacing: 6, rowSpacing: 6) {
-						ForEach(rules) { rule in
-							LibraryFilterTagChip(name: rule.value, selectionState: isAllowlist ? .included : .excluded) {
-								Task {
-									await onRemove(rule)
+				Section {
+					Button {
+						Haptics.selection()
+						withAnimation(.easeInOut(duration: 0.18)) {
+							isRulesDrawerExpanded.toggle()
+						}
+					} label: {
+						HStack {
+							Label(
+								"\(isAllowlist ? "Allowlisted" : "Blacklisted") · \(rules.count)",
+								systemImage: isAllowlist ? "checkmark.shield" : "eye.slash"
+							)
+							.font(.subheadline.weight(.semibold))
+							.foregroundStyle(isAllowlist ? Color.green : Color.red)
+							Spacer()
+							HStack(spacing: 4) {
+								Text(isRulesDrawerExpanded ? "Hide" : "Show")
+								Image(systemName: isRulesDrawerExpanded ? "chevron.up" : "chevron.down")
+									.font(.caption.weight(.semibold))
+							}
+							.font(.subheadline.weight(.medium))
+							.foregroundStyle(Color.accentColor)
+						}
+						.contentShape(Rectangle())
+					}
+					.buttonStyle(.plain)
+
+					if isRulesDrawerExpanded {
+						TagChipFlowLayout(spacing: 6, rowSpacing: 6) {
+							ForEach(rules) { rule in
+								LibraryFilterTagChip(name: rule.value, selectionState: isAllowlist ? .included : .excluded) {
+									Haptics.impact(.light)
+									Task {
+										await onRemove(rule)
+									}
 								}
 							}
 						}
+						.padding(.vertical, 2)
 					}
-					.padding(.vertical, 2)
 				}
 				.surfacePaletteRowBackground()
 			}
@@ -455,6 +549,7 @@ private struct TagBlocklistPickerView: View {
 						let normalized = TagNormalizer.normalize(suggestion.name)
 						let existingRule = normalizedRuleMap[normalized]
 						Button {
+							Haptics.impact(.light)
 							if let existingRule {
 								Task {
 									await onRemove(existingRule)
@@ -521,8 +616,19 @@ private struct TagBlocklistPickerView: View {
 		.safeAreaInset(edge: .top, spacing: 0) {
 			InlineFilterBar(text: $filterText, prompt: "Filter \(category.filterDisplayTitle.lowercased())")
 		}
-		.onChange(of: filterText) { _ in
+		.onAppear {
+			if !hasInitializedDrawerState {
+				hasInitializedDrawerState = true
+				isRulesDrawerExpanded = rules.count <= 4
+			}
+		}
+		.onChange(of: filterText) { newValue in
 			suggestionLimit = 40
+			if !newValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && isRulesDrawerExpanded {
+				withAnimation(.easeInOut(duration: 0.16)) {
+					isRulesDrawerExpanded = false
+				}
+			}
 		}
 		.onChange(of: sortOrder) { _ in
 			suggestionLimit = 40

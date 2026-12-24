@@ -22,6 +22,8 @@ final class AO3WorkInfoViewModel: ObservableObject {
 	@Published private(set) var article: Article
 	@Published private(set) var annotationCount: Int?
 	@Published private(set) var historySummary = WorkHistorySummary()
+	@Published private(set) var blocklistedKeys = Set<String>()
+	@Published private(set) var allowlistedKeys = Set<String>()
 	@Published var isCheckingUpdates = false
 	@Published var isExportingEPUB = false
 	@Published var statusMessage: String?
@@ -37,8 +39,90 @@ final class AO3WorkInfoViewModel: ObservableObject {
 		guard let account = article.account else { return }
 		async let annotations = account.fetchAnnotations(forBookKey: article.bookKey)
 		async let summary = account.fetchWorkHistorySummaryAsync(forArticleID: article.articleID)
+		async let ignoreRules = account.fetchTagIgnoreRulesAsync()
+		async let allowRules = account.fetchTagAllowlistRulesAsync()
 		annotationCount = (await annotations).count
 		historySummary = await summary
+		blocklistedKeys = Set((await ignoreRules).map { Self.ruleKey(category: $0.kind, value: $0.value) })
+		allowlistedKeys = Set((await allowRules).map { Self.ruleKey(category: $0.kind, value: $0.value) })
+	}
+
+	func reloadTagRules() async {
+		let account = article.account ?? AccountManager.shared.defaultAccount
+		async let ignoreRules = account.fetchTagIgnoreRulesAsync()
+		async let allowRules = account.fetchTagAllowlistRulesAsync()
+		blocklistedKeys = Set((await ignoreRules).map { Self.ruleKey(category: $0.kind, value: $0.value) })
+		allowlistedKeys = Set((await allowRules).map { Self.ruleKey(category: $0.kind, value: $0.value) })
+	}
+
+	static func ruleKey(category: ArticleTagCategory, value: String) -> String {
+		"\(category.rawValue)|\(TagNormalizer.normalize(value))"
+	}
+
+	static func supportsAllowlist(for category: ArticleTagCategory) -> Bool {
+		switch category {
+		case .fandom, .relationship, .character, .freeform, .author:
+			return true
+		default:
+			return false
+		}
+	}
+
+	func isBlocklisted(category: ArticleTagCategory, value: String) -> Bool {
+		blocklistedKeys.contains(Self.ruleKey(category: category, value: value))
+	}
+
+	func isAllowlisted(category: ArticleTagCategory, value: String) -> Bool {
+		allowlistedKeys.contains(Self.ruleKey(category: category, value: value))
+	}
+
+	func toggleBlocklist(category: ArticleTagCategory, value: String) async {
+		let account = article.account ?? AccountManager.shared.defaultAccount
+		let key = Self.ruleKey(category: category, value: value)
+		if blocklistedKeys.contains(key) {
+			await account.removeTagIgnoreRuleAsync(kind: category, value: value)
+			blocklistedKeys.remove(key)
+			Haptics.impact(.light)
+			statusMessage = "Removed \"\(value)\" from blacklist."
+		} else {
+			if allowlistedKeys.contains(key) {
+				await account.removeTagAllowlistRuleAsync(kind: category, value: value)
+				allowlistedKeys.remove(key)
+			}
+			_ = await account.addTagIgnoreRuleAsync(kind: category, value: value, label: value)
+			blocklistedKeys.insert(key)
+			Haptics.notification(.success)
+			statusMessage = "Blacklisted \"\(value)\"."
+		}
+	}
+
+	func toggleAllowlist(category: ArticleTagCategory, value: String) async {
+		guard Self.supportsAllowlist(for: category) else { return }
+		let account = article.account ?? AccountManager.shared.defaultAccount
+		let key = Self.ruleKey(category: category, value: value)
+		if allowlistedKeys.contains(key) {
+			await account.removeTagAllowlistRuleAsync(kind: category, value: value)
+			allowlistedKeys.remove(key)
+			Haptics.impact(.light)
+			statusMessage = "Removed \"\(value)\" from allowlist."
+		} else {
+			if blocklistedKeys.contains(key) {
+				await account.removeTagIgnoreRuleAsync(kind: category, value: value)
+				blocklistedKeys.remove(key)
+			}
+			_ = await account.addTagAllowlistRuleAsync(kind: category, value: value, label: value)
+			allowlistedKeys.insert(key)
+			Haptics.notification(.success)
+			statusMessage = "Allowlisted \"\(value)\" for crossovers."
+		}
+	}
+
+	func ignoreThisWork() async {
+		guard let workID = AO3FetchPolicy.workID(fromBookKey: article.bookKey) else { return }
+		let account = article.account ?? AccountManager.shared.defaultAccount
+		_ = await account.addTagIgnoreRuleAsync(kind: .work, value: workID, label: article.title)
+		Haptics.notification(.success)
+		statusMessage = "This work is now hidden in your library."
 	}
 
 	var canCheckForUpdates: Bool {
@@ -121,9 +205,20 @@ final class AO3WorkInfoViewModel: ObservableObject {
 			}
 		}
 
+		let ignoreRulesToken = NotificationCenter.default.addObserver(
+			forName: .TagIgnoreRulesDidChange,
+			object: nil,
+			queue: .main
+		) { [weak self] _ in
+			Task { @MainActor [weak self] in
+				await self?.reloadTagRules()
+			}
+		}
+
 		observerBag.add(updateCheckToken)
 		observerBag.add(completeToken)
 		observerBag.add(failToken)
+		observerBag.add(ignoreRulesToken)
 	}
 }
 
@@ -174,16 +269,19 @@ struct AO3WorkInfoSheet: View {
 	private weak var coordinator: SceneCoordinator?
 	private let onOpenURL: (URL) -> Void
 	private let onOpenSeries: ((ArticleSeriesEntry) -> Void)?
+	private let onSearchTag: ((ArticleTagCategory, String) -> Void)?
 	private let openHistoryOnAppear: Bool
 	@State private var showHistory = false
+	@State private var showIgnoreWorkConfirmation = false
 	@Environment(\.dismiss) private var dismiss
 
-	init(article: Article, coordinator: SceneCoordinator?, openHistoryOnAppear: Bool = false, onOpenURL: @escaping (URL) -> Void, onOpenSeries: ((ArticleSeriesEntry) -> Void)? = nil) {
+	init(article: Article, coordinator: SceneCoordinator?, openHistoryOnAppear: Bool = false, onOpenURL: @escaping (URL) -> Void, onOpenSeries: ((ArticleSeriesEntry) -> Void)? = nil, onSearchTag: ((ArticleTagCategory, String) -> Void)? = nil) {
 		_model = StateObject(wrappedValue: AO3WorkInfoViewModel(article: article))
 		self.coordinator = coordinator
 		self.openHistoryOnAppear = openHistoryOnAppear
 		self.onOpenURL = onOpenURL
 		self.onOpenSeries = onOpenSeries
+		self.onSearchTag = onSearchTag
 	}
 
 	private var article: Article { model.article }
@@ -261,6 +359,20 @@ struct AO3WorkInfoSheet: View {
 					ManualShelfPickerSheet(article: article, account: account, mode: mode.sheetMode)
 				}
 			}
+			.confirmationDialog(
+				"Ignore This Work?",
+				isPresented: $showIgnoreWorkConfirmation,
+				titleVisibility: .visible
+			) {
+				Button("Ignore Work", role: .destructive) {
+					Task {
+						await model.ignoreThisWork()
+					}
+				}
+				Button("Cancel", role: .cancel) {}
+			} message: {
+				Text("This work will be hidden in your library. You can undo this in Settings under Tag & Metadata Blacklist.")
+			}
 		}
 	}
 
@@ -326,13 +438,40 @@ struct AO3WorkInfoSheet: View {
 						.foregroundStyle(.secondary)
 					ForEach(authors, id: \.authorID) { author in
 						let name = author.name ?? "Unknown"
-						if let urlString = author.url, let url = URL(string: urlString) {
-							Button(name) { onOpenURL(url) }
-								.font(.subheadline.weight(.medium))
-								.buttonStyle(.borderless)
-						} else {
+						let isBlocked = model.isBlocklisted(category: .author, value: name)
+						let isAllowed = model.isAllowlisted(category: .author, value: name)
+						Menu {
+							Button {
+								triggerTagSearch(category: .author, value: name)
+							} label: {
+								Label("Search Library", systemImage: "magnifyingglass")
+							}
+							Button(role: isBlocked ? nil : .destructive) {
+								Task {
+									await model.toggleBlocklist(category: .author, value: name)
+								}
+							} label: {
+								Label(isBlocked ? "Remove from Blacklist" : "Ignore Author", systemImage: "eye.slash")
+							}
+							Button {
+								Task {
+									await model.toggleAllowlist(category: .author, value: name)
+								}
+							} label: {
+								Label(isAllowed ? "Remove from Allowlist" : "Allowlist Author", systemImage: "checkmark.shield")
+							}
+							if let urlString = author.url, let url = URL(string: urlString) {
+								Button {
+									onOpenURL(url)
+								} label: {
+									Label("Open on AO3", systemImage: "safari")
+								}
+							}
+						} label: {
 							Text(name)
 								.font(.subheadline.weight(.medium))
+								.strikethrough(isBlocked)
+								.foregroundStyle(isBlocked ? Color.red : (isAllowed ? Color.green : Color.accentColor))
 						}
 					}
 				}
@@ -575,6 +714,27 @@ struct AO3WorkInfoSheet: View {
 					}
 				}
 			}
+
+			if AO3FetchPolicy.workID(fromBookKey: article.bookKey) != nil {
+				Button(role: .destructive) {
+					showIgnoreWorkConfirmation = true
+				} label: {
+					Label("Ignore This Work", systemImage: "eye.slash")
+				}
+			}
+		}
+	}
+
+	private func triggerTagSearch(category: ArticleTagCategory, value: String) {
+		if let onSearchTag {
+			onSearchTag(category, value)
+		} else {
+			let activeCoordinator = coordinator
+			dismiss()
+			Task { @MainActor in
+				let state = LibrarySearchState(includedTags: [category: [value]])
+				activeCoordinator?.openLibrarySearch(with: state)
+			}
 		}
 	}
 
@@ -585,30 +745,49 @@ struct AO3WorkInfoSheet: View {
 				.foregroundStyle(.secondary)
 			TagChipFlowLayout(spacing: 4, rowSpacing: 4) {
 				ForEach(tags, id: \.self) { tag in
-					let colors = pillColors(for: tag, category: category)
-					Button {
+					let baseColors = pillColors(for: tag, category: category)
+					let isBlocked = model.isBlocklisted(category: category, value: tag)
+					let isAllowed = model.isAllowlisted(category: category, value: tag)
+					let pillBg: Color = isBlocked ? Color.red.opacity(0.14) : (isAllowed ? Color.green.opacity(0.14) : baseColors.background)
+					let pillFg: Color = isBlocked ? Color.red : (isAllowed ? Color.green : baseColors.foreground)
+					Menu {
+						Button {
+							triggerTagSearch(category: category, value: tag)
+						} label: {
+							Label("Search Library", systemImage: "magnifyingglass")
+						}
+						Button(role: isBlocked ? nil : .destructive) {
+							Task {
+								await model.toggleBlocklist(category: category, value: tag)
+							}
+						} label: {
+							Label(isBlocked ? "Remove from Blacklist" : "Blacklist \"\(tag)\"", systemImage: "eye.slash")
+						}
+						if AO3WorkInfoViewModel.supportsAllowlist(for: category) {
+							Button {
+								Task {
+									await model.toggleAllowlist(category: category, value: tag)
+								}
+							} label: {
+								Label(isAllowed ? "Remove from Allowlist" : "Allowlist for Crossovers", systemImage: "checkmark.shield")
+							}
+						}
 						if let url = AO3Link.tagURL(for: tag) {
-							onOpenURL(url)
+							Button {
+								onOpenURL(url)
+							} label: {
+								Label("Open on AO3", systemImage: "safari")
+							}
 						}
 					} label: {
 						Text(tag)
 							.font(.caption2)
+							.strikethrough(isBlocked)
 							.lineLimit(1)
 							.padding(.horizontal, 6)
 							.padding(.vertical, 2)
-							.background(colors.background, in: Capsule())
-							.foregroundStyle(colors.foreground)
-					}
-					.buttonStyle(.plain)
-					.contextMenu {
-						Button(role: .destructive) {
-							Task {
-								let account = article.account ?? AccountManager.shared.defaultAccount
-								await account.addTagIgnoreRuleAsync(kind: category, value: tag)
-							}
-						} label: {
-							Label("Blacklist \"\(tag)\"", systemImage: "eye.slash")
-						}
+							.background(pillBg, in: Capsule())
+							.foregroundStyle(pillFg)
 					}
 				}
 			}

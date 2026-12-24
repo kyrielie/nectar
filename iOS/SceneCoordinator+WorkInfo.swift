@@ -9,6 +9,7 @@
 import UIKit
 import SwiftUI
 import Articles
+import ArticlesDatabase
 
 @MainActor
 extension SceneCoordinator {
@@ -30,6 +31,15 @@ extension SceneCoordinator {
 					presenter.dismiss(animated: true) {
 						Task { @MainActor [weak self] in
 							await self?.openAO3SeriesTimeline(for: entry, article: article)
+						}
+					}
+				},
+				onSearchTag: { [weak self, weak presenter] category, value in
+					guard let presenter else { return }
+					presenter.dismiss(animated: true) {
+						Task { @MainActor [weak self] in
+							let state = LibrarySearchState(includedTags: [category: [value]])
+							self?.openLibrarySearch(with: state)
 						}
 					}
 				}

@@ -165,7 +165,25 @@ struct BackupSQLiteIntegrityTests {
 		let plainArticle = try #require(fetched.first { $0.articleID == "w-plain" })
 		let b64Article = try #require(fetched.first { $0.articleID == "w-b64" })
 		#expect(plainArticle.contentHTML == plainHTML)
-		#expect(plainArticle.pendingUpdateContentHTML == pendingPlainHTML)
+		#expect(plainArticle.pendingUpdateContentHTML == nil)
 		#expect(b64Article.contentHTML == base64HTML)
+
+		let revisions = await targetDB.fetchWorkRevisionsAsync(workID: "w-plain")
+		#expect(revisions.count == 1)
+		#expect(revisions[0].status == "regressed")
+
+		nonisolated(unsafe) var restoredPendingHTML: String?
+		targetDB.queue.runInDatabaseSync { database in
+			if let rs = database.executeQuery(
+				"SELECT contentHTML FROM workRevisions WHERE workID = ? AND revisionID = ?;",
+				withArgumentsIn: ["w-plain", revisions[0].revisionID]
+			) {
+				if rs.next(), let blob = rs.data(forColumn: "contentHTML") {
+					restoredPendingHTML = ContentHTMLCompression.decompress(blob)
+				}
+				rs.close()
+			}
+		}
+		#expect(restoredPendingHTML == pendingPlainHTML)
 	}
 }

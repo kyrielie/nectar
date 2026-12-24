@@ -929,4 +929,28 @@ import Testing
 		let notWork = "<html><body><p>Not an AO3 work page</p></body></html>"
 		#expect(AO3ChapterHTMLExtractor.extractLightweightMetadata(fromWorkPageHTML: notWork) == nil)
 	}
+
+	@Test func anonymousWorkBylineExtractsAnonymousAuthor() throws {
+		let html = """
+		<html><body>
+		<dl class="work meta group">
+		  <dt class="fandom tags">Fandom:</dt>
+		  <dd class="fandom tags"><ul class="commas"><li><a class="tag" href="/tags/Test">Test Fandom</a></li></ul></dd>
+		  <dt class="stats">Stats:</dt>
+		  <dd class="stats"><dl class="stats"><dt class="words">Words:</dt><dd class="words">1,234</dd><dt class="chapters">Chapters:</dt><dd class="chapters">1/1</dd></dl></dd>
+		</dl>
+		<div id="workskin">
+		  <div class="preface group">
+		    <h2 class="title heading">Secret Story</h2>
+		    <h3 class="byline heading">Anonymous</h3>
+		  </div>
+		  <div id="chapters"><div class="userstuff"><p>Body text.</p></div></div>
+		</div>
+		</body></html>
+		"""
+		let metadata = try #require(AO3ChapterHTMLExtractor.extractLightweightMetadata(fromWorkPageHTML: html))
+		#expect(metadata.authors.count == 1)
+		#expect(metadata.authors.first?.name == "Anonymous")
+		#expect(metadata.authors.first?.url == nil)
+	}
 }

@@ -1491,6 +1491,14 @@ struct SidebarItemNode: Hashable, Sendable {
 		queueRebuildBackingStores()
 	}
 
+	func openLibrarySearch(with state: LibrarySearchState) {
+		self.currentFeedIndexPath = nil
+		self.mainFeedCollectionViewController.updateFeedSelection(animations: [])
+		self.activityManager.invalidateSelecting()
+		self.rootSplitViewController.show(.supplementary)
+		self.setTimelineFeed(SmartFeed(delegate: LibrarySearchFeedDelegate(state: state)), animated: true)
+	}
+
 	func presentLibrarySearch(initialState: LibrarySearchState = LibrarySearchState(), editingSavedSearch: SavedSearch? = nil) {
 		guard let presenter = rootSplitViewController?.presentedViewController ?? rootSplitViewController else { return }
 		let view = LibrarySearchSheetView(
@@ -1499,11 +1507,7 @@ struct SidebarItemNode: Hashable, Sendable {
 			onSearch: { [weak self, weak presenter] state in
 				presenter?.dismiss(animated: true)
 				guard let self else { return }
-				self.currentFeedIndexPath = nil
-				self.mainFeedCollectionViewController.updateFeedSelection(animations: [])
-				self.activityManager.invalidateSelecting()
-				self.rootSplitViewController.show(.supplementary)
-				self.setTimelineFeed(SmartFeed(delegate: LibrarySearchFeedDelegate(state: state)), animated: true)
+				self.openLibrarySearch(with: state)
 			},
 			onSave: { [weak self, weak presenter] savedSearch in
 				SavedSearchStore.shared.save(savedSearch)

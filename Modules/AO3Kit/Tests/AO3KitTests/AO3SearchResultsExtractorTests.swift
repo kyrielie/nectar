@@ -299,4 +299,32 @@ import Testing
 		#expect(!items.isEmpty)
 		#expect(items.allSatisfy { $0.isRestricted == false })
 	}
+
+	@Test func anonymousBlurbExtractsAnonymousAuthor() throws {
+		let html = """
+		<html><body>
+		<ol class="work index group">
+		  <li id="work_999123" class="work blurb group work-999123">
+		    <div class="header module">
+		      <h4 class="heading">
+		        <a href="/works/999123">Anonymous Blurb Work</a>
+		        by Anonymous
+		        for <a href="/users/recipient">recipient</a>
+		      </h4>
+		      <h5 class="fandoms heading"><a class="tag" href="/tags/Test">Test Fandom</a></h5>
+		    </div>
+		    <dl class="stats"><dd class="words">2,500</dd><dd class="chapters">1/1</dd></dl>
+		  </li>
+		</ol>
+		</body></html>
+		"""
+		let outcome = AO3SearchResultsExtractor.extract(fromResultsPageHTML: html, feedURL: feedURL)
+		guard case .success(let items, _, _, _) = outcome else {
+			Issue.record("Expected .success, got \(outcome)")
+			return
+		}
+		#expect(items.count == 1)
+		#expect(items.first?.authors?.first?.name == "Anonymous")
+		#expect(items.first?.authors?.first?.url == nil)
+	}
 }

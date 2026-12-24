@@ -561,7 +561,7 @@ struct SmartAddAndInspectorTests {
 		#expect(vm.importedFeed == nil)
 	}
 
-	@Test("appendPastedText toasts and leaves rawText untouched for empty or duplicate pastes")
+	@Test("appendPastedText sets inline status and leaves rawText untouched for empty or duplicate pastes")
 	func appendPastedTextValidationAndToasts() throws {
 		let account = try makeTestAccount()
 		let vm = SmartAddViewModel(account: account)
@@ -569,11 +569,29 @@ struct SmartAddAndInspectorTests {
 
 		vm.appendPastedText("no links here at all")
 		#expect(vm.rawText == "https://archiveofourown.org/works/111")
-		#expect(vm.toast?.message == "No supported links found")
+		#expect(vm.pasteStatusMessage == "No supported links found")
+		#expect(vm.pasteStatusIsWarning == true)
 
 		vm.appendPastedText("https://archiveofourown.org/works/111?view_adult=true")
 		#expect(vm.rawText == "https://archiveofourown.org/works/111")
-		#expect(vm.toast?.message == "Link(s) already in list")
+		#expect(vm.pasteStatusMessage == "Link(s) already in list")
+		#expect(vm.pasteStatusIsWarning == true)
+	}
+
+	@Test("appendPastedText places newest batch first and updates inline counts and scroll nonce")
+	func appendPastedTextNewestBatchOrderingAndCounts() throws {
+		let account = try makeTestAccount()
+		let vm = SmartAddViewModel(account: account)
+		vm.rawText = "https://archiveofourown.org/works/111"
+
+		vm.appendPastedText("https://archiveofourown.org/works/222\nhttps://archiveofourown.org/works/333")
+		#expect(vm.pasteStatusMessage == "Added 2 links")
+		#expect(vm.pasteStatusIsWarning == false)
+		#expect(vm.rawTextScrollNonce == 1)
+		#expect(vm.selectedTotalCount == 3)
+		#expect(vm.displayedOneTimeItems.count == 3)
+		#expect(vm.recentlyAddedIDs.count == 2)
+		#expect(vm.displayedOneTimeItems.last?.canonicalDisplayString.contains("111") == true)
 	}
 
 	// MARK: - SmartAddImportCoordinator Pass 4 Tests
