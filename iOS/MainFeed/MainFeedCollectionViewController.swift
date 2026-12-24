@@ -1717,7 +1717,7 @@ extension MainFeedCollectionViewController {
 			message = NSString.localizedStringWithFormat(localizedInformativeText as NSString, sidebarItem.nameForDisplay) as String
 		} else {
 			title = NSLocalizedString("Delete Shelf", comment: "Delete Feed")
-			let localizedInformativeText = NSLocalizedString("Are you sure you want to delete the “%@” shelf? All works remain in your library as orphaned works and can still be browsed in the Orphaned Works shelf.", comment: "Feed delete text")
+			let localizedInformativeText = NSLocalizedString("Are you sure you want to delete the “%@” shelf? All works remain in your library as unshelved works and can still be browsed in the Unshelved Works shelf.", comment: "Feed delete text")
 			message = NSString.localizedStringWithFormat(localizedInformativeText as NSString, sidebarItem.nameForDisplay) as String
 		}
 

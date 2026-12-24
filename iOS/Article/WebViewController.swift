@@ -22,6 +22,27 @@ import os
 import ArticleTheming
 import ErrorLog
 
+struct WebContentTerminationReloadGuard: Sendable {
+	let maxReloads: Int
+	private(set) var consecutiveReloads: Int = 0
+
+	init(maxReloads: Int = 3) {
+		self.maxReloads = max(0, maxReloads)
+	}
+
+	mutating func recordTermination() -> Bool {
+		guard consecutiveReloads < maxReloads else {
+			return false
+		}
+		consecutiveReloads += 1
+		return true
+	}
+
+	mutating func reset() {
+		consecutiveReloads = 0
+	}
+}
+
 final class WebViewController: UIViewController {
 
 	static let logger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "com.kyrielie.nectar", category: "WebViewController")
@@ -63,6 +84,7 @@ final class WebViewController: UIViewController {
 	var webView: PreloadedWebView?
 
 	private var webViewProcessDidTerminate = false
+	private var webContentReloadGuard = WebContentTerminationReloadGuard()
 	private var mediaSourceURLs = Set<URL>()
 
 	/// Non-nil (view coordinates) only in .nativeMenu mode while a live, non-empty
@@ -469,6 +491,9 @@ final class WebViewController: UIViewController {
 	}
 
 	func setArticle(_ article: Article?, initialScrollPosition: Double? = nil, updateView: Bool = true) {
+		if article != self.article {
+			webContentReloadGuard.reset()
+		}
 		if article != self.article || webViewProcessDidTerminate {
 			webViewProcessDidTerminate = false
 			if self.article != nil {
@@ -657,6 +682,7 @@ final class WebViewController: UIViewController {
 extension WebViewController: WKNavigationDelegate {
 
 	func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+		webContentReloadGuard.reset()
 		Self.logger.debug("webView didFinish navigation for articleID=\(self.article?.articleID ?? "nil", privacy: .public)")
 		for (index, view) in view.subviews.enumerated() {
 			if index != 0, let oldWebView = view as? PreloadedWebView {
@@ -782,7 +808,11 @@ extension WebViewController: WKNavigationDelegate {
 
 	func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
 		webViewProcessDidTerminate = true
-		fullReload()
+		if webContentReloadGuard.recordTermination() {
+			fullReload()
+		} else {
+			Self.logger.error("WebViewController: suppressed reload after reaching web content termination cap (articleID=\(self.article?.articleID ?? "nil", privacy: .public))")
+		}
 	}
 
 }

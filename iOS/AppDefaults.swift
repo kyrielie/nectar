@@ -65,6 +65,7 @@ final class AppDefaults: Sendable {
 		static let lastImportManualShelfFeedID = "lastImportManualShelfFeedID"
 		static let savedLibrarySearches = "savedLibrarySearches"
 		static let includeOrphanedWorksInSearch = "includeOrphanedWorksInSearch"
+		static let dismissedStaleWIPBookKeys = "dismissedStaleWIPBookKeys"
 		static let lastImageCacheFlushDate = "lastImageCacheFlushDate"
 		static let firstRunDate = "firstRunDate"
 		static let timelineGroupByFeed = "timelineGroupByFeed"
@@ -368,6 +369,7 @@ final class AppDefaults: Sendable {
 		Key.currentThemeName,
 		Key.savedLibrarySearches,
 		Key.includeOrphanedWorksInSearch,
+		Key.dismissedStaleWIPBookKeys,
 		Key.keepProtectedWorksVisible
 	]
 
@@ -418,6 +420,15 @@ final class AppDefaults: Sendable {
 		}
 		set {
 			Self.setBool(for: Key.includeOrphanedWorksInSearch, newValue)
+		}
+	}
+
+	var dismissedStaleWIPBookKeys: Set<String> {
+		get {
+			Set(AppDefaults.store.stringArray(forKey: Key.dismissedStaleWIPBookKeys) ?? [])
+		}
+		set {
+			AppDefaults.store.set(Array(newValue).sorted(), forKey: Key.dismissedStaleWIPBookKeys)
 		}
 	}
 
@@ -1011,6 +1022,7 @@ final class AppDefaults: Sendable {
 								Key.timelineSortField: ArticleSorter.SortField.date.rawValue,
 										Key.articleFullscreenAvailable: false,
 										Key.articleFullscreenEnabled: true,
+										Key.includeOrphanedWorksInSearch: true,
 										Key.articleBackSwipeEnabled: false,
 										Key.articleFullscreenContextMenuEnabled: true,
 									Key.articlePagingSwipeEnabled: true,

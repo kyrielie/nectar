@@ -41,6 +41,10 @@ import Images
 		(delegate as? LibrarySearchFeedDelegate)?.state
 	}
 
+	var ao3SeriesDelegate: AO3SeriesFeedDelegate? {
+		delegate as? AO3SeriesFeedDelegate
+	}
+
 	private(set) var orderedSearchBookKeys = [String]()
 	private(set) var searchSnippetsByBookKey = [String: String]()
 

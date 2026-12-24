@@ -106,7 +106,7 @@ extension ArticlesTable {
 		}
 		baseWhereClauses.append(TagIgnoreEvaluator.visibleArticlePredicateSQL)
 
-		appendTagFilterClauses(for: state, whereClauses: &baseWhereClauses, parameters: &baseParameters)
+		appendTagFilterClauses(for: state, in: database, whereClauses: &baseWhereClauses, parameters: &baseParameters)
 		appendScalarFilterClauses(for: state, whereClauses: &baseWhereClauses, parameters: &baseParameters)
 
 		var whereClauses = [String]()
@@ -228,16 +228,8 @@ extension ArticlesTable {
 		}
 
 		let trimmedPrefix = prefix.trimmingCharacters(in: .whitespacesAndNewlines)
-		if !trimmedPrefix.isEmpty {
-			let escaped = trimmedPrefix
-				.replacingOccurrences(of: "\\", with: "\\\\")
-				.replacingOccurrences(of: "%", with: "\\%")
-				.replacingOccurrences(of: "_", with: "\\_")
-			whereClauses.append("t.name like ? escape '\\'")
-			parameters.append("%\(escaped)%" as AnyObject)
-		}
-
-		parameters.append(NSNumber(value: limit))
+		let fetchLimit = trimmedPrefix.isEmpty ? limit : max(limit, 4000)
+		parameters.append(NSNumber(value: fetchLimit))
 
 		let statusesJoin = includeHidden ? "" : "join workState on workState.workID = works.workID"
 		let sql = """
@@ -267,7 +259,10 @@ extension ArticlesTable {
 			let count = Int(resultSet.int(forColumnIndex: 2))
 			suggestions.append(TagSuggestion(name: name, category: resolvedCategory, articleCount: count))
 		}
-		return suggestions
+		if trimmedPrefix.isEmpty {
+			return Array(suggestions.prefix(limit))
+		}
+		return TagSuggestionScorer.rank(candidates: suggestions, query: trimmedPrefix, limit: limit)
 	}
 
 	func fetchAvailableLanguages(feedIDs: Set<String>, includeOrphanedWorks: Bool = false, _ database: FMDatabase) -> [String] {
@@ -299,14 +294,38 @@ extension ArticlesTable {
 		return languages
 	}
 
+	private func variantEquivalentNames(
+		for name: String,
+		category: ArticleTagCategory,
+		in database: FMDatabase
+	) -> [String] {
+		let targetKey = TagVariantKey.key(for: name)
+		guard !targetKey.isEmpty else { return [name] }
+		var matches = Set<String>([name])
+		if let rs = database.executeQuery("select name from tags where category = ?;", withArgumentsIn: [category.rawValue]) {
+			defer { rs.close() }
+			while rs.next() {
+				if let candidate = rs.string(forColumnIndex: 0), TagVariantKey.key(for: candidate) == targetKey {
+					matches.insert(candidate)
+				}
+			}
+		}
+		return matches.sorted()
+	}
+
 	private func appendTagFilterClauses(
 		for state: LibrarySearchState,
+		in database: FMDatabase,
 		whereClauses: inout [String],
 		parameters: inout [AnyObject]
 	) {
 		for category in ArticleTagCategory.allCases {
 			if let included = state.includedTags[category], !included.isEmpty {
-				let sorted = included.sorted()
+				var expandedNames = Set<String>()
+				for name in included {
+					expandedNames.formUnion(variantEquivalentNames(for: name, category: category, in: database))
+				}
+				let sorted = expandedNames.sorted()
 				let subclauses = sorted.map { _ in
 					"exists (select 1 from article_tags at join tags t on t.tagID = at.tagID where at.articleID = works.workID and t.category = ? and t.name = ?)"
 				}
@@ -317,12 +336,29 @@ extension ArticlesTable {
 				}
 			}
 			if let excluded = state.excludedTags[category] {
-				for name in excluded.sorted() {
+				var expandedExcluded = Set<String>()
+				for name in excluded {
+					expandedExcluded.formUnion(variantEquivalentNames(for: name, category: category, in: database))
+				}
+				for name in expandedExcluded.sorted() {
 					whereClauses.append("not exists (select 1 from article_tags at join tags t on t.tagID = at.tagID where at.articleID = works.workID and t.category = ? and t.name = ?)")
 					parameters.append(category.rawValue as AnyObject)
 					parameters.append(name as AnyObject)
 				}
 			}
+		}
+
+		if let primaryRel = state.primaryRelationship?.trimmingCharacters(in: .whitespacesAndNewlines), !primaryRel.isEmpty {
+			let variants = variantEquivalentNames(for: primaryRel, category: .relationship, in: database)
+			let placeholders = variants.map { _ in "?" }.joined(separator: ", ")
+			whereClauses.append("json_extract(works.relationships, '$[0]') in (\(placeholders))")
+			for v in variants { parameters.append(v as AnyObject) }
+		}
+		if let primaryChar = state.primaryCharacter?.trimmingCharacters(in: .whitespacesAndNewlines), !primaryChar.isEmpty {
+			let variants = variantEquivalentNames(for: primaryChar, category: .character, in: database)
+			let placeholders = variants.map { _ in "?" }.joined(separator: ", ")
+			whereClauses.append("json_extract(works.characters, '$[0]') in (\(placeholders))")
+			for v in variants { parameters.append(v as AnyObject) }
 		}
 	}
 
@@ -349,6 +385,17 @@ extension ArticlesTable {
 			whereClauses.append("(select count(*) from article_tags at join tags t on t.tagID = at.tagID where at.articleID = works.workID and t.category = 'fandom') = 1")
 		}
 
+		switch state.relationshipCount {
+		case .any:
+			break
+		case .solo:
+			whereClauses.append("(select count(*) from article_tags at join tags t on t.tagID = at.tagID where at.articleID = works.workID and t.category = 'relationship') = 1")
+		case .twoOrFewer:
+			whereClauses.append("(select count(*) from article_tags at join tags t on t.tagID = at.tagID where at.articleID = works.workID and t.category = 'relationship') between 1 and 2")
+		case .threeOrMore:
+			whereClauses.append("(select count(*) from article_tags at join tags t on t.tagID = at.tagID where at.articleID = works.workID and t.category = 'relationship') >= 3")
+		}
+
 		if let language = state.language?.trimmingCharacters(in: .whitespacesAndNewlines), !language.isEmpty {
 			whereClauses.append("works.language = ? COLLATE NOCASE")
 			parameters.append(language as AnyObject)
@@ -373,10 +420,18 @@ extension ArticlesTable {
 			return "works.datePublished desc"
 		case .dateModified:
 			return "coalesce(works.dateModified, works.datePublished) desc"
+		case .dateAdded:
+			return "coalesce(workState.dateArrived, works.firstAddedAt, works.datePublished) desc"
 		case .wordCount:
 			return "coalesce(works.wordCount, 0) desc"
+		case .title:
+			return "coalesce(works.title, '') collate nocase asc"
+		case .author:
+			return "coalesce((select min(t.name) from article_tags at join tags t on t.tagID = at.tagID where at.articleID = works.workID and t.category = 'author'), '') collate nocase asc"
 		case .kudosCount:
 			return "coalesce(works.kudosCount, 0) desc"
+		case .commentCount:
+			return "coalesce(works.commentCount, 0) desc"
 		case .bookmarkCount:
 			return "coalesce(works.bookmarkCount, 0) desc"
 		case .hitCount:

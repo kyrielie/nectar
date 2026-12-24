@@ -265,6 +265,7 @@ struct AO3WorkInfoSheet: View {
 
 	@StateObject private var model: AO3WorkInfoViewModel
 	@State private var exportedEPUB: ExportedEPUBItem?
+	@State private var omnibusSeriesItem: OmnibusSheetSeriesItem?
 	@State private var manualShelfMode: ManualShelfSheetMode?
 	private weak var coordinator: SceneCoordinator?
 	private let onOpenURL: (URL) -> Void
@@ -348,6 +349,14 @@ struct AO3WorkInfoSheet: View {
 				if openHistoryOnAppear {
 					showHistory = true
 				}
+			}
+			.sheet(item: $omnibusSeriesItem) { item in
+				SeriesOmnibusExportSheet(
+					seriesName: item.entry.name,
+					ao3SeriesID: item.entry.ao3ID,
+					preferredFeedID: article.feedID,
+					account: article.account
+				)
 			}
 			.sheet(item: $exportedEPUB) { item in
 				ActivityShareSheet(activityItems: [item.url]) {
@@ -625,6 +634,14 @@ struct AO3WorkInfoSheet: View {
 					}
 					.buttonStyle(.bordered)
 					.controlSize(.small)
+					Button {
+						omnibusSeriesItem = OmnibusSheetSeriesItem(entry: entry)
+					} label: {
+						Image(systemName: "books.vertical")
+					}
+					.buttonStyle(.bordered)
+					.controlSize(.small)
+					.accessibilityLabel("Export Series Omnibus")
 				}
 			}
 		}
@@ -882,4 +899,9 @@ struct AO3WorkInfoSheet: View {
 
 extension ArticleSeriesEntry: @retroactive Identifiable {
 	public var id: String { "\(ao3ID ?? name)-\(index)" }
+}
+
+private struct OmnibusSheetSeriesItem: Identifiable {
+	let id = UUID()
+	let entry: ArticleSeriesEntry
 }

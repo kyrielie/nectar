@@ -116,7 +116,7 @@ final class LibraryCleanupViewModel: ObservableObject {
 		for account in AccountManager.shared.activeAccounts {
 			clearedTotal += await account.clearContentForOrphanedWorks()
 		}
-		statusMessage = String(format: NSLocalizedString("Cleared stored text from %d orphaned work(s). All work entries and metadata remain preserved.", comment: "Cleared orphaned text confirmation"), clearedTotal)
+		statusMessage = String(format: NSLocalizedString("Cleared stored text from %d unshelved work(s). All work entries and metadata remain preserved.", comment: "Cleared orphaned text confirmation"), clearedTotal)
 		await reload()
 	}
 

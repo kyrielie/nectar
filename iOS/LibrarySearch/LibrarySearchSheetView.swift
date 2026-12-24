@@ -54,7 +54,7 @@ struct LibrarySearchSheetView: View {
 		onCancel: @escaping () -> Void
 	) {
 		var resolvedState = editingSavedSearch?.state ?? initialState
-		if editingSavedSearch == nil && !initialState.includeOrphanedWorks {
+		if editingSavedSearch == nil && !initialState.hasActiveFilters && initialState.query.isEmpty {
 			resolvedState.includeOrphanedWorks = AppDefaults.shared.includeOrphanedWorksInSearch
 		}
 		_state = State(initialValue: resolvedState)
@@ -68,6 +68,7 @@ struct LibrarySearchSheetView: View {
 	}
 
 	@State private var isFTSEnabled = FullTextSearchPreference.isEnabled
+	@State private var expandedCategories = Set<ArticleTagCategory>()
 
 	private var scopedFandoms: Set<String> {
 		state.includedTags[.fandom] ?? []
@@ -132,6 +133,13 @@ struct LibrarySearchSheetView: View {
 						Text("Single Fandom").tag(LibrarySearchCrossoverFilter.singleFandomOnly)
 					}
 
+					Picker("Relationship Count", selection: $state.relationshipCount) {
+						Text("Any").tag(LibrarySearchRelationshipCountFilter.any)
+						Text("1 (Solo Ship)").tag(LibrarySearchRelationshipCountFilter.solo)
+						Text("2 or Fewer").tag(LibrarySearchRelationshipCountFilter.twoOrFewer)
+						Text("3 or More").tag(LibrarySearchRelationshipCountFilter.threeOrMore)
+					}
+
 					if !availableLanguages.isEmpty {
 						Picker("Language", selection: Binding(
 							get: { state.language ?? "" },
@@ -147,7 +155,7 @@ struct LibrarySearchSheetView: View {
 					HStack {
 						Text("Word Count")
 						Spacer()
-						TextField("From", text: $wordsFromText)
+						TextField("Any", text: $wordsFromText)
 							.keyboardType(.numberPad)
 							.multilineTextAlignment(.trailing)
 							.frame(width: 80)
@@ -156,7 +164,7 @@ struct LibrarySearchSheetView: View {
 							}
 						Text("–")
 							.foregroundStyle(.secondary)
-						TextField("To", text: $wordsToText)
+						TextField("Any", text: $wordsToText)
 							.keyboardType(.numberPad)
 							.multilineTextAlignment(.trailing)
 							.frame(width: 80)
@@ -173,14 +181,18 @@ struct LibrarySearchSheetView: View {
 						}
 						Text("Date Updated").tag(LibrarySearchSort.dateModified)
 						Text("Date Published").tag(LibrarySearchSort.datePublished)
+						Text("Date Added").tag(LibrarySearchSort.dateAdded)
 						Text("Word Count").tag(LibrarySearchSort.wordCount)
+						Text("Title").tag(LibrarySearchSort.title)
+						Text("Author").tag(LibrarySearchSort.author)
 						Text("Kudos").tag(LibrarySearchSort.kudosCount)
+						Text("Comments").tag(LibrarySearchSort.commentCount)
 						Text("Bookmarks").tag(LibrarySearchSort.bookmarkCount)
 						Text("Hits").tag(LibrarySearchSort.hitCount)
 						Text("Date Bookmarked").tag(LibrarySearchSort.dateBookmarked)
 					}
 
-					Toggle("Include Orphaned Works", isOn: $state.includeOrphanedWorks)
+					Toggle("Include Unshelved Works", isOn: $state.includeOrphanedWorks)
 						.onChange(of: state.includeOrphanedWorks) { newValue in
 							AppDefaults.shared.includeOrphanedWorksInSearch = newValue
 						}
@@ -296,20 +308,58 @@ struct LibrarySearchSheetView: View {
 				}
 			}
 
-			if !included.isEmpty || !excluded.isEmpty {
+			let allChips: [(name: String, state: LibraryTagSelectionState)] =
+				included.map { ($0, .included) } + excluded.map { ($0, .excluded) }
+			if !allChips.isEmpty {
+				let isExpanded = expandedCategories.contains(category)
+				let hasOverflow = allChips.count > 5
+				let visibleChips = (hasOverflow && !isExpanded) ? Array(allChips.prefix(5)) : allChips
 				TagChipFlowLayout(spacing: 6, rowSpacing: 6) {
-					ForEach(included, id: \.self) { name in
-						LibraryFilterTagChip(name: name, selectionState: .included) {
-							cycleTag(name, category: category)
+					ForEach(visibleChips, id: \.name) { item in
+						LibraryFilterTagChip(
+							name: item.name,
+							selectionState: item.state,
+							isPrimary: item.state == .included && state.isPrimaryTag(item.name, category: category)
+						) {
+							cycleTag(item.name, category: category)
 						}
-					}
-					ForEach(excluded, id: \.self) { name in
-						LibraryFilterTagChip(name: name, selectionState: .excluded) {
-							cycleTag(name, category: category)
+						.contextMenu {
+							if category == .relationship || category == .character {
+								let isPrimary = state.isPrimaryTag(item.name, category: category)
+								Button {
+									state.setPrimaryTag(isPrimary ? nil : item.name, category: category)
+								} label: {
+									Label(isPrimary ? "Any Position" : "1st Listed Only", systemImage: isPrimary ? "plus.circle" : "1.circle.fill")
+								}
+							}
+							Button {
+								state.excludeTag(item.name, category: category)
+							} label: {
+								Label("Exclude", systemImage: "minus.circle")
+							}
+							Button(role: .destructive) {
+								state.removeTag(item.name, category: category)
+							} label: {
+								Label("Remove", systemImage: "trash")
+							}
 						}
 					}
 				}
 				.padding(.top, 2)
+				if hasOverflow {
+					HStack {
+						Spacer()
+						Button(isExpanded ? "Collapse" : "Show All") {
+							if isExpanded {
+								expandedCategories.remove(category)
+							} else {
+								expandedCategories.insert(category)
+							}
+						}
+						.font(.footnote.weight(.medium))
+						.buttonStyle(.borderless)
+					}
+				}
 			}
 		}
 	}
@@ -408,6 +458,7 @@ private struct LibraryTagPickerView: View {
 	@State private var filterText = ""
 	@State private var suggestions = [TagSuggestion]()
 	@State private var sortOrder: TagSuggestionSortOrder = .mostCommon
+	@State private var isSelectedExpanded = false
 
 	private var suggestionsHeaderTitle: String {
 		let trimmed = filterText.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -424,20 +475,50 @@ private struct LibraryTagPickerView: View {
 			let excluded = (state.excludedTags[category] ?? []).sorted()
 
 			if !included.isEmpty || !excluded.isEmpty {
-				Section("Selected") {
-					TagChipFlowLayout(spacing: 6, rowSpacing: 6) {
-						ForEach(included, id: \.self) { name in
-							LibraryFilterTagChip(name: name, selectionState: .included) {
-								cycle(name)
-							}
-						}
-						ForEach(excluded, id: \.self) { name in
-							LibraryFilterTagChip(name: name, selectionState: .excluded) {
-								cycle(name)
-							}
+				Section {
+					Button {
+						isSelectedExpanded.toggle()
+					} label: {
+						HStack {
+							Text("Selected (\(included.count + excluded.count))")
+								.foregroundStyle(.primary)
+							Spacer()
+							Text(isSelectedExpanded ? "Collapse" : "Show All")
+								.font(.footnote.weight(.medium))
+								.foregroundStyle(Color.accentColor)
 						}
 					}
-					.padding(.vertical, 2)
+					.buttonStyle(.plain)
+
+					if isSelectedExpanded {
+						TagChipFlowLayout(spacing: 6, rowSpacing: 6) {
+							ForEach(included, id: \.self) { name in
+								LibraryFilterTagChip(
+									name: name,
+									selectionState: .included,
+									isPrimary: state.isPrimaryTag(name, category: category)
+								) {
+									cycle(name)
+								}
+								.contextMenu {
+									if category == .relationship || category == .character {
+										let isPrimary = state.isPrimaryTag(name, category: category)
+										Button {
+											state.setPrimaryTag(isPrimary ? nil : name, category: category)
+										} label: {
+											Label(isPrimary ? "Any Position" : "1st Listed Only", systemImage: isPrimary ? "plus.circle" : "1.circle.fill")
+										}
+									}
+								}
+							}
+							ForEach(excluded, id: \.self) { name in
+								LibraryFilterTagChip(name: name, selectionState: .excluded) {
+									cycle(name)
+								}
+							}
+						}
+						.padding(.vertical, 2)
+					}
 				}
 			}
 
@@ -538,12 +619,18 @@ private struct LibraryTagPickerView: View {
 struct LibraryFilterTagChip: View {
 	let name: String
 	let selectionState: LibraryTagSelectionState
+	var isPrimary: Bool = false
 	let onTap: () -> Void
+
+	private var iconName: String {
+		if selectionState == .excluded { return "minus.circle.fill" }
+		return isPrimary ? "1.circle.fill" : "plus.circle.fill"
+	}
 
 	var body: some View {
 		Button(action: onTap) {
 			HStack(spacing: 4) {
-				Image(systemName: selectionState == .included ? "plus.circle.fill" : "minus.circle.fill")
+				Image(systemName: iconName)
 					.font(.caption2.weight(.semibold))
 				Text(name)
 					.font(.caption.weight(.medium))
@@ -555,6 +642,10 @@ struct LibraryFilterTagChip: View {
 			.background(
 				Capsule()
 					.fill((selectionState == .included ? Color.accentColor : Color.red).opacity(0.14))
+			)
+			.overlay(
+				Capsule()
+					.strokeBorder(isPrimary && selectionState == .included ? Color.accentColor : .clear, lineWidth: 1)
 			)
 		}
 		.buttonStyle(.plain)

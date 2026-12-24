@@ -66,7 +66,7 @@ struct AccountStatsView: View {
 			case .readUnprotected:
 				return NSLocalizedString("Clear Stored Text for Read Works", comment: "Bulk clear title")
 			case .orphaned:
-				return NSLocalizedString("Clear Stored Text for Orphaned Works", comment: "Bulk clear title")
+				return NSLocalizedString("Clear Stored Text for Unshelved Works", comment: "Bulk clear title")
 			case .archivedRevisions:
 				return NSLocalizedString("Clear Archived Work Versions", comment: "Bulk clear title")
 			}
@@ -79,7 +79,7 @@ struct AccountStatsView: View {
 			case .readUnprotected(let count, let bytes):
 				return "Clears stored text from \(count) read work(s) that are not starred or loved (\(AccountStatsView.formattedSize(bytes))). Work metadata, reading progress, and annotations are never deleted."
 			case .orphaned(let count, let bytes):
-				return "Clears stored text from \(count) orphaned work(s) not currently on any shelf (\(AccountStatsView.formattedSize(bytes))). Work entries and metadata are never deleted."
+				return "Clears stored text from \(count) unshelved work(s) not currently on any shelf (\(AccountStatsView.formattedSize(bytes))). Work entries and metadata are never deleted."
 			case .archivedRevisions(let count, let bytes):
 				return "Deletes \(count) archived work version(s) (\(AccountStatsView.formattedSize(bytes))). Active work text, protected Ambrosia copies, and metadata history are preserved."
 			}
@@ -381,7 +381,7 @@ private extension AccountStatsView {
 					pendingBulkAction = .orphaned(count: breakdown.orphanedWorksWithTextCount, bytes: breakdown.orphanedWorksWithTextBytes)
 				} label: {
 					HStack {
-						Text("Clear Text for Orphaned Works (\(breakdown.orphanedWorksWithTextCount))")
+						Text("Clear Text for Unshelved Works (\(breakdown.orphanedWorksWithTextCount))")
 						Spacer()
 						Text(Self.formattedSize(breakdown.orphanedWorksWithTextBytes))
 							.foregroundStyle(.secondary)
@@ -411,7 +411,7 @@ private extension AccountStatsView {
 					onOpenOrphanedWorksShelf()
 				} label: {
 					HStack {
-						Text("Open Orphaned Works Shelf (\(breakdown.orphanedWorksCount))")
+						Text("Open Unshelved Works Shelf (\(breakdown.orphanedWorksCount))")
 						Spacer()
 						Image(systemName: "chevron.right")
 							.font(.caption.weight(.semibold))
@@ -499,7 +499,7 @@ private extension AccountStatsView {
 	}
 
 	var helpFooter: some View {
-		Text("Databases adds up the sizes of each account's work, shelf-settings, and sync-queue databases. Some counts can look out of step with the main window (for example, orphaned works that are no longer on any shelf), which is expected.", comment: "Account Stats explainer")
+		Text("Databases adds up the sizes of each account's work, shelf-settings, and sync-queue databases. Some counts can look out of step with the main window (for example, unshelved works that are no longer on any shelf), which is expected.", comment: "Account Stats explainer")
 			.font(.footnote)
 			.foregroundStyle(.secondary)
 			.frame(maxWidth: .infinity, alignment: .leading)

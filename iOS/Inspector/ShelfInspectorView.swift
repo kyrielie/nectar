@@ -88,7 +88,7 @@ struct ShelfInspectorView: View {
 			) {
 				deleteConfirmActions
 			} message: {
-				Text("This shelf will be removed from your library. Any works not on other shelves will remain in your library under Orphaned Works.")
+				Text("This shelf will be removed from your library. Any works not on other shelves will remain in your library under Unshelved Works.")
 			}
 	}
 

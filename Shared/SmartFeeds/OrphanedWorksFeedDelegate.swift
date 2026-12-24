@@ -20,7 +20,7 @@ import Images
 		SidebarItemIdentifier.smartFeed(String(describing: OrphanedWorksFeedDelegate.self))
 	}
 
-	let nameForDisplay = NSLocalizedString("Orphaned Works", comment: "Hidden smart shelf title for works not on any shelf")
+	let nameForDisplay = NSLocalizedString("Unshelved Works", comment: "Hidden smart shelf title for works not on any shelf")
 	let fetchType: FetchType = .orphaned(nil)
 
 	var smallIcon: IconImage? {

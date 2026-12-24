@@ -192,7 +192,7 @@ extension EPUB3Generator {
 		    \(workskinLink)
 		  </head>
 		  <body epub:type="frontmatter">
-		    <section id="preface" epub:type="preface">
+		    <section class="preface" epub:type="preface">
 		      <header class="title-header">
 		        \(canonicalWorkMessageHTML)
 		        <h1 class="fulltitle" epub:type="fulltitle">\(escapeXML(workTitle))</h1>

@@ -1211,6 +1211,18 @@ extension MainTimelineModernViewController {
 		coordinator?.searchArticles(searchString, searchScope)
 	}
 
+	private func presentSeriesOmnibusExport(for seriesDelegate: AO3SeriesFeedDelegate) {
+		let account = AccountManager.shared.existingAccount(accountID: seriesDelegate.accountID)
+		let sheet = SeriesOmnibusExportSheet(
+			seriesName: seriesDelegate.seriesName,
+			ao3SeriesID: seriesDelegate.ao3SeriesID,
+			preferredFeedID: seriesDelegate.preferredFeedID ?? "",
+			account: account
+		)
+		let hosting = UIHostingController(rootView: sheet)
+		present(hosting, animated: true)
+	}
+
 	func configureToolbar() {
 		if traitCollection.userInterfaceIdiom == .phone {
 			if #available(iOS 26, *) {
@@ -1235,9 +1247,20 @@ extension MainTimelineModernViewController {
 	func resetUI(resetScroll: Bool) {
 		let smartFeed = coordinator?.timelineFeed as? SmartFeed
 		let isLibrarySearch = smartFeed?.librarySearchState != nil
-		let shouldShowFilterButton = coordinator?.shouldShowFilterButton() ?? false
+		let seriesDelegate = smartFeed?.ao3SeriesDelegate
+		let shouldShowFilterButton = (seriesDelegate == nil) && (coordinator?.shouldShowFilterButton() ?? false)
 
 		var rightItems = [UIBarButtonItem]()
+		if let seriesDelegate {
+			let exportItem = UIBarButtonItem(
+				image: UIImage(systemName: "books.vertical"),
+				primaryAction: UIAction(title: NSLocalizedString("Export Omnibus", comment: "Export Series Omnibus")) { [weak self] _ in
+					self?.presentSeriesOmnibusExport(for: seriesDelegate)
+				}
+			)
+			exportItem.accessibilityLabel = NSLocalizedString("Export Series Omnibus", comment: "Export Series Omnibus")
+			rightItems.append(exportItem)
+		}
 		if shouldShowFilterButton {
 			rightItems.append(filterButton)
 		}

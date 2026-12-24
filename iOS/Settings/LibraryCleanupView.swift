@@ -40,7 +40,7 @@ struct LibraryCleanupView: View {
 					VStack(alignment: .leading, spacing: 6) {
 						Text("Library looks clean")
 							.font(.headline)
-						Text("No orphaned works, cross-shelf works, anthologies, or unfetchable works were found.")
+						Text("No unshelved works, cross-shelf works, anthologies, or unfetchable works were found.")
 							.font(.subheadline)
 							.foregroundStyle(.secondary)
 					}
@@ -49,6 +49,7 @@ struct LibraryCleanupView: View {
 				.surfacePaletteRowBackground()
 			} else {
 				orphanedWorksSection
+				libraryHealthSection
 				crossShelfSummarySection
 				anthologiesSection
 				unfetchableWorksSection
@@ -57,7 +58,7 @@ struct LibraryCleanupView: View {
 		.surfacePaletteListBackground()
 		.navigationTitle(Text("Library Cleanup", comment: "Library Cleanup"))
 		.navigationBarTitleDisplayMode(.inline)
-		.alert("Clear Stored Text for Orphaned Works?", isPresented: $isConfirmingClearOrphans) {
+		.alert("Clear Stored Text for Unshelved Works?", isPresented: $isConfirmingClearOrphans) {
 			Button("Clear Stored Text", role: .destructive) {
 				Task {
 					await viewModel.clearAllOrphanedStoredText()
@@ -65,7 +66,7 @@ struct LibraryCleanupView: View {
 			}
 			Button("Cancel", role: .cancel) {}
 		} message: {
-			Text("Clears stored HTML text from \(viewModel.orphanedWorkCount) orphaned work(s) (\(Int64(viewModel.orphanedStoredContentBytes).formatted(.byteCount(style: .file)))). Work entries, stubs, metadata, reading progress, stars, loves, and annotations are never deleted.")
+			Text("Clears stored HTML text from \(viewModel.orphanedWorkCount) unshelved work(s) (\(Int64(viewModel.orphanedStoredContentBytes).formatted(.byteCount(style: .file)))). Work entries, stubs, metadata, reading progress, stars, loves, and annotations are never deleted.")
 		}
 		.task {
 			await viewModel.reload()
@@ -80,7 +81,7 @@ struct LibraryCleanupView: View {
 		if viewModel.orphanedWorkCount > 0 {
 			Section {
 				HStack {
-					Text("Orphaned works")
+					Text("Unshelved works")
 					Spacer()
 					Text("\(viewModel.orphanedWorkCount)")
 						.foregroundStyle(.secondary)
@@ -102,7 +103,7 @@ struct LibraryCleanupView: View {
 						onOpenOrphanedWorksShelf()
 					} label: {
 						HStack {
-							Text("Open Orphaned Works Shelf")
+							Text("Open Unshelved Works Shelf")
 							Spacer()
 							Image(systemName: "chevron.right")
 								.font(.caption.weight(.semibold))
@@ -112,17 +113,33 @@ struct LibraryCleanupView: View {
 				}
 
 				if viewModel.orphanedStoredContentBytes > 0 {
-					Button("Clear Stored Text for Orphaned Works", role: .destructive) {
+					Button("Clear Stored Text for Unshelved Works", role: .destructive) {
 						isConfirmingClearOrphans = true
 					}
 				}
 			} header: {
-				Text("Orphaned Works")
+				Text("Unshelved Works")
 			} footer: {
-				Text("Works not currently on any shelf (for example, after deleting a shelf or aging out of a feed). Works and stubs are never deleted; you can browse them in the Orphaned Works shelf or clear their stored text to save space.")
+				Text("Works not currently on any shelf (for example, after deleting a shelf or aging out of a feed). Works and stubs are never deleted; you can browse them in the Unshelved Works shelf or clear their stored text to save space.")
 			}
 			.surfacePaletteRowBackground()
 		}
+	}
+
+	private var libraryHealthSection: some View {
+		Section("Library Health") {
+			NavigationLink {
+				StaleWIPsView()
+			} label: {
+				Text("Stale WIPs")
+			}
+			NavigationLink {
+				SeriesGapsView()
+			} label: {
+				Text("Series Gaps")
+			}
+		}
+		.surfacePaletteRowBackground()
 	}
 
 	@ViewBuilder
