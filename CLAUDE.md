@@ -225,3 +225,5 @@ not covered" above; it simply no longer exists. If you find a stray
 reference to it (comments, other docs, tooling), replace it with the
 specific current topic doc from the routing table above, not with a
 reference to this section.
+
+- **Work versioning & history UI:** `Modules/AO3Kit/Sources/AO3Kit/AO3WorkFingerprinting.swift`, `Modules/ArticlesDatabase/Sources/ArticlesDatabase/ArticlesDatabase+WorkRevisions.swift`, `Modules/Account/Sources/Account/Account+WorkRevisions.swift`, `iOS/Article/WorkHistoryView.swift`, `iOS/Article/WorkHistoryViewModel.swift`, `iOS/SceneCoordinator+WorkInfo.swift`.

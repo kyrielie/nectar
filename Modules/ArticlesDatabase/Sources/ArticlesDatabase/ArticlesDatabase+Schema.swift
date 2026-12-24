@@ -44,6 +44,12 @@ extension ArticlesDatabase {
 	CREATE INDEX IF NOT EXISTS activityEvents_occurredAt_index ON activityEvents(occurredAt DESC);
 	CREATE INDEX IF NOT EXISTS activityEvents_kind_occurredAt_index ON activityEvents(kind, occurredAt DESC);
 	CREATE INDEX IF NOT EXISTS activityEvents_workID_occurredAt_index ON activityEvents(workID, occurredAt DESC);
+	CREATE TABLE IF NOT EXISTS workMetadataRevisions (revisionID TEXT NOT NULL PRIMARY KEY, workID TEXT NOT NULL REFERENCES works(workID) ON DELETE CASCADE, source TEXT NOT NULL, metadataHash TEXT NOT NULL, firstSeenAt DATE NOT NULL, lastSeenAt DATE NOT NULL, changeSummary TEXT, metadataJSON TEXT NOT NULL, UNIQUE(workID, metadataHash));
+	CREATE INDEX IF NOT EXISTS workMetadataRevisions_workID_index ON workMetadataRevisions(workID, lastSeenAt DESC);
+	CREATE TABLE IF NOT EXISTS workRevisions (revisionID TEXT NOT NULL PRIMARY KEY, workID TEXT NOT NULL REFERENCES works(workID) ON DELETE CASCADE, source TEXT NOT NULL, status TEXT NOT NULL, contentHash TEXT NOT NULL, firstSeenAt DATE NOT NULL, lastSeenAt DATE NOT NULL, wordCount INTEGER, chapterCount INTEGER, isProtected BOOL NOT NULL DEFAULT 0, changeSummary TEXT, chapterHashesJSON TEXT, contentBytes INTEGER NOT NULL DEFAULT 0, contentHTML BLOB NOT NULL, UNIQUE(workID, contentHash));
+	CREATE INDEX IF NOT EXISTS workRevisions_workID_index ON workRevisions(workID, lastSeenAt DESC);
+	CREATE INDEX IF NOT EXISTS workRevisions_status_index ON workRevisions(status, lastSeenAt DESC);
+	CREATE TRIGGER IF NOT EXISTS works_after_delete_trigger_delete_work_revisions AFTER DELETE ON works BEGIN DELETE FROM workRevisions WHERE workID = OLD.workID; DELETE FROM workMetadataRevisions WHERE workID = OLD.workID; END;
 	"""
 
 	/// Additional indexes created on fresh v7 installs alongside the shared set.
@@ -58,9 +64,9 @@ extension ArticlesDatabase {
 	"""
 
 	nonisolated static let tableCreationStatements = """
-	CREATE TABLE IF NOT EXISTS works (workID TEXT NOT NULL PRIMARY KEY, uniqueID TEXT NOT NULL, title TEXT, contentText TEXT, markdown TEXT, url TEXT, externalURL TEXT, summary TEXT, imageURL TEXT, bannerImageURL TEXT, datePublished DATE, dateModified DATE, searchRowID INTEGER, authors TEXT, wordCount INTEGER, chapterCurrent INTEGER, chapterTotal INTEGER, isComplete BOOL, fandoms TEXT, relationships TEXT, characters TEXT, ratings TEXT, warnings TEXT, categories TEXT, additionalTags TEXT, series TEXT, commentCount INTEGER, kudosCount INTEGER, bookmarkCount INTEGER, hitCount INTEGER, isRestricted BOOL, language TEXT, collections TEXT, dateBookmarked DATE, lastPrefaceFetchDate DATE, isAmbrosiaItem BOOL NOT NULL DEFAULT 0, bookKey TEXT NOT NULL, firstAddedAt DATE NOT NULL DEFAULT 0, pendingUpdateDetectedAt DATE, wordCountRegressionFlaggedAt DATE, ao3ConfirmedMissingAt DATE);
+	CREATE TABLE IF NOT EXISTS works (workID TEXT NOT NULL PRIMARY KEY, uniqueID TEXT NOT NULL, title TEXT, contentText TEXT, markdown TEXT, url TEXT, externalURL TEXT, summary TEXT, imageURL TEXT, bannerImageURL TEXT, datePublished DATE, dateModified DATE, searchRowID INTEGER, authors TEXT, wordCount INTEGER, chapterCurrent INTEGER, chapterTotal INTEGER, isComplete BOOL, fandoms TEXT, relationships TEXT, characters TEXT, ratings TEXT, warnings TEXT, categories TEXT, additionalTags TEXT, series TEXT, commentCount INTEGER, kudosCount INTEGER, bookmarkCount INTEGER, hitCount INTEGER, isRestricted BOOL, language TEXT, collections TEXT, dateBookmarked DATE, lastPrefaceFetchDate DATE, isAmbrosiaItem BOOL NOT NULL DEFAULT 0, bookKey TEXT NOT NULL, firstAddedAt DATE NOT NULL DEFAULT 0, pendingUpdateDetectedAt DATE, wordCountRegressionFlaggedAt DATE, ao3ConfirmedMissingAt DATE, metadataCheckedAt DATE, metadataChangedAt DATE, contentCheckedAt DATE, contentFetchedAt DATE, contentChangedAt DATE, activeContentHash TEXT, activeContentSource TEXT, isRevisionPinned BOOL NOT NULL DEFAULT 0);
 
-	CREATE TABLE IF NOT EXISTS workContent (workID TEXT NOT NULL PRIMARY KEY REFERENCES works(workID) ON DELETE CASCADE, contentBytes INTEGER NOT NULL DEFAULT 0, pendingUpdateBytes INTEGER NOT NULL DEFAULT 0, contentHTML BLOB, pendingUpdateContentHTML BLOB);
+	CREATE TABLE IF NOT EXISTS workContent (workID TEXT NOT NULL PRIMARY KEY REFERENCES works(workID) ON DELETE CASCADE, contentBytes INTEGER NOT NULL DEFAULT 0, pendingUpdateBytes INTEGER NOT NULL DEFAULT 0, contentHTML BLOB, pendingUpdateContentHTML BLOB, chapterHashesJSON TEXT);
 
 	CREATE TABLE IF NOT EXISTS workState (workID TEXT NOT NULL PRIMARY KEY, read BOOL NOT NULL DEFAULT 0, starred BOOL NOT NULL DEFAULT 0, loved BOOL NOT NULL DEFAULT 0, scrollPosition REAL NOT NULL DEFAULT 0, readingProgress REAL, lastOpenedAt DATE, updatedAt DATE NOT NULL DEFAULT 0, kudosAttemptedAt DATE, kudosAttemptedAuthenticated BOOL NOT NULL DEFAULT 0, readAt DATE, starredAt DATE, lovedAt DATE);
 
@@ -89,12 +95,17 @@ extension ArticlesDatabase {
 			("dateBookmarked", "DATE"), ("lastPrefaceFetchDate", "DATE"), ("isAmbrosiaItem", "BOOL"),
 			("bookKey", "TEXT"), ("firstAddedAt", "DATE NOT NULL DEFAULT 0"),
 			("pendingUpdateDetectedAt", "DATE"),
-			("wordCountRegressionFlaggedAt", "DATE"), ("ao3ConfirmedMissingAt", "DATE")
+			("wordCountRegressionFlaggedAt", "DATE"), ("ao3ConfirmedMissingAt", "DATE"),
+			("metadataCheckedAt", "DATE"), ("metadataChangedAt", "DATE"),
+			("contentCheckedAt", "DATE"), ("contentFetchedAt", "DATE"), ("contentChangedAt", "DATE"),
+			("activeContentHash", "TEXT"), ("activeContentSource", "TEXT"),
+			("isRevisionPinned", "BOOL NOT NULL DEFAULT 0")
 		], in: "works", database: database)
 
 		ensureColumns([
 			("contentBytes", "INTEGER NOT NULL DEFAULT 0"), ("pendingUpdateBytes", "INTEGER NOT NULL DEFAULT 0"),
-			("contentHTML", "BLOB"), ("pendingUpdateContentHTML", "BLOB")
+			("contentHTML", "BLOB"), ("pendingUpdateContentHTML", "BLOB"),
+			("chapterHashesJSON", "TEXT")
 		], in: "workContent", database: database)
 
 		ensureColumns([
@@ -135,6 +146,75 @@ extension ArticlesDatabase {
 		database.executeStatements("CREATE INDEX IF NOT EXISTS tags_category_normalizedName_index ON tags(category, normalizedName);")
 		if isTableEmpty("tags", in: database) && !isTableEmpty("works", in: database) {
 			ArticleTagIndexer.backfillAllArticles(in: database)
+		}
+		backfillWorkFreshnessAndPromoteLegacyPendingUpdates(in: database)
+	}
+
+	nonisolated private static func backfillWorkFreshnessAndPromoteLegacyPendingUpdates(in database: FMDatabase) {
+		database.executeStatements("""
+			UPDATE works
+			SET activeContentSource = CASE WHEN isAmbrosiaItem = 1 THEN 'ambrosia' ELSE 'ao3' END
+			WHERE activeContentSource IS NULL
+			  AND EXISTS (SELECT 1 FROM workContent wc WHERE wc.workID = works.workID AND wc.contentBytes > 0);
+			UPDATE works
+			SET contentCheckedAt = lastPrefaceFetchDate,
+			    metadataCheckedAt = COALESCE(metadataCheckedAt, lastPrefaceFetchDate)
+			WHERE lastPrefaceFetchDate IS NOT NULL AND contentCheckedAt IS NULL;
+			""")
+
+		promoteLegacyPendingUpdates(in: database)
+	}
+
+	/// Promotes any legacy single-slot `pendingUpdateContentHTML` blobs into
+	/// `workRevisions` (`status = 'regressed'`) and clears the legacy columns.
+	/// Safe to call repeatedly (idempotent) on startup and after backup restores.
+	nonisolated static func promoteLegacyPendingUpdates(in database: FMDatabase) {
+		guard let rs = database.executeQuery(
+			"""
+			SELECT wc.workID, wc.pendingUpdateBytes, wc.pendingUpdateContentHTML, w.pendingUpdateDetectedAt
+			FROM workContent wc
+			INNER JOIN works w ON w.workID = wc.workID
+			WHERE wc.pendingUpdateContentHTML IS NOT NULL;
+			""",
+			withArgumentsIn: []
+		) else {
+			return
+		}
+		var pendingRows: [(workID: String, bytes: Int, blob: Data, detectedAt: Date)] = []
+		while rs.next() {
+			if let workID = rs.string(forColumn: "workID"),
+			   let blob = rs.data(forColumn: "pendingUpdateContentHTML"), !blob.isEmpty {
+				let bytes = Int(rs.longLongInt(forColumn: "pendingUpdateBytes"))
+				let detectedAt = rs.date(forColumn: "pendingUpdateDetectedAt") ?? Date()
+				pendingRows.append((workID, bytes > 0 ? bytes : blob.count, blob, detectedAt))
+			}
+		}
+		rs.close()
+
+		for row in pendingRows {
+			let hash = ArticlesDatabase.sha256Hex(row.blob)
+			database.executeUpdate(
+				"""
+				INSERT OR IGNORE INTO workRevisions (
+					revisionID, workID, source, status, contentHash,
+					firstSeenAt, lastSeenAt, wordCount, chapterCount,
+					isProtected, changeSummary, chapterHashesJSON, contentBytes, contentHTML
+				) VALUES (?, ?, 'ao3', 'regressed', ?, ?, ?, NULL, NULL, 0, 'Shorter than archived copy', NULL, ?, ?);
+				""",
+				withArgumentsIn: [UUID().uuidString, row.workID, hash, row.detectedAt, row.detectedAt, row.bytes, row.blob]
+			)
+			database.executeUpdate(
+				"UPDATE workContent SET pendingUpdateContentHTML = NULL, pendingUpdateBytes = 0 WHERE workID = ?;",
+				withArgumentsIn: [row.workID]
+			)
+			database.executeUpdate(
+				"DELETE FROM workContent WHERE workID = ? AND contentHTML IS NULL AND pendingUpdateContentHTML IS NULL;",
+				withArgumentsIn: [row.workID]
+			)
+			database.executeUpdate(
+				"UPDATE works SET pendingUpdateDetectedAt = NULL WHERE workID = ?;",
+				withArgumentsIn: [row.workID]
+			)
 		}
 	}
 

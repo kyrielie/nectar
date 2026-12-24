@@ -203,6 +203,14 @@ final class SettingsHostingController: UIHostingController<AnyView> {}
 	}
 
 	func openArticleFromSettings(articleID: String, accountID: String) {
+		openArticleFromSettings(articleID: articleID, accountID: accountID, openWorkHistory: false)
+	}
+
+	func openWorkHistoryFromSettings(articleID: String, accountID: String) {
+		openArticleFromSettings(articleID: articleID, accountID: accountID, openWorkHistory: true)
+	}
+
+	private func openArticleFromSettings(articleID: String, accountID: String, openWorkHistory: Bool) {
 		guard let host = hostingController,
 			  let rootSplit = presentingParentController as? RootSplitViewController else {
 			return
@@ -211,14 +219,23 @@ final class SettingsHostingController: UIHostingController<AnyView> {}
 		let preferredAccount = AccountManager.shared.existingAccount(accountID: accountID)
 		host.dismiss(animated: true) {
 			Task { @MainActor in
+				var resolvedAccount: Account?
 				if let preferredAccount,
 				   await coordinator?.selectArticleDirectly(articleID, account: preferredAccount) == true {
-					return
-				}
-				for account in AccountManager.shared.activeAccounts where account.accountID != preferredAccount?.accountID {
-					if await coordinator?.selectArticleDirectly(articleID, account: account) == true {
-						return
+					resolvedAccount = preferredAccount
+				} else {
+					for account in AccountManager.shared.activeAccounts where account.accountID != preferredAccount?.accountID {
+						if await coordinator?.selectArticleDirectly(articleID, account: account) == true {
+							resolvedAccount = account
+							break
+						}
 					}
+				}
+				if openWorkHistory,
+				   let resolvedAccount,
+				   let coordinator,
+				   let article = await resolvedAccount.fetchArticlesAsync(.articleIDs([articleID])).first {
+					coordinator.presentWorkInfo(for: article, from: rootSplit, openHistory: true)
 				}
 			}
 		}

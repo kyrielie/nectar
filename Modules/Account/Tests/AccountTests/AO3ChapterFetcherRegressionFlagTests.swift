@@ -111,7 +111,11 @@ final class AO3ChapterFetcherRegressionFlagTests: XCTestCase {
 
 		let article = try await XCTUnwrapAsync(await account.fetchArticlesAsync(.articleIDs([articleID])).first)
 		XCTAssertNotNil(article.wordCountRegressionFlaggedAt)
-		XCTAssertNotNil(article.pendingUpdateContentHTML)
+		XCTAssertNil(article.pendingUpdateContentHTML)
+
+		let revisions = await account.fetchWorkRevisionsAsync(forArticleID: articleID)
+		XCTAssertEqual(revisions.count, 1)
+		XCTAssertTrue(revisions[0].isRegressed)
 	}
 
 	@MainActor

@@ -27,6 +27,10 @@ struct DatabaseIntegrityReport: Equatable {
 	let unindexedWorks: Int
 	let danglingSearchRows: Int
 	let orphanArticleTags: Int
+	let orphanWorkRevisions: Int
+	let orphanWorkMetadataRevisions: Int
+	let mismatchedRevisionByteCounts: Int
+	let duplicateActiveRevisionHashes: Int
 
 	var hasStructuralViolations: Bool {
 		integrityCheckResult.lowercased() != "ok"
@@ -43,6 +47,10 @@ struct DatabaseIntegrityReport: Equatable {
 			|| annotationsMismatchedBookKey > 0
 			|| danglingSearchRows > 0
 			|| orphanArticleTags > 0
+			|| orphanWorkRevisions > 0
+			|| orphanWorkMetadataRevisions > 0
+			|| mismatchedRevisionByteCounts > 0
+			|| duplicateActiveRevisionHashes > 0
 	}
 }
 
@@ -65,7 +73,11 @@ enum DatabaseIntegrityVerifier {
 			annotationsMismatchedBookKey: -1,
 			unindexedWorks: -1,
 			danglingSearchRows: -1,
-			orphanArticleTags: -1
+			orphanArticleTags: -1,
+			orphanWorkRevisions: -1,
+			orphanWorkMetadataRevisions: -1,
+			mismatchedRevisionByteCounts: -1,
+			duplicateActiveRevisionHashes: -1
 		)
 
 		db.queue.runInDatabaseSync { database in
@@ -129,6 +141,25 @@ enum DatabaseIntegrityVerifier {
 				LEFT JOIN works w ON w.workID = at.articleID
 				WHERE w.workID IS NULL;
 				""")
+			let orphanRevisions = singleInt(database, sql: """
+				SELECT COUNT(*) FROM workRevisions r
+				LEFT JOIN works w ON w.workID = r.workID
+				WHERE w.workID IS NULL;
+				""")
+			let orphanMetaRevisions = singleInt(database, sql: """
+				SELECT COUNT(*) FROM workMetadataRevisions m
+				LEFT JOIN works w ON w.workID = m.workID
+				WHERE w.workID IS NULL;
+				""")
+			let mismatchedRevBytes = singleInt(database, sql: """
+				SELECT COUNT(*) FROM workRevisions
+				WHERE contentBytes != COALESCE(length(contentHTML), 0);
+				""")
+			let duplicateActiveRevHashes = singleInt(database, sql: """
+				SELECT COUNT(*) FROM workRevisions r
+				INNER JOIN works w ON w.workID = r.workID
+				WHERE w.activeContentHash IS NOT NULL AND w.activeContentHash = r.contentHash;
+				""")
 
 			report = DatabaseIntegrityReport(
 				integrityCheckResult: integrity,
@@ -145,7 +176,11 @@ enum DatabaseIntegrityVerifier {
 				annotationsMismatchedBookKey: annotationsMismatchedBookKey,
 				unindexedWorks: unindexedWorks,
 				danglingSearchRows: danglingSearch,
-				orphanArticleTags: orphanTags
+				orphanArticleTags: orphanTags,
+				orphanWorkRevisions: orphanRevisions,
+				orphanWorkMetadataRevisions: orphanMetaRevisions,
+				mismatchedRevisionByteCounts: mismatchedRevBytes,
+				duplicateActiveRevisionHashes: duplicateActiveRevHashes
 			)
 		}
 

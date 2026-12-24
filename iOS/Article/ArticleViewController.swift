@@ -770,32 +770,7 @@ final class ArticleViewController: UIViewController, SurfacePaletteNavigationBar
 
 	@objc func showWorkInfo(_ sender: Any) {
 		guard let article else { return }
-		let hostingController = UIHostingController(
-			rootView: AO3WorkInfoSheet(
-				article: article,
-				coordinator: coordinator,
-				onOpenURL: { [weak self] url in
-					guard let self else { return }
-					self.dismiss(animated: true) {
-						InAppLinkRouter.open(url, from: self, mode: .respectSetting, tryUniversalLinks: true)
-					}
-				},
-				onOpenSeries: { [weak self] entry in
-					guard let self else { return }
-					self.dismiss(animated: true) {
-						Task { @MainActor [weak self] in
-							await self?.coordinator?.openAO3SeriesTimeline(for: entry, article: article)
-						}
-					}
-				}
-			)
-		)
-		hostingController.modalPresentationStyle = UIModalPresentationStyle.pageSheet
-		if let sheet = hostingController.sheetPresentationController {
-			sheet.detents = [UISheetPresentationController.Detent.large()]
-			sheet.prefersGrabberVisible = true
-		}
-		present(hostingController, animated: true)
+		coordinator.presentWorkInfo(for: article, from: self)
 	}
 
 	@objc func showTableOfContents(_ sender: Any) {

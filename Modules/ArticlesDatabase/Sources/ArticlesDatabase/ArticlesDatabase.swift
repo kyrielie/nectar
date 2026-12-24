@@ -186,6 +186,9 @@ public struct StorageBreakdown: Sendable, Equatable {
 	public let orphanedWorksCount: Int
 	public let orphanedWorksWithTextCount: Int
 	public let orphanedWorksWithTextBytes: Int
+	public let archivedRevisionsBytes: Int
+	public let unprotectedRevisionsCount: Int
+	public let unprotectedRevisionsBytes: Int
 
 	public var storedWorkTextBytes: Int {
 		max(0, totalStoredTextBytes - pendingUpdateBytes)
@@ -200,7 +203,10 @@ public struct StorageBreakdown: Sendable, Equatable {
 		readUnprotectedWorksWithTextBytes: 0,
 		orphanedWorksCount: 0,
 		orphanedWorksWithTextCount: 0,
-		orphanedWorksWithTextBytes: 0
+		orphanedWorksWithTextBytes: 0,
+		archivedRevisionsBytes: 0,
+		unprotectedRevisionsCount: 0,
+		unprotectedRevisionsBytes: 0
 	)
 
 	public init(
@@ -212,7 +218,10 @@ public struct StorageBreakdown: Sendable, Equatable {
 		readUnprotectedWorksWithTextBytes: Int,
 		orphanedWorksCount: Int,
 		orphanedWorksWithTextCount: Int = 0,
-		orphanedWorksWithTextBytes: Int
+		orphanedWorksWithTextBytes: Int,
+		archivedRevisionsBytes: Int = 0,
+		unprotectedRevisionsCount: Int = 0,
+		unprotectedRevisionsBytes: Int = 0
 	) {
 		self.totalStoredTextBytes = totalStoredTextBytes
 		self.pendingUpdateBytes = pendingUpdateBytes
@@ -223,6 +232,9 @@ public struct StorageBreakdown: Sendable, Equatable {
 		self.orphanedWorksCount = orphanedWorksCount
 		self.orphanedWorksWithTextCount = orphanedWorksWithTextCount
 		self.orphanedWorksWithTextBytes = orphanedWorksWithTextBytes
+		self.archivedRevisionsBytes = archivedRevisionsBytes
+		self.unprotectedRevisionsCount = unprotectedRevisionsCount
+		self.unprotectedRevisionsBytes = unprotectedRevisionsBytes
 	}
 }
 

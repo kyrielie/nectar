@@ -119,7 +119,15 @@ public struct AO3ChapterExtractionResult: Sendable {
 	/// re-extract of stored HTML.
 	public let isRestricted: Bool?
 
-	public init(contentHTML: String, chapters: [AO3ExtractedChapter], commentCount: Int? = nil, kudosCount: Int? = nil, bookmarkCount: Int? = nil, hitCount: Int? = nil, wordCount: Int? = nil, csrfToken: String? = nil, seriesEntries: [AO3SeriesSpanResult] = [], title: String? = nil, metadata: AO3WorkPageMetadata = AO3WorkPageMetadata(), isRestricted: Bool? = nil) {
+	/// Deterministic SHA-256 hex hash over normalized `#workskin` prose
+	/// (excluding `#ao3Preface` and engagement stats).
+	public let contentHash: String?
+
+	/// Per-chapter prose fingerprints in document order, used to distinguish
+	/// pure chapter appends from edits to existing chapters.
+	public let chapterFingerprints: [AO3ChapterFingerprint]
+
+	public init(contentHTML: String, chapters: [AO3ExtractedChapter], commentCount: Int? = nil, kudosCount: Int? = nil, bookmarkCount: Int? = nil, hitCount: Int? = nil, wordCount: Int? = nil, csrfToken: String? = nil, seriesEntries: [AO3SeriesSpanResult] = [], title: String? = nil, metadata: AO3WorkPageMetadata = AO3WorkPageMetadata(), isRestricted: Bool? = nil, contentHash: String? = nil, chapterFingerprints: [AO3ChapterFingerprint] = []) {
 		self.contentHTML = contentHTML
 		self.chapters = chapters
 		self.commentCount = commentCount
@@ -132,6 +140,8 @@ public struct AO3ChapterExtractionResult: Sendable {
 		self.title = title
 		self.metadata = metadata
 		self.isRestricted = isRestricted
+		self.contentHash = contentHash
+		self.chapterFingerprints = chapterFingerprints
 	}
 }
 

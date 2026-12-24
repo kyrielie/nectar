@@ -612,7 +612,22 @@ nonisolated extension AO3ChapterFetcher {
 					lastPrefaceFetchDate: Date(),
 					ao3WorkID: workID
 				)
+				let now = Date()
+				let incomingMetaSnapshot = AO3ArchivalMetadataSnapshot.from(lightweight: metadata, fallbackArticle: article)
+				await Self.recordMetadataSnapshotIfChanged(
+					account: account,
+					articleID: articleID,
+					existingArticle: article,
+					incomingSnapshot: incomingMetaSnapshot,
+					source: "ao3",
+					now: now
+				)
 				_ = await account.updateAsync(feedID: article.feedID, parsedItems: [updatedItem], deleteOlder: false)
+				await account.recordWorkCheckTimestamps(
+					forArticleID: articleID,
+					metadataCheckedAt: now,
+					contentCheckedAt: now
+				)
 				await account.clearAO3ConfirmedMissingAsync(forArticleID: articleID)
 				if !article.hasPendingUpdate {
 					await account.clearWordCountRegressionFlagAsync(forArticleID: articleID)
@@ -745,6 +760,60 @@ nonisolated extension AO3ChapterFetcher {
 	}
 
 	@concurrent
+	private static func computeFingerprints(storedContentHTML: String) async -> (contentHash: String, chapterFingerprints: [AO3ChapterFingerprint], wordCount: Int?)? {
+		AO3WorkFingerprinting.fingerprint(storedContentHTML: storedContentHTML)
+	}
+
+	@MainActor
+	private static func recordMetadataSnapshotIfChanged(
+		account: Account,
+		articleID: String,
+		existingArticle: Article,
+		incomingSnapshot: AO3ArchivalMetadataSnapshot,
+		source: String,
+		now: Date
+	) async {
+		let incomingHash = incomingSnapshot.archivalHash()
+		guard let incomingJSON = incomingSnapshot.encodedJSON() else {
+			return
+		}
+
+		let latestRecord = await account.fetchLatestWorkMetadataRevisionAsync(forArticleID: articleID)
+		var previousSnapshot = latestRecord.flatMap { AO3ArchivalMetadataSnapshot.decode(from: $0.metadataJSON) }
+
+		// Seed the pre-existing metadata row once before recording the first change so
+		// the reader never loses the original metadata state.
+		if latestRecord == nil {
+			let baselineSnapshot = AO3ArchivalMetadataSnapshot.from(article: existingArticle)
+			let baselineHash = baselineSnapshot.archivalHash()
+			if baselineHash != incomingHash, let baselineJSON = baselineSnapshot.encodedJSON() {
+				let baselineDate = existingArticle.dateModified ?? existingArticle.datePublished ?? now
+				let baselineSource = existingArticle.isAmbrosiaItem ? "ambrosia" : "ao3"
+				let baselineSummary = AO3ArchivalMetadataSnapshot.changeSummary(from: nil, to: baselineSnapshot)
+				_ = await account.recordMetadataRevision(
+					forArticleID: articleID,
+					source: baselineSource,
+					metadataHash: baselineHash,
+					changeSummary: baselineSummary,
+					metadataJSON: baselineJSON,
+					observedAt: baselineDate
+				)
+				previousSnapshot = baselineSnapshot
+			}
+		}
+
+		let changeSummary = AO3ArchivalMetadataSnapshot.changeSummary(from: previousSnapshot, to: incomingSnapshot)
+		_ = await account.recordMetadataRevision(
+			forArticleID: articleID,
+			source: source,
+			metadataHash: incomingHash,
+			changeSummary: changeSummary,
+			metadataJSON: incomingJSON,
+			observedAt: now
+		)
+	}
+
+	@concurrent
 	private static func extractLightweightMetadata(from data: Data) async -> AO3LightweightMetadata? {
 		guard let html = String(data: data, encoding: .utf8) else {
 			return nil
@@ -816,30 +885,199 @@ nonisolated extension AO3ChapterFetcher {
 		// flag was collapsed to one.
 		let applyStatsUpdate = !existingArticle.isAmbrosiaItem || AmbrosiaAO3NetworkPreference.updatesEnabled
 
-		// Task 8's content-level regression guard: don't overwrite
-		// silently, and don't discard the new fetch either -- keep
-		// the currently-stored content as canonical and stash the
-		// new fetch as a pending update for the reader to review.
-		let regressionDescription = await Self.detectRegression(existingArticle: existingArticle, extraction: extraction)
-		if let regressionDescription {
-			await account.setPendingContentUpdateAsync(extraction.contentHTML, forArticleID: articleID)
-			let sourceTag = existingArticle.isAmbrosiaItem ? "Ambrosia item hit regression guard: " : ""
-			activityLog.didComplete(id: activityID, message: "\(sourceTag)Possible content regression detected (\(regressionDescription)) -- kept existing content, flagged for review", returnedFromCache: returnedFromCache)
-			inFlightArticleIDs.withLock { _ = $0.remove(articleID) }
-			failures.withLock { $0[articleID] = nil }
-			resolveWaiters(for: articleID, result: .success(()))
-			postNotification(name: .ao3ChapterFetchDidComplete, articleID: articleID)
-			postUpdateCheckDidFinish(articleID: articleID, outcome: .heldForReview)
-			// The CSRF token this fetch obtained is still good for a
-			// kudos attempt even though the content write itself was
-			// held back -- see the non-regression path's identical
-			// call below for why this is safe/idempotent.
-			AO3KudosManager.attemptKudosIfNeeded(article: existingArticle, workID: workID, csrfToken: extraction.csrfToken)
-			return
+		let now = Date()
+		let incomingMetaSnapshot = AO3ArchivalMetadataSnapshot.from(extraction: extraction, fallbackArticle: existingArticle)
+		await Self.recordMetadataSnapshotIfChanged(
+			account: account,
+			articleID: articleID,
+			existingArticle: existingArticle,
+			incomingSnapshot: incomingMetaSnapshot,
+			source: "ao3",
+			now: now
+		)
+
+		let incomingChapterHashesJSON = AO3WorkFingerprinting.encodeChapterFingerprints(extraction.chapterFingerprints)
+		let incomingContentHash = extraction.contentHash ?? AO3WorkFingerprinting.sha256Hex(extraction.contentHTML)
+		let freshness = await account.fetchWorkFreshnessAsync(forArticleID: articleID)
+
+		var storedHash = freshness?.activeContentHash
+		var storedFingerprints = AO3WorkFingerprinting.decodeChapterFingerprints(freshness?.activeChapterHashesJSON) ?? []
+		var storedWordCount = existingArticle.wordCount
+		if existingArticle.hasContent && (storedHash == nil || storedFingerprints.isEmpty),
+		   let storedHTML = existingArticle.contentHTML,
+		   let lazy = await Self.computeFingerprints(storedContentHTML: storedHTML) {
+			storedHash = storedHash ?? lazy.contentHash
+			if storedFingerprints.isEmpty {
+				storedFingerprints = lazy.chapterFingerprints
+			}
+			storedWordCount = lazy.wordCount ?? storedWordCount
 		}
 
-		let parsedItem = AO3FetchPolicy.rebuildParsedItem(from: existingArticle, workID: workID, extraction: extraction, applyStatsUpdate: applyStatsUpdate)
-		_ = await account.updateAsync(feedID: feedID, parsedItems: [parsedItem], deleteOlder: false)
+		if existingArticle.hasContent && !storedFingerprints.isEmpty {
+			let comparison = AO3FetchPolicy.compareContent(
+				storedContentHash: storedHash,
+				storedChapterFingerprints: storedFingerprints,
+				storedWordCount: storedWordCount,
+				incoming: extraction
+			)
+
+			switch comparison {
+			case .regressed(let reason, _, _):
+				await account.saveWorkRevision(
+					forArticleID: articleID,
+					source: "ao3",
+					status: "regressed",
+					contentHash: incomingContentHash,
+					firstSeenAt: now,
+					lastSeenAt: now,
+					wordCount: extraction.wordCount,
+					chapterCount: extraction.chapters.count,
+					isProtected: false,
+					changeSummary: reason,
+					chapterHashesJSON: incomingChapterHashesJSON,
+					contentHTML: extraction.contentHTML
+				)
+				await account.recordWorkCheckTimestamps(
+					forArticleID: articleID,
+					metadataCheckedAt: now,
+					contentCheckedAt: now,
+					contentFetchedAt: now
+				)
+				let sourceTag = existingArticle.isAmbrosiaItem ? "Ambrosia item hit regression guard: " : ""
+				activityLog.didComplete(id: activityID, message: "\(sourceTag)Shorter AO3 version saved to Work History (\(reason)) -- kept most complete copy active", returnedFromCache: returnedFromCache)
+				inFlightArticleIDs.withLock { _ = $0.remove(articleID) }
+				failures.withLock { $0[articleID] = nil }
+				resolveWaiters(for: articleID, result: .success(()))
+				postNotification(name: .ao3ChapterFetchDidComplete, articleID: articleID)
+				postUpdateCheckDidFinish(articleID: articleID, outcome: .heldForReview)
+				AO3KudosManager.attemptKudosIfNeeded(article: existingArticle, workID: workID, csrfToken: extraction.csrfToken)
+				return
+
+			case .unchanged:
+				let parsedItem = AO3FetchPolicy.rebuildParsedItem(from: existingArticle, workID: workID, extraction: extraction, applyStatsUpdate: applyStatsUpdate)
+				_ = await account.updateAsync(feedID: feedID, parsedItems: [parsedItem], deleteOlder: false)
+				await account.recordWorkCheckTimestamps(
+					forArticleID: articleID,
+					metadataCheckedAt: now,
+					contentCheckedAt: now,
+					contentFetchedAt: now,
+					activeContentHash: incomingContentHash,
+					activeContentSource: freshness?.activeContentSource ?? (existingArticle.isAmbrosiaItem ? "ambrosia" : "ao3"),
+					chapterHashesJSON: incomingChapterHashesJSON
+				)
+
+			case .pureChapterAppend:
+				let isAmbrosiaBaseline = (freshness?.activeContentSource == "ambrosia")
+					|| (freshness?.activeContentSource == nil && existingArticle.isAmbrosiaItem)
+				if isAmbrosiaBaseline {
+					await account.archiveCurrentContentAsRevision(
+						forArticleID: articleID,
+						outgoingStatus: "archived",
+						outgoingChangeSummary: "Original Ambrosia import",
+						outgoingIsProtected: true,
+						outgoingWordCount: storedWordCount,
+						outgoingChapterCount: storedFingerprints.count,
+						incomingContentHTML: extraction.contentHTML,
+						incomingContentHash: incomingContentHash,
+						incomingSource: "ao3",
+						incomingChapterHashesJSON: incomingChapterHashesJSON,
+						incomingWordCount: extraction.wordCount,
+						incomingChapterCount: extraction.chapters.count,
+						now: now
+					)
+				}
+				let parsedItem = AO3FetchPolicy.rebuildParsedItem(from: existingArticle, workID: workID, extraction: extraction, applyStatsUpdate: applyStatsUpdate)
+				_ = await account.updateAsync(feedID: feedID, parsedItems: [parsedItem], deleteOlder: false)
+				await account.recordWorkCheckTimestamps(
+					forArticleID: articleID,
+					metadataCheckedAt: now,
+					contentCheckedAt: now,
+					contentFetchedAt: now,
+					contentChangedAt: now,
+					activeContentHash: incomingContentHash,
+					activeContentSource: "ao3",
+					chapterHashesJSON: incomingChapterHashesJSON
+				)
+
+			case .existingChaptersEdited(let changedChapters, let addedCount, let wordDelta):
+				if freshness?.isRevisionPinned == true {
+					let summary = AO3FetchPolicy.editChangeSummary(
+						changedChapterNumbers: changedChapters,
+						addedCount: addedCount,
+						wordDelta: wordDelta,
+						prefix: "Newer AO3 version:"
+					)
+					await account.saveWorkRevision(
+						forArticleID: articleID,
+						source: "ao3",
+						status: "archived",
+						contentHash: incomingContentHash,
+						firstSeenAt: now,
+						lastSeenAt: now,
+						wordCount: extraction.wordCount,
+						chapterCount: extraction.chapters.count,
+						isProtected: false,
+						changeSummary: summary,
+						chapterHashesJSON: incomingChapterHashesJSON,
+						contentHTML: extraction.contentHTML
+					)
+					await account.recordWorkCheckTimestamps(
+						forArticleID: articleID,
+						metadataCheckedAt: now,
+						contentCheckedAt: now,
+						contentFetchedAt: now
+					)
+				} else {
+					let summary = AO3FetchPolicy.editChangeSummary(
+						changedChapterNumbers: changedChapters,
+						addedCount: addedCount,
+						wordDelta: wordDelta
+					)
+					let outgoingIsAmbrosia = (freshness?.activeContentSource == "ambrosia")
+						|| (freshness?.activeContentSource == nil && existingArticle.isAmbrosiaItem)
+					await account.archiveCurrentContentAsRevision(
+						forArticleID: articleID,
+						outgoingStatus: "archived",
+						outgoingChangeSummary: outgoingIsAmbrosia ? "Original Ambrosia import" : summary,
+						outgoingIsProtected: outgoingIsAmbrosia,
+						outgoingWordCount: storedWordCount,
+						outgoingChapterCount: storedFingerprints.count,
+						incomingContentHTML: extraction.contentHTML,
+						incomingContentHash: incomingContentHash,
+						incomingSource: "ao3",
+						incomingChapterHashesJSON: incomingChapterHashesJSON,
+						incomingWordCount: extraction.wordCount,
+						incomingChapterCount: extraction.chapters.count,
+						now: now
+					)
+					let parsedItem = AO3FetchPolicy.rebuildParsedItem(from: existingArticle, workID: workID, extraction: extraction, applyStatsUpdate: applyStatsUpdate)
+					_ = await account.updateAsync(feedID: feedID, parsedItems: [parsedItem], deleteOlder: false)
+					await account.recordWorkCheckTimestamps(
+						forArticleID: articleID,
+						metadataCheckedAt: now,
+						contentCheckedAt: now,
+						contentFetchedAt: now,
+						contentChangedAt: now,
+						activeContentHash: incomingContentHash,
+						activeContentSource: "ao3",
+						chapterHashesJSON: incomingChapterHashesJSON
+					)
+				}
+			}
+		} else {
+			let parsedItem = AO3FetchPolicy.rebuildParsedItem(from: existingArticle, workID: workID, extraction: extraction, applyStatsUpdate: applyStatsUpdate)
+			_ = await account.updateAsync(feedID: feedID, parsedItems: [parsedItem], deleteOlder: false)
+			await account.recordWorkCheckTimestamps(
+				forArticleID: articleID,
+				metadataCheckedAt: now,
+				contentCheckedAt: now,
+				contentFetchedAt: now,
+				contentChangedAt: now,
+				activeContentHash: incomingContentHash,
+				activeContentSource: "ao3",
+				chapterHashesJSON: incomingChapterHashesJSON
+			)
+		}
 
 		Self.logger.debug("finishSuccessfulFetch: persisted articleID=\(articleID, privacy: .public) workID=\(workID, privacy: .public) chapters=\(extraction.chapters.count) contentHTMLLength=\(extraction.contentHTML.count) returnedFromCache=\(returnedFromCache)")
 

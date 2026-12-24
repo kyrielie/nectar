@@ -298,3 +298,10 @@ In a `category` row each value carries `data-value` from a fixed map (`F/F` ff, 
 Caveat: the fetched preface is baked into stored `contentHTML`, so items fetched before this
 change keep class-less rows until their next refetch. See `nnwtheme-format.md`, "Nectar state
 hooks". The hidden `#nectarState` marker is separate: it is built per render and not stored.
+
+
+## Per-Chapter Fingerprinting & Metadata Snapshots
+
+- `AO3ChapterHTMLExtractor` computes a normalized `#workskin`-only `contentHash` and per-chapter `chapterFingerprints` (excluding `#ao3Preface` and `dl.stats`) so kudos/hit churn never triggers false content changes.
+- `AO3FetchPolicy.compareContent` classifies fetches into `.regressed`, `.unchanged`, `.pureChapterAppend`, or `.existingChaptersEdited`. Pure chapter appends overwrite `workContent` in place (archiving an `ambrosia` baseline once with `isProtected = 1`), while any edit to an existing chapter archives the outgoing copy into `workRevisions`.
+- Archival metadata snapshots (`AO3ArchivalMetadataSnapshot`) hash all non-stat metadata fields and seed the prior stored metadata row on first change.

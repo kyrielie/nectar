@@ -85,3 +85,10 @@ Empty state: "Nothing Needs Attention".
 - The reader toolbar button still stays disabled while an update is
   pending; only the reader menu item changed (see `ao3-integration.md`).
 - No automatic refresh while the screen is open.
+
+
+## Non-Blocking Regression Storage (`workRevisions`)
+
+- Regressed AO3 fetches (fewer chapters or >= 10% and >= 300-word drop) are saved into `workRevisions` with `status = 'regressed'` while keeping the most complete copy active in `workContent`.
+- Legacy single-slot `workContent.pendingUpdateContentHTML` rows are promoted into `workRevisions(status: 'regressed')` on startup.
+- Readers review, switch to, or delete shorter copies inside `WorkHistoryView` (reachable via Timeline context menu -> `Work Info` -> `Work History`).

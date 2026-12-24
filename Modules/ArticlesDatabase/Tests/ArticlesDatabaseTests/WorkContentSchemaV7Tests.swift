@@ -67,7 +67,7 @@ struct WorkContentSchemaV7Tests {
 		#expect(version == 7)
 		#expect(!workColumns.contains("contentHTML"))
 		#expect(!workColumns.contains("pendingUpdateContentHTML"))
-		#expect(workContentColumns == ["workID", "contentBytes", "pendingUpdateBytes", "contentHTML", "pendingUpdateContentHTML"])
+		#expect(workContentColumns == ["workID", "contentBytes", "pendingUpdateBytes", "contentHTML", "pendingUpdateContentHTML", "chapterHashesJSON"])
 	}
 
 	@Test("stubs create no workContent row and rejecting a pending update on a stub prunes the row")

@@ -24,7 +24,7 @@ extension SettingsView {
 			)
 		case .ao3WorksNeedingAttention:
 			AO3WorksNeedingAttentionView(onReviewUpdate: { accountID, articleID in
-				actions.openArticleFromSettings(articleID: articleID, accountID: accountID)
+				actions.openWorkHistoryFromSettings(articleID: articleID, accountID: accountID)
 			})
 		case .tagBlocklist:
 			TagBlocklistView(onShowHiddenWorks: {

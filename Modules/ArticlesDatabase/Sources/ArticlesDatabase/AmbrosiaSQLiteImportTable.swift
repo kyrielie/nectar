@@ -412,7 +412,8 @@ enum AmbrosiaSQLiteImportTable {
 			guard let workID = resultSet.swiftString(forColumn: "workID") else {
 				continue
 			}
-			let compressed = ContentHTMLCompression.compress(resultSet.swiftString(forColumn: "content_html"))
+			let rawContentHTML = resultSet.swiftString(forColumn: "content_html")
+			let compressed = ContentHTMLCompression.compress(rawContentHTML)
 			let datePublished = resultSet.swiftString(forColumn: "date_published").flatMap { DateParser.date(from: $0) }
 			let dateModified = resultSet.swiftString(forColumn: "date_modified").flatMap { DateParser.date(from: $0) }
 			var normalizedJSON: String?
@@ -435,41 +436,90 @@ enum AmbrosiaSQLiteImportTable {
 				}
 			}
 			if let compressed {
-				// If backfilling contentHTML onto an existing title-only stub, invalidate its stale
-				// FTS5 row so indexUnindexedArticles() re-indexes the newly stored body.
-				let deleteStaleSearchSQL = """
-				DELETE FROM search
-				WHERE rowid IN (
-					SELECT searchRowID FROM works
-					WHERE workID = ? AND searchRowID IS NOT NULL
-					  AND NOT EXISTS (SELECT 1 FROM workContent wc WHERE wc.workID = works.workID AND wc.contentBytes > 0)
-				);
-				"""
-				if ArticlesTable.searchTableExists(in: database) {
-					guard database.executeUpdate(deleteStaleSearchSQL, withArgumentsIn: [workID]) else {
-						resultSet.close()
-						throw AmbrosiaSQLiteImportError.importFailed("item search delete before backfill: \(database.lastErrorMessage() ?? "unknown error")")
+				let incomingHash = ArticlesDatabase.sha256Hex(Data((rawContentHTML ?? "").utf8))
+				let observedDate = dateModified ?? datePublished ?? Date()
+
+				var hasExistingContent = false
+				var existingActiveHash: String?
+				if let existingRS = database.executeQuery(
+					"""
+					SELECT (wc.contentHTML IS NOT NULL AND wc.contentBytes > 0) AS hasBody, w.activeContentHash
+					FROM works w
+					LEFT JOIN workContent wc ON wc.workID = w.workID
+					WHERE w.workID = ?;
+					""",
+					withArgumentsIn: [workID]
+				) {
+					if existingRS.next() {
+						hasExistingContent = existingRS.bool(forColumn: "hasBody")
+						existingActiveHash = existingRS.string(forColumn: "activeContentHash")
 					}
+					existingRS.close()
 				}
-				let clearSearchRowSQL = """
-				UPDATE works SET searchRowID = NULL
-				WHERE workID = ? AND searchRowID IS NOT NULL
-				  AND NOT EXISTS (SELECT 1 FROM workContent wc WHERE wc.workID = works.workID AND wc.contentBytes > 0);
-				"""
-				guard database.executeUpdate(clearSearchRowSQL, withArgumentsIn: [workID]) else {
-					resultSet.close()
-					throw AmbrosiaSQLiteImportError.importFailed("item searchRowID clear before backfill: \(database.lastErrorMessage() ?? "unknown error")")
-				}
-				let upsertContentSQL = """
-				INSERT INTO workContent (workID, contentBytes, pendingUpdateBytes, contentHTML, pendingUpdateContentHTML)
-				VALUES (?, length(?), 0, ?, NULL)
-				ON CONFLICT(workID) DO UPDATE SET
-					contentHTML = COALESCE(workContent.contentHTML, excluded.contentHTML),
-					contentBytes = CASE WHEN workContent.contentHTML IS NOT NULL THEN workContent.contentBytes ELSE length(excluded.contentHTML) END;
-				"""
-				guard database.executeUpdate(upsertContentSQL, withArgumentsIn: [workID, compressed, compressed]) else {
-					resultSet.close()
-					throw AmbrosiaSQLiteImportError.importFailed("item contentHTML upsert: \(database.lastErrorMessage() ?? "unknown error")")
+
+				if !hasExistingContent {
+					// If backfilling contentHTML onto an existing title-only stub, invalidate its stale
+					// FTS5 row so indexUnindexedArticles() re-indexes the newly stored body.
+					let deleteStaleSearchSQL = """
+					DELETE FROM search
+					WHERE rowid IN (
+						SELECT searchRowID FROM works
+						WHERE workID = ? AND searchRowID IS NOT NULL
+						  AND NOT EXISTS (SELECT 1 FROM workContent wc WHERE wc.workID = works.workID AND wc.contentBytes > 0)
+					);
+					"""
+					if ArticlesTable.searchTableExists(in: database) {
+						guard database.executeUpdate(deleteStaleSearchSQL, withArgumentsIn: [workID]) else {
+							resultSet.close()
+							throw AmbrosiaSQLiteImportError.importFailed("item search delete before backfill: \(database.lastErrorMessage() ?? "unknown error")")
+						}
+					}
+					let clearSearchRowSQL = """
+					UPDATE works SET searchRowID = NULL
+					WHERE workID = ? AND searchRowID IS NOT NULL
+					  AND NOT EXISTS (SELECT 1 FROM workContent wc WHERE wc.workID = works.workID AND wc.contentBytes > 0);
+					"""
+					guard database.executeUpdate(clearSearchRowSQL, withArgumentsIn: [workID]) else {
+						resultSet.close()
+						throw AmbrosiaSQLiteImportError.importFailed("item searchRowID clear before backfill: \(database.lastErrorMessage() ?? "unknown error")")
+					}
+					let upsertContentSQL = """
+					INSERT INTO workContent (workID, contentBytes, pendingUpdateBytes, contentHTML, pendingUpdateContentHTML)
+					VALUES (?, length(?), 0, ?, NULL)
+					ON CONFLICT(workID) DO UPDATE SET
+						contentHTML = COALESCE(workContent.contentHTML, excluded.contentHTML),
+						contentBytes = CASE WHEN workContent.contentHTML IS NOT NULL THEN workContent.contentBytes ELSE length(excluded.contentHTML) END;
+					"""
+					guard database.executeUpdate(upsertContentSQL, withArgumentsIn: [workID, compressed, compressed]) else {
+						resultSet.close()
+						throw AmbrosiaSQLiteImportError.importFailed("item contentHTML upsert: \(database.lastErrorMessage() ?? "unknown error")")
+					}
+					let markAmbrosiaSourceSQL = """
+					UPDATE works
+					SET activeContentSource = COALESCE(activeContentSource, 'ambrosia'),
+					    activeContentHash = COALESCE(activeContentHash, ?),
+					    contentFetchedAt = COALESCE(contentFetchedAt, ?),
+					    contentChangedAt = COALESCE(contentChangedAt, ?)
+					WHERE workID = ?;
+					"""
+					guard database.executeUpdate(markAmbrosiaSourceSQL, withArgumentsIn: [incomingHash, observedDate, observedDate, workID]) else {
+						resultSet.close()
+						throw AmbrosiaSQLiteImportError.importFailed("item ambrosia freshness update: \(database.lastErrorMessage() ?? "unknown error")")
+					}
+				} else if existingActiveHash != incomingHash {
+					// Preserve the incoming Ambrosia copy in workRevisions as a protected baseline
+					// without overwriting an already-active AO3 or Ambrosia copy.
+					let archiveAmbrosiaSQL = """
+					INSERT OR IGNORE INTO workRevisions (
+						revisionID, workID, source, status, contentHash,
+						firstSeenAt, lastSeenAt, wordCount, chapterCount,
+						isProtected, changeSummary, chapterHashesJSON, contentBytes, contentHTML
+					) VALUES (?, ?, 'ambrosia', 'archived', ?, ?, ?, NULL, NULL, 1, 'Ambrosia library copy', NULL, length(?), ?);
+					"""
+					guard database.executeUpdate(archiveAmbrosiaSQL, withArgumentsIn: [UUID().uuidString, workID, incomingHash, observedDate, observedDate, compressed, compressed]) else {
+						resultSet.close()
+						throw AmbrosiaSQLiteImportError.importFailed("item ambrosia revision archive: \(database.lastErrorMessage() ?? "unknown error")")
+					}
 				}
 			}
 		}

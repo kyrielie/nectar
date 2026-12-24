@@ -822,6 +822,16 @@ extension MainTimelineModernViewController: UICollectionViewDelegate {
 		}
 	}
 
+		private func workInfoAction(_ article: Article) -> UIAction {
+		UIAction(
+			title: NSLocalizedString("Work Info", comment: "Timeline context menu: open work info"),
+			image: UIImage(systemName: "info.circle")
+		) { [weak self] _ in
+			guard let self else { return }
+			self.coordinator?.presentWorkInfo(for: article, from: self)
+		}
+	}
+
 	func collectionView(_ collectionView: UICollectionView, contextMenuConfigurationForItemsAt indexPaths: [IndexPath], point: CGPoint) -> UIContextMenuConfiguration? {
 		guard let firstIndex = indexPaths.first, let dataSource, let article = dataSource.itemIdentifier(for: firstIndex) else { return nil }
 
@@ -832,6 +842,7 @@ extension MainTimelineModernViewController: UICollectionViewDelegate {
 			var menuElements = [UIMenuElement]()
 
 			var workActions = [UIMenuElement]()
+			workActions.append(self.workInfoAction(article))
 			if let seriesMenu = self.viewSeriesMenuElement(article) {
 				workActions.append(seriesMenu)
 			}

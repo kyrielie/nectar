@@ -48,12 +48,14 @@ struct AccountStatsView: View {
 		case largeOver1MB(count: Int, bytes: Int)
 		case readUnprotected(count: Int, bytes: Int)
 		case orphaned(count: Int, bytes: Int)
+		case archivedRevisions(count: Int, bytes: Int)
 
 		var id: String {
 			switch self {
 			case .largeOver1MB: return "largeOver1MB"
 			case .readUnprotected: return "readUnprotected"
 			case .orphaned: return "orphaned"
+			case .archivedRevisions: return "archivedRevisions"
 			}
 		}
 
@@ -65,6 +67,8 @@ struct AccountStatsView: View {
 				return NSLocalizedString("Clear Stored Text for Read Works", comment: "Bulk clear title")
 			case .orphaned:
 				return NSLocalizedString("Clear Stored Text for Orphaned Works", comment: "Bulk clear title")
+			case .archivedRevisions:
+				return NSLocalizedString("Clear Archived Work Versions", comment: "Bulk clear title")
 			}
 		}
 
@@ -76,11 +80,49 @@ struct AccountStatsView: View {
 				return "Clears stored text from \(count) read work(s) that are not starred or loved (\(AccountStatsView.formattedSize(bytes))). Work metadata, reading progress, and annotations are never deleted."
 			case .orphaned(let count, let bytes):
 				return "Clears stored text from \(count) orphaned work(s) not currently on any shelf (\(AccountStatsView.formattedSize(bytes))). Work entries and metadata are never deleted."
+			case .archivedRevisions(let count, let bytes):
+				return "Deletes \(count) archived work version(s) (\(AccountStatsView.formattedSize(bytes))). Active work text, protected Ambrosia copies, and metadata history are preserved."
 			}
 		}
 	}
 
 	var body: some View {
+		statsContent
+			.alert(
+				NSLocalizedString("Remove Full-Text Search Index?", comment: "Disable FTS confirmation title"),
+				isPresented: $isShowingDisableFTSConfirmation
+			) {
+				Button(NSLocalizedString("Remove & Compact", comment: "Disable FTS and vacuum button"), role: .destructive) {
+					disableFTS(vacuum: true)
+				}
+				Button(NSLocalizedString("Remove Without Compacting", comment: "Disable FTS without vacuum button")) {
+					disableFTS(vacuum: false)
+				}
+				Button(NSLocalizedString("Cancel", comment: "Cancel"), role: .cancel) {}
+			} message: {
+				Text(NSLocalizedString("Titles, summaries, and authors will remain searchable. Removing and compacting reclaims free space inside the library database, and you can re-enable full-text indexing anytime.", comment: "Disable FTS confirmation message"))
+			}
+			.alert(
+				NSLocalizedString("Not Enough Free Space", comment: "Insufficient space for vacuum alert title"),
+				isPresented: Binding(
+					get: { insufficientSpaceInfo != nil },
+					set: { if !$0 { insufficientSpaceInfo = nil } }
+				),
+				presenting: insufficientSpaceInfo
+			) { _ in
+				Button(NSLocalizedString("Remove Without Compacting", comment: "Disable FTS without vacuum fallback button")) {
+					insufficientSpaceInfo = nil
+					disableFTS(vacuum: false)
+				}
+				Button(NSLocalizedString("Cancel", comment: "Cancel"), role: .cancel) {
+					insufficientSpaceInfo = nil
+				}
+			} message: { info in
+				Text("Compacting the library database needs about \(Self.formattedSize(Int(info.requiredBytes))) of free space, with \(Self.formattedSize(Int(info.availableBytes))) available. You can remove the search index without compacting now to stop growth immediately, then vacuum later.")
+			}
+	}
+
+	private var statsContent: some View {
 		statsList
 			.surfacePaletteListBackground()
 			.navigationTitle(NSLocalizedString("Library Stats & Storage", comment: "Library Stats & Storage screen title"))
@@ -122,38 +164,6 @@ struct AccountStatsView: View {
 			.onReceive(NotificationCenter.default.publisher(for: .fullTextSearchSettingDidChange)) { _ in
 				isFTSEnabled = FullTextSearchPreference.isEnabled
 				Task { await refreshBreakdown() }
-			}
-			.alert(
-				NSLocalizedString("Remove Full-Text Search Index?", comment: "Disable FTS confirmation title"),
-				isPresented: $isShowingDisableFTSConfirmation
-			) {
-				Button(NSLocalizedString("Remove & Compact", comment: "Disable FTS and vacuum button"), role: .destructive) {
-					disableFTS(vacuum: true)
-				}
-				Button(NSLocalizedString("Remove Without Compacting", comment: "Disable FTS without vacuum button")) {
-					disableFTS(vacuum: false)
-				}
-				Button(NSLocalizedString("Cancel", comment: "Cancel"), role: .cancel) {}
-			} message: {
-				Text(NSLocalizedString("Titles, summaries, and authors will remain searchable. Removing and compacting reclaims free space inside the library database, and you can re-enable full-text indexing anytime.", comment: "Disable FTS confirmation message"))
-			}
-			.alert(
-				NSLocalizedString("Not Enough Free Space", comment: "Insufficient space for vacuum alert title"),
-				isPresented: Binding(
-					get: { insufficientSpaceInfo != nil },
-					set: { if !$0 { insufficientSpaceInfo = nil } }
-				),
-				presenting: insufficientSpaceInfo
-			) { _ in
-				Button(NSLocalizedString("Remove Without Compacting", comment: "Disable FTS without vacuum fallback button")) {
-					insufficientSpaceInfo = nil
-					disableFTS(vacuum: false)
-				}
-				Button(NSLocalizedString("Cancel", comment: "Cancel"), role: .cancel) {
-					insufficientSpaceInfo = nil
-				}
-			} message: { info in
-				Text("Compacting the library database needs about \(Self.formattedSize(Int(info.requiredBytes))) of free space, with \(Self.formattedSize(Int(info.availableBytes))) available. You can remove the search index without compacting now to stop growth immediately, then vacuum later.")
 			}
 	}
 
@@ -220,7 +230,7 @@ private extension AccountStatsView {
 
 	var metadataAndOtherDBsBytes: Int {
 		let ftsDeduction = isFTSEnabled ? approximateFTSBytes : 0
-		return max(0, totalDatabaseBytes - breakdown.totalStoredTextBytes - reclaimableBytes - ftsDeduction)
+		return max(0, totalDatabaseBytes - breakdown.totalStoredTextBytes - breakdown.archivedRevisionsBytes - reclaimableBytes - ftsDeduction)
 	}
 
 	var fullTextSearchSection: some View {
@@ -284,6 +294,16 @@ private extension AccountStatsView {
 				Text(Self.formattedSize(breakdown.storedWorkTextBytes))
 					.monospacedDigit()
 					.fontWeight(.semibold)
+			}
+
+			if breakdown.archivedRevisionsBytes > 0 {
+				HStack {
+					Text(NSLocalizedString("Archived Work Versions", comment: "Archived work versions storage label"))
+					Spacer()
+					Text(Self.formattedSize(breakdown.archivedRevisionsBytes))
+						.foregroundStyle(.secondary)
+						.monospacedDigit()
+				}
 			}
 
 			if breakdown.pendingUpdateBytes > 0 {
@@ -364,6 +384,21 @@ private extension AccountStatsView {
 						Text("Clear Text for Orphaned Works (\(breakdown.orphanedWorksWithTextCount))")
 						Spacer()
 						Text(Self.formattedSize(breakdown.orphanedWorksWithTextBytes))
+							.foregroundStyle(.secondary)
+							.monospacedDigit()
+					}
+				}
+				.disabled(isAnyMaintenanceActive)
+			}
+
+			if breakdown.unprotectedRevisionsCount > 0 {
+				Button {
+					pendingBulkAction = .archivedRevisions(count: breakdown.unprotectedRevisionsCount, bytes: breakdown.unprotectedRevisionsBytes)
+				} label: {
+					HStack {
+						Text("Clear Archived Work Versions (\(breakdown.unprotectedRevisionsCount))")
+						Spacer()
+						Text(Self.formattedSize(breakdown.unprotectedRevisionsBytes))
 							.foregroundStyle(.secondary)
 							.monospacedDigit()
 					}
@@ -521,6 +556,9 @@ private extension AccountStatsView {
 		var orphanCount = 0
 		var orphanWithTextCount = 0
 		var orphanBytes = 0
+		var archivedRevBytes = 0
+		var unprotectedRevCount = 0
+		var unprotectedRevBytes = 0
 		var totalReclaimableBytes = 0
 		var totalFTSIndexed = 0
 		var totalFTSWorks = 0
@@ -543,6 +581,9 @@ private extension AccountStatsView {
 			orphanCount += b.orphanedWorksCount
 			orphanWithTextCount += b.orphanedWorksWithTextCount
 			orphanBytes += b.orphanedWorksWithTextBytes
+			archivedRevBytes += b.archivedRevisionsBytes
+			unprotectedRevCount += b.unprotectedRevisionsCount
+			unprotectedRevBytes += b.unprotectedRevisionsBytes
 		}
 
 		breakdown = StorageBreakdown(
@@ -554,7 +595,10 @@ private extension AccountStatsView {
 			readUnprotectedWorksWithTextBytes: readBytes,
 			orphanedWorksCount: orphanCount,
 			orphanedWorksWithTextCount: orphanWithTextCount,
-			orphanedWorksWithTextBytes: orphanBytes
+			orphanedWorksWithTextBytes: orphanBytes,
+			archivedRevisionsBytes: archivedRevBytes,
+			unprotectedRevisionsCount: unprotectedRevCount,
+			unprotectedRevisionsBytes: unprotectedRevBytes
 		)
 		reclaimableBytes = totalReclaimableBytes
 		ftsIndexedCount = totalFTSIndexed
@@ -656,6 +700,8 @@ private extension AccountStatsView {
 					_ = await account.clearContentForReadUnprotectedWorks()
 				case .orphaned:
 					_ = await account.clearContentForOrphanedWorks()
+				case .archivedRevisions:
+					_ = await account.pruneUnprotectedWorkRevisionsAsync()
 				}
 			}
 			isClearingBulk = false

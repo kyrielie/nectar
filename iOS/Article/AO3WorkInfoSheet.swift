@@ -21,6 +21,7 @@ final class AO3WorkInfoViewModel: ObservableObject {
 
 	@Published private(set) var article: Article
 	@Published private(set) var annotationCount: Int?
+	@Published private(set) var historySummary = WorkHistorySummary()
 	@Published var isCheckingUpdates = false
 	@Published var isExportingEPUB = false
 	@Published var statusMessage: String?
@@ -34,8 +35,10 @@ final class AO3WorkInfoViewModel: ObservableObject {
 
 	func loadSupplementaryState() async {
 		guard let account = article.account else { return }
-		let annotations = await account.fetchAnnotations(forBookKey: article.bookKey)
-		annotationCount = annotations.count
+		async let annotations = account.fetchAnnotations(forBookKey: article.bookKey)
+		async let summary = account.fetchWorkHistorySummaryAsync(forArticleID: article.articleID)
+		annotationCount = (await annotations).count
+		historySummary = await summary
 	}
 
 	var canCheckForUpdates: Bool {
@@ -83,6 +86,7 @@ final class AO3WorkInfoViewModel: ObservableObject {
 				if let account = self.article.account,
 				   let refreshed = await account.fetchArticlesAsync(.articleIDs([articleID])).first {
 					self.article = refreshed
+					self.historySummary = await account.fetchWorkHistorySummaryAsync(forArticleID: articleID)
 				}
 				self.statusMessage = AO3UpdateCheckMessaging.message(for: outcome)
 			}
@@ -170,11 +174,14 @@ struct AO3WorkInfoSheet: View {
 	private weak var coordinator: SceneCoordinator?
 	private let onOpenURL: (URL) -> Void
 	private let onOpenSeries: ((ArticleSeriesEntry) -> Void)?
+	private let openHistoryOnAppear: Bool
+	@State private var showHistory = false
 	@Environment(\.dismiss) private var dismiss
 
-	init(article: Article, coordinator: SceneCoordinator?, onOpenURL: @escaping (URL) -> Void, onOpenSeries: ((ArticleSeriesEntry) -> Void)? = nil) {
+	init(article: Article, coordinator: SceneCoordinator?, openHistoryOnAppear: Bool = false, onOpenURL: @escaping (URL) -> Void, onOpenSeries: ((ArticleSeriesEntry) -> Void)? = nil) {
 		_model = StateObject(wrappedValue: AO3WorkInfoViewModel(article: article))
 		self.coordinator = coordinator
+		self.openHistoryOnAppear = openHistoryOnAppear
 		self.onOpenURL = onOpenURL
 		self.onOpenSeries = onOpenSeries
 	}
@@ -235,8 +242,14 @@ struct AO3WorkInfoSheet: View {
 					Button("Done") { dismiss() }
 				}
 			}
+			.navigationDestination(isPresented: $showHistory) {
+				WorkHistoryView(article: model.article)
+			}
 			.task {
 				await model.loadSupplementaryState()
+				if openHistoryOnAppear {
+					showHistory = true
+				}
 			}
 			.sheet(item: $exportedEPUB) { item in
 				ActivityShareSheet(activityItems: [item.url]) {
@@ -494,10 +507,26 @@ struct AO3WorkInfoSheet: View {
 				}
 				.disabled(model.isCheckingUpdates)
 
-				if let lastChecked = model.article.lastPrefaceFetchDate {
-					Text("Last checked \(lastChecked, format: .relative(presentation: .named))")
-						.font(.caption)
-						.foregroundStyle(.secondary)
+			}
+
+			NavigationLink {
+				WorkHistoryView(article: model.article)
+			} label: {
+				HStack {
+					Label("Work History", systemImage: "clock.arrow.circlepath")
+					Spacer()
+					HStack(spacing: 6) {
+						if model.historySummary.hasRegressedRevision {
+							Circle()
+								.fill(Color.orange)
+								.frame(width: 8, height: 8)
+						}
+						if model.historySummary.totalTextVersions > 0 {
+							Text("\(model.historySummary.totalTextVersions)")
+								.font(.subheadline)
+								.foregroundStyle(.secondary)
+						}
+					}
 				}
 			}
 

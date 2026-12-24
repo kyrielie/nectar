@@ -61,11 +61,13 @@ enum BackupSQLiteImportTable {
 		"commentCount", "kudosCount", "bookmarkCount", "hitCount",
 		"isRestricted", "language", "collections",
 		"dateBookmarked", "lastPrefaceFetchDate", "isAmbrosiaItem", "bookKey", "firstAddedAt",
-		"pendingUpdateDetectedAt", "wordCountRegressionFlaggedAt", "ao3ConfirmedMissingAt"
+		"pendingUpdateDetectedAt", "wordCountRegressionFlaggedAt", "ao3ConfirmedMissingAt",
+		"metadataCheckedAt", "metadataChangedAt", "contentCheckedAt", "contentFetchedAt", "contentChangedAt",
+		"activeContentHash", "activeContentSource", "isRevisionPinned"
 	]
 
 	static let workContentColumns = [
-		"workID", "contentBytes", "pendingUpdateBytes", "contentHTML", "pendingUpdateContentHTML"
+		"workID", "contentBytes", "pendingUpdateBytes", "contentHTML", "pendingUpdateContentHTML", "chapterHashesJSON"
 	]
 
 	static let baseWorkStateColumns = [
@@ -124,6 +126,9 @@ enum BackupSQLiteImportTable {
 			try Self.mergeRuleTable(named: "ignoreRules", database: database)
 			try Self.mergeRuleTable(named: "allowlistRules", database: database)
 			try Self.mergeActivityEvents(database: database)
+			try Self.mergeWorkMetadataRevisions(database: database)
+			try Self.mergeWorkRevisions(database: database)
+			ArticlesDatabase.promoteLegacyPendingUpdates(in: database)
 			ArticleTagIndexer.backfillArticles(articleIDs: newlyMergedWorkIDs, in: database)
 			TagIgnoreEvaluator.rebuildAllHiddenArticles(in: database)
 			guard database.commit() else {
@@ -269,21 +274,34 @@ enum BackupSQLiteImportTable {
 			throw BackupSQLiteImportError.importFailed("workContent v7 pendingUpdateDetectedAt backfill: \(database.lastErrorMessage() ?? "unknown error")")
 		}
 
+		var snapshotWorkContentColumns = Set<String>()
+		if let rs = database.executeQuery("PRAGMA \(attachedSchemaName).table_info(workContent);", withArgumentsIn: []) {
+			while rs.next() {
+				if let name = rs.string(forColumn: "name") {
+					snapshotWorkContentColumns.insert(name)
+				}
+			}
+			rs.close()
+		}
+		let chapterHashesExpr = snapshotWorkContentColumns.contains("chapterHashesJSON") ? "b.chapterHashesJSON" : "NULL"
+
 		// Merge new and backfilled workContent rows without overwriting existing local contentHTML.
 		let upsertContentSQL = """
-		INSERT INTO workContent (workID, contentBytes, pendingUpdateBytes, contentHTML, pendingUpdateContentHTML)
+		INSERT INTO workContent (workID, contentBytes, pendingUpdateBytes, contentHTML, pendingUpdateContentHTML, chapterHashesJSON)
 		SELECT
 			b.workID,
 			COALESCE(length(b.contentHTML), 0),
 			COALESCE(length(b.pendingUpdateContentHTML), 0),
 			b.contentHTML,
-			b.pendingUpdateContentHTML
+			b.pendingUpdateContentHTML,
+			\(chapterHashesExpr)
 		FROM \(attachedSchemaName).workContent AS b
 		INNER JOIN works AS w ON w.workID = b.workID
 		WHERE b.contentHTML IS NOT NULL OR b.pendingUpdateContentHTML IS NOT NULL
 		ON CONFLICT(workID) DO UPDATE SET
 			contentHTML = COALESCE(workContent.contentHTML, excluded.contentHTML),
 			contentBytes = CASE WHEN workContent.contentHTML IS NOT NULL THEN workContent.contentBytes ELSE excluded.contentBytes END,
+			chapterHashesJSON = CASE WHEN workContent.contentHTML IS NOT NULL THEN workContent.chapterHashesJSON ELSE excluded.chapterHashesJSON END,
 			pendingUpdateContentHTML = COALESCE(workContent.pendingUpdateContentHTML, excluded.pendingUpdateContentHTML),
 			pendingUpdateBytes = CASE WHEN workContent.pendingUpdateContentHTML IS NOT NULL THEN workContent.pendingUpdateBytes ELSE excluded.pendingUpdateBytes END;
 		"""
@@ -660,6 +678,113 @@ enum BackupSQLiteImportTable {
 		"""
 		guard database.executeUpdate(insertSQL, withArgumentsIn: []) else {
 			throw BackupSQLiteImportError.importFailed("\(tableName) merge: \(database.lastErrorMessage() ?? "unknown error")")
+		}
+	}
+
+	private static func snapshotHasTable(_ name: String, database: FMDatabase) -> Bool {
+		guard let rs = database.executeQuery(
+			"SELECT 1 FROM \(attachedSchemaName).sqlite_master WHERE type = 'table' AND name = ?;",
+			withArgumentsIn: [name]
+		) else {
+			return false
+		}
+		defer { rs.close() }
+		return rs.next()
+	}
+
+	private static func mergeWorkMetadataRevisions(database: FMDatabase) throws {
+		guard Self.snapshotHasTable("workMetadataRevisions", database: database) else {
+			return
+		}
+		let insertSQL = """
+		INSERT OR IGNORE INTO workMetadataRevisions (
+			revisionID, workID, source, metadataHash, firstSeenAt, lastSeenAt, changeSummary, metadataJSON
+		)
+		SELECT b.revisionID, b.workID, b.source, b.metadataHash, b.firstSeenAt, b.lastSeenAt, b.changeSummary, b.metadataJSON
+		FROM \(attachedSchemaName).workMetadataRevisions AS b
+		INNER JOIN works AS w ON w.workID = b.workID;
+		"""
+		guard database.executeUpdate(insertSQL, withArgumentsIn: []) else {
+			throw BackupSQLiteImportError.importFailed("workMetadataRevisions merge: \(database.lastErrorMessage() ?? "unknown error")")
+		}
+		let widenSQL = """
+		UPDATE workMetadataRevisions
+		SET
+			firstSeenAt = MIN(workMetadataRevisions.firstSeenAt, (
+				SELECT b.firstSeenAt FROM \(attachedSchemaName).workMetadataRevisions AS b
+				WHERE b.workID = workMetadataRevisions.workID AND b.metadataHash = workMetadataRevisions.metadataHash
+			)),
+			lastSeenAt = MAX(workMetadataRevisions.lastSeenAt, (
+				SELECT b.lastSeenAt FROM \(attachedSchemaName).workMetadataRevisions AS b
+				WHERE b.workID = workMetadataRevisions.workID AND b.metadataHash = workMetadataRevisions.metadataHash
+			))
+		WHERE EXISTS (
+			SELECT 1 FROM \(attachedSchemaName).workMetadataRevisions AS b
+			WHERE b.workID = workMetadataRevisions.workID AND b.metadataHash = workMetadataRevisions.metadataHash
+		);
+		"""
+		guard database.executeUpdate(widenSQL, withArgumentsIn: []) else {
+			throw BackupSQLiteImportError.importFailed("workMetadataRevisions widen: \(database.lastErrorMessage() ?? "unknown error")")
+		}
+	}
+
+	private static func mergeWorkRevisions(database: FMDatabase) throws {
+		guard Self.snapshotHasTable("workRevisions", database: database) else {
+			return
+		}
+		let insertSQL = """
+		INSERT OR IGNORE INTO workRevisions (
+			revisionID, workID, source, status, contentHash,
+			firstSeenAt, lastSeenAt, wordCount, chapterCount,
+			isProtected, changeSummary, chapterHashesJSON, contentBytes, contentHTML
+		)
+		SELECT
+			b.revisionID, b.workID, b.source, b.status, b.contentHash,
+			b.firstSeenAt, b.lastSeenAt, b.wordCount, b.chapterCount,
+			b.isProtected, b.changeSummary, b.chapterHashesJSON,
+			COALESCE(length(b.contentHTML), 0), b.contentHTML
+		FROM \(attachedSchemaName).workRevisions AS b
+		INNER JOIN works AS w ON w.workID = b.workID
+		WHERE b.contentHTML IS NOT NULL;
+		"""
+		guard database.executeUpdate(insertSQL, withArgumentsIn: []) else {
+			throw BackupSQLiteImportError.importFailed("workRevisions merge: \(database.lastErrorMessage() ?? "unknown error")")
+		}
+		let widenSQL = """
+		UPDATE workRevisions
+		SET
+			firstSeenAt = MIN(workRevisions.firstSeenAt, (
+				SELECT b.firstSeenAt FROM \(attachedSchemaName).workRevisions AS b
+				WHERE b.workID = workRevisions.workID AND b.contentHash = workRevisions.contentHash
+			)),
+			lastSeenAt = MAX(workRevisions.lastSeenAt, (
+				SELECT b.lastSeenAt FROM \(attachedSchemaName).workRevisions AS b
+				WHERE b.workID = workRevisions.workID AND b.contentHash = workRevisions.contentHash
+			)),
+			isProtected = MAX(workRevisions.isProtected, (
+				SELECT b.isProtected FROM \(attachedSchemaName).workRevisions AS b
+				WHERE b.workID = workRevisions.workID AND b.contentHash = workRevisions.contentHash
+			))
+		WHERE EXISTS (
+			SELECT 1 FROM \(attachedSchemaName).workRevisions AS b
+			WHERE b.workID = workRevisions.workID AND b.contentHash = workRevisions.contentHash
+		);
+		"""
+		guard database.executeUpdate(widenSQL, withArgumentsIn: []) else {
+			throw BackupSQLiteImportError.importFailed("workRevisions widen: \(database.lastErrorMessage() ?? "unknown error")")
+		}
+		// Enforce single-blob invariant after merging across devices.
+		let dedupSQL = """
+		DELETE FROM workRevisions
+		WHERE EXISTS (
+			SELECT 1 FROM works w
+			WHERE w.workID = workRevisions.workID
+			  AND w.activeContentHash IS NOT NULL
+			  AND w.activeContentHash = workRevisions.contentHash
+		);
+		"""
+		guard database.executeUpdate(dedupSQL, withArgumentsIn: []) else {
+			throw BackupSQLiteImportError.importFailed("workRevisions active dedup: \(database.lastErrorMessage() ?? "unknown error")")
 		}
 	}
 }

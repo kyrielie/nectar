@@ -320,14 +320,16 @@ final class ArticlesTable: DatabaseTable, Sendable {
 		// pendingUpdateContentHTML is only tested for null, never selected,
 		// so a large pending body is not read into memory for the list.
 		let query = """
-		select works.workID as articleID, works.title, works.bookKey, works.pendingUpdateDetectedAt, works.wordCountRegressionFlaggedAt, works.ao3ConfirmedMissingAt, works.isAmbrosiaItem, \
-		(coalesce(wc.pendingUpdateBytes, 0) > 0) as hasPending \
+		select works.workID as articleID, works.title, works.bookKey, \
+		coalesce(works.pendingUpdateDetectedAt, (select max(wr.lastSeenAt) from workRevisions wr where wr.workID = works.workID and wr.status = 'regressed')) as pendingUpdateDetectedAt, \
+		works.wordCountRegressionFlaggedAt, works.ao3ConfirmedMissingAt, works.isAmbrosiaItem, \
+		(coalesce(wc.pendingUpdateBytes, 0) > 0 or exists (select 1 from workRevisions wr where wr.workID = works.workID and wr.status = 'regressed')) as hasPending \
 		from works \
 		inner join workState on workState.workID = works.workID \
 		left join workContent wc on wc.workID = works.workID \
 		where \(TagIgnoreEvaluator.visibleArticlePredicateSQL) \
-		and (coalesce(wc.pendingUpdateBytes, 0) > 0 or works.wordCountRegressionFlaggedAt is not null or works.ao3ConfirmedMissingAt is not null) \
-		order by coalesce(works.pendingUpdateDetectedAt, works.wordCountRegressionFlaggedAt, works.ao3ConfirmedMissingAt) desc \
+		and (coalesce(wc.pendingUpdateBytes, 0) > 0 or exists (select 1 from workRevisions wr where wr.workID = works.workID and wr.status = 'regressed') or works.wordCountRegressionFlaggedAt is not null or works.ao3ConfirmedMissingAt is not null) \
+		order by coalesce(works.pendingUpdateDetectedAt, (select max(wr.lastSeenAt) from workRevisions wr where wr.workID = works.workID and wr.status = 'regressed'), works.wordCountRegressionFlaggedAt, works.ao3ConfirmedMissingAt) desc \
 		limit ?;
 		"""
 		guard let resultSet = database.executeQuery(query, withArgumentsIn: [limit]) else {
@@ -584,6 +586,25 @@ final class ArticlesTable: DatabaseTable, Sendable {
 			left join workState ws on ws.workID = w.workID
 			left join workContent wc on wc.workID = w.workID;
 			"""
+			var archivedRevBytes = 0
+			var unprotectedRevCount = 0
+			var unprotectedRevBytes = 0
+			let revSQL = """
+			select
+				coalesce(sum(contentBytes), 0) as archivedRevBytes,
+				coalesce(sum(case when isProtected = 0 then 1 else 0 end), 0) as unprotectedRevCount,
+				coalesce(sum(case when isProtected = 0 then contentBytes else 0 end), 0) as unprotectedRevBytes
+			from workRevisions;
+			"""
+			if let revRS = database.executeQuery(revSQL, withArgumentsIn: []) {
+				if revRS.next() {
+					archivedRevBytes = Int(revRS.longLongInt(forColumn: "archivedRevBytes"))
+					unprotectedRevCount = Int(revRS.longLongInt(forColumn: "unprotectedRevCount"))
+					unprotectedRevBytes = Int(revRS.longLongInt(forColumn: "unprotectedRevBytes"))
+				}
+				revRS.close()
+			}
+
 			var breakdown = StorageBreakdown.empty
 			if let rs = database.executeQuery(sql, withArgumentsIn: []) {
 				if rs.next() {
@@ -596,7 +617,10 @@ final class ArticlesTable: DatabaseTable, Sendable {
 						readUnprotectedWorksWithTextBytes: Int(rs.longLongInt(forColumn: "readWorksBytes")),
 						orphanedWorksCount: Int(rs.longLongInt(forColumn: "orphanedWorksCount")),
 						orphanedWorksWithTextCount: Int(rs.longLongInt(forColumn: "orphanedWorksWithTextCount")),
-						orphanedWorksWithTextBytes: Int(rs.longLongInt(forColumn: "orphanedWorksBytes"))
+						orphanedWorksWithTextBytes: Int(rs.longLongInt(forColumn: "orphanedWorksBytes")),
+						archivedRevisionsBytes: archivedRevBytes,
+						unprotectedRevisionsCount: unprotectedRevCount,
+						unprotectedRevisionsBytes: unprotectedRevBytes
 					)
 				}
 				rs.close()

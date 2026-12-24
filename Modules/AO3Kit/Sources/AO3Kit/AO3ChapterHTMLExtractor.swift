@@ -28,9 +28,14 @@ public enum AO3ChapterHTMLExtractor {
 				let isRestricted = captureAndStripRestrictedMarker(inWorkSkin: workSkinDiv)
 
 				let chapters = chapterDivs.compactMap(extractedChapter)
+				let chapterFingerprints: [AO3ChapterFingerprint] = chapterDivs.compactMap { chapterDiv in
+					guard let id = chapterDiv.attributes["id"] else { return nil }
+					return AO3WorkFingerprinting.chapterFingerprint(id: id, element: chapterDiv)
+				}
+				let contentHash = AO3WorkFingerprinting.workskinContentHash(workSkinDiv: workSkinDiv)
 				let assembled = serializedContentHTML(root: root, workSkinParent: workSkinParent, workSkinIndex: workSkinIndex, workSkinDiv: workSkinDiv)
 
-				return .success(AO3ChapterExtractionResult(contentHTML: assembled.contentHTML, chapters: chapters, commentCount: assembled.commentCount, kudosCount: assembled.kudosCount, bookmarkCount: assembled.bookmarkCount, hitCount: assembled.hitCount, wordCount: assembled.wordCount, csrfToken: csrfToken(root: root), seriesEntries: assembled.seriesEntries, title: title, metadata: assembled.metadata, isRestricted: isRestricted))
+				return .success(AO3ChapterExtractionResult(contentHTML: assembled.contentHTML, chapters: chapters, commentCount: assembled.commentCount, kudosCount: assembled.kudosCount, bookmarkCount: assembled.bookmarkCount, hitCount: assembled.hitCount, wordCount: assembled.wordCount, csrfToken: csrfToken(root: root), seriesEntries: assembled.seriesEntries, title: title, metadata: assembled.metadata, isRestricted: isRestricted, contentHash: contentHash, chapterFingerprints: chapterFingerprints))
 			}
 
 			// Single-chapter works carry no per-chapter <div class="chapter">
@@ -72,9 +77,11 @@ public enum AO3ChapterHTMLExtractor {
 				stripLandmarkHeading(from: chaptersDiv)
 
 				let chapters = [AO3ExtractedChapter(id: "chapter-1", title: "Chapter 1")]
+				let chapterFingerprints = [AO3WorkFingerprinting.chapterFingerprint(id: "chapter-1", element: chaptersDiv)]
+				let contentHash = AO3WorkFingerprinting.workskinContentHash(workSkinDiv: workSkinDiv)
 				let assembled = serializedContentHTML(root: root, workSkinParent: workSkinParent, workSkinIndex: workSkinIndex, workSkinDiv: workSkinDiv)
 
-				return .success(AO3ChapterExtractionResult(contentHTML: assembled.contentHTML, chapters: chapters, commentCount: assembled.commentCount, kudosCount: assembled.kudosCount, bookmarkCount: assembled.bookmarkCount, hitCount: assembled.hitCount, wordCount: assembled.wordCount, csrfToken: csrfToken(root: root), seriesEntries: assembled.seriesEntries, title: singleChapterTitle, metadata: assembled.metadata, isRestricted: isRestricted))
+				return .success(AO3ChapterExtractionResult(contentHTML: assembled.contentHTML, chapters: chapters, commentCount: assembled.commentCount, kudosCount: assembled.kudosCount, bookmarkCount: assembled.bookmarkCount, hitCount: assembled.hitCount, wordCount: assembled.wordCount, csrfToken: csrfToken(root: root), seriesEntries: assembled.seriesEntries, title: singleChapterTitle, metadata: assembled.metadata, isRestricted: isRestricted, contentHash: contentHash, chapterFingerprints: chapterFingerprints))
 			}
 		}
 

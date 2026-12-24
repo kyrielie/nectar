@@ -19,6 +19,15 @@ import Foundation
 import Articles
 import RSParser
 
+/// Result of comparing an incoming AO3 full-work extraction against the stored
+/// active copy's content hash, per-chapter fingerprints, and word count.
+public enum AO3ContentComparison: Equatable, Sendable {
+	case unchanged
+	case pureChapterAppend(addedCount: Int)
+	case existingChaptersEdited(changedChapterNumbers: [Int], addedCount: Int, wordDelta: Int?)
+	case regressed(reason: String, wordDelta: Int?, chapterDelta: Int)
+}
+
 public enum AO3FetchPolicy {
 
 	/// The AO3 work id for an `ao3-work:<id>` bookKey, nil for anything
@@ -170,6 +179,115 @@ public enum AO3FetchPolicy {
 		}
 
 		return nil
+	}
+
+	/// Compares an incoming full-work extraction against the stored active
+	/// copy's fingerprints and counts to decide whether the update is
+	/// unchanged, a pure chapter append, an edit to earlier chapters, or a
+	/// destructive regression.
+	public static func compareContent(
+		storedContentHash: String?,
+		storedChapterFingerprints: [AO3ChapterFingerprint],
+		storedWordCount: Int?,
+		incoming: AO3ChapterExtractionResult
+	) -> AO3ContentComparison {
+		let oldChapterCount = storedChapterFingerprints.count
+		let newChapterCount = incoming.chapterFingerprints.isEmpty ? incoming.chapters.count : incoming.chapterFingerprints.count
+		let wordDelta: Int?
+		if let oldWords = storedWordCount, let newWords = incoming.wordCount {
+			wordDelta = newWords - oldWords
+		} else {
+			wordDelta = nil
+		}
+
+		// 1. Regression check first (chapter removal or threshold word drop).
+		if oldChapterCount > 0 && newChapterCount < oldChapterCount {
+			let removed = oldChapterCount - newChapterCount
+			let removedLabel = "\(removed) \(removed == 1 ? "chapter" : "chapters") removed"
+			let reason: String
+			if let delta = wordDelta, delta < 0 {
+				reason = "Shorter by \(formatWordCount(-delta)) words · \(removedLabel)"
+			} else {
+				reason = removedLabel
+			}
+			return .regressed(reason: reason, wordDelta: wordDelta, chapterDelta: newChapterCount - oldChapterCount)
+		}
+
+		if let oldWords = storedWordCount, let newWords = incoming.wordCount,
+		   AO3RegressionThreshold.isRegression(from: oldWords, to: newWords) {
+			let drop = oldWords - newWords
+			return .regressed(
+				reason: "Shorter by \(formatWordCount(drop)) words",
+				wordDelta: wordDelta,
+				chapterDelta: newChapterCount - oldChapterCount
+			)
+		}
+
+		// 2. Exact workskin prose match.
+		if let storedContentHash, let incomingHash = incoming.contentHash, storedContentHash == incomingHash {
+			return .unchanged
+		}
+
+		// 3. Chapter-by-chapter comparison for shared prefix.
+		let sharedCount = min(storedChapterFingerprints.count, incoming.chapterFingerprints.count)
+		var changedChapters: [Int] = []
+		if sharedCount > 0 {
+			for index in 0..<sharedCount {
+				if storedChapterFingerprints[index].hash != incoming.chapterFingerprints[index].hash {
+					changedChapters.append(index + 1)
+				}
+			}
+		}
+
+		let addedCount = max(0, newChapterCount - oldChapterCount)
+		if changedChapters.isEmpty && addedCount > 0 {
+			return .pureChapterAppend(addedCount: addedCount)
+		}
+		return .existingChaptersEdited(
+			changedChapterNumbers: changedChapters,
+			addedCount: addedCount,
+			wordDelta: wordDelta
+		)
+	}
+
+	/// Human-readable summary for an archived pre-edit or newer-edit copy.
+	public static func editChangeSummary(
+		changedChapterNumbers: [Int],
+		addedCount: Int,
+		wordDelta: Int?,
+		prefix: String = "Before"
+	) -> String {
+		let core: String
+		if changedChapterNumbers.isEmpty {
+			core = "Work notes edited"
+		} else if changedChapterNumbers.count == 1 {
+			core = "\(prefix) Ch. \(changedChapterNumbers[0]) edit"
+		} else if changedChapterNumbers.count <= 3 {
+			let list = changedChapterNumbers.map(String.init).joined(separator: ", ")
+			core = "\(prefix) Ch. \(list) edit"
+		} else {
+			core = "\(prefix) \(changedChapterNumbers.count) chapters edited"
+		}
+
+		var extras: [String] = []
+		if addedCount > 0 {
+			extras.append("+\(addedCount) ch")
+		}
+		if let wordDelta, wordDelta != 0 {
+			let sign = wordDelta > 0 ? "+" : "-"
+			extras.append("\(sign)\(formatWordCount(abs(wordDelta))) words")
+		}
+		if extras.isEmpty {
+			return core
+		}
+		return "\(core) (\(extras.joined(separator: ", ")))"
+	}
+
+	private static func formatWordCount(_ count: Int) -> String {
+		let formatter = NumberFormatter()
+		formatter.numberStyle = .decimal
+		formatter.locale = Locale(identifier: "en_US")
+		return formatter.string(from: NSNumber(value: count)) ?? "\(count)"
 	}
 
 	/// Builds the `ParsedItem` that writes a successful fetch back through
