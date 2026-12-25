@@ -49,15 +49,21 @@ import WebKit
 		}
 	}
 
+	/// Returns the index of the most recent pooled webview that has finished
+	/// preloading blank.html, or nil if none is ready yet. Internal for testing.
+	static func readyIndexToDequeue(readyFlags: [Bool]) -> Int? {
+		readyFlags.lastIndex(of: true)
+	}
+
 	func dequeueWebView(completion: @escaping (PreloadedWebView) -> Void) {
 		let webView: PreloadedWebView
-		if let preloaded = pool.popLast() {
-			if !preloaded.isPreloadReady {
-				preloaded.prepareForImmediateLoad()
-			}
-			webView = preloaded
+		if let readyIndex = Self.readyIndexToDequeue(readyFlags: pool.map(\.isPreloadReady)) {
+			webView = pool.remove(at: readyIndex)
 		} else {
-			Self.logger.debug("Creating PreloadedWebView on demand; pool has run dry.")
+			// Leave any warming-up webview in the pool so its in-flight file://
+			// blank.html load finishes cleanly for the next article instead of
+			// calling stopLoading() and racing an immediate loadHTMLString.
+			Self.logger.debug("Creating fresh PreloadedWebView on demand; no ready preloaded webview in pool.")
 			let onDemand = PreloadedWebView(articleIconSchemeHandler: articleIconSchemeHandler)
 			onDemand.prepareForImmediateLoad()
 			webView = onDemand

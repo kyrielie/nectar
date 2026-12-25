@@ -58,9 +58,19 @@ mechanism referenced throughout the reading-progress section below.
    multi-point settle (`DOMContentLoaded`/`load`/`fonts.ready`/
    `ResizeObserver`-driven reflows), so a reset/attempt sampled before the
    document reaches final height doesn't get treated as a real scroll and
-   overwrite the just-restored position. It's cleared either by the
-   `scrollRestoreComplete` JS confirmation message or, if that message
-   never arrives, a 5s failsafe timer (`scrollRestoreFailsafeWorkItem`).
+   overwrite the just-restored position. It's cleared either by a valid
+   `scrollRestoreComplete` JS confirmation message (matching
+   `loadWebViewGeneration` with `scrollHeight > 0`, which also seeds
+   `maxObservedScrollHeight`) or, if that message never arrives after a
+   committed load (`hasCommittedCurrentArticleLoad`), a generation-gated
+   5s failsafe timer (`scrollRestoreFailsafeWorkItem`). On cold launch,
+   `SceneCoordinator.selectArticle` assigns `pendingInitialScrollPosition`
+   and `article` before `rootSplitViewController.show(.secondary)` so
+   `ArticleViewController.viewDidLoad()` performs a single initial load,
+   and `WebViewPool.dequeueWebView` only pops pooled webviews whose
+   `isPreloadReady` is true (allocating a fresh untouched on-demand
+   `PreloadedWebView` instead of cancelling an in-flight `blank.html`
+   file load and racing `loadHTMLString`).
 4. Relaunch and Handoff restoration now go through the same per-book/
    per-article path as (2)/(3)
    (`SceneCoordinator.restoreSelectedSidebarItemAndArticle`/`selectArticle`),
@@ -97,8 +107,11 @@ across async JS evaluation, the `33554432` sentinel,
 `isContentProvisional`) and the side effects (persist scroll position and
 reading progress, mark read, feed `ReadingStatsTracker`, update the page
 counter). `flushLastKnownScrollState` applies the same restore/provisional/
-initial-fetch guards before persisting on teardown or backgrounding, and
-`setArticle` resets `lastKnownReadingProgress` to `nil` on article switch so
+initial-fetch guards plus committed-load, matching `lastRenderedArticleID`,
+and positive `maxObservedScrollHeight` checks (`shouldFlushScrollState`)
+before persisting on teardown or backgrounding so a failed or blank load
+cannot overwrite the saved scroll position with 0. `setArticle` resets
+`lastKnownReadingProgress` to `nil` on article switch so
 progress cannot bleed across articles. It builds a `ReadingProgressSample`
 only after the guards pass.
 

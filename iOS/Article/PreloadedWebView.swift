@@ -81,8 +81,8 @@ final class PreloadedWebView: WKWebView {
 		loadFileURL(ArticleRenderer.blank.url, allowingReadAccessTo: ArticleRenderer.blank.baseURL)
 	}
 
-	/// Cancels any pending blank.html warmup so a cold-launch or empty-pool dequeue
-	/// can proceed straight to `loadHTMLString` without waiting for an extra blank beat.
+	/// Marks a fresh on-demand webview ready for immediate `loadHTMLString` without
+	/// running a blank.html warmup first.
 	func prepareForImmediateLoad() {
 		stopLoading()
 		navigationDelegate = nil

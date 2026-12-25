@@ -202,6 +202,12 @@ final class WebViewController: UIViewController {
 	private var renderedDocumentURL: URL?
 	private(set) var lastRenderedArticleID: String?
 	private(set) var finishedLoadingArticleID: String?
+	var didFinishNavigationForCurrentLoad = false
+	var didReceiveValidScrollRestoreForCurrentLoad = false
+
+	var hasCommittedCurrentArticleLoad: Bool {
+		didFinishNavigationForCurrentLoad || didReceiveValidScrollRestoreForCurrentLoad
+	}
 
 	var needsReloadForCurrentArticle: Bool {
 		guard let article else { return false }
@@ -484,6 +490,43 @@ final class WebViewController: UIViewController {
 		return !article.hasContent
 	}
 
+	/// Accepts a JS scrollRestoreComplete report only when it matches the active
+	/// load generation and reports a positive document height. Rejecting zero-height
+	/// reports keeps an empty or failed document from clearing isRestoringScrollPosition
+	/// and overwriting windowScrollY with 0.
+	static func shouldAcceptScrollRestoreCompletion(
+		generation: Int,
+		currentGeneration: Int,
+		reportedScrollHeight: Double
+	) -> Bool {
+		generation == currentGeneration && reportedScrollHeight.isFinite && reportedScrollHeight > 0
+	}
+
+	/// Gate for flushLastKnownScrollState so a failed, blank, or uncommitted load
+	/// never overwrites the article's saved scroll position in SQLite on teardown
+	/// or backgrounding.
+	static func shouldFlushScrollState(
+		isRestoringScrollPosition: Bool,
+		isContentProvisional: Bool,
+		hasActiveInitialScrollFetch: Bool,
+		hasCommittedCurrentArticleLoad: Bool,
+		lastRenderedArticleID: String?,
+		currentArticleID: String?,
+		maxObservedScrollHeight: Double
+	) -> Bool {
+		guard !isRestoringScrollPosition,
+		      !isContentProvisional,
+		      !hasActiveInitialScrollFetch,
+		      hasCommittedCurrentArticleLoad,
+		      let currentArticleID,
+		      lastRenderedArticleID == currentArticleID,
+		      maxObservedScrollHeight.isFinite,
+		      maxObservedScrollHeight > 0 else {
+			return false
+		}
+		return true
+	}
+
 	/// Extracts `<video>`, `<audio>`, and `<source>` `src` URLs from article HTML so
 	/// tapping controls on an unloaded media element does not open the URL in a browser.
 	static func extractMediaSourceURLs(from html: String, baseURL: URL?) -> Set<URL> {
@@ -523,6 +566,8 @@ final class WebViewController: UIViewController {
 			didMarkReadFromScroll = false
 			self.article = article
 			finishedLoadingArticleID = nil
+			didFinishNavigationForCurrentLoad = false
+			didReceiveValidScrollRestoreForCurrentLoad = false
 			ReadingStatsTracker.shared.setArticle(article)
 			isContentProvisional = Self.isProvisionalAO3Stub(article)
 			if updateView {
@@ -702,6 +747,7 @@ extension WebViewController: WKNavigationDelegate {
 
 	func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
 		webContentReloadGuard.reset()
+		didFinishNavigationForCurrentLoad = true
 		Self.logger.debug("webView didFinish navigation for articleID=\(self.article?.articleID ?? "nil", privacy: .public)")
 		for (index, view) in view.subviews.enumerated() {
 			if index != 0, let oldWebView = view as? PreloadedWebView {
@@ -719,11 +765,13 @@ extension WebViewController: WKNavigationDelegate {
 	}
 
 	func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+		didFinishNavigationForCurrentLoad = false
 		Self.logger.debug("webView didFail navigation for articleID=\(self.article?.articleID ?? "nil", privacy: .public) error=\(error.localizedDescription, privacy: .public)")
 		resumeAwaitingPageLoads()
 	}
 
 	func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+		didFinishNavigationForCurrentLoad = false
 		Self.logger.debug("webView didFailProvisionalNavigation for articleID=\(self.article?.articleID ?? "nil", privacy: .public) error=\(error.localizedDescription, privacy: .public)")
 		resumeAwaitingPageLoads()
 	}
@@ -830,6 +878,8 @@ extension WebViewController: WKNavigationDelegate {
 		webViewProcessDidTerminate = true
 		lastRenderedArticleID = nil
 		finishedLoadingArticleID = nil
+		didFinishNavigationForCurrentLoad = false
+		didReceiveValidScrollRestoreForCurrentLoad = false
 		if webContentReloadGuard.recordTermination() {
 			fullReload()
 		} else {
@@ -924,13 +974,20 @@ extension WebViewController: WKScriptMessageHandler {
 				  let reportedScrollY = body["scrollY"] as? Int else {
 				return
 			}
-			guard generation == loadWebViewGeneration else {
-				Self.logger.debug("scrollRestoreComplete: discarding stale message, generation=\(generation, privacy: .public) currentGeneration=\(self.loadWebViewGeneration, privacy: .public)")
+			let reportedScrollHeight = (body["scrollHeight"] as? NSNumber)?.doubleValue ?? 0
+			guard Self.shouldAcceptScrollRestoreCompletion(
+				generation: generation,
+				currentGeneration: loadWebViewGeneration,
+				reportedScrollHeight: reportedScrollHeight
+			) else {
+				Self.logger.debug("scrollRestoreComplete: discarding report, generation=\(generation, privacy: .public) currentGeneration=\(self.loadWebViewGeneration, privacy: .public) scrollHeight=\(reportedScrollHeight, privacy: .public)")
 				return
 			}
 			scrollRestoreFailsafeWorkItem?.cancel()
+			didReceiveValidScrollRestoreForCurrentLoad = true
 			isRestoringScrollPosition = false
-			Self.logger.debug("scrollRestoreComplete: settled scrollY=\(reportedScrollY, privacy: .public) articleID=\(self.article?.articleID ?? "nil", privacy: .public)")
+			maxObservedScrollHeight = max(maxObservedScrollHeight, reportedScrollHeight)
+			Self.logger.debug("scrollRestoreComplete: settled scrollY=\(reportedScrollY, privacy: .public) scrollHeight=\(reportedScrollHeight, privacy: .public) articleID=\(self.article?.articleID ?? "nil", privacy: .public)")
 			// Reconcile with where the page settled (e.g. clamped to max scroll if the
 			// article got shorter than the saved position).
 			windowScrollY = reportedScrollY
@@ -1093,6 +1150,8 @@ private extension WebViewController {
 		currentSelectionRect = nil
 		lastRenderedArticleID = article?.articleID
 		finishedLoadingArticleID = nil
+		didFinishNavigationForCurrentLoad = false
+		didReceiveValidScrollRestoreForCurrentLoad = false
 
 		let theme = ArticleThemesManager.shared.currentTheme
 		let rendering: ArticleRenderer.Rendering
@@ -1125,9 +1184,14 @@ private extension WebViewController {
 		isRestoringScrollPosition = true
 		maxObservedScrollHeight = 0
 		scrollRestoreFailsafeWorkItem?.cancel()
+		let failsafeGeneration = loadWebViewGeneration
 		let failsafe = DispatchWorkItem { [weak self] in
 			guard let self else { return }
-			Self.logger.debug("scrollRestoreComplete: failsafe fired, message never arrived, clearing isRestoringScrollPosition")
+			guard self.loadWebViewGeneration == failsafeGeneration, self.hasCommittedCurrentArticleLoad else {
+				Self.logger.debug("scrollRestoreComplete: failsafe ignored because load did not commit or was superseded")
+				return
+			}
+			Self.logger.debug("scrollRestoreComplete: failsafe fired after committed load, clearing isRestoringScrollPosition")
 			self.isRestoringScrollPosition = false
 			self.isContentProvisional = Self.isProvisionalAO3Stub(self.article)
 		}

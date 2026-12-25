@@ -13,7 +13,7 @@ import os
 extension WebViewController: UIScrollViewDelegate {
 
 	public func scrollViewDidScroll(_ scrollView: UIScrollView) {
-		guard !isRestoringScrollPosition, !isContentProvisional else {
+		guard !isRestoringScrollPosition, !isContentProvisional, hasCommittedCurrentArticleLoad else {
 			return
 		}
 		let scrollY = Int(max(0, scrollView.contentOffset.y + scrollView.adjustedContentInset.top))
@@ -84,8 +84,8 @@ extension WebViewController: UIScrollViewDelegate {
 				Self.logger.debug("scrollPositionDidChange: discarding known-bad sentinel scrollY value")
 				return
 			}
-			guard !self.isRestoringScrollPosition else {
-				Self.logger.debug("scrollPositionDidChange: discarding sample during restore settling (scrollY=\(javascriptScrollY, privacy: .public)) -- not yet confirmed via scrollRestoreComplete")
+			guard !self.isRestoringScrollPosition, self.hasCommittedCurrentArticleLoad else {
+				Self.logger.debug("scrollPositionDidChange: discarding sample during restore settling or uncommitted load (scrollY=\(javascriptScrollY, privacy: .public))")
 				return
 			}
 			if let scrollHeight = result["scrollHeight"] as? Double, scrollHeight > 0 {
@@ -150,8 +150,18 @@ extension WebViewController: UIScrollViewDelegate {
 	/// Synchronously persists the last known scroll position/progress (no JS evaluation,
 	/// so nothing races view teardown). See viewWillDisappear.
 	func flushLastKnownScrollState() {
-		guard !isRestoringScrollPosition, !isContentProvisional, activeInitialScrollFetchGeneration == nil else { return }
 		guard let article, let account = article.account else { return }
+		guard Self.shouldFlushScrollState(
+			isRestoringScrollPosition: isRestoringScrollPosition,
+			isContentProvisional: isContentProvisional,
+			hasActiveInitialScrollFetch: activeInitialScrollFetchGeneration != nil,
+			hasCommittedCurrentArticleLoad: hasCommittedCurrentArticleLoad,
+			lastRenderedArticleID: lastRenderedArticleID,
+			currentArticleID: article.articleID,
+			maxObservedScrollHeight: maxObservedScrollHeight
+		) else {
+			return
+		}
 		let articleID = article.articleID
 		let scrollY = windowScrollY
 		let readingProgress = lastKnownReadingProgress

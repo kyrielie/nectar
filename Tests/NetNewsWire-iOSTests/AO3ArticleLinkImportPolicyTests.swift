@@ -279,28 +279,22 @@ struct AO3ArticleLinkImportPolicyTests {
 		)
 	}
 
+	@MainActor
 	@Test("AppDefaults ao3WorkLinkTapBehavior defaults to openAddLinks and is backup-eligible")
 	func defaultsPersistenceAndBackupAllowlist() {
-		let key = AppDefaults.Key.ao3WorkLinkTapBehavior
-		let previous = AppDefaults.string(for: key)
-		defer {
-			if let previous {
-				AppDefaults.setString(for: key, previous)
-			} else {
-				AppDefaults.store.removeObject(forKey: key)
-			}
+		withIsolatedAppDefaults {
+			let key = AppDefaults.Key.ao3WorkLinkTapBehavior
+			AppDefaults.store.removeObject(forKey: key)
+			#expect(AppDefaults.shared.ao3WorkLinkTapBehavior == .openAddLinks)
+
+			AppDefaults.shared.ao3WorkLinkTapBehavior = .importToShelf
+			#expect(AppDefaults.shared.ao3WorkLinkTapBehavior == .importToShelf)
+
+			AppDefaults.shared.ao3WorkLinkTapBehavior = .openInBrowser
+			#expect(AppDefaults.shared.ao3WorkLinkTapBehavior == .openInBrowser)
+
+			#expect(AppDefaults.backupEligibleKeys.contains(key))
 		}
-
-		AppDefaults.store.removeObject(forKey: key)
-		#expect(AppDefaults.shared.ao3WorkLinkTapBehavior == .openAddLinks)
-
-		AppDefaults.shared.ao3WorkLinkTapBehavior = .importToShelf
-		#expect(AppDefaults.shared.ao3WorkLinkTapBehavior == .importToShelf)
-
-		AppDefaults.shared.ao3WorkLinkTapBehavior = .openInBrowser
-		#expect(AppDefaults.shared.ao3WorkLinkTapBehavior == .openInBrowser)
-
-		#expect(AppDefaults.backupEligibleKeys.contains(key))
 	}
 
 	@MainActor

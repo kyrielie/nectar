@@ -1457,6 +1457,13 @@ struct SidebarItemNode: Hashable, Sendable {
 			return
 		}
 
+		// Assign pendingInitialScrollPosition and article before show(.secondary) so
+		// cold-launch restoration populates ArticleViewController before its first
+		// viewDidLoad(), avoiding an empty initial WebViewController and a redundant
+		// async pageViewController.setViewControllers pass.
+		articleViewController?.pendingInitialScrollPosition = initialScrollPosition
+		articleViewController?.article = article
+
 		rootSplitViewController.show(.secondary)
 		mainTimelineViewController?.didPushArticleViewController = true
 
@@ -1465,15 +1472,6 @@ struct SidebarItemNode: Hashable, Sendable {
 		// markCurrentArticleAsReadFromScrollCompletion().
 
 		mainTimelineViewController?.updateArticleSelection(animations: animations)
-		// Scroll position restoration is handled entirely by ArticleViewController.article's
-		// didSet -> WebViewController.setArticle, which fetches this article's own saved
-		// position from the database. Do not pass a scroll position in here -- an earlier
-		// version threaded AppDefaults.shared.articleWindowScrollY (a single value shared by
-		// every article) through to ArticleViewController.restoreScrollPosition, which forced
-		// whichever article was scrolled last, anywhere in the app, onto whatever article was
-		// being restored here.
-		articleViewController?.pendingInitialScrollPosition = initialScrollPosition
-		articleViewController?.article = article
 	}
 
 	func beginSearching() {
