@@ -403,12 +403,14 @@ final class ArticleViewController: UIViewController, SurfacePaletteNavigationBar
 	func reloadCurrentArticleIfBlank(_ targetArticle: Article? = nil) {
 		let resolved = targetArticle ?? self.article
 		guard let resolved else { return }
-		loadViewIfNeeded()
 		if self.article != resolved {
 			self.article = resolved
+			loadViewIfNeeded()
 			return
 		}
-		if let controller = currentWebViewController, controller.article != resolved {
+		loadViewIfNeeded()
+		guard let controller = currentWebViewController else { return }
+		if controller.article != resolved {
 			controller.setArticle(resolved)
 			if !isPageTransitionInProgress {
 				DispatchQueue.main.async {
@@ -417,6 +419,8 @@ final class ArticleViewController: UIViewController, SurfacePaletteNavigationBar
 					}
 				}
 			}
+		} else if controller.needsReloadForCurrentArticle {
+			controller.forceReloadCurrentArticle()
 		}
 	}
 
@@ -1003,7 +1007,7 @@ final class ArticleViewController: UIViewController, SurfacePaletteNavigationBar
 			// callback (loadAndRenderAnnotations' own hook point), so
 			// this waits for the real signal rather than guessing at a
 			// delay.
-			await self.currentWebViewController?.awaitNextPageLoad()
+			await self.currentWebViewController?.awaitNextPageLoad(forArticleID: annotation.articleID)
 			self.currentWebViewController?.scrollToAnnotation(annotationID: annotation.annotationID)
 			if popAfterNavigating {
 				self.navigationController?.popToViewController(self, animated: true)

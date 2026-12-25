@@ -280,7 +280,10 @@ extension WebViewController {
 	/// before the new controller's didFinish, and the mark to scroll to doesn't exist
 	/// until then. If the page already loaded, this waits for the next load rather
 	/// than hanging, since callers want the result of a navigation.
-	func awaitNextPageLoad() async {
+	func awaitNextPageLoad(forArticleID articleID: String? = nil) async {
+		if let articleID, finishedLoadingArticleID == articleID, !needsReloadForCurrentArticle {
+			return
+		}
 		await withCheckedContinuation { continuation in
 			nextPageLoadContinuations.withLock { $0.append(continuation) }
 		}

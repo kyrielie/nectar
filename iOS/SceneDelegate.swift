@@ -59,7 +59,9 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
 			presentReadingTimeOverlayIfNeeded()
 		}
 
-		coordinator.restoreWindowState()
+		let incomingURL = connectionOptions.urlContexts.first?.url
+		let hasExternalWidgetRoute = incomingURL.map { WidgetDeepLinkRouter.parse($0) != nil } ?? false
+		coordinator.restoreWindowState(suppressColumnPresentation: hasExternalWidgetRoute)
 		presentUnsupportedLegacySchemaAlertIfNeeded(on: rootViewController)
 
 		NotificationCenter.default.addObserver(self, selector: #selector(handleUserInterfaceColorPaletteDidUpdate(_:)), name: .userInterfaceColorPaletteDidUpdate, object: AppDefaults.self)
@@ -221,23 +223,20 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
 
 	func scene(_ scene: UIScene, openURLContexts urlContexts: Set<UIOpenURLContext>) {
 		guard let context = urlContexts.first else { return }
+		appDelegate.resumeIfNecessary()
 
 		DispatchQueue.main.async {
-
-			if WidgetDeepLinkRouter.parse(context.url) == nil {
-				DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
-					self.coordinator.dismissIfLaunchingFromExternalAction()
-				}
-			}
 
 			let urlString = context.url.absoluteString
 
 			// Handle the feed: and feeds: schemes
 			if urlString.starts(with: "feed:") || urlString.starts(with: "feeds:") {
+				self.coordinator.dismissIfLaunchingFromExternalAction()
 				let normalizedURLString = urlString.normalizedURL
 				if normalizedURLString.mayBeURL {
 					self.coordinator.showAddFeed(initialFeed: normalizedURLString, initialFeedName: nil)
 				}
+				return
 			}
 
 			let sourceURL = context.url
@@ -281,7 +280,11 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
 
 			// Handle Share Extension / deep-link Smart Add URLs: nectar://smart-add?text={payload}
 			if let payloadText = ShareExtensionHandoff.extractPayloadText(from: context.url) {
-				self.coordinator.presentSmartAddFromExternalURL(initialText: payloadText)
+				Task { @MainActor [weak self] in
+					guard let self else { return }
+					await self.coordinator.prepareForExternalRoute()
+					self.coordinator.presentSmartAddFromExternalURL(initialText: payloadText)
+				}
 				return
 			}
 

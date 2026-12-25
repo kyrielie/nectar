@@ -322,14 +322,20 @@ extension SceneCoordinator {
 			return false
 		}
 		if ensureTimeline {
+			isArticleViewControllerPending = true
 			await ensureBackingTimeline(for: article)
 		}
-		currentArticleViewController?.loadViewIfNeeded()
 		if currentArticle == article {
 			rootSplitViewController.show(.secondary)
 			currentArticleViewController?.reloadCurrentArticleIfBlank(article)
 		} else {
 			selectArticle(article)
+			if currentArticleViewController?.isViewLoaded == true {
+				currentArticleViewController?.reloadCurrentArticleIfBlank(article)
+			}
+		}
+		if currentArticleViewController?.viewIfLoaded?.window != nil {
+			isArticleViewControllerPending = false
 		}
 		queueFetchAndMergeArticles()
 		return true
@@ -337,16 +343,21 @@ extension SceneCoordinator {
 
 	@discardableResult
 	func openArticleAndNavigateToAnnotation(articleID: String, annotationID: String?, account: Account, ensureTimeline: Bool = false) async -> Bool {
-		let alreadyOpen = currentArticleViewController?.article?.articleID == articleID
+		let alreadyOpen = currentArticle?.articleID == articleID
+			&& currentArticleViewController?.article?.articleID == articleID
 		if !alreadyOpen {
 			let selected = await selectArticleDirectly(articleID, account: account, ensureTimeline: ensureTimeline)
 			guard selected else { return false }
 		} else {
 			if ensureTimeline, let current = currentArticleViewController?.article {
+				isArticleViewControllerPending = true
 				await ensureBackingTimeline(for: current)
 			}
 			rootSplitViewController.show(.secondary)
 			currentArticleViewController?.reloadCurrentArticleIfBlank()
+			if currentArticleViewController?.viewIfLoaded?.window != nil {
+				isArticleViewControllerPending = false
+			}
 		}
 		if let annotationID, !annotationID.isEmpty {
 			let annotations = await account.fetchAnnotations(forArticleID: articleID)

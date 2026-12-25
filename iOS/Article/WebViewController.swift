@@ -200,6 +200,24 @@ final class WebViewController: UIViewController {
 	/// URL the current page was loaded with (set in renderPage). nil when the article has no
 	/// usable base URL. Used to recognise links that only change the fragment (same-document).
 	private var renderedDocumentURL: URL?
+	private(set) var lastRenderedArticleID: String?
+	private(set) var finishedLoadingArticleID: String?
+
+	var needsReloadForCurrentArticle: Bool {
+		guard let article else { return false }
+		if webView == nil || webViewProcessDidTerminate {
+			return true
+		}
+		if lastRenderedArticleID != article.articleID && activeInitialScrollFetchGeneration == nil {
+			return true
+		}
+		return false
+	}
+
+	func forceReloadCurrentArticle() {
+		guard article != nil, activeInitialScrollFetchGeneration == nil else { return }
+		loadWebView(reason: "reloadCurrentArticleIfBlank", replaceExistingWebView: webViewProcessDidTerminate)
+	}
 
 	var windowScrollY = 0
 	var didMarkReadFromScroll = false
@@ -504,6 +522,7 @@ final class WebViewController: UIViewController {
 			lastScrollStatsSampleDate = nil
 			didMarkReadFromScroll = false
 			self.article = article
+			finishedLoadingArticleID = nil
 			ReadingStatsTracker.shared.setArticle(article)
 			isContentProvisional = Self.isProvisionalAO3Stub(article)
 			if updateView {
@@ -694,6 +713,7 @@ extension WebViewController: WKNavigationDelegate {
 		Task {
 			await self.loadAndRenderAnnotations()
 			await self.applyTextReplacementRulesIfNeeded()
+			self.finishedLoadingArticleID = self.article?.articleID
 			self.resumeAwaitingPageLoads()
 		}
 	}
@@ -808,6 +828,8 @@ extension WebViewController: WKNavigationDelegate {
 
 	func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
 		webViewProcessDidTerminate = true
+		lastRenderedArticleID = nil
+		finishedLoadingArticleID = nil
 		if webContentReloadGuard.recordTermination() {
 			fullReload()
 		} else {
@@ -1069,6 +1091,8 @@ private extension WebViewController {
 		// New HTML means no selection: clear any tracked rect so a stale one doesn't make
 		// isSelectionHighlightable offer "Highlight" with nothing live to resolve against.
 		currentSelectionRect = nil
+		lastRenderedArticleID = article?.articleID
+		finishedLoadingArticleID = nil
 
 		let theme = ArticleThemesManager.shared.currentTheme
 		let rendering: ArticleRenderer.Rendering

@@ -52,4 +52,18 @@ final class WidgetDeepLinkRouterTests: XCTestCase {
 		let paddedTag = try XCTUnwrap(URL(string: "nectar://search?tag=%20Found%20Family%20"))
 		XCTAssertEqual(WidgetDeepLinkRouter.parse(paddedTag), .search(tag: "Found Family"))
 	}
+
+	func testPreservesMultiSegmentArticleIDsAndIgnoresSmartAddRoute() throws {
+		let multiSegment = try XCTUnwrap(URL(string: "nectar://article/feeds/custom/42?annotation=ann-9"))
+		XCTAssertEqual(
+			WidgetDeepLinkRouter.parse(multiSegment),
+			.article(articleID: "feeds/custom/42", annotationID: "ann-9")
+		)
+
+		let ao3Work = try XCTUnwrap(URL(string: "nectar://article/ao3-work:12345"))
+		XCTAssertEqual(WidgetDeepLinkRouter.parse(ao3Work), .article(articleID: "ao3-work:12345", annotationID: nil))
+
+		let smartAdd = try XCTUnwrap(URL(string: "nectar://smart-add?text=https://archiveofourown.org/works/123"))
+		XCTAssertNil(WidgetDeepLinkRouter.parse(smartAdd))
+	}
 }

@@ -18,6 +18,8 @@ enum WidgetDeepLinkRouter {
 		case randomTBR
 	}
 
+	private static var activeRouteTask: Task<Void, Never>?
+
 	static func parse(_ url: URL) -> Route? {
 		guard url.scheme?.lowercased() == "nectar" else { return nil }
 		let host = url.host?.lowercased() ?? ""
@@ -26,7 +28,8 @@ enum WidgetDeepLinkRouter {
 
 		switch host {
 		case "article":
-			guard let articleID = pathParts.first, !articleID.isEmpty else { return nil }
+			let articleID = pathParts.joined(separator: "/")
+			guard !articleID.isEmpty else { return nil }
 			let rawAnnotation = queryItems.first(where: { $0.name == "annotation" })?.value?.trimmingCharacters(in: .whitespacesAndNewlines)
 			let annotationID = (rawAnnotation?.isEmpty == false) ? rawAnnotation : nil
 			return .article(articleID: articleID, annotationID: annotationID)
@@ -48,8 +51,10 @@ enum WidgetDeepLinkRouter {
 		guard let route = parse(url) else { return false }
 		WidgetSnapshotWriter.shared.startObservingIfNeeded()
 
-		Task { @MainActor in
+		activeRouteTask?.cancel()
+		activeRouteTask = Task { @MainActor in
 			await coordinator.prepareForExternalRoute()
+			guard !Task.isCancelled else { return }
 
 			switch route {
 			case .stats:
@@ -79,6 +84,7 @@ enum WidgetDeepLinkRouter {
 			return
 		}
 		for account in AccountManager.shared.activeAccounts {
+			guard !Task.isCancelled else { return }
 			if await coordinator.openArticleAndNavigateToAnnotation(
 				articleID: articleID,
 				annotationID: annotationID,
@@ -88,6 +94,8 @@ enum WidgetDeepLinkRouter {
 				return
 			}
 		}
+		// Stale snapshot entry: refresh widgets so deleted works are cleared.
+		await WidgetSnapshotWriter.shared.flushNow(force: true)
 	}
 
 	private static func openRandomTBR(coordinator: SceneCoordinator) async {

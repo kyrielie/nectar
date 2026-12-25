@@ -434,7 +434,7 @@ struct SidebarItemNode: Hashable, Sendable {
 		}
 	}
 
-	func restoreWindowState() {
+	func restoreWindowState(suppressColumnPresentation: Bool = false) {
 		if Platform.isUITestingWithSeedDemoData {
 			// Screenshot runs must start at the sidebar. The previous run ends
 			// inside the article reader, and UserDefaults-backed restoration
@@ -445,13 +445,14 @@ struct SidebarItemNode: Hashable, Sendable {
 													smartFeedsHidingReadArticles: [],
 													feedsHidingReadArticles: [:],
 													foldersShowingReadArticles: [:],
-													selectedArticle: nil))
+													selectedArticle: nil),
+							   suppressColumnPresentation: suppressColumnPresentation)
 			return
 		}
-		restoreWindowState(StateRestorationInfo())
+		restoreWindowState(StateRestorationInfo(), suppressColumnPresentation: suppressColumnPresentation)
 	}
 
-	func restoreWindowState(_ stateInfo: StateRestorationInfo) {
+	func restoreWindowState(_ stateInfo: StateRestorationInfo, suppressColumnPresentation: Bool = false) {
 		Self.logger.debug("SceneCoordinator: restoreWindowState")
 
 		isRestoringState = true
@@ -476,6 +477,14 @@ struct SidebarItemNode: Hashable, Sendable {
 		// You can't assign the Feeds Read Filter until we've built the backing stores at least once or there is nothing
 		// for state restoration to work with while we are waiting for the unread counts to initialize.
 		treeControllerDelegate.isReadFiltered = stateInfo.hideReadFeeds
+
+		if suppressColumnPresentation {
+			if isReadFeedsFiltered && AccountManager.shared.areUnreadCountsInitialized {
+				rebuildBackingStores()
+			}
+			isRestoringState = false
+			return
+		}
 
 		restoreSelectedSidebarItemAndArticle(stateInfo)
 	}
@@ -710,7 +719,15 @@ struct SidebarItemNode: Hashable, Sendable {
 		if targetScope == .timeline {
 			presentSearch()
 		} else {
-			selectSidebarItem(indexPath: nil) {
+			currentFeedIndexPath = nil
+			mainFeedCollectionViewController.updateFeedSelection(animations: [])
+			selectArticle(nil)
+			activityManager.invalidateSelecting()
+			setTimelineFeed(nil, animated: false) {
+				if self.isReadFeedsFiltered {
+					self.rebuildBackingStores()
+				}
+				AppDefaults.shared.selectedSidebarItem = nil
 				presentSearch()
 			}
 		}
@@ -726,12 +743,23 @@ struct SidebarItemNode: Hashable, Sendable {
 	/// Dismisses any presented modal (Settings, Reading Stats, Library Search, inspectors)
 	/// and ends active inline search so a widget deep link lands on a clean navigation stack.
 	func prepareForExternalRoute() async {
-		if isSearching {
-			mainTimelineViewController?.hideSearch()
-		}
-		if rootSplitViewController.presentedViewController != nil {
+		if isSearching, let timelineVC = mainTimelineViewController {
 			await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
-				rootSplitViewController.dismiss(animated: false) {
+				timelineVC.hideSearch {
+					continuation.resume()
+				}
+			}
+		}
+		let presenters: [UIViewController?] = [
+			articleViewController,
+			mainTimelineViewController,
+			mainFeedCollectionViewController,
+			rootSplitViewController
+		]
+		for presenter in presenters {
+			guard let presenter, presenter.presentedViewController != nil else { continue }
+			await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+				presenter.dismiss(animated: false) {
 					continuation.resume()
 				}
 			}
