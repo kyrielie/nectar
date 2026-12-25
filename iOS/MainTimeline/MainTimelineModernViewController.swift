@@ -106,6 +106,10 @@ final class MainTimelineModernViewController: UIViewController, UndoableCommandR
 		return coordinator?.isReadArticlesFiltered ?? false
 	}
 
+	var isHidingReadArticles: Bool {
+		timelineDefaultReadFilterType == .alwaysRead || isReadArticlesFiltered
+	}
+
 	var isTimelineUnreadAvailable: Bool {
 		assert(coordinator != nil)
 		return coordinator?.isTimelineUnreadAvailable ?? false
@@ -474,6 +478,33 @@ final class MainTimelineModernViewController: UIViewController, UndoableCommandR
 	static func survivingItems(_ articles: [Article], in snapshotIdentifiers: [Article]) -> [Article] {
 		let validIDs = Set(snapshotIdentifiers)
 		return articles.filter { validIDs.contains($0) }
+	}
+
+	/// Excludes newly-read rows that are about to be removed by `SceneCoordinator.statusesDidChange`
+	/// (`refreshTimeline` -> `applyChanges(animated: true)`). Reconfiguring those rows with
+	/// `animatingDifferences: false` races the animated deletion and causes a visual flash/snap.
+	static func articlesToReconfigureOnStatusChange(
+		_ visibleUpdatedArticles: [Article],
+		statusKey: ArticleStatus.Key?,
+		isHidingReadArticles: Bool,
+		currentArticleID: String?
+	) -> [Article] {
+		guard statusKey == .read && isHidingReadArticles else {
+			return visibleUpdatedArticles
+		}
+		return visibleUpdatedArticles.filter { article in
+			!article.status.read || article.articleID == currentArticleID
+		}
+	}
+
+	/// Returns true when a swipe-to-mark-read action will remove the row from the filtered
+	/// timeline, so we let UIKit finish closing the swipe drawer before collapsing the row.
+	static func shouldDeferSwipeReadToggle(
+		articleIsCurrentlyRead: Bool,
+		isHidingReadArticles: Bool,
+		isCurrentArticle: Bool
+	) -> Bool {
+		!articleIsCurrentlyRead && isHidingReadArticles && !isCurrentArticle
 	}
 
 	func reloadCells(_ articles: [Article]) {
@@ -1123,8 +1154,21 @@ extension MainTimelineModernViewController {
 					NSLocalizedString("Marked as Read", comment: "Accessibility announcement")
 				UIAccessibility.post(notification: .announcement, argument: announcement)
 
-				self?.toggleRead(article)
+				let shouldDefer = self.map {
+					Self.shouldDeferSwipeReadToggle(
+						articleIsCurrentlyRead: article.status.read,
+						isHidingReadArticles: $0.isHidingReadArticles,
+						isCurrentArticle: $0.currentArticle?.articleID == article.articleID
+					)
+				} ?? false
 				completion(true)
+				if shouldDefer {
+					DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self] in
+						self?.toggleRead(article)
+					}
+				} else {
+					self?.toggleRead(article)
+				}
 			}
 
 			readAction.image = article.status.read ? Assets.Images.circleClosed : Assets.Images.circleOpen

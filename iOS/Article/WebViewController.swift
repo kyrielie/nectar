@@ -84,6 +84,9 @@ final class WebViewController: UIViewController {
 	var webView: PreloadedWebView?
 
 	private var webViewProcessDidTerminate = false
+	private var isStartingInitialArticleLoad = false
+	private var lastRequestedAO3StubArticleID: String?
+	private var lastRequestedAO3StubFetching = false
 	private var webContentReloadGuard = WebContentTerminationReloadGuard()
 	private var mediaSourceURLs = Set<URL>()
 
@@ -463,7 +466,15 @@ final class WebViewController: UIViewController {
 
 	@objc func ao3ChapterFetchDidStart(_ note: Notification) {
 		guard let fetchedArticleID = note.userInfo?[AO3ChapterFetchUserInfoKey.articleID] as? String,
-		      let article, article.articleID == fetchedArticleID, !article.hasContent else {
+			  let article,
+			  Self.shouldReloadForAO3ChapterFetchStart(
+				fetchedArticleID: fetchedArticleID,
+				currentArticleID: article.articleID,
+				articleHasContent: article.hasContent,
+				isStartingInitialArticleLoad: isStartingInitialArticleLoad,
+				lastRequestedAO3StubArticleID: lastRequestedAO3StubArticleID,
+				lastRequestedAO3StubFetching: lastRequestedAO3StubFetching
+			  ) else {
 			return
 		}
 		loadWebView(reason: "ao3ChapterFetchDidStart(\(fetchedArticleID))")
@@ -488,6 +499,29 @@ final class WebViewController: UIViewController {
 	static func isProvisionalAO3Stub(_ article: Article?) -> Bool {
 		guard let article, AO3Link.workID(fromBookKey: article.bookKey) != nil else { return false }
 		return !article.hasContent
+	}
+
+	/// Returns true when `.ao3ChapterFetchDidStart` should trigger a stub reload.
+	/// Skips redundant reloads when `setArticle` is already starting the initial load
+	/// or when the last requested load for this stub already rendered the fetching state.
+	static func shouldReloadForAO3ChapterFetchStart(
+		fetchedArticleID: String,
+		currentArticleID: String?,
+		articleHasContent: Bool,
+		isStartingInitialArticleLoad: Bool,
+		lastRequestedAO3StubArticleID: String?,
+		lastRequestedAO3StubFetching: Bool
+	) -> Bool {
+		guard !isStartingInitialArticleLoad,
+		      let currentArticleID,
+		      currentArticleID == fetchedArticleID,
+		      !articleHasContent else {
+			return false
+		}
+		if lastRequestedAO3StubArticleID == fetchedArticleID && lastRequestedAO3StubFetching {
+			return false
+		}
+		return true
 	}
 
 	/// Accepts a JS scrollRestoreComplete report only when it matches the active
@@ -581,8 +615,10 @@ final class WebViewController: UIViewController {
 					nextInitialScrollFetchGeneration &+= 1
 					activeInitialScrollFetchGeneration = nil
 					windowScrollY = Int(initialScrollPosition)
-					loadWebView(reason: "setArticle(\(articleID)) synchronous restore")
+					isStartingInitialArticleLoad = true
 					AO3ChapterFetcher.shared.fetchIfNeeded(for: article)
+					loadWebView(reason: "setArticle(\(articleID)) synchronous restore")
+					isStartingInitialArticleLoad = false
 					presentPendingContentUpdateAlertIfNeeded()
 					return
 				}
@@ -613,9 +649,12 @@ final class WebViewController: UIViewController {
 					self.isContentProvisional = Self.isProvisionalAO3Stub(hydratedArticle)
 					self.windowScrollY = Int(scrollPosition)
 					self.activeInitialScrollFetchGeneration = nil
-					self.loadWebView(reason: "setArticle(\(articleID)) after scroll fetch")
-					// Fire-and-forget; no-op unless this is an AO3 article with stale content.
+					// Start any on-demand AO3 fetch before the first render so an unfetched
+					// stub renders directly in its fetching state without a double-reload flash.
+					self.isStartingInitialArticleLoad = true
 					AO3ChapterFetcher.shared.fetchIfNeeded(for: hydratedArticle)
+					self.loadWebView(reason: "setArticle(\(articleID)) after scroll fetch")
+					self.isStartingInitialArticleLoad = false
 					// Also offer the pending-update prompt on open, not just after a fresh fetch.
 					self.presentPendingContentUpdateAlertIfNeeded()
 				}
@@ -1047,6 +1086,12 @@ private extension WebViewController {
 
 		loadWebViewCallCount += 1
 		loadWebViewGeneration += 1
+		lastRequestedAO3StubArticleID = article?.articleID
+		if let article, !article.hasContent {
+			lastRequestedAO3StubFetching = AO3ChapterFetcher.shared.isFetching(articleID: article.articleID)
+		} else {
+			lastRequestedAO3StubFetching = false
+		}
 		let generation = loadWebViewGeneration
 		Self.logger.debug("loadWebView: call #\(self.loadWebViewCallCount, privacy: .public) generation=\(generation, privacy: .public) reason=\(reason, privacy: .public) articleID=\(self.article?.articleID ?? "nil", privacy: .public) windowScrollY=\(self.windowScrollY, privacy: .public) reusingExistingWebView=\(!replaceExistingWebView && self.webView != nil, privacy: .public)")
 

@@ -18,10 +18,16 @@ function loadMain(bodyHTML) {
 	const fn = new Function(
 		"window",
 		"document",
-		SOURCE + "\nreturn { applyChapterDividers };"
+		"NodeFilter",
+		SOURCE + "\nreturn { applyChapterDividers, applyVersalCaps };"
 	);
-	const exported = fn(window, document);
-	return { applyChapterDividers: exported.applyChapterDividers, document, window };
+	const exported = fn(window, document, window.NodeFilter);
+	return {
+		applyChapterDividers: exported.applyChapterDividers,
+		applyVersalCaps: exported.applyVersalCaps,
+		document,
+		window
+	};
 }
 
 module.exports = { loadMain };

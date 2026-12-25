@@ -420,7 +420,7 @@ function applyVersalCaps() {
 	// the Settings preview doesn't reproduce, which is why a naive selector
 	// can look correct there and still be wrong for real content.
 	function isApparatus(paragraph) {
-		return !!paragraph.closest(".summary, .notes, .preface, #ao3SyntheticPreface, #ao3Preface");
+		return !!paragraph.closest(".summary, .notes, .preface, #ao3SyntheticPreface, #ao3Preface, .ao3ChapterFetchNotice");
 	}
 
 	function firstRealParagraph(scope) {

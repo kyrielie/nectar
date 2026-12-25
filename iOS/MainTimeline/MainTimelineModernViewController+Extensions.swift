@@ -253,9 +253,16 @@ extension MainTimelineModernViewController {
 			return
 		}
 
+		let statusKey = note.userInfo?[Account.UserInfoKey.statusKey] as? ArticleStatus.Key
 		let visibleArticles = indexPaths.compactMap { dataSource.itemIdentifier(for: $0) }
 		let visibleUpdatedArticles = visibleArticles.filter { articleIDs.contains($0.articleID) }
-		reloadCells(visibleUpdatedArticles)
+		let articlesToReconfigure = Self.articlesToReconfigureOnStatusChange(
+			visibleUpdatedArticles,
+			statusKey: statusKey,
+			isHidingReadArticles: isHidingReadArticles,
+			currentArticleID: currentArticle?.articleID
+		)
+		reloadCells(articlesToReconfigure)
 	}
 
 	// Reading progress is saved on every scroll tick (throttled upstream in

@@ -165,21 +165,46 @@ struct ArticleRenderContext: Sendable {
 		// ever fires for the same nil-contentHTML window
 		// ao3SyntheticPrefaceHTML's own guard covers, via the shared
 		// ao3SyntheticSeriesFooterHTML(for:) below.
+		let stubNotice: String?
+		if let article {
+			stubNotice = Self.ao3StubNoticeHTML(
+				for: article,
+				isFetching: context.isFetchingChapter(article.articleID),
+				lastFailureMessage: context.lastFetchFailureMessage(article.articleID)
+			)
+		} else {
+			stubNotice = nil
+		}
+
+		let mainBody: String
+		if let article, let stubWorkskinHTML = Self.ao3SyntheticWorkskinStubHTML(
+			for: article,
+			sanitizedTitle: self.title,
+			bylineHTML: Self.byline(for: article),
+			summaryHTML: article.body
+		) {
+			mainBody = stubWorkskinHTML
+		} else {
+			mainBody = article?.body ?? ""
+		}
+
+		// For cached works (contentHTML != nil), keep any update-check failure
+		// notice at the top so the reader sees it immediately. For AO3 stubs
+		// (contentHTML == nil), place the fetch notice below the synthetic
+		// #workskin preface (where chapters will load) so the header, preface,
+		// and summary stay stationary when full content swaps in.
 		var bodySuffix = ""
+		if let stubNotice {
+			if article?.contentHTML != nil {
+				bodyPrefix += stubNotice
+			} else {
+				bodySuffix += stubNotice
+			}
+		}
 		if let article, let footerHTML = Self.ao3SyntheticSeriesFooterHTML(for: article) {
 			bodySuffix += footerHTML
 		}
-
-		if let article, let stubNotice = Self.ao3StubNoticeHTML(
-			for: article,
-			isFetching: context.isFetchingChapter(article.articleID),
-			lastFailureMessage: context.lastFetchFailureMessage(article.articleID)
-		) {
-			// contentHTML is nil on an AO3 stub -- surface whether a fetch is
-			// in flight, why it failed, or offer a manual Fetch/Retry button.
-			bodyPrefix += stubNotice
-		}
-		self.body = Self.stripFakeParagraphIndents(bodyPrefix + (article?.body ?? "") + bodySuffix)
+		self.body = Self.stripFakeParagraphIndents(bodyPrefix + mainBody + bodySuffix)
 		self.baseURL = article?.baseURL?.absoluteString
 		self.timelineFeed = timelineFeed
 		if let article {
@@ -407,6 +432,10 @@ private extension ArticleRenderer {
 	}
 
 	func byline() -> String {
+		Self.byline(for: article)
+	}
+
+	static func byline(for article: Article?) -> String {
 		guard let authors = article?.authors ?? article?.feed?.authors, !authors.isEmpty else {
 			return ""
 		}
@@ -658,6 +687,42 @@ extension ArticleRenderer {
 			ParsedSeriesEntry(name: entry.name, index: entry.index, ao3ID: entry.ao3ID, previousWorkURL: entry.previousWorkURL, nextWorkURL: entry.nextWorkURL)
 		}
 		return AO3PrefaceRenderer.seriesFooterHTML(entries: entries)
+	}
+
+	/// Wraps an AO3 stub (`contentHTML == nil`) in the same `#workskin` +
+	/// `div.preface.group` markup that `AO3ChapterHTMLExtractor` emits for a
+	/// fetched work. Keeps Reversi's `.rv:has(#workskin) .rvHead` rule and the
+	/// editorial themes' `.summary.module` styling consistent between stubs and
+	/// loaded works so the top of the page does not flip or shift on fetch completion.
+	nonisolated static func ao3SyntheticWorkskinStubHTML(
+		for article: Article,
+		sanitizedTitle: String,
+		bylineHTML: String,
+		summaryHTML: String?
+	) -> String? {
+		guard article.contentHTML == nil else {
+			return nil
+		}
+		let isSingleAO3Work = AO3FetchPolicy.workID(fromBookKey: article.bookKey) != nil
+		let isAnthology = article.bookKey.hasPrefix(BookKeyPrefix.ao3Series) || article.bookKey.hasPrefix(BookKeyPrefix.calibreSeries)
+		guard isSingleAO3Work || isAnthology else {
+			return nil
+		}
+
+		var prefaceParts = [String]()
+		let trimmedTitle = sanitizedTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+		if !trimmedTitle.isEmpty {
+			prefaceParts.append("<h2 class=\"title heading\">\(trimmedTitle)</h2>")
+		}
+		let trimmedByline = bylineHTML.trimmingCharacters(in: .whitespacesAndNewlines)
+		if !trimmedByline.isEmpty {
+			prefaceParts.append("<h3 class=\"byline heading\">\(trimmedByline)</h3>")
+		}
+		if let summaryHTML, !summaryHTML.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+			let summaryHeading = NSLocalizedString("Summary:", comment: "AO3 work summary heading").escapingSpecialXMLCharacters
+			prefaceParts.append("<div class=\"summary module\"><h3 class=\"heading\">\(summaryHeading)</h3><blockquote class=\"userstuff\">\(summaryHTML)</blockquote></div>")
+		}
+		return "<div id=\"workskin\"><div class=\"preface group\">\(prefaceParts.joined())</div></div>"
 	}
 
 	/// Inline status/error notice and optional manual Fetch/Retry button for

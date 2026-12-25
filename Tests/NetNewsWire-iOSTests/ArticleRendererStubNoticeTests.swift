@@ -177,3 +177,123 @@ import AO3Kit
 		#expect(rendered?.contains("Alice/Bob") == true)
 	}
 }
+
+@MainActor @Suite struct ArticleRendererStubWorkskinParityTests {
+
+	private static func makeArticle(
+		title: String = "Test Work",
+		contentHTML: String? = nil,
+		summary: String? = "<p>First summary paragraph.</p>",
+		bookKey: String = "ao3-work:999"
+	) -> Article {
+		let articleID = "test-workskin-stub-\(UUID().uuidString)"
+		return Article(
+			accountID: "test-account",
+			articleID: articleID,
+			feedID: "test-feed",
+			uniqueID: "test-unique",
+			title: title,
+			contentHTML: contentHTML,
+			contentText: nil,
+			markdown: nil,
+			url: "https://archiveofourown.org/works/999",
+			externalURL: nil,
+			summary: summary,
+			imageURL: nil,
+			datePublished: nil,
+			dateModified: nil,
+			authors: nil,
+			bookKey: bookKey,
+			status: ArticleStatus(articleID: articleID, read: false, starred: false, dateArrived: Date())
+		)
+	}
+
+	@Test("AO3 stub wraps title, byline, and summary in #workskin div.preface.group")
+	func ao3StubEmitsSyntheticWorkskin() {
+		let article = Self.makeArticle()
+		let html = ArticleRenderer.ao3SyntheticWorkskinStubHTML(
+			for: article,
+			sanitizedTitle: "Test Work",
+			bylineHTML: "<a href=\"https://archiveofourown.org/users/alice\">alice</a>",
+			summaryHTML: "<p>First summary paragraph.</p>"
+		)
+		#expect(html != nil)
+		#expect(html?.contains("<div id=\"workskin\"><div class=\"preface group\">") == true)
+		#expect(html?.contains("<h2 class=\"title heading\">Test Work</h2>") == true)
+		#expect(html?.contains("<h3 class=\"byline heading\"><a href=\"https://archiveofourown.org/users/alice\">alice</a></h3>") == true)
+		#expect(html?.contains("<div class=\"summary module\"><h3 class=\"heading\">Summary:</h3><blockquote class=\"userstuff\"><p>First summary paragraph.</p></blockquote></div>") == true)
+	}
+
+	@Test("AO3 stub omits empty byline and empty summary module")
+	func ao3StubOmitsEmptyBylineAndSummary() {
+		let article = Self.makeArticle(summary: nil)
+		let html = ArticleRenderer.ao3SyntheticWorkskinStubHTML(
+			for: article,
+			sanitizedTitle: "Test Work",
+			bylineHTML: "   ",
+			summaryHTML: "   "
+		)
+		#expect(html != nil)
+		#expect(html?.contains("h2 class=\"title heading\"") == true)
+		#expect(html?.contains("byline heading") == false)
+		#expect(html?.contains("summary module") == false)
+	}
+
+	@Test("non-AO3 article and populated AO3 article do not emit synthetic workskin")
+	func nonAO3AndPopulatedArticlesReturnNil() {
+		let nonAO3 = Self.makeArticle(bookKey: "rss-item-1")
+		#expect(ArticleRenderer.ao3SyntheticWorkskinStubHTML(
+			for: nonAO3,
+			sanitizedTitle: "Blog Post",
+			bylineHTML: "Author",
+			summaryHTML: "<p>Excerpt</p>"
+		) == nil)
+
+		let populated = Self.makeArticle(contentHTML: "<div id=\"workskin\"><p>Chapter 1</p></div>")
+		#expect(ArticleRenderer.ao3SyntheticWorkskinStubHTML(
+			for: populated,
+			sanitizedTitle: "Test Work",
+			bylineHTML: "Author",
+			summaryHTML: "<p>Summary</p>"
+		) == nil)
+	}
+
+	@Test("fetch-start reload guard suppresses duplicate loads when stub already rendered fetching")
+	func fetchStartReloadGuard() {
+		#expect(WebViewController.shouldReloadForAO3ChapterFetchStart(
+			fetchedArticleID: "a1",
+			currentArticleID: "a1",
+			articleHasContent: false,
+			isStartingInitialArticleLoad: true,
+			lastRequestedAO3StubArticleID: nil,
+			lastRequestedAO3StubFetching: false
+		) == false)
+
+		#expect(WebViewController.shouldReloadForAO3ChapterFetchStart(
+			fetchedArticleID: "a1",
+			currentArticleID: "a1",
+			articleHasContent: false,
+			isStartingInitialArticleLoad: false,
+			lastRequestedAO3StubArticleID: "a1",
+			lastRequestedAO3StubFetching: true
+		) == false)
+
+		#expect(WebViewController.shouldReloadForAO3ChapterFetchStart(
+			fetchedArticleID: "a1",
+			currentArticleID: "a1",
+			articleHasContent: false,
+			isStartingInitialArticleLoad: false,
+			lastRequestedAO3StubArticleID: "a1",
+			lastRequestedAO3StubFetching: false
+		) == true)
+
+		#expect(WebViewController.shouldReloadForAO3ChapterFetchStart(
+			fetchedArticleID: "a1",
+			currentArticleID: "a1",
+			articleHasContent: true,
+			isStartingInitialArticleLoad: false,
+			lastRequestedAO3StubArticleID: "a1",
+			lastRequestedAO3StubFetching: false
+		) == false)
+	}
+}
