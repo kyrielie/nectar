@@ -708,10 +708,10 @@ struct SidebarItemNode: Hashable, Sendable {
 		}
 	}
 
-	func showSearch(query: String? = nil, scope: SearchScope = .global) {
+	func showSearch(query: String? = nil, scope: SearchScope = .global, columnPolicy: ColumnPresentationPolicy = .animated) {
 		let targetScope: SearchScope = (scope == .timeline && timelineFeed != nil) ? .timeline : .global
 		let presentSearch: () -> Void = {
-			self.rootSplitViewController.show(.supplementary)
+			self.showColumn(.supplementary, policy: columnPolicy)
 			DispatchQueue.main.asyncAfter(deadline: .now()) {
 				self.mainTimelineViewController?.showSearchAll(query: query, scope: targetScope)
 			}
@@ -721,7 +721,7 @@ struct SidebarItemNode: Hashable, Sendable {
 		} else {
 			currentFeedIndexPath = nil
 			mainFeedCollectionViewController.updateFeedSelection(animations: [])
-			selectArticle(nil)
+			selectArticle(nil, columnPolicy: .deferred)
 			activityManager.invalidateSelecting()
 			setTimelineFeed(nil, animated: false) {
 				if self.isReadFeedsFiltered {
@@ -768,25 +768,26 @@ struct SidebarItemNode: Hashable, Sendable {
 
 	/// Opens a structured Library Search timeline filtered to a single AO3 freeform tag
 	/// rather than falling back to FTS5 title/body search.
-	func showTagSearch(tag: String) {
+	func showTagSearch(tag: String, columnPolicy: ColumnPresentationPolicy = .animated) {
 		let trimmed = tag.trimmingCharacters(in: .whitespacesAndNewlines)
 		guard !trimmed.isEmpty else {
-			showSearch(query: nil, scope: .global)
+			showSearch(query: nil, scope: .global, columnPolicy: columnPolicy)
 			return
 		}
 		var state = LibrarySearchState()
 		state.includeTag(trimmed, category: .freeform)
 		currentFeedIndexPath = nil
 		mainFeedCollectionViewController.updateFeedSelection(animations: [])
+		selectArticle(nil, columnPolicy: .deferred)
 		activityManager.invalidateSelecting()
-		rootSplitViewController.show(.supplementary)
-		setTimelineFeed(SmartFeed(delegate: LibrarySearchFeedDelegate(state: state)), animated: true)
+		showColumn(.supplementary, policy: columnPolicy)
+		setTimelineFeed(SmartFeed(delegate: LibrarySearchFeedDelegate(state: state)), animated: columnPolicy == .animated)
 	}
 
 	/// Ensures a sensible backing timeline is loaded in the supplementary column before
 	/// pushing a work from a widget so tapping Back returns to the work's shelf or the
 	/// last-opened smart shelf rather than a blank or unrelated screen.
-	func ensureBackingTimeline(for article: Article) async {
+	func ensureBackingTimeline(for article: Article, columnPolicy: ColumnPresentationPolicy = .deferred) async {
 		if timelineFeed != nil, articles.contains(where: { $0.articleID == article.articleID }) {
 			return
 		}
@@ -806,7 +807,7 @@ struct SidebarItemNode: Hashable, Sendable {
 		guard let targetItem else { return }
 		await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
 			ensureFeedIsAvailableToSelect(targetItem) {
-				self.selectFeed(targetItem, deselectArticle: false) {
+				self.selectFeed(targetItem, deselectArticle: false, columnPolicy: columnPolicy) {
 					continuation.resume()
 				}
 			}
@@ -1318,7 +1319,13 @@ struct SidebarItemNode: Hashable, Sendable {
 		return indexPathFor(node)
 	}
 
-	func selectFeed(_ sidebarItem: SidebarItem?, animations: Animations = [], deselectArticle: Bool = true, completion: (() -> Void)? = nil) {
+	func selectFeed(
+		_ sidebarItem: SidebarItem?,
+		animations: Animations = [],
+		deselectArticle: Bool = true,
+		columnPolicy: ColumnPresentationPolicy = .animated,
+		completion: (() -> Void)? = nil
+	) {
 		let indexPath: IndexPath? = {
 			if let sidebarItem, let indexPath = indexPathFor(sidebarItem as AnyObject) {
 				return indexPath
@@ -1326,19 +1333,36 @@ struct SidebarItemNode: Hashable, Sendable {
 				return nil
 			}
 		}()
-		selectSidebarItem(indexPath: indexPath, animations: animations, deselectArticle: deselectArticle, completion: completion)
+		selectSidebarItem(
+			indexPath: indexPath,
+			animations: animations,
+			deselectArticle: deselectArticle,
+			columnPolicy: columnPolicy,
+			completion: completion
+		)
 		updateNavigationBarSubtitles(nil)
 	}
 
-	func selectSidebarItem(indexPath: IndexPath?, animations: Animations = [], deselectArticle: Bool = true, completion: (() -> Void)? = nil) {
+	func selectSidebarItem(
+		indexPath: IndexPath?,
+		animations: Animations = [],
+		deselectArticle: Bool = true,
+		columnPolicy: ColumnPresentationPolicy = .animated,
+		completion: (() -> Void)? = nil
+	) {
 		Self.logger.debug("SceneCoordinator: selectSidebarItem")
 
-		// Compare by feed identity, not indexPath — indexPath can change when feeds are added/removed
+		// Compare by feed identity, not indexPath -- indexPath can change when feeds are added/removed
 		var tappedFeed: AnyObject?
 		if let indexPath {
 			tappedFeed = nodeFor(indexPath)?.representedObject as AnyObject?
 		}
 		guard tappedFeed !== timelineFeed as AnyObject? else {
+			if deselectArticle && currentArticle != nil {
+				selectArticle(nil, columnPolicy: columnPolicy)
+			} else if indexPath != nil {
+				showColumn(.supplementary, policy: columnPolicy)
+			}
 			completion?()
 			return
 		}
@@ -1347,13 +1371,15 @@ struct SidebarItemNode: Hashable, Sendable {
 		mainFeedCollectionViewController.updateFeedSelection(animations: animations)
 
 		if deselectArticle {
-			selectArticle(nil)
+			// Clear article state without firing a redundant show(.supplementary)
+			// before the column presentation below.
+			selectArticle(nil, columnPolicy: .deferred)
 		}
 
 		if let ip = indexPath, let node = nodeFor(ip), let sidebarItem = node.representedObject as? SidebarItem {
 
 			self.activityManager.selecting(sidebarItem: sidebarItem)
-			self.rootSplitViewController.show(.supplementary)
+			self.showColumn(.supplementary, policy: columnPolicy)
 			setTimelineFeed(sidebarItem, animated: false) {
 				if self.isReadFeedsFiltered {
 					self.rebuildBackingStores()
@@ -1372,7 +1398,7 @@ struct SidebarItemNode: Hashable, Sendable {
 					self.rebuildBackingStores()
 				}
 				self.activityManager.invalidateSelecting()
-				self.rootSplitViewController.show(.primary)
+				self.showColumn(.primary, policy: columnPolicy)
 				AppDefaults.shared.selectedSidebarItem = nil
 				completion?()
 			}
@@ -1414,7 +1440,12 @@ struct SidebarItemNode: Hashable, Sendable {
 		}
 	}
 
-	func selectArticle(_ article: Article?, initialScrollPosition: Double? = nil, animations: Animations = []) {
+	func selectArticle(
+		_ article: Article?,
+		initialScrollPosition: Double? = nil,
+		animations: Animations = [],
+		columnPolicy: ColumnPresentationPolicy = .animated
+	) {
 		if let article, expandSeriesPlaceholderIfNeeded(for: article) {
 			return
 		}
@@ -1452,7 +1483,7 @@ struct SidebarItemNode: Hashable, Sendable {
 
 		if article == nil {
 			articleViewController?.article = nil
-			rootSplitViewController.show(.supplementary)
+			showColumn(.supplementary, policy: columnPolicy)
 			mainTimelineViewController?.updateArticleSelection(animations: animations)
 			return
 		}
@@ -1464,7 +1495,7 @@ struct SidebarItemNode: Hashable, Sendable {
 		articleViewController?.pendingInitialScrollPosition = initialScrollPosition
 		articleViewController?.article = article
 
-		rootSplitViewController.show(.secondary)
+		showColumn(.secondary, policy: columnPolicy)
 		mainTimelineViewController?.didPushArticleViewController = true
 
 		// Read status is no longer set here on selection -- WebViewController marks it
@@ -1515,48 +1546,6 @@ struct SidebarItemNode: Hashable, Sendable {
 		}
 		previousSavedSearchCount = newCount
 		queueRebuildBackingStores()
-	}
-
-	func openLibrarySearch(with state: LibrarySearchState) {
-		self.currentFeedIndexPath = nil
-		self.mainFeedCollectionViewController.updateFeedSelection(animations: [])
-		self.activityManager.invalidateSelecting()
-		self.rootSplitViewController.show(.supplementary)
-		self.setTimelineFeed(SmartFeed(delegate: LibrarySearchFeedDelegate(state: state)), animated: true)
-	}
-
-	func presentLibrarySearch(initialState: LibrarySearchState = LibrarySearchState(), editingSavedSearch: SavedSearch? = nil) {
-		guard let presenter = rootSplitViewController?.presentedViewController ?? rootSplitViewController else { return }
-		let view = LibrarySearchSheetView(
-			initialState: initialState,
-			editingSavedSearch: editingSavedSearch,
-			onSearch: { [weak self, weak presenter] state in
-				presenter?.dismiss(animated: true)
-				guard let self else { return }
-				self.openLibrarySearch(with: state)
-			},
-			onSave: { [weak self, weak presenter] savedSearch in
-				SavedSearchStore.shared.save(savedSearch)
-				self?.markExpanded(SavedSearchesController.shared)
-				presenter?.dismiss(animated: true)
-				guard let self else { return }
-				self.rebuildBackingStores()
-				let savedItemID = SidebarItemIdentifier.smartFeed("\(LibrarySearchFeedDelegate.savedSearchPrefix)\(savedSearch.id.uuidString)")
-				if let node = self.nodeFor(sidebarItemID: savedItemID),
-				   let indexPath = self.indexPathFor(node) {
-					self.selectSidebarItem(indexPath: indexPath)
-				} else {
-					self.rootSplitViewController.show(.supplementary)
-					self.setTimelineFeed(SmartFeed(delegate: LibrarySearchFeedDelegate(savedSearch: savedSearch)), animated: true)
-				}
-			},
-			onCancel: { [weak presenter] in
-				presenter?.dismiss(animated: true)
-			}
-		)
-		let hostingController = UIHostingController(rootView: view)
-		hostingController.modalPresentationStyle = .fullScreen
-		presenter.present(hostingController, animated: true)
 	}
 
 	func searchArticles(_ searchString: String, _ searchScope: SearchScope) {
@@ -1842,7 +1831,13 @@ struct SidebarItemNode: Hashable, Sendable {
 		return timelineFeed == feed
 	}
 
-	func discloseFeed(_ feed: Feed, initialLoad: Bool = false, animations: Animations = [], completion: (() -> Void)? = nil) {
+	func discloseFeed(
+		_ feed: Feed,
+		initialLoad: Bool = false,
+		animations: Animations = [],
+		columnPolicy: ColumnPresentationPolicy = .animated,
+		completion: (() -> Void)? = nil
+	) {
 		Self.logger.debug("SceneCoordinator: discloseFeed")
 
 		if isSearching {
@@ -1868,17 +1863,12 @@ struct SidebarItemNode: Hashable, Sendable {
 			self.treeControllerDelegate.addFilterException(feedSidebarItemID)
 		}
 
+		// Expand parent folders and rebuild the sidebar backing store in memory,
+		// then navigate straight to the shelf without detouring through .primary
+		// or stalling for a 1-second delay on compact widths.
 		rebuildBackingStores(initialLoad: initialLoad, completion: {
 			self.treeControllerDelegate.resetFilterExceptions()
-			self.selectFeed(nil) {
-				if self.rootSplitViewController.traitCollection.horizontalSizeClass == .compact {
-					DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
-						self.selectFeed(feed, animations: animations, completion: completion)
-					}
-				} else {
-					self.selectFeed(feed, animations: animations, completion: completion)
-				}
-			}
+			self.selectFeed(feed, animations: animations, columnPolicy: columnPolicy, completion: completion)
 		})
 	}
 

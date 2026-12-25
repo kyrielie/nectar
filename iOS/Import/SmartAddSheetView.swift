@@ -390,8 +390,11 @@ struct SmartAddSheetView: View {
 
 			if let feed = model.importedFeed {
 				Button("Open Shelf") {
-					dismiss()
-					onOpenFeed?(feed)
+					if let onOpenFeed {
+						onOpenFeed(feed)
+					} else {
+						dismiss()
+					}
 				}
 			}
 

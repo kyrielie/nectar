@@ -174,32 +174,41 @@ final class SettingsHostingController: UIHostingController<AnyView> {}
 
 	func presentGuide() {
 		guard let host = hostingController,
-		      let rootSplit = presentingParentController as? RootSplitViewController else {
+		      let rootSplit = presentingParentController as? RootSplitViewController,
+		      let coordinator = rootSplit.coordinator else {
 			return
 		}
-		host.dismiss(animated: true) {
-			GuideTourCoordinator.shared.start(from: rootSplit)
-		}
+		coordinator.dismissModalAndNavigate(
+			from: host,
+			style: .dismissThenAct,
+			afterDismiss: {
+				GuideTourCoordinator.shared.start(from: rootSplit)
+			}
+		)
 	}
 
 	func dismissAndDiscloseDinosaur(_ dinosaur: DinosaurRow) {
-		guard let host = hostingController else { return }
-		host.dismiss(animated: true) { [weak presentingParentController] in
-			if let rootSplit = presentingParentController as? RootSplitViewController {
-				rootSplit.coordinator.discloseFeed(dinosaur.feed, animations: [.scroll, .navigation])
-			}
+		guard let host = hostingController,
+		      let rootSplit = presentingParentController as? RootSplitViewController,
+		      let coordinator = rootSplit.coordinator else {
+			return
 		}
+		coordinator.openFeedFromModal(dinosaur.feed, dismissing: host)
 	}
 
 	func openOrphanedWorksShelf() {
 		guard let host = hostingController,
-			  let rootSplit = presentingParentController as? RootSplitViewController else {
+		      let rootSplit = presentingParentController as? RootSplitViewController,
+		      let coordinator = rootSplit.coordinator else {
 			return
 		}
-		let coordinator = rootSplit.coordinator
-		host.dismiss(animated: true) {
-			coordinator?.openOrphanedWorksShelf()
-		}
+		coordinator.dismissModalAndNavigate(
+			from: host,
+			style: .revealDestinationUnderModal,
+			applyUnderModal: {
+				coordinator.openOrphanedWorksShelf(columnPolicy: .withoutAnimation)
+			}
+		)
 	}
 
 	func openArticleFromSettings(articleID: String, accountID: String) {
@@ -212,109 +221,139 @@ final class SettingsHostingController: UIHostingController<AnyView> {}
 
 	private func openArticleFromSettings(articleID: String, accountID: String, openWorkHistory: Bool) {
 		guard let host = hostingController,
-			  let rootSplit = presentingParentController as? RootSplitViewController else {
+		      let rootSplit = presentingParentController as? RootSplitViewController,
+		      let coordinator = rootSplit.coordinator else {
 			return
 		}
-		let coordinator = rootSplit.coordinator
 		let preferredAccount = AccountManager.shared.existingAccount(accountID: accountID)
-		host.dismiss(animated: true) {
-			Task { @MainActor in
+		coordinator.dismissModalAndNavigate(
+			from: host,
+			style: .revealDestinationUnderModal,
+			prepare: { () async -> Article? in
 				var resolvedAccount: Account?
 				if let preferredAccount,
-				   await coordinator?.selectArticleDirectly(articleID, account: preferredAccount) == true {
+				   await coordinator.selectArticleDirectly(articleID, account: preferredAccount, columnPolicy: .withoutAnimation) {
 					resolvedAccount = preferredAccount
 				} else {
 					for account in AccountManager.shared.activeAccounts where account.accountID != preferredAccount?.accountID {
-						if await coordinator?.selectArticleDirectly(articleID, account: account) == true {
+						if await coordinator.selectArticleDirectly(articleID, account: account, columnPolicy: .withoutAnimation) {
 							resolvedAccount = account
 							break
 						}
 					}
 				}
-				if openWorkHistory,
-				   let resolvedAccount,
-				   let coordinator,
-				   let article = await resolvedAccount.fetchArticlesAsync(.articleIDs([articleID])).first {
-					coordinator.presentWorkInfo(for: article, from: rootSplit, openHistory: true)
+				guard openWorkHistory, let resolvedAccount else {
+					return nil
+				}
+				return await resolvedAccount.fetchArticlesAsync(.articleIDs([articleID])).first
+			},
+			afterDismiss: { workHistoryArticle in
+				if let workHistoryArticle {
+					coordinator.presentWorkInfo(for: workHistoryArticle, from: rootSplit, openHistory: true)
 				}
 			}
-		}
+		)
 	}
 
 	func openAnnotationFromSettings(articleID: String, annotationID: String, accountID: String) {
 		guard let host = hostingController,
-			  let rootSplit = presentingParentController as? RootSplitViewController else {
+		      let rootSplit = presentingParentController as? RootSplitViewController,
+		      let coordinator = rootSplit.coordinator else {
 			return
 		}
-		let coordinator = rootSplit.coordinator
 		let preferredAccount = AccountManager.shared.existingAccount(accountID: accountID)
-		host.dismiss(animated: true) {
-			Task { @MainActor in
+		coordinator.dismissModalAndNavigate(
+			from: host,
+			style: .revealDestinationUnderModal,
+			prepare: {
 				if let preferredAccount,
-				   await coordinator?.openArticleAndNavigateToAnnotation(
+				   await coordinator.openArticleAndNavigateToAnnotation(
 					articleID: articleID,
 					annotationID: annotationID,
-					account: preferredAccount
-				   ) == true {
+					account: preferredAccount,
+					columnPolicy: .withoutAnimation
+				   ) {
 					return
 				}
 				for account in AccountManager.shared.activeAccounts where account.accountID != preferredAccount?.accountID {
-					if await coordinator?.openArticleAndNavigateToAnnotation(
+					if await coordinator.openArticleAndNavigateToAnnotation(
 						articleID: articleID,
 						annotationID: annotationID,
-						account: account
-					) == true {
+						account: account,
+						columnPolicy: .withoutAnimation
+					) {
 						return
 					}
 				}
 			}
-		}
+		)
 	}
 
 	func runSearchFromSettings(query: String, filterSummary: String?) {
 		guard let host = hostingController,
-			  let rootSplit = presentingParentController as? RootSplitViewController else {
+		      let rootSplit = presentingParentController as? RootSplitViewController,
+		      let coordinator = rootSplit.coordinator else {
 			return
 		}
-		let coordinator = rootSplit.coordinator
 		let scope = ActivityHistoryRowAction.searchScope(for: filterSummary)
-		host.dismiss(animated: true) {
-			coordinator?.showSearch(query: query, scope: scope)
-		}
+		coordinator.dismissModalAndNavigate(
+			from: host,
+			style: .revealDestinationUnderModal,
+			applyUnderModal: {
+				coordinator.selectArticle(nil, columnPolicy: .deferred)
+				coordinator.showColumn(.supplementary, policy: .withoutAnimation)
+			},
+			afterDismiss: {
+				coordinator.showSearch(query: query, scope: scope, columnPolicy: .withoutAnimation)
+			}
+		)
 	}
 
 	func showHiddenWorksTimeline() {
 		guard let host = hostingController,
-			  let rootSplit = presentingParentController as? RootSplitViewController else {
+		      let rootSplit = presentingParentController as? RootSplitViewController,
+		      let coordinator = rootSplit.coordinator else {
 			return
 		}
-		let coordinator = rootSplit.coordinator
-		host.dismiss(animated: true) {
-			coordinator?.showHiddenWorksTimeline()
-		}
+		coordinator.dismissModalAndNavigate(
+			from: host,
+			style: .revealDestinationUnderModal,
+			applyUnderModal: {
+				coordinator.showHiddenWorksTimeline(columnPolicy: .withoutAnimation)
+			}
+		)
 	}
 
 	func navigateToAnnotationFromSettings(_ annotation: Annotation, account: Account) {
 		guard let host = hostingController,
-			  let rootSplit = presentingParentController as? RootSplitViewController else {
+		      let rootSplit = presentingParentController as? RootSplitViewController,
+		      let coordinator = rootSplit.coordinator else {
 			return
 		}
-		let coordinator = rootSplit.coordinator
-		host.dismiss(animated: true) {
-			Task {
-				let alreadyOpen = coordinator?.currentArticleViewController?.article?.articleID == annotation.articleID
-				if !alreadyOpen {
-					let selected = await coordinator?.selectArticleDirectly(annotation.articleID, account: account) ?? false
-					guard selected else { return }
+		let alreadyOpen = coordinator.currentArticleViewController?.article?.articleID == annotation.articleID
+		coordinator.dismissModalAndNavigate(
+			from: host,
+			style: SceneCoordinator.resolvedModalNavigationStyle(changesUnderlyingScreen: !alreadyOpen),
+			prepare: { () async -> Bool in
+				if alreadyOpen {
+					return true
 				}
-				coordinator?.currentArticleViewController?.navigateToAnnotation(
+				return await coordinator.selectArticleDirectly(
+					annotation.articleID,
+					account: account,
+					columnPolicy: .withoutAnimation
+				)
+			},
+			afterDismiss: { didSelect in
+				guard didSelect else { return }
+				coordinator.currentArticleViewController?.navigateToAnnotation(
 					annotation,
 					account: account,
 					popAfterNavigating: false,
 					waitForPageLoad: !alreadyOpen
 				)
 			}
-		}
+		)
 	}
 
 	func revertAnnotationDOMIfCurrentlyOpen(_ annotation: Annotation) {

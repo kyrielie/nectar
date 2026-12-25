@@ -231,10 +231,13 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
 
 			// Handle the feed: and feeds: schemes
 			if urlString.starts(with: "feed:") || urlString.starts(with: "feeds:") {
-				self.coordinator.dismissIfLaunchingFromExternalAction()
 				let normalizedURLString = urlString.normalizedURL
-				if normalizedURLString.mayBeURL {
-					self.coordinator.showAddFeed(initialFeed: normalizedURLString, initialFeedName: nil)
+				Task { @MainActor [weak self] in
+					guard let self else { return }
+					await self.coordinator.prepareForExternalRoute()
+					if normalizedURLString.mayBeURL {
+						self.coordinator.showAddFeed(initialFeed: normalizedURLString, initialFeedName: nil)
+					}
 				}
 				return
 			}

@@ -62,9 +62,9 @@ enum WidgetDeepLinkRouter {
 
 			case .search(let tag):
 				if let tag, !tag.isEmpty {
-					coordinator.showTagSearch(tag: tag)
+					coordinator.showTagSearch(tag: tag, columnPolicy: .withoutAnimation)
 				} else {
-					coordinator.showSearch(query: nil, scope: .global)
+					coordinator.showSearch(query: nil, scope: .global, columnPolicy: .withoutAnimation)
 				}
 
 			case .article(let articleID, let annotationID):
@@ -89,7 +89,8 @@ enum WidgetDeepLinkRouter {
 				articleID: articleID,
 				annotationID: annotationID,
 				account: account,
-				ensureTimeline: true
+				ensureTimeline: true,
+				columnPolicy: .withoutAnimation
 			) {
 				return
 			}
@@ -117,6 +118,6 @@ enum WidgetDeepLinkRouter {
 			coordinator.showReadLaterShelf()
 			return
 		}
-		_ = await coordinator.selectArticleDirectly(pick.1.articleID, account: pick.0, ensureTimeline: true)
+		_ = await coordinator.selectArticleDirectly(pick.1.articleID, account: pick.0, ensureTimeline: true, columnPolicy: .withoutAnimation)
 	}
 }

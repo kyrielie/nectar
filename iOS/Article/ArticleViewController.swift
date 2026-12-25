@@ -996,8 +996,15 @@ final class ArticleViewController: UIViewController, SurfacePaletteNavigationBar
 		Task { [weak self] in
 			guard let self else { return }
 			if self.article?.articleID != annotation.articleID {
-				let selected = await self.coordinator.selectArticleDirectly(annotation.articleID, account: account)
+				let selected = await self.coordinator.selectArticleDirectly(
+					annotation.articleID,
+					account: account,
+					columnPolicy: popAfterNavigating ? .deferred : .animated
+				)
 				guard selected else { return }
+			}
+			if popAfterNavigating {
+				self.navigationController?.popToViewController(self, animated: true)
 			}
 			// selectArticleDirectly resolves once the Article model is
 			// selected, not once the new WebViewController has actually
@@ -1009,9 +1016,6 @@ final class ArticleViewController: UIViewController, SurfacePaletteNavigationBar
 			// delay.
 			await self.currentWebViewController?.awaitNextPageLoad(forArticleID: annotation.articleID)
 			self.currentWebViewController?.scrollToAnnotation(annotationID: annotation.annotationID)
-			if popAfterNavigating {
-				self.navigationController?.popToViewController(self, animated: true)
-			}
 		}
 	}
 

@@ -179,19 +179,34 @@ extension SceneCoordinator {
 		return true
 	}
 
-	func openOrphanedWorksShelf() {
+	func openOrphanedWorksShelf(columnPolicy: ColumnPresentationPolicy = .animated) {
 		currentFeedIndexPath = nil
 		mainFeedCollectionViewController.updateFeedSelection(animations: [])
+		selectArticle(nil, columnPolicy: .deferred)
 		activityManager.invalidateSelecting()
-		rootSplitViewController.show(.supplementary)
-		setTimelineFeed(SmartFeed(delegate: OrphanedWorksFeedDelegate()), animated: true)
+		showColumn(.supplementary, policy: columnPolicy)
+		setTimelineFeed(SmartFeed(delegate: OrphanedWorksFeedDelegate()), animated: columnPolicy == .animated)
 	}
 
-	func openAO3SeriesTimeline(for entry: ArticleSeriesEntry, article: Article) async {
-		guard let account = article.account else { return }
+	@discardableResult
+	func showAO3SeriesTimelineImmediate(for entry: ArticleSeriesEntry, article: Article, columnPolicy: ColumnPresentationPolicy = .animated) -> SmartFeed? {
+		guard let account = article.account else { return nil }
 		let smartFeed = SmartFeed(delegate: AO3SeriesFeedDelegate(seriesEntry: entry, account: account, preferredFeedID: article.feedID))
-		rootSplitViewController.show(.supplementary)
-		setTimelineFeed(smartFeed, animated: true)
+		selectArticle(nil, columnPolicy: .deferred)
+		showColumn(.supplementary, policy: columnPolicy)
+		setTimelineFeed(smartFeed, animated: columnPolicy == .animated)
+		return smartFeed
+	}
+
+	func openAO3SeriesTimeline(for entry: ArticleSeriesEntry, article: Article, columnPolicy: ColumnPresentationPolicy = .animated) async {
+		guard let account = article.account,
+		      let smartFeed = showAO3SeriesTimelineImmediate(for: entry, article: article, columnPolicy: columnPolicy) else {
+			return
+		}
+		await refreshAO3SeriesTimelineIfNeeded(for: entry, article: article, account: account, smartFeed: smartFeed)
+	}
+
+	func refreshAO3SeriesTimelineIfNeeded(for entry: ArticleSeriesEntry, article: Article, account: Account, smartFeed: SmartFeed) async {
 		if let ao3ID = entry.ao3ID, !ao3ID.isEmpty {
 			_ = await AO3SeriesNavigator.stubImportSeries(ao3SeriesID: ao3ID, seriesName: entry.name, feedID: article.feedID, account: account)
 			guard timelineFeed?.sidebarItemID == smartFeed.sidebarItemID else { return }
@@ -225,25 +240,29 @@ extension SceneCoordinator {
 		}
 	}
 
-	func showHiddenWorksTimeline() {
-		rootSplitViewController.show(.supplementary)
-		setTimelineFeed(SmartFeed(delegate: HiddenArticlesFeedDelegate()), animated: true)
+	func showHiddenWorksTimeline(columnPolicy: ColumnPresentationPolicy = .animated) {
+		selectArticle(nil, columnPolicy: .deferred)
+		showColumn(.supplementary, policy: columnPolicy)
+		setTimelineFeed(SmartFeed(delegate: HiddenArticlesFeedDelegate()), animated: columnPolicy == .animated)
 	}
 
 	/// Presents the Add Links sheet modally from the reader without clearing the
-	/// active timeline or article selection.
+	/// active timeline or article selection. Owned by rootSplitViewController so
+	/// "Open Shelf" can swap columns underneath cleanly before dismissing.
 	func presentSmartAddFromReader(initialText: String, preferredManualShelf: Feed?, from presenter: UIViewController) {
 		guard let account = AccountManager.shared.sortedActiveAccounts.first else {
 			return
 		}
+		weak var weakHosting: SmartAddHostingController?
 		let hosting = SmartAddSheetView.makeHostingController(
 			account: account,
 			initialText: initialText,
 			preferredManualShelf: preferredManualShelf
 		) { [weak self] feed in
-			self?.selectFeed(feed)
+			self?.openFeedFromModal(feed, dismissing: weakHosting)
 		}
-		presenter.topmostPresentedViewController.present(hosting, animated: true)
+		weakHosting = hosting
+		modalPresenterController().present(hosting, animated: true)
 	}
 
 	/// Presents the Add Links sheet from an external URL handoff (such as the
@@ -258,14 +277,16 @@ extension SceneCoordinator {
 			}
 			return feed
 		}()
+		weak var weakHosting: SmartAddHostingController?
 		let hosting = SmartAddSheetView.makeHostingController(
 			account: account,
 			initialText: initialText,
 			preferredManualShelf: preferredManualShelf
 		) { [weak self] feed in
-			self?.selectFeed(feed)
+			self?.openFeedFromModal(feed, dismissing: weakHosting)
 		}
-		rootSplitViewController.topmostPresentedViewController.present(hosting, animated: true)
+		weakHosting = hosting
+		modalPresenterController().present(hosting, animated: true)
 	}
 
 	func navigateToTimeline() {
@@ -315,7 +336,12 @@ extension SceneCoordinator {
 	/// list reflects the new article whenever the person does return to it,
 	/// but selection itself doesn't wait on that.
 	@discardableResult
-	func selectArticleDirectly(_ articleID: String, account: Account, ensureTimeline: Bool = false) async -> Bool {
+	func selectArticleDirectly(
+		_ articleID: String,
+		account: Account,
+		ensureTimeline: Bool = false,
+		columnPolicy: ColumnPresentationPolicy = .animated
+	) async -> Bool {
 		let fetchedArticles = await account.fetchArticlesAsync(.articleIDs([articleID]))
 		guard let article = fetchedArticles.first(where: { $0.articleID == articleID }) else {
 			Self.logger.debug("SceneCoordinator: selectArticleDirectly did not find articleID=\(articleID, privacy: .public) in account after fetch")
@@ -323,13 +349,13 @@ extension SceneCoordinator {
 		}
 		if ensureTimeline {
 			isArticleViewControllerPending = true
-			await ensureBackingTimeline(for: article)
+			await ensureBackingTimeline(for: article, columnPolicy: .deferred)
 		}
 		if currentArticle == article {
-			rootSplitViewController.show(.secondary)
+			showColumn(.secondary, policy: columnPolicy)
 			currentArticleViewController?.reloadCurrentArticleIfBlank(article)
 		} else {
-			selectArticle(article)
+			selectArticle(article, columnPolicy: columnPolicy)
 			if currentArticleViewController?.isViewLoaded == true {
 				currentArticleViewController?.reloadCurrentArticleIfBlank(article)
 			}
@@ -342,18 +368,29 @@ extension SceneCoordinator {
 	}
 
 	@discardableResult
-	func openArticleAndNavigateToAnnotation(articleID: String, annotationID: String?, account: Account, ensureTimeline: Bool = false) async -> Bool {
+	func openArticleAndNavigateToAnnotation(
+		articleID: String,
+		annotationID: String?,
+		account: Account,
+		ensureTimeline: Bool = false,
+		columnPolicy: ColumnPresentationPolicy = .animated
+	) async -> Bool {
 		let alreadyOpen = currentArticle?.articleID == articleID
 			&& currentArticleViewController?.article?.articleID == articleID
 		if !alreadyOpen {
-			let selected = await selectArticleDirectly(articleID, account: account, ensureTimeline: ensureTimeline)
+			let selected = await selectArticleDirectly(
+				articleID,
+				account: account,
+				ensureTimeline: ensureTimeline,
+				columnPolicy: columnPolicy
+			)
 			guard selected else { return false }
 		} else {
 			if ensureTimeline, let current = currentArticleViewController?.article {
 				isArticleViewControllerPending = true
-				await ensureBackingTimeline(for: current)
+				await ensureBackingTimeline(for: current, columnPolicy: .deferred)
 			}
-			rootSplitViewController.show(.secondary)
+			showColumn(.secondary, policy: columnPolicy)
 			currentArticleViewController?.reloadCurrentArticleIfBlank()
 			if currentArticleViewController?.viewIfLoaded?.window != nil {
 				isArticleViewControllerPending = false
@@ -444,21 +481,25 @@ extension SceneCoordinator {
 	}
 
 	func showAddFeed(initialFeed: String? = nil, initialFeedName: String? = nil) {
-		selectFeed(nil)
-
 		guard let account = AccountManager.shared.sortedActiveAccounts.first else {
 			return
 		}
+		weak var weakHosting: SmartAddHostingController?
 		let hosting = SmartAddSheetView.makeHostingController(account: account, initialText: initialFeed) { [weak self] feed in
-			self?.selectFeed(feed)
+			self?.openFeedFromModal(feed, dismissing: weakHosting)
+		}
+		weakHosting = hosting
+
+		let presentSheet: () -> Void = { [weak self] in
+			self?.modalPresenterController().present(hosting, animated: true)
 		}
 
-		guard let mainTimelineViewController else {
-			mainFeedCollectionViewController.present(hosting, animated: true)
-			return
-		}
-		mainTimelineViewController.hideSearch {
-			self.mainFeedCollectionViewController.present(hosting, animated: true)
+		if isSearching, let mainTimelineViewController {
+			mainTimelineViewController.hideSearch {
+				presentSheet()
+			}
+		} else {
+			presentSheet()
 		}
 	}
 

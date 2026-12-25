@@ -104,17 +104,16 @@ final class AO3ChapterFetcherTests: XCTestCase {
 		let articleID = "waiter-success-\(UUID().uuidString)"
 		let startCount = OSAllocatedUnfairLock(initialState: 0)
 		let fetcher = AO3ChapterFetcher.shared
-
-		async let first = fetcher.awaitDownload(articleID: articleID, timeout: .seconds(5)) {
+		let startDownload: @Sendable () -> Void = {
 			startCount.withLock { $0 += 1 }
 			Task {
-				try? await Task.sleep(for: .milliseconds(30))
+				try? await Task.sleep(for: .milliseconds(100))
 				fetcher.resolveWaitersForTesting(articleID: articleID, result: .success(()))
 			}
 		}
-		async let second = fetcher.awaitDownload(articleID: articleID, timeout: .seconds(5)) {
-			startCount.withLock { $0 += 1 }
-		}
+
+		async let first = fetcher.awaitDownload(articleID: articleID, timeout: .seconds(5), startDownload: startDownload)
+		async let second = fetcher.awaitDownload(articleID: articleID, timeout: .seconds(5), startDownload: startDownload)
 
 		let results = await (first, second)
 		guard case .success = results.0, case .success = results.1 else {

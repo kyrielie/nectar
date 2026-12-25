@@ -15,41 +15,57 @@ import ArticlesDatabase
 extension SceneCoordinator {
 
 	func presentWorkInfo(for article: Article, from presenter: UIViewController, openHistory: Bool = false) {
-		let hostingController = UIHostingController(
-			rootView: AO3WorkInfoSheet(
-				article: article,
-				coordinator: self,
-				openHistoryOnAppear: openHistory,
-				onOpenURL: { [weak presenter] url in
-					guard let presenter else { return }
-					presenter.dismiss(animated: true) {
-						InAppLinkRouter.open(url, from: presenter, mode: .respectSetting, tryUniversalLinks: true)
+		let modalPresenter = modalPresenterController()
+		let hostingController = UIHostingController(rootView: AnyView(EmptyView()))
+		let sheetView = AO3WorkInfoSheet(
+			article: article,
+			coordinator: self,
+			openHistoryOnAppear: openHistory,
+			onOpenURL: { [weak self, weak hostingController, weak modalPresenter] url in
+				guard let self else { return }
+				self.dismissModalAndNavigate(
+					from: hostingController,
+					style: .dismissThenAct,
+					afterDismiss: {
+						let targetPresenter = modalPresenter ?? self.rootSplitViewController
+						InAppLinkRouter.open(url, from: targetPresenter, mode: .respectSetting, tryUniversalLinks: true)
 					}
-				},
-				onOpenSeries: { [weak self, weak presenter] entry in
-					guard let presenter else { return }
-					presenter.dismiss(animated: true) {
-						Task { @MainActor [weak self] in
-							await self?.openAO3SeriesTimeline(for: entry, article: article)
+				)
+			},
+			onOpenSeries: { [weak self, weak hostingController] entry in
+				guard let self else { return }
+				self.dismissModalAndNavigate(
+					from: hostingController,
+					style: .revealDestinationUnderModal,
+					prepare: { () async -> SmartFeed? in
+						self.showAO3SeriesTimelineImmediate(for: entry, article: article, columnPolicy: .withoutAnimation)
+					},
+					afterDismiss: { [weak self] smartFeed in
+						guard let self, let smartFeed, let account = article.account else { return }
+						Task { @MainActor in
+							await self.refreshAO3SeriesTimelineIfNeeded(for: entry, article: article, account: account, smartFeed: smartFeed)
 						}
 					}
-				},
-				onSearchTag: { [weak self, weak presenter] category, value in
-					guard let presenter else { return }
-					presenter.dismiss(animated: true) {
-						Task { @MainActor [weak self] in
-							let state = LibrarySearchState(includedTags: [category: [value]])
-							self?.openLibrarySearch(with: state)
-						}
+				)
+			},
+			onSearchTag: { [weak self, weak hostingController] category, value in
+				guard let self else { return }
+				let state = LibrarySearchState(includedTags: [category: [value]])
+				self.dismissModalAndNavigate(
+					from: hostingController,
+					style: .revealDestinationUnderModal,
+					applyUnderModal: { [weak self] in
+						self?.openLibrarySearch(with: state, columnPolicy: .withoutAnimation)
 					}
-				}
-			)
+				)
+			}
 		)
+		hostingController.rootView = AnyView(sheetView)
 		hostingController.modalPresentationStyle = .pageSheet
 		if let sheet = hostingController.sheetPresentationController {
 			sheet.detents = [.large()]
 			sheet.prefersGrabberVisible = true
 		}
-		presenter.present(hostingController, animated: true)
+		modalPresenter.present(hostingController, animated: true)
 	}
 }
