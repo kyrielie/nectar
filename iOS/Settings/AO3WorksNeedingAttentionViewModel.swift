@@ -181,7 +181,7 @@ enum AO3AttentionRetryOutcome: Sendable, Equatable {
 		// before the network check: AO3ChapterFetcher clears both flags once a
 		// fetch actually succeeds, while preserving them if the retry fails or
 		// is rate-limited.
-		guard let article = await account.fetchArticlesAsync(.articleIDs([row.articleID])).first else {
+		guard let article = await account.fetchArticlesAsync(articleIDs: [row.articleID], includeContent: false).first else {
 			return .unavailable
 		}
 		return AO3ChapterFetcher.shared.checkForUpdates(for: article) ? .started : .notStarted

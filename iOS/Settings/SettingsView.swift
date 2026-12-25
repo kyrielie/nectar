@@ -387,7 +387,7 @@ final class SettingsHostingController: UIHostingController<AnyView> {}
 		Task {
 			let annotations = await account.fetchAllAnnotations()
 			let articleIDs = Set(annotations.map(\.articleID))
-			let articles = await account.fetchArticlesAsync(.articleIDs(articleIDs))
+			let articles = await account.fetchArticlesAsync(articleIDs: articleIDs, includeContent: false)
 			let articlesByID = Dictionary(uniqueKeysWithValues: articles.map { ($0.articleID, $0) })
 			let rows = annotations.map { ($0, articlesByID[$0.articleID]) }
 

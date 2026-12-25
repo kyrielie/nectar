@@ -338,10 +338,17 @@ requested shelves counts once; a failed count query is logged at error level
 instead of silently returning 0. `ArticlesTable+LibrarySearch.swift` compiles `LibrarySearchState`
 queries (combining optional FTS5 `search` matches with tag include/exclude
 clauses, completion/crossover/language/word-count filters, and custom sort
-orders) and powers fandom-scoped tag prefix autocomplete (`fetchTagSuggestions`)
-and language discovery (`fetchAvailableLanguages`). Note that SQLite's
-`lower()` folds ASCII only, so language filtering relies on exact display names
-sourced from `articles.language` (`ParsedItem.ao3Language`).
+orders — with `.dateAdded` ordering by `max(shelfMemberships.dateAdded)` falling
+back to `works.firstAddedAt` and `works.datePublished`) and powers fandom-scoped
+tag autocomplete (`fetchTagSuggestions`) and language discovery
+(`fetchAvailableLanguages`). Tag suggestion ranking uses
+`TagSuggestionScorer.swift` (`TagSuggestionMatchClass` tiers from exact/prefix
+through relationship-permuted and fuzzy distance 1–2), `TagVariantKey.swift`
+(deterministic relationship/alias normalization), and `TypoDistance.swift`
+(bounded Optimal String Alignment / Damerau-Levenshtein distance with adaptive
+max distance: 0 for length `<= 3`, 1 for `4...6`, 2 for `>= 7`). Note that
+SQLite's `lower()` folds ASCII only, so language filtering relies on exact
+display names sourced from `articles.language` (`ParsedItem.ao3Language`).
 
 ### Bulk export/import
 
@@ -449,6 +456,6 @@ account/feed configuration rather than article content.
 
 - **`works` freshness & active-copy columns:** `metadataCheckedAt`, `metadataChangedAt`, `contentCheckedAt`, `contentFetchedAt`, `contentChangedAt`, `activeContentHash`, `activeContentSource` (`ao3`, `ambrosia`, `feed`), and `isRevisionPinned` (internal guard set to `1` when the reader manually selects an older, Ambrosia, or shorter copy so background/manual checks do not overwrite it).
 - **`workContent.chapterHashesJSON`:** Lightweight per-chapter SHA-256 fingerprint array (`[{"id","hash","wordCount"}]`) used to distinguish pure chapter appends (overwritten in place) from edits to earlier chapters (archived before updating) without splitting `contentHTML`.
-- **`workRevisions` (single-blob invariant):** Stores only non-active LZFSE-compressed HTML copies (`contentHTML BLOB NOT NULL` as the last column, `UNIQUE(workID, contentHash)`). `workContent.contentHTML` holds the active (`Current`) copy. Switching versions atomically swaps rows between `workContent` and `workRevisions`, invalidates FTS5, and evicts the cache. `BackupSQLiteImportTable` merges `workRevisions` additively and deduplicates any row whose `contentHash` matches `works.activeContentHash`.
+- **`workRevisions` (single-blob invariant):** Stores only non-active LZFSE-compressed HTML copies (`contentHTML BLOB NOT NULL` as the last column, `UNIQUE(workID, contentHash)`). `workContent.contentHTML` holds the active (`Current`) copy. Switching versions atomically swaps rows between `workContent` and `workRevisions`, invalidates FTS5, and evicts the cache. `BackupSQLiteImportTable` merges `workRevisions` additively and deduplicates any row whose `contentHash` matches `works.activeContentHash`. Fallback and Ambrosia import hash paths in `ArticlesDatabase` compute `contentHash` over whitespace-normalized decompressed HTML (`ArticlesDatabase.contentHash(forHTML:)` / `contentHash(forStoredBlob:)`) rather than raw LZFSE BLOB bytes, while AO3 live fetches supply `AO3WorkFingerprinting.workskinContentHash`.
 - **`workMetadataRevisions`:** Stores dated archival metadata snapshots (`UNIQUE(workID, metadataHash)`). Volatile engagement stats (`commentCount`, `kudosCount`, `bookmarkCount`, `hitCount`) are excluded from `metadataHash` so stat churn never creates snapshots. Pure chapter appends increment `chapterCurrent`/`wordCount` and therefore automatically record a dated metadata timeline.
 - **Date semantics:** `firstSeenAt` is the capture/import date displayed on version rows in `WorkHistoryView`; `lastSeenAt` is an internal deduplication timestamp updated on identical re-fetches; `contentChangedAt` tracks the latest text change or chapter append; `contentCheckedAt` and `metadataCheckedAt` drive the freshness cards inside `WorkHistoryView`.

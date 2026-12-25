@@ -162,7 +162,7 @@ it's trusted by default. Specifically:
 | `AO3ChapterFetcher`, `AO3ChapterHTMLExtractor`, `AO3PrefaceRenderer`, `Downloader`'s per-host 429 handling, `AO3UpdateCheckMessaging`, `UpdateCheckBanner` | `ao3-preface-rendering.md`, `library-health.md` |
 | `AO3Link`, or any AO3 host check, id parse, hand-built AO3 URL, or listing-shape classifier | `ao3-link.md` |
 | `AO3WorksNeedingAttentionView`, `AO3WorksNeedingAttentionViewModel`, `ArticleAttentionInfo`, `fetchAO3AttentionInfo` | `ao3-works-needing-attention.md` |
-| `LibraryCleanupView`, `LibraryCleanupViewModel`, `LibraryCleanupReport`, `StalledWorkInfo`, `DinosaursViewModel` (Stalled Works mode) | `library-health.md` |
+| `LibraryCleanupView`, `LibraryCleanupViewModel`, `LibraryCleanupReport`, `LibraryHealthViews` (`StaleWIPsView`, `SeriesGapsView`), `StalledWorkInfo`, `DinosaursViewModel` (Stalled Works mode) | `library-health.md` |
 | `AO3SessionStore`, `AO3AuthenticatedFetcher`, `AO3AuthenticatedWebViewController`, `AO3ChallengeSessionStore`, `AO3KudosManager`, `AO3AccountSettingsView`, or any `NectarAppGroupUserDefaults`-backed AO3 preference | `ao3-authenticated-reading.md` |
 | `ArticleThemeColorExtractor`, `ArticleResolvedColors`, `WebViewController.applyResolvedBackgroundColors`/`observeTraits` | `article-color-pipeline.md` |
 | `TraitChangeObserving.swift`, `EmptyStateView.swift`, `ViewAvailability.swift`, iOS 16 minimum deployment target | `module-layout.md`, `upstream-drift.md` |
@@ -176,7 +176,7 @@ it's trusted by default. Specifically:
 | Theme mockups (fixed page layout, sample text, review page, title check), mockup-to-bundle conversion, `buildscripts/theme-mockups/` (not in this checkout) | `theme-mockups.md` |
 | `gallery/build.py` (zip naming, bundle checks, `--check-release-identity`), `gallery/test_build.py`, `gallery/test_upstream_pins.py`, `gallery/index.template.html`, `BUNDLED`/`BUNDLED_ID_PREFIXES`, `.github/workflows/gallery.yml`, the `theme-gallery` and `upstream-compat` jobs in `.github/workflows/ci.yml`, `gallery/upstream-compatible.txt`, `gallery/upstream_compat.py`, `gallery/test_upstream_compat.py` | `theme-gallery.md` |
 | `landing/` (`build.py`, `template.html`, `site.json`), the optional-section rules, `gallery.yml` (publishes landing page and gallery) | `landing-page.md` |
-| `ArticlesDatabase` schema/tables (including `WorkIdentity`, `shelfMemberships`) not covered by a more specific doc above, `ArticleTagIndexer`, `ArticlesTable+LibrarySearch`, `LibrarySearchState` | `database.md` |
+| `ArticlesDatabase` schema/tables (including `WorkIdentity`, `shelfMemberships`, `workRevisions`, `workMetadataRevisions`) not covered by a more specific doc above, `ArticleTagIndexer`, `ArticlesTable+LibrarySearch`, `LibrarySearchState`, `TagSuggestionScorer`, `TagVariantKey`, `TypoDistance` | `database.md` |
 | `SavedSearchStore`, `SavedSearchesController`, `LibrarySearchFeedDelegate`, `LibrarySearchSheetView` | `database.md` (and `settings-screen.md` if defaults change) |
 | Any row/destination in `SettingsView.swift`, `SettingsModel.swift`, `SettingsSearchIndex.swift`, `AppDefaults`, or an `AppDefaults+<Feature>.swift` extension file | `settings-screen.md` |
 | `.swiftlint.yml`'s `file_length`/`type_body_length` thresholds, or adding a large new file/type to `iOS/` | `module-layout.md` |
@@ -186,7 +186,7 @@ it's trusted by default. Specifically:
 | Any new or renamed user-facing string, or a decision about which vocabulary (UI vs. code) a screen should use | `terminology.md` |
 | `BackupManager`, `BackupRestoreCoordinator`, `BackupIgnoreList`, `IgnoreList.json`, the backup zip's file layout, `scripts/nectar_backup_to_epub.py`, backup size optimization planning, `AutomaticBackupManager`, `AutomaticBackupSettingsView` | `backup-restore.md`, `backup-size-optimization-plan.md` |
 | `ActivityHistoryRecorder`, `ActivityHistoryView`, `ActivityEventsTable`, `HistoryPrivacySettingsView` | `activity-history.md`, `database.md`, `settings-screen.md` |
-| `EPUB3Generator`, `ShareEPUBActivity` | `epub-export.md` |
+| `EPUB3Generator`, `ShareEPUBActivity`, `SeriesOmnibusEPUBGenerator`, `SeriesOmnibusExportSheet` | `epub-export.md` |
 | `GuideOverlayView`, `GuideContent`, `HelpRow.guide` | `guide.md` |
 | `HTMLMetadata`/favicon extraction | `metadata-extraction.md` |
 | `AnnotationsTable`, `Annotation`, `AnnotationsKit`, `annotations.js`, the `textWasSelected`/`annotationWasTapped` message-handler cases, `AnnotationCSVExporter`, the `annotations` table in `ArticleSQLiteExportTable` | `annotations.md` |
@@ -225,5 +225,3 @@ not covered" above; it simply no longer exists. If you find a stray
 reference to it (comments, other docs, tooling), replace it with the
 specific current topic doc from the routing table above, not with a
 reference to this section.
-
-- **Work versioning & history UI:** `Modules/AO3Kit/Sources/AO3Kit/AO3WorkFingerprinting.swift`, `Modules/ArticlesDatabase/Sources/ArticlesDatabase/ArticlesDatabase+WorkRevisions.swift`, `Modules/Account/Sources/Account/Account+WorkRevisions.swift`, `iOS/Article/WorkHistoryView.swift`, `iOS/Article/WorkHistoryViewModel.swift`, `iOS/SceneCoordinator+WorkInfo.swift`.

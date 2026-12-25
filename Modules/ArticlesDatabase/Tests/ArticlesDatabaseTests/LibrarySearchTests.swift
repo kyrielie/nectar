@@ -240,4 +240,44 @@ struct LibrarySearchTests {
 		)
 		#expect(alphabetical.map(\.name) == ["Alpha Trope", "Middle Trope", "Zebra Trope"])
 	}
+
+	@Test("fetchArticleSearchMatchesAsync supports dateAdded sort using shelfMemberships.dateAdded")
+	func sortByDateAddedOrdersByShelfMembershipDateAdded() async throws {
+		let db = TestFixtures.makeDatabase()
+		let olderItem = TestFixtures.makeParsedItem(
+			uniqueID: "added-older",
+			feedURL: "https://archiveofourown.org/works/8201",
+			title: "Added Older",
+			contentHTML: "<p>Older arrival body</p>",
+			datePublished: Date(timeIntervalSince1970: 1_750_000_000)
+		)
+		let newerItem = TestFixtures.makeParsedItem(
+			uniqueID: "added-newer",
+			feedURL: "https://archiveofourown.org/works/8202",
+			title: "Added Newer",
+			contentHTML: "<p>Newer arrival body</p>",
+			datePublished: Date(timeIntervalSince1970: 1_700_000_000)
+		)
+		_ = await db.updateAsync(parsedItems: [olderItem, newerItem], feedID: Self.feedID, deleteOlder: false)
+
+		let feedID = Self.feedID
+		let olderID = TestFixtures.workID(feedID: feedID, uniqueID: "added-older")
+		let newerID = TestFixtures.workID(feedID: feedID, uniqueID: "added-newer")
+		db.queue.runInDatabaseSync { database in
+			_ = database.executeUpdate(
+				"UPDATE shelfMemberships SET dateAdded = ? WHERE feedID = ? AND workID = ?;",
+				withArgumentsIn: [Date(timeIntervalSince1970: 1_710_000_000), feedID, olderID]
+			)
+			_ = database.executeUpdate(
+				"UPDATE shelfMemberships SET dateAdded = ? WHERE feedID = ? AND workID = ?;",
+				withArgumentsIn: [Date(timeIntervalSince1970: 1_720_000_000), feedID, newerID]
+			)
+		}
+
+		var state = LibrarySearchState()
+		state.wordsFrom = 0
+		state.sort = .dateAdded
+		let matches = await db.fetchArticleSearchMatchesAsync(for: state, feedIDs: [Self.feedID])
+		#expect(matches.map(\.article.articleID) == [newerID, olderID])
+	}
 }

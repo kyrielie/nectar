@@ -436,7 +436,7 @@ enum AmbrosiaSQLiteImportTable {
 				}
 			}
 			if let compressed {
-				let incomingHash = ArticlesDatabase.sha256Hex(Data((rawContentHTML ?? "").utf8))
+				let incomingHash = ArticlesDatabase.contentHash(forHTML: rawContentHTML ?? "")
 				let observedDate = dateModified ?? datePublished ?? Date()
 
 				var hasExistingContent = false

@@ -1356,7 +1356,6 @@ extension MainFeedCollectionViewController {
 			  feed.unreadCount > 0 else {
 			return nil
 		}
-		let articles = feed.fetchArticles()
 		guard let contentView = self.collectionView.cellForItem(at: indexPath)?.contentView else {
 				return nil
 		}
@@ -1369,8 +1368,11 @@ extension MainFeedCollectionViewController {
 
 		let action = UIAlertAction(title: title, style: .default) { [weak self] _ in
 			MarkAsReadAlertController.confirm(self, coordinator: self?.coordinator, confirmTitle: title, sourceType: contentView, cancelCompletion: cancel) { [weak self] in
-				self?.coordinator.markAllAsRead(Array(articles))
-				completion(true)
+				Task { @MainActor [weak self] in
+					let articles = await feed.fetchUnreadArticlesAsync()
+					self?.coordinator.markAllAsRead(Array(articles))
+					completion(true)
+				}
 			}
 		}
 		return action
@@ -1551,7 +1553,11 @@ extension MainFeedCollectionViewController {
 			// No feedID scoping available for this sidebar item kind (e.g. a
 			// smart feed) -- CSV doesn't need one, so skip the format picker
 			// entirely rather than offering a SQLite option that can't work.
-			exportArticlesCSV(articles: Array(sidebarItem.fetchArticles()), nameForDisplay: sidebarItem.nameForDisplay)
+			let nameForDisplay = sidebarItem.nameForDisplay
+			Task { @MainActor [weak self] in
+				let articles = await sidebarItem.fetchArticlesAsync()
+				self?.exportArticlesCSV(articles: Array(articles), nameForDisplay: nameForDisplay)
+			}
 			return
 		}
 
@@ -1565,7 +1571,11 @@ extension MainFeedCollectionViewController {
 
 		let csvTitle = NSLocalizedString("CSV", comment: "Export format")
 		alert.addAction(UIAlertAction(title: csvTitle, style: .default) { [weak self] _ in
-			self?.exportArticlesCSV(articles: Array(sidebarItem.fetchArticles()), nameForDisplay: sidebarItem.nameForDisplay)
+			let nameForDisplay = sidebarItem.nameForDisplay
+			Task { @MainActor [weak self] in
+				let articles = await sidebarItem.fetchArticlesAsync()
+				self?.exportArticlesCSV(articles: Array(articles), nameForDisplay: nameForDisplay)
+			}
 		})
 
 		let sqliteTitle = NSLocalizedString("SQLite", comment: "Export format")

@@ -164,7 +164,10 @@ public extension ArticlesDatabase {
 		guard !toFeedID.isEmpty, fromFeedID != toFeedID else { return }
 		await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
 			queue.runInDatabase { database in
-				database.beginTransaction()
+				guard database.beginTransaction() else {
+					continuation.resume()
+					return
+				}
 				let insertSucceeded = database.executeUpdate(
 					"""
 					INSERT OR IGNORE INTO shelfMemberships (feedID, workID, dateAdded, sourceUniqueID, isAmbrosiaSource)
@@ -174,12 +177,11 @@ public extension ArticlesDatabase {
 					""",
 					withArgumentsIn: [toFeedID, fromFeedID, workID]
 				)
-				if insertSucceeded {
-					database.executeUpdate(
-						"DELETE FROM shelfMemberships WHERE feedID = ? AND workID = ?;",
-						withArgumentsIn: [fromFeedID, workID]
-					)
-					database.commit()
+				let deleteSucceeded = insertSucceeded && database.executeUpdate(
+					"DELETE FROM shelfMemberships WHERE feedID = ? AND workID = ?;",
+					withArgumentsIn: [fromFeedID, workID]
+				)
+				if deleteSucceeded && database.commit() {
 					self.articlesTable.removeArticleIDsFromCache([workID])
 				} else {
 					database.rollback()

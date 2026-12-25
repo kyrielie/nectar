@@ -214,4 +214,74 @@ struct WorkContentSchemaV7Tests {
 		let decompressed = ContentHTMLCompression.decompressAny(rs.object(forColumnName: "contentHTML"))
 		#expect(decompressed == "<p>exported body</p>")
 	}
+
+	@Test("Overwriting contentHTML clears stale chapterHashesJSON")
+	func overwritingContentHTMLClearsStaleChapterHashesJSON() async throws {
+		let db = TestFixtures.makeDatabase()
+		let item = TestFixtures.makeParsedItem(
+			uniqueID: "ch-stale-1",
+			feedURL: "https://archiveofourown.org/works/8004",
+			title: "Chapter Hash Work",
+			contentHTML: "<p>v1 body</p>",
+			ao3WorkID: "8004"
+		)
+		_ = await db.updateAsync(parsedItems: [item], feedID: "feed-1", deleteOlder: false)
+		let workID = "ao3-work:8004"
+
+		db.queue.runInDatabaseSync { database in
+			_ = database.executeUpdate(
+				"UPDATE workContent SET chapterHashesJSON = ? WHERE workID = ?;",
+				withArgumentsIn: ["[{\"id\":\"1\",\"hash\":\"old\"}]", workID]
+			)
+		}
+
+		let replacement = try #require(ContentHTMLCompression.compress("<p>v2 body</p>"))
+		let articlesTable = db.articlesTable
+		db.queue.runInDatabaseSync { database in
+			articlesTable.upsertWorkContentHTML(replacement, forWorkID: workID, preserveExisting: false, in: database)
+		}
+
+		let storedHashes: String? = db.queue.runInDatabaseSyncResult { database in
+			guard let rs = database.executeQuery("SELECT chapterHashesJSON FROM workContent WHERE workID = ?;", withArgumentsIn: [workID]), rs.next() else {
+				return "missing"
+			}
+			defer { rs.close() }
+			return rs.string(forColumn: "chapterHashesJSON")
+		}
+		#expect(storedHashes == nil)
+	}
+
+	@Test("ensureAllColumns recreates dropped v7 fresh-install indexes")
+	func ensureAllColumnsRecreatesFreshInstallIndexes() async throws {
+		let db = TestFixtures.makeDatabase()
+		let expectedIndexes = [
+			"workState_read_index",
+			"shelfMemberships_workID_index",
+			"annotations_articleID_index"
+		]
+
+		db.queue.runInDatabaseSync { database in
+			for indexName in expectedIndexes {
+				_ = database.executeUpdate("DROP INDEX IF EXISTS \(indexName);", withArgumentsIn: [])
+			}
+			ArticlesDatabase.ensureAllColumns(in: database)
+		}
+
+		let recreated: Set<String> = db.queue.runInDatabaseSyncResult { database in
+			var names = Set<String>()
+			if let rs = database.executeQuery("SELECT name FROM sqlite_master WHERE type = 'index';", withArgumentsIn: []) {
+				while rs.next() {
+					if let name = rs.string(forColumnIndex: 0) {
+						names.insert(name)
+					}
+				}
+				rs.close()
+			}
+			return names
+		}
+
+		for indexName in expectedIndexes {
+			#expect(recreated.contains(indexName))
+		}
+	}
 }

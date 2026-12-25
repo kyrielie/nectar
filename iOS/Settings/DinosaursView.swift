@@ -210,7 +210,7 @@ private extension DinosaursView {
 				}
 				.swipeActions(edge: .trailing, allowsFullSwipe: false) {
 					Button {
-						model.checkForUpdates(work: work)
+						Task { await model.checkForUpdates(work: work) }
 					} label: {
 						Label("Check for Updates", systemImage: "arrow.clockwise")
 					}
@@ -234,7 +234,7 @@ private extension DinosaursView {
 						Label("Open Work", systemImage: "book")
 					}
 					Button {
-						model.checkForUpdates(work: work)
+						Task { await model.checkForUpdates(work: work) }
 					} label: {
 						Label("Check for Updates", systemImage: "arrow.clockwise")
 					}

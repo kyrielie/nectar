@@ -168,7 +168,7 @@ final class AO3WorkInfoViewModel: ObservableObject {
 				guard let self, self.article.articleID == articleID else { return }
 				self.isCheckingUpdates = false
 				if let account = self.article.account,
-				   let refreshed = await account.fetchArticlesAsync(.articleIDs([articleID])).first {
+				   let refreshed = await account.fetchArticlesAsync(articleIDs: [articleID], includeContent: false).first {
 					self.article = refreshed
 					self.historySummary = await account.fetchWorkHistorySummaryAsync(forArticleID: articleID)
 				}
@@ -185,7 +185,7 @@ final class AO3WorkInfoViewModel: ObservableObject {
 			Task { @MainActor [weak self] in
 				guard let self, self.article.articleID == articleID else { return }
 				if let account = self.article.account,
-				   let refreshed = await account.fetchArticlesAsync(.articleIDs([articleID])).first {
+				   let refreshed = await account.fetchArticlesAsync(articleIDs: [articleID], includeContent: false).first {
 					self.article = refreshed
 				}
 			}

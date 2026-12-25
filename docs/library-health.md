@@ -39,3 +39,10 @@
 - Storage accounting (`fetchArticleStorageInfo`, `fetchTotalStoredContentSize`, `fetchStorageBreakdown`, `fetchAO3WorksNeedingAttention`, `fetchLibraryCleanupReport`) reads `workContent.contentBytes` and `workContent.pendingUpdateBytes` instead of scanning `works` BLOB payloads.
 - `clearContentHTML` (single-work and bulk) updates or deletes `workContent` rows while keeping pending-update payloads intact and invalidating FTS5 entries.
 - `ShelfInspectorViewModel` uses lightweight SQL `fetchWorkCountAsync(feedID:)` (`COUNT(*)`) and `hasTouchedWorksAsync(feedID:)` (`EXISTS(...)`) instead of hydrating all articles in a shelf.
+
+## Library Cleanup UI & Health Views
+
+- `LibraryCleanupView` / `LibraryCleanupViewModel` present orphaned works under the **Unshelved Works** label (including the shelf link, count, and **Clear Stored Text for Unshelved Works** action).
+- A **Library Health** section inside `LibraryCleanupView` links to two dedicated views in `iOS/Settings/LibraryHealthViews.swift`:
+  - `StaleWIPsView` (`StaleWIPsViewModel`): age filters (`StaleWIPAgeFilter`: All / `> 6m` / `> 1y` / `> 2y`) and date basis toggle (`StaleWIPDateBasis`: `ao3Updated` / `dateAdded`).
+  - `SeriesGapsView` (`SeriesGapsViewModel`): surfaces incomplete AO3 series collections (`SeriesGapEntry`).

@@ -88,15 +88,15 @@ struct StalledWorkRow: Identifiable, Sendable, Equatable {
 	private static let logger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "com.kyrielie.nectar", category: "DinosaursViewModel")
 
 	private let fetchStalledWorkRows: @Sendable (_ cutoffDate: Date) async -> (rows: [StalledWorkRow], showAccountColumn: Bool)
-	private let performWorkUpdateCheck: @MainActor (_ row: StalledWorkRow) -> AO3UpdateCheckStart?
+	private let performWorkUpdateCheck: @MainActor (_ row: StalledWorkRow) async -> AO3UpdateCheckStart?
 	private let observerBag = ObserverBag()
 
 	init(
 		fetchStalledWorkRows: @escaping @Sendable (_ cutoffDate: Date) async -> (rows: [StalledWorkRow], showAccountColumn: Bool) = { cutoffDate in
 			await DinosaursViewModel.defaultFetchStalledWorkRows(cutoffDate: cutoffDate)
 		},
-		performWorkUpdateCheck: @escaping @MainActor (_ row: StalledWorkRow) -> AO3UpdateCheckStart? = { row in
-			DinosaursViewModel.defaultPerformWorkUpdateCheck(row: row)
+		performWorkUpdateCheck: @escaping @MainActor (_ row: StalledWorkRow) async -> AO3UpdateCheckStart? = { row in
+			await DinosaursViewModel.defaultPerformWorkUpdateCheck(row: row)
 		}
 	) {
 		self.fetchStalledWorkRows = fetchStalledWorkRows
@@ -155,12 +155,12 @@ struct StalledWorkRow: Identifiable, Sendable, Equatable {
 		showAccountColumn = result.showAccountColumn
 	}
 
-	func checkForUpdates(work: StalledWorkRow) {
+	func checkForUpdates(work: StalledWorkRow) async {
 		guard !checkingWorkIDs.contains(work.articleID) else { return }
 		checkingWorkIDs.insert(work.articleID)
 		workStatusMessages[work.articleID] = nil
 
-		guard let startResult = performWorkUpdateCheck(work) else {
+		guard let startResult = await performWorkUpdateCheck(work) else {
 			checkingWorkIDs.remove(work.articleID)
 			workStatusMessages[work.articleID] = "Unable to check this work for updates."
 			return
@@ -292,9 +292,9 @@ private extension DinosaursViewModel {
 	}
 
 	@MainActor
-	static func defaultPerformWorkUpdateCheck(row: StalledWorkRow) -> AO3UpdateCheckStart? {
+	static func defaultPerformWorkUpdateCheck(row: StalledWorkRow) async -> AO3UpdateCheckStart? {
 		guard let account = AccountManager.shared.existingAccount(accountID: row.accountID),
-		      let article = account.fetchArticles(.articleIDs([row.articleID])).first else {
+		      let article = await account.fetchArticlesAsync(articleIDs: [row.articleID], includeContent: false).first else {
 			return nil
 		}
 		return AO3ChapterFetcher.shared.checkForUpdatesWithResult(for: article)

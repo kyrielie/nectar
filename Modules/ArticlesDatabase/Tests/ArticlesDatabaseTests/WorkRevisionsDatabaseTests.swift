@@ -204,4 +204,85 @@ struct WorkRevisionsDatabaseTests {
 		#expect(matched != nil)
 		#expect(matched?.hasPendingUpdate == true)
 	}
+
+	@Test("switchActiveRevision rolls back atomically if an update fails")
+	func switchActiveRevisionRollsBackOnUpdateFailure() async throws {
+		let db = TestFixtures.makeDatabase()
+		let workID = await seedWork(in: db, uniqueID: "work-switch-rb-1", contentHTML: "<div id=\"workskin\">active copy</div>")
+		await db.recordWorkCheckTimestamps(workID: workID, activeContentHash: "hash-active", activeContentSource: "ao3")
+
+		await db.saveWorkRevision(
+			workID: workID, source: "ao3", status: "archived", contentHash: "hash-target",
+			firstSeenAt: Date(timeIntervalSince1970: 100), lastSeenAt: Date(timeIntervalSince1970: 100),
+			wordCount: 500, chapterCount: 1, isProtected: false, changeSummary: "Earlier copy",
+			chapterHashesJSON: nil, contentHTML: "<div id=\"workskin\">target copy</div>"
+		)
+		let revisions = await db.fetchWorkRevisionsAsync(workID: workID)
+		let targetRevision = try #require(revisions.first)
+
+		db.queue.runInDatabaseSync { database in
+			_ = database.executeStatements("""
+				CREATE TRIGGER test_abort_revision_delete
+				BEFORE DELETE ON workRevisions
+				BEGIN
+					SELECT RAISE(ABORT, 'simulated revision delete failure');
+				END;
+				""")
+		}
+		defer {
+			db.queue.runInDatabaseSync { database in
+				_ = database.executeStatements("DROP TRIGGER IF EXISTS test_abort_revision_delete;")
+			}
+		}
+
+		let switched = await db.switchActiveRevision(
+			workID: workID,
+			revisionID: targetRevision.revisionID,
+			markAsUserSelected: true,
+			outgoingChangeSummary: "Previous active",
+			outgoingStatus: "archived"
+		)
+		#expect(switched == false)
+
+		let active = try #require(await db.fetchArticlesAsync(articleIDs: [workID]).first)
+		#expect(active.contentHTML == "<div id=\"workskin\">active copy</div>")
+		let remaining = await db.fetchWorkRevisionsAsync(workID: workID)
+		#expect(remaining.count == 1)
+		#expect(remaining[0].revisionID == targetRevision.revisionID)
+	}
+
+	@Test("contentHash normalizes whitespace and decompresses stored LZFSE blobs")
+	func contentHashNormalizesWhitespaceAndDecompressesBlob() throws {
+		let htmlA = "<div id=\"workskin\"><p>Hello   world</p>\r\n<p>Line two</p></div>"
+		let htmlB = "  <div id=\"workskin\"><p>Hello world</p> <p>Line two</p></div>  "
+		let compressed = try #require(ContentHTMLCompression.compress(htmlA))
+
+		let hashA = ArticlesDatabase.contentHash(forHTML: htmlA)
+		let hashB = ArticlesDatabase.contentHash(forHTML: htmlB)
+		let blobHash = ArticlesDatabase.contentHash(forStoredBlob: compressed)
+
+		#expect(hashA == hashB)
+		#expect(blobHash == hashA)
+		#expect(blobHash != ArticlesDatabase.sha256Hex(compressed))
+	}
+
+	@Test("promoteLegacyPendingUpdates hashes decompressed HTML rather than raw LZFSE bytes")
+	func promoteLegacyPendingUpdatesUsesNormalizedDecompressedHash() async throws {
+		let db = TestFixtures.makeDatabase()
+		let workID = await seedWork(in: db, uniqueID: "work-legacy-pending-1", contentHTML: "<div id=\"workskin\">full copy</div>")
+		let pendingHTML = "<div id=\"workskin\"><p>Shorter   draft</p></div>"
+		let pendingBlob = try #require(ContentHTMLCompression.compress(pendingHTML))
+
+		db.queue.runInDatabaseSync { database in
+			_ = database.executeUpdate(
+				"UPDATE workContent SET pendingUpdateContentHTML = ?, pendingUpdateBytes = ? WHERE workID = ?;",
+				withArgumentsIn: [pendingBlob, pendingBlob.count, workID]
+			)
+			ArticlesDatabase.promoteLegacyPendingUpdates(in: database)
+		}
+
+		let revisions = await db.fetchWorkRevisionsAsync(workID: workID)
+		#expect(revisions.count == 1)
+		#expect(revisions[0].contentHash == ArticlesDatabase.contentHash(forHTML: pendingHTML))
+	}
 }

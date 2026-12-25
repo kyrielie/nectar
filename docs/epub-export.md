@@ -32,8 +32,15 @@ For full-backup-to-EPUB conversion (`scripts/nectar_backup_to_epub.py`), see `ba
 - **Afterword & Archive comment link:** Extracts `#afterword` and AO3's `div.afterword` (preserving `#work_endnotes` and `#children` while stripping duplicate `#series` nav) and always appends an EPUB-only *"Please drop by the Archive and comment to let the creator know if you enjoyed their work!"* link (`https://archiveofourown.org/works/<id>#comments`) for AO3 works.
 - **Optional per-chapter comment links (`AppDefaults.shared.includeChapterCommentLinksInEPUB`, default off):** Extracts `a[href*="/chapters/"]` from each chapter heading before stripping it and renders a boxed `"Leave a comment on Chapter N"` link (`#comments`) at the end of each chapter when enabled.
 
+## Series Omnibus Export (`SeriesOmnibusEPUBGenerator`)
+
+- **Entry point:** `AO3WorkInfoSheet` adds an **Export Series Omnibus** button (`books.vertical`) next to each series entry, presenting `SeriesOmnibusExportSheet` (`SeriesOmnibusExportViewModel`).
+- **Packaging:** `SeriesOmnibusEPUBGenerator.generateOmnibusEPUB(seriesName:parts:account:onProgress:)` runs off `@MainActor`, orders selected downloaded parts by `partIndex`, and packages them into a single EPUB 3.3 archive without inserting placeholders for unselected or missing parts.
+
 ## File Layout
 
 - `iOS/Article/EPUB3Generator.swift`: Public export API, workskin/chapter parsing, HTML/XML helpers, and ZIP packaging.
 - `iOS/Article/EPUB3XMLBuilders.swift`: Preface, annotations, NAV, NCX, and OPF partition builders.
 - `iOS/Article/EPUB3Stylesheets.swift`: Embedded EPUB page, core, Standard Ebooks, and annotations CSS stylesheets.
+- `iOS/Article/SeriesOmnibusEPUBGenerator.swift`: Multi-part AO3 series EPUB 3.3 omnibus packager.
+- `iOS/Article/SeriesOmnibusExportSheet.swift`: Series omnibus part-selection, missing-part fetch, progress, and share sheet UI.

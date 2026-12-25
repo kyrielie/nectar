@@ -421,7 +421,7 @@ extension ArticlesTable {
 		case .dateModified:
 			return "coalesce(works.dateModified, works.datePublished) desc"
 		case .dateAdded:
-			return "coalesce(workState.dateArrived, works.firstAddedAt, works.datePublished) desc"
+			return "coalesce((select max(sm.dateAdded) from shelfMemberships sm where sm.workID = works.workID and sm.dateAdded > 0), nullif(works.firstAddedAt, 0), works.datePublished) desc"
 		case .wordCount:
 			return "coalesce(works.wordCount, 0) desc"
 		case .title:

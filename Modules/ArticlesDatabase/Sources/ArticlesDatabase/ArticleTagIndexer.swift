@@ -232,17 +232,26 @@ enum ArticleTagIndexer {
 			return
 		}
 		let startedTransaction = !database.inTransaction()
-		if startedTransaction {
-			database.beginTransaction()
+		if startedTransaction && !database.beginTransaction() {
+			logger.error("ArticleTagIndexer: failed to begin transaction for normalizedName backfill")
+			return
 		}
+		var allSucceeded = true
 		for item in updates {
-			database.executeUpdate(
+			if !database.executeUpdate(
 				"UPDATE tags SET normalizedName = ? WHERE tagID = ?;",
 				withArgumentsIn: [item.normalizedName, item.tagID]
-			)
+			) {
+				allSucceeded = false
+				break
+			}
 		}
 		if startedTransaction {
-			database.commit()
+			if !allSucceeded || !database.commit() {
+				database.rollback()
+				logger.error("ArticleTagIndexer: rolled back normalizedName backfill transaction")
+				return
+			}
 		}
 		logger.info("ArticleTagIndexer: backfilled normalizedName for \(updates.count, privacy: .public) tags")
 	}
@@ -283,15 +292,20 @@ enum ArticleTagIndexer {
 		resultSet.close()
 
 		let startedTransaction = !database.inTransaction()
-		if startedTransaction {
-			database.beginTransaction()
+		if startedTransaction && !database.beginTransaction() {
+			logger.error("ArticleTagIndexer: failed to begin transaction for tag backfill")
+			return
 		}
 		var tagIDCache = [String: Int64]()
 		for row in rows {
 			syncTags(articleID: row.articleID, pairs: row.pairs, tagIDCache: &tagIDCache, in: database)
 		}
 		if startedTransaction {
-			database.commit()
+			if !database.commit() {
+				database.rollback()
+				logger.error("ArticleTagIndexer: rolled back tag backfill transaction")
+				return
+			}
 		}
 		logger.info("ArticleTagIndexer: backfilled tags for \(rows.count, privacy: .public) articles")
 	}

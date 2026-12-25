@@ -175,4 +175,33 @@ struct ShelfMembershipMutationTests {
 		let orphans = await db.fetchOrphanedArticlesAsync()
 		#expect(orphans.contains(where: { $0.articleID == workID }))
 	}
+
+	@MainActor
+	@Test("moveMembership rolls back insert if delete fails")
+	func moveMembershipRollsBackOnDeleteFailure() async throws {
+		let db = TestFixtures.makeDatabase()
+		let item = TestFixtures.makeParsedItem(uniqueID: "u-move-rb", feedURL: "https://archiveofourown.org/works/457", title: "Rollback Work")
+		_ = await db.updateAsync(parsedItems: [item], feedID: "shelf-1", deleteOlder: false)
+		let workID = TestFixtures.workID(feedID: "shelf-1", uniqueID: "u-move-rb")
+
+		db.queue.runInDatabaseSync { database in
+			_ = database.executeStatements("""
+				CREATE TRIGGER test_abort_membership_delete
+				BEFORE DELETE ON shelfMemberships
+				BEGIN
+					SELECT RAISE(ABORT, 'simulated delete failure');
+				END;
+				""")
+		}
+		defer {
+			db.queue.runInDatabaseSync { database in
+				_ = database.executeStatements("DROP TRIGGER IF EXISTS test_abort_membership_delete;")
+			}
+		}
+
+		await db.moveMembership(workID: workID, fromFeedID: "shelf-1", toFeedID: "shelf-2")
+
+		let memberships = await db.fetchShelfMembershipsByWorkIDAsync(workIDs: [workID])
+		#expect(memberships[workID] == ["shelf-1"])
+	}
 }

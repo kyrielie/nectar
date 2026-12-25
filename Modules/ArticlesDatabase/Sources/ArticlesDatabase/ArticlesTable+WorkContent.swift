@@ -35,7 +35,8 @@ nonisolated extension ArticlesTable {
 			VALUES (?, length(?), 0, ?, NULL)
 			ON CONFLICT(workID) DO UPDATE SET
 				contentHTML = excluded.contentHTML,
-				contentBytes = excluded.contentBytes;
+				contentBytes = excluded.contentBytes,
+				chapterHashesJSON = NULL;
 			"""
 		}
 		if !database.executeUpdate(sql, withArgumentsIn: [workID, compressedContentHTML, compressedContentHTML]) {

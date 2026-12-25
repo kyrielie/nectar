@@ -418,7 +418,11 @@ public extension ArticlesDatabase {
 		}
 		await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
 			queue.runInDatabase { database in
-				database.beginTransaction()
+				guard database.beginTransaction() else {
+					continuation.resume()
+					return
+				}
+				var allUpdatesSucceeded = true
 				var archivedBlob: Data?
 				var archivedBytes = 0
 				var archivedChapterHashes: String?
@@ -436,7 +440,7 @@ public extension ArticlesDatabase {
 
 				let freshness = Self.readWorkFreshness(workID: workID, database: database)
 				if let archivedBlob, !archivedBlob.isEmpty {
-					let outgoingHash = freshness?.activeContentHash ?? Self.sha256Hex(archivedBlob)
+					let outgoingHash = freshness?.activeContentHash ?? Self.contentHash(forStoredBlob: archivedBlob)
 					if outgoingHash != incomingContentHash {
 						let outgoingSource = freshness?.activeContentSource ?? "ao3"
 						let firstSeen = freshness?.contentChangedAt ?? freshness?.contentFetchedAt ?? now
@@ -452,7 +456,7 @@ public extension ArticlesDatabase {
 							lastSeenAt = MAX(workRevisions.lastSeenAt, excluded.lastSeenAt),
 							isProtected = MAX(workRevisions.isProtected, excluded.isProtected);
 						"""
-						database.executeUpdate(insertRevSQL, withArgumentsIn: [
+						allUpdatesSucceeded = database.executeUpdate(insertRevSQL, withArgumentsIn: [
 							UUID().uuidString, workID, outgoingSource, outgoingStatus, outgoingHash,
 							firstSeen, lastSeen,
 							outgoingWordCount ?? NSNull(), outgoingChapterCount ?? NSNull(),
@@ -465,50 +469,64 @@ public extension ArticlesDatabase {
 					}
 				}
 
-				let upsertContentSQL = """
-				INSERT INTO workContent (workID, contentBytes, pendingUpdateBytes, contentHTML, pendingUpdateContentHTML, chapterHashesJSON)
-				VALUES (?, ?, 0, ?, NULL, ?)
-				ON CONFLICT(workID) DO UPDATE SET
-					contentHTML = excluded.contentHTML,
-					contentBytes = excluded.contentBytes,
-					chapterHashesJSON = excluded.chapterHashesJSON;
-				"""
-				database.executeUpdate(upsertContentSQL, withArgumentsIn: [
-					workID, incomingCompressed.count, incomingCompressed, incomingChapterHashesJSON ?? NSNull()
-				])
+				if allUpdatesSucceeded {
+					let upsertContentSQL = """
+					INSERT INTO workContent (workID, contentBytes, pendingUpdateBytes, contentHTML, pendingUpdateContentHTML, chapterHashesJSON)
+					VALUES (?, ?, 0, ?, NULL, ?)
+					ON CONFLICT(workID) DO UPDATE SET
+						contentHTML = excluded.contentHTML,
+						contentBytes = excluded.contentBytes,
+						chapterHashesJSON = excluded.chapterHashesJSON;
+					"""
+					allUpdatesSucceeded = database.executeUpdate(upsertContentSQL, withArgumentsIn: [
+						workID, incomingCompressed.count, incomingCompressed, incomingChapterHashesJSON ?? NSNull()
+					])
+				}
 
-				// Enforce single-blob invariant if incoming hash was previously archived.
-				database.executeUpdate(
-					"DELETE FROM workRevisions WHERE workID = ? AND contentHash = ?;",
-					withArgumentsIn: [workID, incomingContentHash]
-				)
+				if allUpdatesSucceeded {
+					// Enforce single-blob invariant if incoming hash was previously archived.
+					allUpdatesSucceeded = database.executeUpdate(
+						"DELETE FROM workRevisions WHERE workID = ? AND contentHash = ?;",
+						withArgumentsIn: [workID, incomingContentHash]
+					)
+				}
 
-				let updateWorksSQL = """
-				UPDATE works SET
-					activeContentHash = ?,
-					activeContentSource = ?,
-					contentCheckedAt = ?,
-					contentFetchedAt = ?,
-					contentChangedAt = ?,
-					lastPrefaceFetchDate = ?,
-					wordCount = COALESCE(?, wordCount),
-					chapterCurrent = COALESCE(?, chapterCurrent)
-				WHERE workID = ?;
-				"""
-				database.executeUpdate(updateWorksSQL, withArgumentsIn: [
-					incomingContentHash,
-					incomingSource,
-					now,
-					now,
-					now,
-					now,
-					incomingWordCount ?? NSNull(),
-					incomingChapterCount ?? NSNull(),
-					workID
-				])
+				if allUpdatesSucceeded {
+					let updateWorksSQL = """
+					UPDATE works SET
+						activeContentHash = ?,
+						activeContentSource = ?,
+						contentCheckedAt = ?,
+						contentFetchedAt = ?,
+						contentChangedAt = ?,
+						lastPrefaceFetchDate = ?,
+						wordCount = COALESCE(?, wordCount),
+						chapterCurrent = COALESCE(?, chapterCurrent)
+					WHERE workID = ?;
+					"""
+					allUpdatesSucceeded = database.executeUpdate(updateWorksSQL, withArgumentsIn: [
+						incomingContentHash,
+						incomingSource,
+						now,
+						now,
+						now,
+						now,
+						incomingWordCount ?? NSNull(),
+						incomingChapterCount ?? NSNull(),
+						workID
+					])
+				}
 
-				Self.invalidateSearchForWork(workID: workID, database: database)
-				database.commit()
+				if allUpdatesSucceeded {
+					allUpdatesSucceeded = Self.invalidateSearchForWork(workID: workID, database: database)
+				}
+
+				guard allUpdatesSucceeded, database.commit() else {
+					database.rollback()
+					continuation.resume()
+					return
+				}
+
 				self.articlesTable.removeArticleIDsFromCache([workID])
 				DispatchQueue.main.async {
 					self.articlesTable.indexUnindexedArticles()
@@ -584,7 +602,10 @@ public extension ArticlesDatabase {
 	) async -> Bool {
 		await withCheckedContinuation { continuation in
 			queue.runInDatabase { database in
-				database.beginTransaction()
+				guard database.beginTransaction() else {
+					continuation.resume(returning: false)
+					return
+				}
 
 				var targetSource: String?
 				var targetHash: String?
@@ -650,9 +671,10 @@ public extension ArticlesDatabase {
 					rs.close()
 				}
 
+				var allUpdatesSucceeded = true
 				let freshness = Self.readWorkFreshness(workID: workID, database: database)
 				if let outgoingBlob, !outgoingBlob.isEmpty {
-					let outgoingHash = freshness?.activeContentHash ?? Self.sha256Hex(outgoingBlob)
+					let outgoingHash = freshness?.activeContentHash ?? Self.contentHash(forStoredBlob: outgoingBlob)
 					if outgoingHash != targetHash {
 						let outgoingSource = freshness?.activeContentSource ?? "ao3"
 						let firstSeen = freshness?.contentChangedAt ?? freshness?.contentFetchedAt ?? now
@@ -669,7 +691,7 @@ public extension ArticlesDatabase {
 							status = excluded.status,
 							changeSummary = COALESCE(excluded.changeSummary, workRevisions.changeSummary);
 						"""
-						database.executeUpdate(insertOldSQL, withArgumentsIn: [
+						allUpdatesSucceeded = database.executeUpdate(insertOldSQL, withArgumentsIn: [
 							UUID().uuidString, workID, outgoingSource, outgoingStatus, outgoingHash,
 							firstSeen, lastSeen,
 							currentWords ?? NSNull(), currentChapters ?? NSNull(),
@@ -682,47 +704,56 @@ public extension ArticlesDatabase {
 					}
 				}
 
-				let upsertContentSQL = """
-				INSERT INTO workContent (workID, contentBytes, pendingUpdateBytes, contentHTML, pendingUpdateContentHTML, chapterHashesJSON)
-				VALUES (?, ?, 0, ?, NULL, ?)
-				ON CONFLICT(workID) DO UPDATE SET
-					contentHTML = excluded.contentHTML,
-					contentBytes = excluded.contentBytes,
-					chapterHashesJSON = excluded.chapterHashesJSON;
-				"""
-				database.executeUpdate(upsertContentSQL, withArgumentsIn: [
-					workID, targetBytes > 0 ? targetBytes : targetBlob.count, targetBlob, targetChapterHashes ?? NSNull()
-				])
-
-				database.executeUpdate(
+				if allUpdatesSucceeded {
+					let upsertContentSQL = """
+					INSERT INTO workContent (workID, contentBytes, pendingUpdateBytes, contentHTML, pendingUpdateContentHTML, chapterHashesJSON)
+					VALUES (?, ?, 0, ?, NULL, ?)
+					ON CONFLICT(workID) DO UPDATE SET
+						contentHTML = excluded.contentHTML,
+						contentBytes = excluded.contentBytes,
+						chapterHashesJSON = excluded.chapterHashesJSON;
 					"""
-					UPDATE works SET
-						activeContentHash = ?,
-						activeContentSource = ?,
-						isRevisionPinned = ?,
-						contentChangedAt = COALESCE(?, contentChangedAt),
-						wordCount = COALESCE(?, wordCount),
-						chapterCurrent = COALESCE(?, chapterCurrent)
-					WHERE workID = ?;
-					""",
-					withArgumentsIn: [
-						targetHash,
-						targetSource,
-						markAsUserSelected ? 1 : 0,
-						targetFirstSeen ?? NSNull(),
-						targetWordCount ?? NSNull(),
-						targetChapterCount ?? NSNull(),
-						workID
-					]
-				)
+					allUpdatesSucceeded = database.executeUpdate(upsertContentSQL, withArgumentsIn: [
+						workID, targetBytes > 0 ? targetBytes : targetBlob.count, targetBlob, targetChapterHashes ?? NSNull()
+					])
+				}
 
-				database.executeUpdate(
-					"DELETE FROM workRevisions WHERE workID = ? AND revisionID = ?;",
-					withArgumentsIn: [workID, revisionID]
-				)
+				if allUpdatesSucceeded {
+					allUpdatesSucceeded = database.executeUpdate(
+						"""
+						UPDATE works SET
+							activeContentHash = ?,
+							activeContentSource = ?,
+							isRevisionPinned = ?,
+							contentChangedAt = COALESCE(?, contentChangedAt),
+							wordCount = COALESCE(?, wordCount),
+							chapterCurrent = COALESCE(?, chapterCurrent)
+						WHERE workID = ?;
+						""",
+						withArgumentsIn: [
+							targetHash,
+							targetSource,
+							markAsUserSelected ? 1 : 0,
+							targetFirstSeen ?? NSNull(),
+							targetWordCount ?? NSNull(),
+							targetChapterCount ?? NSNull(),
+							workID
+						]
+					)
+				}
 
-				Self.invalidateSearchForWork(workID: workID, database: database)
-				guard database.commit() else {
+				if allUpdatesSucceeded {
+					allUpdatesSucceeded = database.executeUpdate(
+						"DELETE FROM workRevisions WHERE workID = ? AND revisionID = ?;",
+						withArgumentsIn: [workID, revisionID]
+					)
+				}
+
+				if allUpdatesSucceeded {
+					allUpdatesSucceeded = Self.invalidateSearchForWork(workID: workID, database: database)
+				}
+
+				guard allUpdatesSucceeded, database.commit() else {
 					database.rollback()
 					continuation.resume(returning: false)
 					return
@@ -838,14 +869,33 @@ public extension ArticlesDatabase {
 		return rs.next() ? Int(rs.longLongInt(forColumnIndex: 0)) : 0
 	}
 
-	nonisolated private static func invalidateSearchForWork(workID: String, database: FMDatabase) {
+	@discardableResult
+	nonisolated private static func invalidateSearchForWork(workID: String, database: FMDatabase) -> Bool {
 		if ArticlesTable.searchTableExists(in: database) {
-			database.executeUpdate(
+			guard database.executeUpdate(
 				"DELETE FROM search WHERE rowid = (SELECT searchRowID FROM works WHERE workID = ?);",
 				withArgumentsIn: [workID]
-			)
+			) else {
+				return false
+			}
 		}
-		database.executeUpdate("UPDATE works SET searchRowID = NULL WHERE workID = ?;", withArgumentsIn: [workID])
+		return database.executeUpdate("UPDATE works SET searchRowID = NULL WHERE workID = ?;", withArgumentsIn: [workID])
+	}
+
+	nonisolated static func contentHash(forHTML html: String) -> String {
+		let normalized = html
+			.replacingOccurrences(of: "\r\n", with: "\n")
+			.replacingOccurrences(of: "\r", with: "\n")
+			.split(whereSeparator: { $0.isWhitespace })
+			.joined(separator: " ")
+		return sha256Hex(Data(normalized.utf8))
+	}
+
+	nonisolated static func contentHash(forStoredBlob blob: Data) -> String {
+		if let decompressed = ContentHTMLCompression.decompress(blob) {
+			return contentHash(forHTML: decompressed)
+		}
+		return sha256Hex(blob)
 	}
 
 	nonisolated static func sha256Hex(_ data: Data) -> String {

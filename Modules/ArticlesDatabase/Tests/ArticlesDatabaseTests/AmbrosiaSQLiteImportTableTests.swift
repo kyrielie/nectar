@@ -424,4 +424,23 @@ struct AmbrosiaSQLiteImportTableTests {
 		let hydrated = try #require(await db.fetchArticlesAsync(articleIDs: [workID]).first)
 		#expect(hydrated.contentHTML == "<p>Backfilled chapter body</p>")
 	}
+
+	@Test("Ambrosia SQLite import stores normalized activeContentHash matching ArticlesDatabase.contentHash")
+	func importStoresNormalizedActiveContentHash() async throws {
+		let db = TestFixtures.makeDatabase()
+		let html = "<p>First   paragraph</p>\r\n<p>Second paragraph</p>"
+		let path = try makeTransferFile(rows: [ItemRow(id: "book-hash-1", contentHTML: html)])
+		defer { try? FileManager.default.removeItem(atPath: path) }
+
+		_ = try db.importAmbrosiaSQLiteTransfer(temporaryFilePath: path, feedID: "sqlite-feed", wireFormatVersion: Self.wireFormatVersion)
+
+		let storedHash: String? = db.queue.runInDatabaseSyncResult { database in
+			guard let rs = database.executeQuery("SELECT activeContentHash FROM works WHERE workID = ?;", withArgumentsIn: ["ambrosia:book-hash-1"]), rs.next() else {
+				return nil
+			}
+			defer { rs.close() }
+			return rs.string(forColumn: "activeContentHash")
+		}
+		#expect(storedHash == ArticlesDatabase.contentHash(forHTML: html))
+	}
 }

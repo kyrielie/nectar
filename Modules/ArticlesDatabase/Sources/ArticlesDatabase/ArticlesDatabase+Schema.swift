@@ -141,6 +141,7 @@ extension ArticlesDatabase {
 		], in: "annotations", database: database)
 
 		database.executeStatements(sharedIndexAndActivityStatements)
+		database.executeStatements(freshInstallIndexStatements)
 		database.executeStatements(ArticleTagIndexer.tableCreationStatements)
 		ensureColumns([("normalizedName", "TEXT NOT NULL DEFAULT ''")], in: "tags", database: database)
 		database.executeStatements("CREATE INDEX IF NOT EXISTS tags_category_normalizedName_index ON tags(category, normalizedName);")
@@ -192,7 +193,7 @@ extension ArticlesDatabase {
 		rs.close()
 
 		for row in pendingRows {
-			let hash = ArticlesDatabase.sha256Hex(row.blob)
+			let hash = ArticlesDatabase.contentHash(forStoredBlob: row.blob)
 			database.executeUpdate(
 				"""
 				INSERT OR IGNORE INTO workRevisions (

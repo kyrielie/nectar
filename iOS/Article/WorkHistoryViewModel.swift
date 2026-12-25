@@ -19,6 +19,7 @@ final class WorkHistoryViewModel: ObservableObject {
 	@Published private(set) var freshness: WorkFreshnessInfo?
 	@Published private(set) var savedRevisions: [WorkRevisionRecord] = []
 	@Published private(set) var metadataRevisions: [WorkMetadataRevisionRecord] = []
+	private var decodedMetadataByRevisionID: [String: AO3ArchivalMetadataSnapshot] = [:]
 	@Published private(set) var isLoading = false
 	@Published var selectedTab = 0
 
@@ -60,7 +61,7 @@ final class WorkHistoryViewModel: ObservableObject {
 		isLoading = true
 		defer { isLoading = false }
 
-		async let refreshedArticles = account.fetchArticlesAsync(.articleIDs([article.articleID]))
+		async let refreshedArticles = account.fetchArticlesAsync(articleIDs: [article.articleID], includeContent: false)
 		async let loadedFreshness = account.fetchWorkFreshnessAsync(forArticleID: article.articleID)
 		async let loadedRevisions = account.fetchWorkRevisionsAsync(forArticleID: article.articleID)
 		async let loadedMeta = account.fetchWorkMetadataRevisionsAsync(forArticleID: article.articleID)
@@ -70,7 +71,16 @@ final class WorkHistoryViewModel: ObservableObject {
 		}
 		freshness = await loadedFreshness
 		savedRevisions = await loadedRevisions
-		metadataRevisions = await loadedMeta
+		let loadedMetadata = await loadedMeta
+		var decodedByID = [String: AO3ArchivalMetadataSnapshot]()
+		decodedByID.reserveCapacity(loadedMetadata.count)
+		for record in loadedMetadata {
+			if let snapshot = AO3ArchivalMetadataSnapshot.decode(from: record.metadataJSON) {
+				decodedByID[record.id] = snapshot
+			}
+		}
+		decodedMetadataByRevisionID = decodedByID
+		metadataRevisions = loadedMetadata
 	}
 
 	func switchToRevision(_ revision: WorkRevisionRecord) async {
@@ -86,12 +96,7 @@ final class WorkHistoryViewModel: ObservableObject {
 		let isMostComplete = (targetChapters >= currentChapters && targetWords >= currentWords)
 			&& !revision.isRegressed
 			&& revision.source != "ambrosia"
-		let outgoingStatus: String = {
-			if targetChapters > currentChapters {
-				return "archived"
-			}
-			return "archived"
-		}()
+		let outgoingStatus = "archived"
 		let outgoingSummary: String = {
 			if freshness?.activeContentSource == "ambrosia" {
 				return "Original Ambrosia import"
@@ -127,7 +132,7 @@ final class WorkHistoryViewModel: ObservableObject {
 	}
 
 	func decodedMetadata(for record: WorkMetadataRevisionRecord) -> AO3ArchivalMetadataSnapshot? {
-		AO3ArchivalMetadataSnapshot.decode(from: record.metadataJSON)
+		decodedMetadataByRevisionID[record.id]
 	}
 
 	static func sourceLabel(_ source: String) -> String {

@@ -59,7 +59,7 @@ import Testing
 		#expect(work.chapterProgressText == "4 / 12")
 		#expect(!checkedCalled)
 
-		model.checkForUpdates(work: work)
+		await model.checkForUpdates(work: work)
 		#expect(checkedCalled)
 		#expect(model.checkingWorkIDs.contains("art-1"))
 	}

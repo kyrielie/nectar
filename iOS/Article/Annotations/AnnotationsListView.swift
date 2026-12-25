@@ -633,7 +633,7 @@ struct AnnotationsListView: View {
 		// annotation -- a chapter with several highlights would otherwise
 		// fetch the same Article repeatedly.
 		let articleIDs = Set(annotations.map(\.articleID))
-		let articles = await account.fetchArticlesAsync(.articleIDs(articleIDs))
+		let articles = await account.fetchArticlesAsync(articleIDs: articleIDs, includeContent: false)
 		let existingArticleIDs = Set(articles.map(\.articleID))
 		let visibleAnnotations = Self.filterExistingArticles(annotations, existingArticleIDs: existingArticleIDs)
 		guard !visibleAnnotations.isEmpty else {
