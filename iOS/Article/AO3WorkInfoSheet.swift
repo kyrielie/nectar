@@ -321,8 +321,11 @@ struct AO3WorkInfoSheet: View {
 						if hasAnyTagsOrMetadata {
 							tagsSection
 						}
-						if hasAnyStatsOrReadingState {
-							statsAndProgressSection
+						if !ao3StatsItems.isEmpty {
+							compactGridSection(title: "AO3 Stats", items: ao3StatsItems)
+						}
+						if !nectarInfoItems.isEmpty {
+							compactGridSection(title: "Nectar Info", items: nectarInfoItems)
 						}
 					} else {
 						nonAO3FallbackSection
@@ -533,8 +536,20 @@ struct AO3WorkInfoSheet: View {
 		}
 	}
 
-	private var compactStatsItems: [(label: String, value: String)] {
+	private var ao3StatsItems: [(label: String, value: String)] {
 		var items: [(String, String)] = []
+		if let published = article.datePublished {
+			items.append(("Published", published.formatted(date: .abbreviated, time: .omitted)))
+		}
+		if let modified = article.dateModified {
+			let sameDayAsPublished = article.datePublished.map {
+				Calendar.current.isDate(modified, inSameDayAs: $0)
+			} ?? false
+			if !sameDayAsPublished {
+				let label = article.isComplete == true ? "Completed" : "Updated"
+				items.append((label, modified.formatted(date: .abbreviated, time: .omitted)))
+			}
+		}
 		if let kudos = article.kudosCount {
 			items.append(("Kudos", kudos.formatted()))
 		}
@@ -547,32 +562,42 @@ struct AO3WorkInfoSheet: View {
 		if let hits = article.hitCount {
 			items.append(("Hits", hits.formatted()))
 		}
-		if let annotations = model.annotationCount {
-			items.append(("Annotations", annotations.formatted()))
+		if let bookmarked = article.dateBookmarked {
+			items.append(("Bookmarked", bookmarked.formatted(date: .abbreviated, time: .omitted)))
 		}
+		return items
+	}
+
+	private var nectarInfoItems: [(label: String, value: String)] {
+		var items: [(String, String)] = []
+		if let feedName = article.feed?.nameForDisplay, !feedName.isEmpty {
+			items.append(("Source", feedName))
+		}
+		let dateAdded = article.membershipDateAdded ?? article.status.dateArrived
+		items.append(("Added", dateAdded.formatted(date: .abbreviated, time: .omitted)))
 		if let lastOpened = article.status.lastOpenedAt {
 			items.append(("Opened", lastOpened.formatted(date: .abbreviated, time: .omitted)))
 		}
 		if let lastFetched = article.lastPrefaceFetchDate {
 			items.append(("Fetched", lastFetched.formatted(date: .abbreviated, time: .omitted)))
-		} else if let modified = article.dateModified {
-			items.append(("Updated", modified.formatted(date: .abbreviated, time: .omitted)))
+		}
+		if let progress = article.status.readingProgress {
+			items.append(("Progress", "\(Int((progress * 100).rounded()))%"))
+		}
+		if let annotations = model.annotationCount {
+			items.append(("Annotations", annotations.formatted()))
 		}
 		return items
 	}
 
-	private var hasAnyStatsOrReadingState: Bool {
-		!compactStatsItems.isEmpty
-	}
-
-	private var statsAndProgressSection: some View {
-		Section("Details") {
+	private func compactGridSection(title: String, items: [(label: String, value: String)]) -> some View {
+		Section(title) {
 			LazyVGrid(
 				columns: [GridItem(.flexible(), alignment: .leading), GridItem(.flexible(), alignment: .leading)],
 				alignment: .leading,
 				spacing: 10
 			) {
-				ForEach(compactStatsItems, id: \.label) { item in
+				ForEach(items, id: \.label) { item in
 					VStack(alignment: .leading, spacing: 2) {
 						Text(item.label)
 							.font(.caption)
@@ -588,11 +613,24 @@ struct AO3WorkInfoSheet: View {
 
 	private var nonAO3FallbackSection: some View {
 		Section("Details") {
-			if let feedName = article.feed?.nameForDisplay {
+			if let feedName = article.feed?.nameForDisplay, !feedName.isEmpty {
 				LabeledContent("Source", value: feedName)
 			}
 			if let published = article.datePublished {
 				LabeledContent("Published", value: published.formatted(date: .abbreviated, time: .shortened))
+			}
+			if let modified = article.dateModified {
+				let sameDayAsPublished = article.datePublished.map {
+					Calendar.current.isDate(modified, inSameDayAs: $0)
+				} ?? false
+				if !sameDayAsPublished {
+					LabeledContent("Updated", value: modified.formatted(date: .abbreviated, time: .shortened))
+				}
+			}
+			let dateAdded = article.membershipDateAdded ?? article.status.dateArrived
+			LabeledContent("Added", value: dateAdded.formatted(date: .abbreviated, time: .omitted))
+			if let lastOpened = article.status.lastOpenedAt {
+				LabeledContent("Opened", value: lastOpened.formatted(date: .abbreviated, time: .omitted))
 			}
 			if let progress = article.status.readingProgress {
 				LabeledContent("Reading Progress", value: "\(Int((progress * 100).rounded()))%")
@@ -891,9 +929,7 @@ struct AO3WorkInfoSheet: View {
 	}
 
 	private func cleanedSummary(_ html: String?) -> String? {
-		guard let html, !html.isEmpty else { return nil }
-		let cleaned = html.strippingHTML().decodingHTMLEntities().trimmingCharacters(in: .whitespacesAndNewlines)
-		return cleaned.isEmpty ? nil : cleaned
+		WorkInfoSummaryFormatter.format(html)
 	}
 }
 
@@ -904,4 +940,56 @@ extension ArticleSeriesEntry: @retroactive Identifiable {
 private struct OmnibusSheetSeriesItem: Identifiable {
 	let id = UUID()
 	let entry: ArticleSeriesEntry
+}
+
+/// Formats HTML work summaries into clean multi-paragraph plain text while
+/// preserving `<p>`, `<br>`, `<div>`, `<blockquote>`, `<li>`, and `<hr>` breaks.
+enum WorkInfoSummaryFormatter {
+	private static let brRegex = try? NSRegularExpression(pattern: #"<\s*br\s*/?\s*>"#, options: .caseInsensitive)
+	private static let hrRegex = try? NSRegularExpression(pattern: #"<\s*hr\s*/?\s*>"#, options: .caseInsensitive)
+	private static let blockCloseRegex = try? NSRegularExpression(pattern: #"</\s*(p|div|blockquote|li|h[1-6])\s*>"#, options: .caseInsensitive)
+	private static let blockOpenRegex = try? NSRegularExpression(pattern: #"<\s*(p|div|blockquote|li|h[1-6])(\s+[^>]*)?>"#, options: .caseInsensitive)
+	private static let tagStripRegex = try? NSRegularExpression(pattern: #"<[^>]+>"#, options: [])
+
+	private static func replace(_ regex: NSRegularExpression?, in text: String, with template: String) -> String {
+		guard let regex else { return text }
+		let range = NSRange(text.startIndex..., in: text)
+		return regex.stringByReplacingMatches(in: text, options: [], range: range, withTemplate: template)
+	}
+
+	static func format(_ html: String?) -> String? {
+		guard let html, !html.isEmpty else { return nil }
+		var text = html
+			.replacingOccurrences(of: "\r\n", with: "\n")
+			.replacingOccurrences(of: "\r", with: "\n")
+		text = replace(brRegex, in: text, with: "\n")
+		text = replace(hrRegex, in: text, with: "\n\n")
+		text = replace(blockCloseRegex, in: text, with: "\n\n")
+		text = replace(blockOpenRegex, in: text, with: "")
+		text = replace(tagStripRegex, in: text, with: "")
+		text = text.decodingHTMLEntities()
+
+		let lines = text
+			.components(separatedBy: "\n")
+			.map { $0.trimmingCharacters(in: .whitespaces) }
+
+		var paragraphs: [String] = []
+		var emptyRun = 0
+		for line in lines {
+			if line.isEmpty {
+				emptyRun += 1
+				if emptyRun == 1, !paragraphs.isEmpty {
+					paragraphs.append("")
+				}
+			} else {
+				emptyRun = 0
+				paragraphs.append(line)
+			}
+		}
+		while paragraphs.last?.isEmpty == true {
+			paragraphs.removeLast()
+		}
+		let result = paragraphs.joined(separator: "\n")
+		return result.isEmpty ? nil : result
+	}
 }
