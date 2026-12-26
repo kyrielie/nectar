@@ -148,6 +148,7 @@ import AppChrome
 	func refreshNow() {
 		guard !isRefreshing else { return }
 		isRefreshing = true
+		WidgetPreferences.bumpManualRefreshNonce()
 		Task {
 			await WidgetSnapshotWriter.shared.flushNow(force: true)
 			lastRefreshedAt = Date()

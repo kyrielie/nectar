@@ -181,6 +181,7 @@ struct ToggleWorkLikeIntent: AppIntent {
 		WidgetSnapshotStore.enqueuePendingAction(
 			WidgetPendingAction(action: .toggleLike, articleID: articleID)
 		)
+		reloadWorkWidgets()
 		return .result()
 	}
 }
@@ -206,6 +207,13 @@ struct ToggleWorkReadLaterIntent: AppIntent {
 		WidgetSnapshotStore.enqueuePendingAction(
 			WidgetPendingAction(action: .toggleReadLater, articleID: articleID)
 		)
+		reloadWorkWidgets()
 		return .result()
 	}
+}
+
+private func reloadWorkWidgets() {
+	WidgetCenter.shared.reloadTimelines(ofKind: "com.kyrielie.nectar.widgets.currently-reading")
+	WidgetCenter.shared.reloadTimelines(ofKind: "com.kyrielie.nectar.widgets.read-later")
+	WidgetCenter.shared.reloadTimelines(ofKind: "com.kyrielie.nectar.widgets.random-book")
 }

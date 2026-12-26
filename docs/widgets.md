@@ -24,24 +24,26 @@ Nectar ships an iOS WidgetKit extension (`NectarWidgets`) ported from Ambrosia's
 
 `WidgetSnapshotWriter` (`iOS/Widgets/WidgetSnapshotWriter.swift`) runs on `@MainActor` inside the host app:
 
-- **Debouncing:** 8-second debounce for library data changes (`.AccountDidDownloadArticles`, `.StatusesDidChange`), 300ms debounce for style-only changes (`.accentColorDidChange`, `.highlightPaletteDidChange`), zero-SQLite stats-only refreshes (`flushTodayStatsOnly`) debounced at 8 seconds for `.readingStatsDidChange` / `.readingTimeUsageDidChange` and 500ms for `.readingGoalDidChange`, `.readingTimeSettingsDidChange`, `.readingTimeLimitReached`, and `.readingTimeEnforcementDidClear`, plus immediate flush on `.appDidGoToBackground`.
-- **Hash deduplication:** Computes a SHA-256 hash of the canonical snapshot ignoring `generatedAt` and skips redundant disk writes and `WidgetCenter.shared.reloadTimelines` calls. A monotonic `writeGeneration` counter drops stale async builds.
+- **Debouncing:** 8-second debounce for library data changes (`.AccountDidDownloadArticles`, `.TagIgnoreRulesDidChange`, `.StatusesDidChange`, `.ReadingProgressDidChange`, `.BookOpenedDidChange`, `.AnnotationsDidChange`, and `.NSCalendarDayChanged`), 300ms debounce for style-only changes (`.accentColorDidChange`, `.highlightPaletteDidChange`, `.badgeColorModeDidChange`), zero-SQLite stats-only refreshes (`flushTodayStatsOnly`, reusing the cached annual completed-works count) debounced at 8 seconds for `.readingStatsDidChange` / `.readingTimeUsageDidChange` and 500ms for `.readingGoalDidChange`, `.readingTimeSettingsDidChange`, `.readingTimeLimitReached`, and `.readingTimeEnforcementDidClear`, plus immediate flush on `.appDidGoToBackground` and day-rollover catch-up on foreground.
+- **Hash deduplication & diffed reloads:** Computes a SHA-256 hash of the canonical snapshot ignoring `generatedAt`, skips redundant disk writes, and uses `changedWidgetKinds(from:to:)` to reload only widget kinds whose slice actually changed. A monotonic `writeGeneration` counter drops stale async builds.
+- **Discovery pool & midnight rollover:** `anniversaryWorksByMonthDay` is populated only when `WidgetPreferences.onThisDayOnly` is enabled. Discovery pools and sentences are deterministically sampled with `manualRefreshNonce` support (bumped by "Refresh Widgets Now") and author-diversified (`maxPerAuthor: 2`). `WidgetTodayStats.resolvedForDate(_:generatedAt:)` zeroes stale daily counters and daily-limit lockouts at local midnight before the host app reopens.
 - **Rating ceiling & blocklist enforcement:** `WidgetRatingCeiling` (General, Teen, Mature, Explicit) and tag blocklist rules are enforced at snapshot build time before writing to disk, so filtered works never reach widget timelines.
 
 ## Interactive Widget Actions (Pending Action Queue)
 
 Because iOS widget extensions cannot run a loopback HTTP server or open the main app's SQLite database concurrently, interactive `AppIntent` buttons (`NectarWidgets/Intents/WidgetIntents.swift`) use a file-backed queue:
 
-1. `ToggleWidgetLikeIntent` and `ToggleWidgetReadLaterIntent` call `WidgetSnapshotStore.enqueuePendingAction(_:)`, appending a `WidgetPendingAction` to `widget_pending_actions.json` and optimistically patching `widget_snapshot.json` so the widget updates immediately.
+1. `ToggleWorkLikeIntent` and `ToggleWorkReadLaterIntent` call `WidgetSnapshotStore.enqueuePendingAction(_:)`, appending a `WidgetPendingAction` to `widget_pending_actions.json`, optimistically patching `widget_snapshot.json`, and reloading work-displaying widget timelines so all instances update immediately.
 2. When the host app launches or returns to the foreground (`SceneDelegate`), `WidgetSnapshotWriter.shared.drainPendingActionsAndRefreshIfNeeded()` drains `widget_pending_actions.json`, applies `.loved` and `.starred` updates through `Account.markArticles`, and writes a fresh canonical snapshot.
 
 ## Deep Links
 
-`WidgetDeepLinkRouter` (`iOS/Widgets/WidgetDeepLinkRouter.swift`) handles `nectar://widget/...` URLs from `SceneDelegate`:
+`WidgetDeepLinkRouter` (`iOS/Widgets/WidgetDeepLinkRouter.swift`) handles `nectar://` URLs from `SceneDelegate`:
 
-- `nectar://widget/work/<articleID>` opens the work directly via `SceneCoordinator.selectArticleDirectly(_:account:)`.
-- `nectar://widget/stats` opens Reading Stats via `SceneCoordinator.showReadingStats()`.
-- `nectar://widget/search?tag=<encoded>` opens Library Search via `SceneCoordinator.showSearch()`.
+- `nectar://article/<articleID>` (with optional `?annotation=<id>`) opens the work and navigates to the annotation via `SceneCoordinator.openArticleAndNavigateToAnnotation(...)`.
+- `nectar://stats` opens Reading Stats via `SceneCoordinator.showReadingStats()`.
+- `nectar://search` and `nectar://search?tag=<encoded>` open Library Search / Tag Search via `SceneCoordinator.showSearch(...)` / `showTagSearch(...)`.
+- `nectar://random-tbr` opens a random starred work (or the Read Later shelf if none exist).
 
 ## Settings & Backup
 
@@ -52,5 +54,5 @@ Because iOS widget extensions cannot run a loopback HTTP server or open the main
 
 - `Tests/NetNewsWire-iOSTests/Widgets/WidgetSnapshotTests.swift`: Codable round-trip, `WidgetRatingCeiling`, `WidgetSelectionMath`, `WidgetHeatmapLayout`, and pending action queue/optimistic patch tests.
 - `Tests/NetNewsWire-iOSTests/Widgets/WidgetStylePaletteTests.swift`: Style palette resolution across all 4 `WidgetStyle` presets, light/dark modes, and accented/vibrant render modes.
-- `Tests/NetNewsWire-iOSTests/Widgets/WidgetDeepLinkRouterTests.swift`: `nectar://widget/...` URL parsing and percent-decoding tests.
+- `Tests/NetNewsWire-iOSTests/Widgets/WidgetDeepLinkRouterTests.swift`: `nectar://` widget URL parsing and percent-decoding tests.
 - `Tests/NetNewsWire-iOSTests/AppDefaultsBackupTests.swift`: Verifies annual reading goal keys and all 12 widget preference keys are included in backups.

@@ -70,6 +70,8 @@ final class WidgetSnapshotWriter {
 	private var backgroundFlushTaskID: UIBackgroundTaskIdentifier = .invalid
 	private var hasLoggedUnavailableContainer = false
 	private var isDrainingPendingActions = false
+	private var cachedCompletedWorksYear: Int?
+	private var cachedCompletedWorksCount: Int?
 
 	init(
 		debounceNanoseconds: UInt64 = 8_000_000_000,
@@ -102,7 +104,10 @@ final class WidgetSnapshotWriter {
 				WidgetKindID.currentlyReading,
 				WidgetKindID.readLater,
 				WidgetKindID.randomBook
-			])
+			]),
+			(.ReadingProgressDidChange, [WidgetKindID.currentlyReading]),
+			(.BookOpenedDidChange, [WidgetKindID.currentlyReading]),
+			(.AnnotationsDidChange, [WidgetKindID.plainSentence])
 		]
 		for (name, kinds) in dataRoutes {
 			let token = NotificationCenter.default.addObserver(
@@ -158,6 +163,22 @@ final class WidgetSnapshotWriter {
 			}
 			observerTokens.append(token)
 		}
+
+		let dayChangedToken = NotificationCenter.default.addObserver(
+			forName: .NSCalendarDayChanged,
+			object: nil,
+			queue: .main
+		) { [weak self] _ in
+			guard let self else { return }
+			Task { @MainActor in
+				let kinds = WidgetKindID.rotatingKinds + [
+					WidgetKindID.dailyReading,
+					WidgetKindID.readingInsights
+				]
+				self.scheduleWrite(affectedKinds: kinds)
+			}
+		}
+		observerTokens.append(dayChangedToken)
 
 		let backgroundToken = NotificationCenter.default.addObserver(
 			forName: .appDidGoToBackground,
@@ -302,7 +323,15 @@ final class WidgetSnapshotWriter {
 			await flushNow(affectedKinds: kindsToReload, force: force)
 			return
 		}
-		let (todayStats, insights) = buildReadingStatsSnapshot(now: Date(), calendar: .current)
+		let now = Date()
+		let calendar = Calendar.current
+		let currentYear = calendar.component(.year, from: now)
+		let completedWorks = cachedCompletedWorksYear == currentYear ? cachedCompletedWorksCount : nil
+		let (todayStats, insights) = buildReadingStatsSnapshot(
+			now: now,
+			calendar: calendar,
+			currentYearCompletedWorks: completedWorks
+		)
 		let updated = base.withTodayStats(todayStats, insights: insights)
 		guard generation == writeGeneration else { return }
 		await writeCanonicalSnapshot(updated, affectedKinds: kindsToReload, force: force, expectedGeneration: generation)
@@ -314,10 +343,18 @@ final class WidgetSnapshotWriter {
 		let didDrain = await drainPendingActionsToDatabase()
 		if didDrain {
 			await flushNow(force: true)
-		} else if WidgetAppGroup.containerURL != nil,
-		          lastWrittenSnapshot == nil,
-		          WidgetSnapshotStore.load() == nil {
+			return
+		}
+		guard WidgetAppGroup.containerURL != nil else { return }
+		let existing = lastWrittenSnapshot ?? WidgetSnapshotStore.load()
+		if existing == nil {
 			await flushNow(force: true)
+		} else if let existing, !Calendar.current.isDate(existing.generatedAt, inSameDayAs: Date()) {
+			let kinds = WidgetKindID.rotatingKinds + [
+				WidgetKindID.dailyReading,
+				WidgetKindID.readingInsights
+			]
+			await flushNow(affectedKinds: kinds, force: true)
 		}
 	}
 
@@ -466,6 +503,24 @@ final class WidgetSnapshotWriter {
 		guard outcome.didWrite else {
 			return
 		}
+		let previousSnapshot = lastWrittenSnapshot
+		let resolvedKinds: [String]? = {
+			if force {
+				return affectedKinds
+			}
+			guard let previousSnapshot else {
+				return affectedKinds
+			}
+			guard let diffed = Self.changedWidgetKinds(from: previousSnapshot, to: snapshot) else {
+				return affectedKinds
+			}
+			if let affectedKinds {
+				let intersected = diffed.filter { affectedKinds.contains($0) }
+				return intersected.isEmpty ? diffed : intersected
+			}
+			return diffed
+		}()
+
 		lastContentHash = outcome.hash
 		lastWrittenSnapshot = snapshot
 
@@ -477,7 +532,41 @@ final class WidgetSnapshotWriter {
 				error: error
 			)
 		}
-		onReloadTimelines(affectedKinds)
+		onReloadTimelines(resolvedKinds)
+	}
+
+	/// Computes which widget kinds actually changed between two snapshots.
+	/// Returns `nil` when `previous` is absent or `theme` changed (all kinds affected).
+	nonisolated static func changedWidgetKinds(
+		from previous: WidgetSnapshot?,
+		to next: WidgetSnapshot
+	) -> [String]? {
+		guard let previous else { return nil }
+		if previous.theme != next.theme {
+			return nil
+		}
+		var kinds: [String] = []
+		if previous.currentlyReading != next.currentlyReading {
+			kinds.append(WidgetKindID.currentlyReading)
+		}
+		if previous.today != next.today {
+			kinds.append(WidgetKindID.dailyReading)
+			kinds.append(WidgetKindID.readingInsights)
+		} else if previous.insights != next.insights {
+			kinds.append(WidgetKindID.readingInsights)
+		}
+		if previous.sentences != next.sentences {
+			kinds.append(WidgetKindID.plainSentence)
+		}
+		if previous.readLaterPool != next.readLaterPool
+			|| previous.anniversaryWorksByMonthDay != next.anniversaryWorksByMonthDay {
+			kinds.append(WidgetKindID.readLater)
+			kinds.append(WidgetKindID.randomBook)
+		}
+		if previous.freeformTags != next.freeformTags {
+			kinds.append(WidgetKindID.randomTag)
+		}
+		return kinds.isEmpty ? nil : kinds
 	}
 
 	nonisolated static func contentHash(for snapshot: WidgetSnapshot) -> String {
@@ -576,11 +665,21 @@ final class WidgetSnapshotWriter {
 			.prefix(6)
 			.map { Self.makeWorkItem(from: $0) }
 
-		// Discovery / Read Later pool (rating- and blocklist-filtered, capped at 60 items for fast JSON decode)
+		// Discovery / Read Later pool (rating- and blocklist-filtered, deterministically sampled & author-diversified)
 		let eligiblePool = poolArticles
 			.filter { !hiddenArticleIDs.contains($0.articleID) && !GuideSampleWork.isSampleArticle($0) && Self.allows(article: $0, ceiling: ceiling) }
 			.sorted { ($0.dateModified ?? $0.datePublished ?? .distantPast) > ($1.dateModified ?? $1.datePublished ?? .distantPast) }
-		let readLaterPool = Array(eligiblePool.prefix(60).map { Self.makeWorkItem(from: $0) })
+		let basePoolSeed = WidgetPreferences.rotationCadence == .manualOnly
+			? 0
+			: WidgetSelectionMath.dailySeed(for: now, calendar: calendar)
+		let poolSeed = basePoolSeed &+ (WidgetPreferences.manualRefreshNonce &* 7_919)
+		let sampledPool = WidgetSelectionMath.deterministicSample(
+			items: eligiblePool,
+			limit: 240,
+			seed: poolSeed
+		) { $0.articleID }
+		let candidateWorkItems = sampledPool.map { Self.makeWorkItem(from: $0) }
+		let readLaterPool = Self.diversifyByAuthor(candidateWorkItems, limit: 60, maxPerAuthor: 2) { $0.author }
 
 		let combinedArticles = Self.deduplicatedArticles(eligiblePool + visibleLastOpened)
 		let sentenceArticles = Self.deduplicatedArticles(combinedArticles + extraHighlightArticles.filter { !hiddenArticleIDs.contains($0.articleID) && !GuideSampleWork.isSampleArticle($0) })
@@ -591,7 +690,8 @@ final class WidgetSnapshotWriter {
 			annotations: allAnnotations,
 			articles: sentenceArticles,
 			ceiling: ceiling,
-			account: account
+			account: account,
+			poolSeed: poolSeed
 		)
 
 		// Freeform tags (excludes blacklisted freeform tags and hidden works)
@@ -602,15 +702,20 @@ final class WidgetSnapshotWriter {
 			ignoredFreeformTags: ignoredFreeformTags
 		)
 
-		// Anniversaries ("On This Day")
-		let anniversaries = Self.buildAnniversaryWorks(from: eligiblePool, now: now, calendar: calendar)
+		// Anniversaries ("On This Day" - only populated when toggle is enabled)
+		let anniversaries: [String: [WidgetWorkItem]] = WidgetPreferences.onThisDayOnly
+			? Self.buildAnniversaryWorks(from: eligiblePool, now: now, calendar: calendar)
+			: [:]
 
 		// Today stats & insights from ReadingStats
-		let startOfYear = calendar.date(from: DateComponents(year: calendar.component(.year, from: now), month: 1, day: 1)) ?? now
+		let currentYear = calendar.component(.year, from: now)
+		let startOfYear = calendar.date(from: DateComponents(year: currentYear, month: 1, day: 1)) ?? now
 		let completedWorksThisYear = await account.fetchCompletedWorksCountAsync(
 			since: startOfYear,
 			excludingUniqueIDs: [GuideSampleWork.uniqueID]
 		)
+		cachedCompletedWorksYear = currentYear
+		cachedCompletedWorksCount = completedWorksThisYear
 		let (todayStats, insights) = buildReadingStatsSnapshot(
 			now: now,
 			calendar: calendar,
@@ -667,7 +772,8 @@ final class WidgetSnapshotWriter {
 			sentencePaperStyle: WidgetPreferences.sentencePaperStyle,
 			sentenceFontStyle: WidgetPreferences.sentenceFontStyle,
 			sentenceAlignment: WidgetPreferences.sentenceAlignment,
-			sentenceTextSize: WidgetPreferences.sentenceTextSize
+			sentenceTextSize: WidgetPreferences.sentenceTextSize,
+			refreshNonce: WidgetPreferences.manualRefreshNonce
 		)
 	}
 
@@ -761,13 +867,14 @@ final class WidgetSnapshotWriter {
 		annotations: [Annotation],
 		articles: [Article],
 		ceiling: WidgetRatingCeiling,
-		account: Account
+		account: Account,
+		poolSeed: Int
 	) async -> [WidgetSentenceItem] {
 		let articleByID = Dictionary(articles.map { ($0.articleID, $0) }, uniquingKeysWith: { first, _ in first })
 
 		switch WidgetPreferences.quoteField {
 		case .highlights:
-			return annotations
+			let eligible = annotations
 				.filter { $0.hasHighlight && $0.orphanedAt == nil && !$0.quoteExact.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 				.compactMap { annotation -> WidgetSentenceItem? in
 					guard let article = articleByID[annotation.articleID],
@@ -789,65 +896,61 @@ final class WidgetSnapshotWriter {
 						sourceLabel: "Highlight"
 					)
 				}
-				.prefix(40)
-				.map { $0 }
+			let sampled = WidgetSelectionMath.deterministicSample(items: eligible, limit: 160, seed: poolSeed) { $0.id }
+			return Self.diversifyByAuthor(sampled, limit: 40, maxPerAuthor: 2) { $0.author }
 
 		case .summaries:
-			return articles
-				.filter { Self.allows(article: $0, ceiling: ceiling) }
-				.compactMap { article -> WidgetSentenceItem? in
-					guard let rawSummary = article.summary,
-						  let cleaned = Self.extractSummaryQuote(from: rawSummary, maxChars: 240) else {
-						return nil
-					}
-					return WidgetSentenceItem(
-						id: "summary-\(article.articleID)",
-						articleID: article.articleID,
-						title: article.title ?? "Untitled",
-						author: article.authors?.compactMap(\.name).sorted().joined(separator: ", ") ?? "",
-						sentence: cleaned,
-						highlightStartUTF16: nil,
-						highlightLengthUTF16: nil,
-						colorKey: "yellow",
-						annotationID: nil,
-						offsetUTF16: 0,
-						sourceLabel: "Summary"
-					)
+			let allowedArticles = articles.filter { Self.allows(article: $0, ceiling: ceiling) }
+			let sampledArticles = WidgetSelectionMath.deterministicSample(items: allowedArticles, limit: 160, seed: poolSeed) { $0.articleID }
+			let candidates = sampledArticles.compactMap { article -> WidgetSentenceItem? in
+				guard let rawSummary = article.summary,
+				      let cleaned = Self.extractSummaryQuote(from: rawSummary, maxChars: 240, minChars: 20) else {
+					return nil
 				}
-				.prefix(40)
-				.map { $0 }
+				return WidgetSentenceItem(
+					id: "summary-\(article.articleID)",
+					articleID: article.articleID,
+					title: article.title ?? "Untitled",
+					author: article.authors?.compactMap(\.name).sorted().joined(separator: ", ") ?? "",
+					sentence: cleaned,
+					highlightStartUTF16: nil,
+					highlightLengthUTF16: nil,
+					colorKey: "yellow",
+					annotationID: nil,
+					offsetUTF16: 0,
+					sourceLabel: "Summary"
+				)
+			}
+			return Self.diversifyByAuthor(candidates, limit: 40, maxPerAuthor: 2) { $0.author }
 
 		case .fulltext:
-			let candidateIDs = Set(
-				articles
-					.filter { Self.allows(article: $0, ceiling: ceiling) }
-					.prefix(15)
-					.map(\.articleID)
-			)
+			let allowedArticles = articles.filter { Self.allows(article: $0, ceiling: ceiling) }
+			let sampledArticles = WidgetSelectionMath.deterministicSample(items: allowedArticles, limit: 30, seed: poolSeed) { $0.articleID }
+			let candidateIDs = Set(sampledArticles.map(\.articleID))
 			guard !candidateIDs.isEmpty else { return [] }
 			let loadedWithContent = await account.fetchArticlesAsync(articleIDs: candidateIDs, includeContent: true)
-			return loadedWithContent
-				.filter { Self.allows(article: $0, ceiling: ceiling) }
-				.compactMap { article -> WidgetSentenceItem? in
-					guard let excerpt = Self.extractFulltextExcerpt(from: article.contentHTML ?? article.contentText, maxChars: 240) else {
-						return nil
-					}
-					return WidgetSentenceItem(
-						id: "fulltext-\(article.articleID)",
-						articleID: article.articleID,
-						title: article.title ?? "Untitled",
-						author: article.authors?.compactMap(\.name).sorted().joined(separator: ", ") ?? "",
-						sentence: excerpt,
-						highlightStartUTF16: nil,
-						highlightLengthUTF16: nil,
-						colorKey: "yellow",
-						annotationID: nil,
-						offsetUTF16: 0,
-						sourceLabel: "Excerpt"
-					)
+			let loadedByID = Dictionary(loadedWithContent.map { ($0.articleID, $0) }, uniquingKeysWith: { first, _ in first })
+			let candidates = sampledArticles.compactMap { sampled -> WidgetSentenceItem? in
+				guard let article = loadedByID[sampled.articleID],
+				      Self.allows(article: article, ceiling: ceiling),
+				      let excerpt = Self.extractFulltextExcerpt(from: article.contentHTML ?? article.contentText, maxChars: 240) else {
+					return nil
 				}
-				.prefix(15)
-				.map { $0 }
+				return WidgetSentenceItem(
+					id: "fulltext-\(article.articleID)",
+					articleID: article.articleID,
+					title: article.title ?? "Untitled",
+					author: article.authors?.compactMap(\.name).sorted().joined(separator: ", ") ?? "",
+					sentence: excerpt,
+					highlightStartUTF16: nil,
+					highlightLengthUTF16: nil,
+					colorKey: "yellow",
+					annotationID: nil,
+					offsetUTF16: 0,
+					sourceLabel: "Excerpt"
+				)
+			}
+			return Self.diversifyByAuthor(candidates, limit: 15, maxPerAuthor: 2) { $0.author }
 		}
 	}
 
@@ -1051,19 +1154,71 @@ final class WidgetSnapshotWriter {
 		}
 	}
 
+	/// Selects up to `limit` items while capping any single author at `maxPerAuthor`
+	/// in the primary pass, backfilling remaining slots from skipped items in order.
+	nonisolated static func diversifyByAuthor<T>(
+		_ items: [T],
+		limit: Int,
+		maxPerAuthor: Int = 2,
+		authorKey: (T) -> String
+	) -> [T] {
+		guard limit > 0, !items.isEmpty else { return [] }
+		let cap = max(1, maxPerAuthor)
+		var selected: [T] = []
+		var overflow: [T] = []
+		var counts: [String: Int] = [:]
+		selected.reserveCapacity(min(limit, items.count))
+
+		for item in items {
+			let key = authorKey(item).trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+			let current = counts[key, default: 0]
+			if current < cap {
+				counts[key] = current + 1
+				selected.append(item)
+				if selected.count >= limit {
+					return selected
+				}
+			} else {
+				overflow.append(item)
+			}
+		}
+
+		if selected.count < limit && !overflow.isEmpty {
+			let remaining = limit - selected.count
+			selected.append(contentsOf: overflow.prefix(remaining))
+		}
+		return selected
+	}
+
 	/// Extracts a clean prose passage from stored `contentHTML`, stripping
-	/// `<style>` / `<script>` blocks and HTML tags before clipping.
-	static func extractFulltextExcerpt(from rawHTML: String?, maxChars: Int = 240) -> String? {
+	/// `<style>` / `<script>` blocks, HTML tags, and AO3 boilerplate prefixes before clipping.
+	nonisolated static func extractFulltextExcerpt(from rawHTML: String?, maxChars: Int = 240) -> String? {
 		guard let rawHTML, !rawHTML.isEmpty else { return nil }
 		let withoutStyles = rawHTML
 			.replacingOccurrences(of: "<style[^>]*>[\\s\\S]*?</style>", with: " ", options: [.regularExpression, .caseInsensitive])
 			.replacingOccurrences(of: "<script[^>]*>[\\s\\S]*?</script>", with: " ", options: [.regularExpression, .caseInsensitive])
-		return extractSummaryQuote(from: withoutStyles, maxChars: maxChars)
+		let cleaned = stripHTMLForQuote(withoutStyles)
+		guard cleaned.count >= 40 else { return nil }
+		let lowered = cleaned.lowercased()
+		let boilerplatePrefixes = ["chapter ", "archive of our own", "notes:", "rating:", "table of contents"]
+		if boilerplatePrefixes.contains(where: { lowered.hasPrefix($0) }) {
+			return nil
+		}
+		return clipSentence(cleaned, maxChars: maxChars)
 	}
 
-	static func extractSummaryQuote(from rawHTML: String?, maxChars: Int = 240) -> String? {
+	nonisolated static func extractSummaryQuote(from rawHTML: String?, maxChars: Int = 240, minChars: Int = 0) -> String? {
 		guard let rawHTML, !rawHTML.isEmpty else { return nil }
-		let stripped = rawHTML
+		var stripped = stripHTMLForQuote(rawHTML)
+		if stripped.lowercased().hasPrefix("summary:") {
+			stripped = String(stripped.dropFirst("summary:".count)).trimmingCharacters(in: .whitespacesAndNewlines)
+		}
+		guard !stripped.isEmpty, stripped.count >= minChars else { return nil }
+		return clipSentence(stripped, maxChars: maxChars)
+	}
+
+	nonisolated private static func stripHTMLForQuote(_ rawHTML: String) -> String {
+		rawHTML
 			.replacingOccurrences(of: "<[^>]+>", with: " ", options: .regularExpression)
 			.replacingOccurrences(of: "&nbsp;", with: " ")
 			.replacingOccurrences(of: "&amp;", with: "&")
@@ -1071,16 +1226,18 @@ final class WidgetSnapshotWriter {
 			.replacingOccurrences(of: "&#39;", with: "'")
 			.replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)
 			.trimmingCharacters(in: .whitespacesAndNewlines)
-		guard !stripped.isEmpty else { return nil }
-		return clipSentence(stripped, maxChars: maxChars)
 	}
 
-	static func clipSentence(_ text: String, maxChars: Int) -> String {
+	nonisolated static func clipSentence(_ text: String, maxChars: Int) -> String {
 		let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
 		guard trimmed.count > maxChars else { return trimmed }
 		let prefix = String(trimmed.prefix(maxChars))
+		if let lastPunct = prefix.lastIndex(where: { $0 == "." || $0 == "!" || $0 == "?" }),
+		   prefix.distance(from: prefix.startIndex, to: lastPunct) >= 40 {
+			return String(prefix[...lastPunct]).trimmingCharacters(in: .whitespacesAndNewlines)
+		}
 		if let lastSpace = prefix.lastIndex(of: " ") {
-			return String(prefix[..<lastSpace]) + "..."
+			return String(prefix[..<lastSpace]).trimmingCharacters(in: .whitespacesAndNewlines) + "..."
 		}
 		return prefix + "..."
 	}

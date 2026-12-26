@@ -534,4 +534,114 @@ final class WidgetSnapshotTests: XCTestCase {
 		XCTAssertNotNil(fallback)
 		XCTAssertNotEqual(fallback, afterManualNext)
 	}
+
+	func testTodayStatsMidnightRollover() {
+		var calendar = Calendar(identifier: .gregorian)
+		calendar.timeZone = TimeZone(secondsFromGMT: 0)!
+		let yesterdayEvening = calendar.date(from: DateComponents(year: 2026, month: 6, day: 10, hour: 23, minute: 30))!
+		let sameDayLater = calendar.date(from: DateComponents(year: 2026, month: 6, day: 10, hour: 23, minute: 55))!
+		let nextMorningEarly = calendar.date(from: DateComponents(year: 2026, month: 6, day: 11, hour: 1, minute: 0))!
+		let nextMorningAfterBedtime = calendar.date(from: DateComponents(year: 2026, month: 6, day: 11, hour: 8, minute: 0))!
+		let threeDaysLater = calendar.date(from: DateComponents(year: 2026, month: 6, day: 13, hour: 9, minute: 0))!
+
+		let stats = WidgetTodayStats(
+			activeMinutes: 45,
+			wordsRead: 8_500,
+			currentStreakDays: 7,
+			goalKind: .works,
+			goalCompleted: 12,
+			goalTarget: 24,
+			goalProgress: 0.5,
+			readingTimeEnabled: true,
+			readingTimeUsedMinutes: 60,
+			readingTimeDailyLimitMinutes: 60,
+			readingTimeRemainingMinutes: 0,
+			readingTimeLockout: .limitAndBedtime,
+			bedtimeEndMinutesFromMidnight: 420
+		)
+
+		XCTAssertEqual(stats.resolvedForDate(sameDayLater, generatedAt: yesterdayEvening, calendar: calendar), stats)
+
+		let rolledEarly = stats.resolvedForDate(nextMorningEarly, generatedAt: yesterdayEvening, calendar: calendar)
+		XCTAssertEqual(rolledEarly.activeMinutes, 0)
+		XCTAssertEqual(rolledEarly.wordsRead, 0)
+		XCTAssertEqual(rolledEarly.currentStreakDays, 7)
+		XCTAssertEqual(rolledEarly.goalCompleted, 12)
+		XCTAssertEqual(rolledEarly.readingTimeUsedMinutes, 0)
+		XCTAssertEqual(rolledEarly.readingTimeRemainingMinutes, 60)
+		XCTAssertEqual(rolledEarly.readingTimeLockout, .bedtime)
+		XCTAssertEqual(rolledEarly.bedtimeEndMinutesFromMidnight, 420)
+
+		let rolledAfterBedtime = stats.resolvedForDate(nextMorningAfterBedtime, generatedAt: yesterdayEvening, calendar: calendar)
+		XCTAssertEqual(rolledAfterBedtime.readingTimeLockout, .none)
+		XCTAssertNil(rolledAfterBedtime.bedtimeEndMinutesFromMidnight)
+
+		let rolledStale = stats.resolvedForDate(threeDaysLater, generatedAt: yesterdayEvening, calendar: calendar)
+		XCTAssertEqual(rolledStale.currentStreakDays, 0)
+	}
+
+	func testChangedWidgetKindsDiffsSlicesAccurately() {
+		let base = WidgetSnapshot.placeholder
+		let updatedTheme = WidgetThemeSnapshot(
+			surfaceLightHex: base.theme.surfaceLightHex,
+			surfaceDarkHex: base.theme.surfaceDarkHex,
+			accentPrimaryHex: base.theme.accentPrimaryHex,
+			accentSecondaryHex: base.theme.accentSecondaryHex,
+			romanticBarHex: base.theme.romanticBarHex,
+			platonicBarHex: base.theme.platonicBarHex,
+			readerBgLightHex: base.theme.readerBgLightHex,
+			readerBgDarkHex: base.theme.readerBgDarkHex,
+			readerFgLightHex: base.theme.readerFgLightHex,
+			readerFgDarkHex: base.theme.readerFgDarkHex,
+			readerFontFamily: base.theme.readerFontFamily,
+			readerTextAlignment: base.theme.readerTextAlignment,
+			highlightColors: base.theme.highlightColors,
+			refreshNonce: 1
+		)
+		XCTAssertNil(WidgetSnapshotWriter.changedWidgetKinds(from: base, to: base.withTheme(updatedTheme)))
+
+		let updatedToday = WidgetTodayStats(activeMinutes: 99, wordsRead: 12_345, currentStreakDays: 9, goalCompleted: 1, goalTarget: 10)
+		let statsChanged = base.withTodayStats(updatedToday, insights: base.insights)
+		XCTAssertEqual(
+			WidgetSnapshotWriter.changedWidgetKinds(from: base, to: statsChanged),
+			[WidgetKindID.dailyReading, WidgetKindID.readingInsights]
+		)
+	}
+
+	func testDeterministicSampleAndDiversifyByAuthor() {
+		let ids = (1...20).map { "work-\($0)" }
+		let sampleA = WidgetSelectionMath.deterministicSample(items: ids, limit: 5, seed: 42) { $0 }
+		let sampleB = WidgetSelectionMath.deterministicSample(items: ids, limit: 5, seed: 42) { $0 }
+		let sampleC = WidgetSelectionMath.deterministicSample(items: ids, limit: 5, seed: 43) { $0 }
+		XCTAssertEqual(sampleA, sampleB)
+		XCTAssertEqual(sampleA.count, 5)
+		XCTAssertNotEqual(sampleA, sampleC)
+
+		let works: [(id: String, author: String)] = [
+			("1", "Author A"),
+			("2", "Author A"),
+			("3", "Author A"),
+			("4", "Author B"),
+			("5", "Author C")
+		]
+		let diversified = WidgetSnapshotWriter.diversifyByAuthor(works, limit: 4, maxPerAuthor: 2) { $0.author }
+		XCTAssertEqual(diversified.map(\.id), ["1", "2", "4", "5"])
+
+		// Overflow backfills when unique authors cannot fill limit
+		let backfilled = WidgetSnapshotWriter.diversifyByAuthor(works, limit: 5, maxPerAuthor: 2) { $0.author }
+		XCTAssertEqual(backfilled.map(\.id), ["1", "2", "4", "5", "3"])
+	}
+
+	func testQuoteExtractionCleaningAndClipping() {
+		let summary = WidgetSnapshotWriter.extractSummaryQuote(from: "<p>Summary: A quiet afternoon in the library with old letters.</p>", maxChars: 240, minChars: 20)
+		XCTAssertEqual(summary, "A quiet afternoon in the library with old letters.")
+		XCTAssertNil(WidgetSnapshotWriter.extractSummaryQuote(from: "Too short", maxChars: 240, minChars: 20))
+
+		let boilerplate = "<p>Chapter 1: Notes: This is an archive of our own header text that should be skipped.</p>"
+		XCTAssertNil(WidgetSnapshotWriter.extractFulltextExcerpt(from: boilerplate, maxChars: 240))
+
+		let longText = "The rain tapped softly against the tall library windows for hours on end. Meanwhile the lantern flickered across the wooden desk where several unfinished manuscripts were stacked high."
+		let clipped = WidgetSnapshotWriter.clipSentence(longText, maxChars: 110)
+		XCTAssertEqual(clipped, "The rain tapped softly against the tall library windows for hours on end.")
+	}
 }

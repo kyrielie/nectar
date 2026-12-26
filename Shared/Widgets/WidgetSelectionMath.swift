@@ -105,6 +105,24 @@ public enum WidgetSelectionMath {
 		return hash
 	}
 
+	public static func deterministicSample<T>(
+		items: [T],
+		limit: Int,
+		seed: Int,
+		key: (T) -> String
+	) -> [T] {
+		guard limit > 0, !items.isEmpty else { return [] }
+		let ranked = items.sorted { lhs, rhs in
+			let lhsKey = key(lhs)
+			let rhsKey = key(rhs)
+			let lhsRank = stableRank(seed: seed, key: lhsKey)
+			let rhsRank = stableRank(seed: seed, key: rhsKey)
+			if lhsRank == rhsRank { return lhsKey < rhsKey }
+			return lhsRank < rhsRank
+		}
+		return Array(ranked.prefix(limit))
+	}
+
 	public static func selectStableItem<T>(
 		from items: [T],
 		seed: Int,

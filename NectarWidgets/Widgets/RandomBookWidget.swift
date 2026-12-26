@@ -146,7 +146,7 @@ private struct RandomBookWidgetView: View {
         let baseSeed = WidgetSelectionMath.bucketedSeed(
             for: entry.date,
             cadence: entry.snapshot.theme.rotationCadence
-        )
+        ) &+ (entry.snapshot.theme.refreshNonce &* 7_919)
         let seed = WidgetSelectionMath.saltedSeed(baseSeed: baseSeed, salt: entry.cursorKey)
         return WidgetSelectionMath.selectPinnedOrStableItem(
             from: filtered,

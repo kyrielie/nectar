@@ -521,6 +521,7 @@ public struct WidgetThemeSnapshot: Codable, Equatable, Sendable {
 	public let sentenceFontStyle: WidgetSentenceFontStyle
 	public let sentenceAlignment: WidgetSentenceAlignment
 	public let sentenceTextSize: WidgetSentenceTextSize
+	public let refreshNonce: Int
 
 	public static let defaultBadgeRoleHexes: [String: String] = [
 		"fandom": "#AF52DE",
@@ -553,7 +554,8 @@ public struct WidgetThemeSnapshot: Codable, Equatable, Sendable {
 		sentencePaperStyle: WidgetSentencePaperStyle = .matchReader,
 		sentenceFontStyle: WidgetSentenceFontStyle = .matchReader,
 		sentenceAlignment: WidgetSentenceAlignment = .matchReader,
-		sentenceTextSize: WidgetSentenceTextSize = .standard
+		sentenceTextSize: WidgetSentenceTextSize = .standard,
+		refreshNonce: Int = 0
 	) {
 		self.surfaceLightHex = surfaceLightHex
 		self.surfaceDarkHex = surfaceDarkHex
@@ -579,6 +581,7 @@ public struct WidgetThemeSnapshot: Codable, Equatable, Sendable {
 		self.sentenceFontStyle = sentenceFontStyle
 		self.sentenceAlignment = sentenceAlignment
 		self.sentenceTextSize = sentenceTextSize
+		self.refreshNonce = refreshNonce
 	}
 
 	enum CodingKeys: String, CodingKey {
@@ -587,7 +590,7 @@ public struct WidgetThemeSnapshot: Codable, Equatable, Sendable {
 		case readerBgLightHex, readerBgDarkHex, readerFgLightHex, readerFgDarkHex
 		case readerFontFamily, readerTextAlignment, highlightColors, highlightColorsDark
 		case defaultWidgetStyle, vibrantPaletteKey, badgeRoleHexes, badgeStyleIsTinted, tagPillStyle
-		case rotationCadence, sentencePaperStyle, sentenceFontStyle, sentenceAlignment, sentenceTextSize
+		case rotationCadence, sentencePaperStyle, sentenceFontStyle, sentenceAlignment, sentenceTextSize, refreshNonce
 	}
 
 	public init(from decoder: Decoder) throws {
@@ -616,6 +619,7 @@ public struct WidgetThemeSnapshot: Codable, Equatable, Sendable {
 		sentenceFontStyle = try container.decodeIfPresent(WidgetSentenceFontStyle.self, forKey: .sentenceFontStyle) ?? .matchReader
 		sentenceAlignment = try container.decodeIfPresent(WidgetSentenceAlignment.self, forKey: .sentenceAlignment) ?? .matchReader
 		sentenceTextSize = try container.decodeIfPresent(WidgetSentenceTextSize.self, forKey: .sentenceTextSize) ?? .standard
+		refreshNonce = try container.decodeIfPresent(Int.self, forKey: .refreshNonce) ?? 0
 	}
 
 	public static let defaultTheme = WidgetThemeSnapshot(
@@ -748,6 +752,57 @@ public struct WidgetTodayStats: Codable, Equatable, Sendable {
 			readingTimeRemainingMinutes: readingTimeRemainingMinutes,
 			readingTimeLockout: readingTimeLockout,
 			bedtimeEndMinutesFromMidnight: bedtimeEndMinutesFromMidnight
+		)
+	}
+
+	/// Returns day-accurate stats when a cached snapshot crosses local midnight
+	/// before the host app has opened to write a fresh snapshot.
+	public func resolvedForDate(
+		_ now: Date,
+		generatedAt: Date,
+		calendar: Calendar = .current
+	) -> WidgetTodayStats {
+		guard generatedAt <= now, !calendar.isDate(generatedAt, inSameDayAs: now) else {
+			return self
+		}
+		let startGenerated = calendar.startOfDay(for: generatedAt)
+		let startNow = calendar.startOfDay(for: now)
+		let dayDelta = calendar.dateComponents([.day], from: startGenerated, to: startNow).day ?? 0
+		let resolvedStreak = dayDelta <= 1 ? currentStreakDays : 0
+
+		let resolvedLockout: WidgetReadingTimeLockoutReason
+		let resolvedBedtimeEnd: Int?
+		if readingTimeEnabled,
+		   (readingTimeLockout == .bedtime || readingTimeLockout == .limitAndBedtime),
+		   let endMinutes = bedtimeEndMinutesFromMidnight {
+			let nowComponents = calendar.dateComponents([.hour, .minute], from: now)
+			let nowMinutes = (nowComponents.hour ?? 0) * 60 + (nowComponents.minute ?? 0)
+			if dayDelta == 1 && nowMinutes < endMinutes {
+				resolvedLockout = .bedtime
+				resolvedBedtimeEnd = endMinutes
+			} else {
+				resolvedLockout = .none
+				resolvedBedtimeEnd = nil
+			}
+		} else {
+			resolvedLockout = .none
+			resolvedBedtimeEnd = nil
+		}
+
+		return WidgetTodayStats(
+			activeMinutes: 0,
+			wordsRead: 0,
+			currentStreakDays: resolvedStreak,
+			goalKind: goalKind,
+			goalCompleted: goalCompleted,
+			goalTarget: goalTarget,
+			goalProgress: goalProgress,
+			readingTimeEnabled: readingTimeEnabled,
+			readingTimeUsedMinutes: 0,
+			readingTimeDailyLimitMinutes: readingTimeDailyLimitMinutes,
+			readingTimeRemainingMinutes: readingTimeDailyLimitMinutes,
+			readingTimeLockout: resolvedLockout,
+			bedtimeEndMinutesFromMidnight: resolvedBedtimeEnd
 		)
 	}
 

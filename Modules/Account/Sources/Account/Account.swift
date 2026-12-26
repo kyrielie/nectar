@@ -39,6 +39,12 @@ public extension Notification.Name {
 	/// StatusesDidChange would also trigger unrelated observers (e.g. unread-count
 	/// recalculation in SceneCoordinator) far more often than necessary.
 	static let ReadingProgressDidChange = Notification.Name(rawValue: "ReadingProgressDidChange")
+	/// Posted when an article's last-opened timestamp is recorded. Lightweight and
+	/// separate from `StatusesDidChange` so widget timelines can update without
+	/// triggering timeline resorts or unread-count recalculations.
+	static let BookOpenedDidChange = Notification.Name(rawValue: "BookOpenedDidChange")
+	/// Posted when an annotation or highlight is created, updated, or deleted.
+	static let AnnotationsDidChange = Notification.Name(rawValue: "AnnotationsDidChange")
 	/// Posted when a delegate enqueues one or more status changes for upstream send.
 	/// Distinct from `StatusesDidChange`, which also fires for remote-sourced changes.
 	static let AccountDidQueueArticleStatuses = Notification.Name(rawValue: "AccountDidQueueArticleStatuses")
@@ -1440,18 +1446,22 @@ public enum FetchType {
 
 	public func saveAnnotation(_ annotation: Annotation) async {
 		await database.saveAnnotation(annotation)
+		NotificationCenter.default.post(name: .AnnotationsDidChange, object: self)
 	}
 
 	public func deleteAnnotation(annotationID: String) async {
 		await database.deleteAnnotation(annotationID: annotationID)
+		NotificationCenter.default.post(name: .AnnotationsDidChange, object: self)
 	}
 
 	public func updateAnnotationNote(annotationID: String, note: String?) async {
 		await database.updateAnnotationNote(annotationID: annotationID, note: note)
+		NotificationCenter.default.post(name: .AnnotationsDidChange, object: self)
 	}
 
 	public func updateAnnotationColor(annotationID: String, color: Annotation.Color) async {
 		await database.updateAnnotationColor(annotationID: annotationID, color: color)
+		NotificationCenter.default.post(name: .AnnotationsDidChange, object: self)
 	}
 
 	public func markAnnotationOrphaned(annotationID: String, at date: Date) async {
@@ -1541,6 +1551,7 @@ public enum FetchType {
 	/// itself doesn't reorder that feed.
 	public func recordBookOpened(articleID: String) async {
 		await database.recordBookOpenedAsync(articleID: articleID)
+		NotificationCenter.default.post(name: .BookOpenedDidChange, object: self, userInfo: [UserInfoKey.articleIDs: Set([articleID])])
 	}
 
 	// MARK: - Reading Progress (Phase A1)

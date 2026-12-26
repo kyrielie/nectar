@@ -115,7 +115,7 @@ private struct ReadingInsightsWidgetView: View {
     }
 
     private func goalAndHeatmapSection(compact: Bool) -> some View {
-        let today = entry.snapshot.today
+        let today = entry.snapshot.today.resolvedForDate(entry.date, generatedAt: entry.snapshot.generatedAt)
         let isNone = today.goalKind == .none
         let progress = isNone ? 0.0 : today.goalProgress
         let ringSize: CGFloat = compact ? 60 : 66
@@ -247,8 +247,11 @@ private struct ReadingInsightsWidgetView: View {
     }
 
     private func topFandomsSection(maxItems: Int) -> some View {
-        let fandoms: [WidgetFandomStat] = Array(entry.snapshot.insights.topFandoms.prefix(maxItems))
-        let total: Int = max(1, fandoms.reduce(0) { $0 + $1.words })
+        let allFandoms = entry.snapshot.insights.topFandoms
+        let fandoms: [WidgetFandomStat] = Array(allFandoms.prefix(maxItems))
+        let allFandomWords = allFandoms.reduce(0) { $0 + $1.words }
+        let monthlyTotalWords = entry.snapshot.insights.monthlyWords.reduce(0) { $0 + $1.words }
+        let total: Int = max(1, max(monthlyTotalWords, allFandomWords))
         let secondaryColor = Color(widgetHex: palette.secondaryTextHex)
 
         return VStack(alignment: .leading, spacing: 5) {

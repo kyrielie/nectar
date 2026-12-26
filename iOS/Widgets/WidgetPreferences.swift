@@ -89,6 +89,7 @@ enum WidgetPreferences {
 	private static let sentenceAlignmentKey = "widget.sentenceAlignment"
 	private static let sentenceTextSizeKey = "widget.sentenceTextSize"
 	private static let tagPillStyleKey = "widget.tagPillStyle"
+	private static let manualRefreshNonceKey = "widget.manualRefreshNonce"
 
 	static var bookPool: WidgetBookPool {
 		get {
@@ -202,5 +203,17 @@ enum WidgetPreferences {
 			return .nectarSolid
 		}
 		set { userDefaults.set(newValue.rawValue, forKey: tagPillStyleKey) }
+	}
+
+	static var manualRefreshNonce: Int {
+		get { max(0, userDefaults.integer(forKey: manualRefreshNonceKey)) }
+		set { userDefaults.set(max(0, newValue), forKey: manualRefreshNonceKey) }
+	}
+
+	@discardableResult
+	static func bumpManualRefreshNonce() -> Int {
+		let next = manualRefreshNonce &+ 1
+		manualRefreshNonce = next > 0 ? next : 1
+		return manualRefreshNonce
 	}
 }

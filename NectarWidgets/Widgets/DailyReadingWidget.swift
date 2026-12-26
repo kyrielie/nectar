@@ -22,7 +22,8 @@ struct DailyReadingProvider: AppIntentTimelineProvider {
         let now = Date()
         let snap = WidgetSnapshotStore.load() ?? .placeholder
         let entry = DailyReadingEntry(date: now, snapshot: snap, styleOption: configuration.style)
-        let nextRefresh = Self.nextRefreshDate(after: now, today: snap.today)
+        let resolvedToday = snap.today.resolvedForDate(now, generatedAt: snap.generatedAt)
+        let nextRefresh = Self.nextRefreshDate(after: now, today: resolvedToday)
         return Timeline(entries: [entry], policy: .after(nextRefresh))
     }
 
@@ -81,7 +82,9 @@ private struct DailyReadingWidgetView: View {
         )
     }
 
-    private var today: WidgetTodayStats { entry.snapshot.today }
+    private var today: WidgetTodayStats {
+        entry.snapshot.today.resolvedForDate(entry.date, generatedAt: entry.snapshot.generatedAt)
+    }
 
     var body: some View {
         Group {
