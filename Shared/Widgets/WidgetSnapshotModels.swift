@@ -773,7 +773,7 @@ public struct WidgetTodayStats: Codable, Equatable, Sendable {
 		let resolvedLockout: WidgetReadingTimeLockoutReason
 		let resolvedBedtimeEnd: Int?
 		if readingTimeEnabled,
-		   (readingTimeLockout == .bedtime || readingTimeLockout == .limitAndBedtime),
+		   readingTimeLockout == .bedtime || readingTimeLockout == .limitAndBedtime,
 		   let endMinutes = bedtimeEndMinutesFromMidnight {
 			let nowComponents = calendar.dateComponents([.hour, .minute], from: now)
 			let nowMinutes = (nowComponents.hour ?? 0) * 60 + (nowComponents.minute ?? 0)

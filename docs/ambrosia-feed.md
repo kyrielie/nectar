@@ -276,3 +276,10 @@ the same AO3 preface-synthesis path in `ArticleRenderer`. See
 `ao3-integration.md` for that shared machinery.
 The AO3 network preference shared by Ambrosia-related behavior is owned by
 `Modules/AO3Kit`; Ambrosia model fields and database mirrors remain local.
+## Ambrosia v3 Summary-Mode Feeds and On-Demand Book Fetch
+
+- **Default Feed Mode (`?mode=summary`)**: Recognized Ambrosia JSON Feed routes append `mode=summary` by default (`AmbrosiaFeedPreferences.feedMode`), keeping catalog refreshes lightweight and metadata-only without embedding full EPUB HTML inline.
+- **v3 Extension Fields**: `JSONFeedParser` reads `_ambrosia._ambrosia_version`, `calibre_id`, `content_url`, and `content_hash`, persisting `ambrosiaContentURL`, `ambrosiaContentHash`, and `ambrosiaCalibreID` on `works` while preserving existing `workContent.contentHTML` on summary-mode refreshes.
+- **On-Demand and LAN Auto-Prefetch**: `AmbrosiaContentFetcher` fetches `/book/<calibre_id>.html` with `Accept-Encoding: gzip`, `If-None-Match` (`304 Not Modified`), and `.ambrosia-book-body` extraction, storing the body with `activeContentSource = "ambrosia"`. `AmbrosiaPrefetchQueue` pre-caches summary-mode works on LAN with concurrency 3 and a 2-failure fail-fast circuit breaker (toggleable in Settings under **Auto-Fetch Book Text on Wi-Fi**).
+- **Anti-Ping-Pong Guards**: Automatic Ambrosia fetches never overwrite an AO3-sourced body (`activeContentSource == "ao3"`) and skip when `ambrosiaContentHash` matches `activeContentHash`.
+- **Retired `.sqlite` Transfer Stack**: The legacy per-feed `.sqlite` transfer routes (`AmbrosiaSQLiteTransferFetcher`, `AmbrosiaSQLiteImportTable`, `AmbrosiaTransferFormatPreference`) have been removed in favor of summary-mode JSON feeds plus full `.zip` backup export/import.

@@ -142,27 +142,24 @@ extension LocalAccountRefresher {
 		return (false, nil)
 	}
 
-	/// Resolves the URL actually fetched for `feed`. When the Ambrosia
-	/// transfer-format preference is set to `.sqlite` and `feed.url` is a
-	/// recognized Ambrosia JSON route (per `AmbrosiaFeedIdentity`), swaps the
-	/// `.json` suffix for `.sqlite` -- applies uniformly to every
-	/// Ambrosia-paired feed, no per-feed override. Note: this only
-	/// affects which URL DownloadSession is asked to fetch; DownloadSession
-	/// itself still treats the result as an ordinary feed request; the actual
-	/// `.sqlite`-vs-`.json` handling (decompression, import) happens where
-	/// callers act on the fetched feed URL for Ambrosia-identified accounts,
-	/// not inside DownloadSession.
+	/// Resolves the URL actually fetched for `feed`. For recognized Ambrosia
+	/// JSON routes (per `AmbrosiaFeedIdentity`) without an explicit `mode`
+	/// query parameter, appends `mode=summary` or `mode=full` according to
+	/// `AmbrosiaFeedPreferences.feedMode`.
 	static func url(for feed: Feed) -> URL? {
 		guard let url = URL(string: feed.url) else {
 			return nil
 		}
-		guard AmbrosiaTransferFormatPreference.current == .sqlite,
-		      AmbrosiaFeedIdentity.collectionKey(for: feed.url) != nil,
+		guard AmbrosiaFeedIdentity.collectionKey(for: feed.url) != nil,
 		      var components = URLComponents(url: url, resolvingAgainstBaseURL: false),
 		      components.path.hasSuffix(".json") else {
 			return url
 		}
-		components.path = String(components.path.dropLast(".json".count)) + ".sqlite"
+		var queryItems = components.queryItems ?? []
+		if !queryItems.contains(where: { $0.name == "mode" }) {
+			queryItems.append(URLQueryItem(name: "mode", value: AmbrosiaFeedPreferences.feedMode.rawValue))
+			components.queryItems = queryItems
+		}
 		return components.url ?? url
 	}
 

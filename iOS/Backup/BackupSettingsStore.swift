@@ -20,7 +20,8 @@ extension AppDefaults: BackupSettingsStoring {
 		"ao3PrefetchNewWorksEnabled", // AO3PrefetchNewWorksPreference
 		"ao3PrefaceRefetchInterval", // AO3PrefaceRefetchPreference
 		"ambrosiaAO3StatsUpdatesEnabled", // AmbrosiaAO3NetworkPreference
-		"ambrosiaTransferFormat", // AmbrosiaTransferFormatPreference
+		"ambrosiaFeedMode", // AmbrosiaFeedPreferences.feedMode
+		"ambrosiaLANAutoPrefetchEnabled", // AmbrosiaFeedPreferences.lanAutoPrefetchEnabled
 		"fullTextSearchEnabled" // FullTextSearchPreference
 	]
 

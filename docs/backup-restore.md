@@ -428,3 +428,8 @@ python3 scripts/nectar_backup_to_epub.py /path/to/NectarBackup.zip -o ~/Document
 - `BackupManager.importBackup(from:includeSettings:onSettingsRestored:)` invokes `onSettingsRestored` only when `shouldApplySettings == true`, right after applying `Settings.plist` and before merging accounts.
 - `BackupRestoreCoordinator` passes `AccountManager.shared.reconcileFullTextSearchSettingAsync()`, handling both ON→OFF (`disableFullTextSearchAsync(vacuum: false)`) and OFF→ON (`enableAndRebuildFullTextSearchAsync(runRebuild: false)`, so post-merge `indexUnindexedArticles()` indexes all works in one pass).
 - `AppDefaults.postBackupRestoreNotifications()` posts `.fullTextSearchSettingDidChange` so open Timeline and Library Search views refresh placeholders and sort options.
+## Single-Account Restore Fallback (Ambrosia `.zip` Compatibility)
+
+- Nectar operates with a single local account (`AccountType.onMyMac`). When `BackupManager.importBackup(from:includeSettings:)` encounters a backup archive whose `manifest.json` `accountFolderNames` entry (such as `OnMyMac` from an Ambrosia backup export) does not exactly match the local account folder name on disk, it falls back to the sole local account whenever `AccountManager.shared.accounts.count == 1`.
+- Multi-account configurations preserve exact folder-name matching and continue to report unmatched folders without cross-importing.
+- `BackupSQLiteImportTable.workColumns` includes `ambrosiaContentURL`, `ambrosiaContentHash`, and `ambrosiaCalibreID` so Schema v7 backup exports and restores preserve Ambrosia v3 book-fetch pointers cleanly.

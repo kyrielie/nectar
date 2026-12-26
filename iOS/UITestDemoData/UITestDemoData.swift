@@ -77,12 +77,8 @@ enum UITestDemoData {
 			return
 		}
 
-		// Force the JSON transfer route explicitly. It already defaults to
-		// .json, but pinning it here means a future change to that default
-		// can't silently route the Ambrosia focus feed through
-		// AmbrosiaSQLiteTransferFetcher, which uses its own URLSession and
-		// isn't wired to TestingURLProtocol.
-		AmbrosiaTransferFormatPreference.current = .json
+		AmbrosiaFeedPreferences.feedMode = .summary
+		AmbrosiaFeedPreferences.lanAutoPrefetchEnabled = false
 
 		applyReadingProfileIfRequested()
 		applyArticleFontSize()

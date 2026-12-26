@@ -492,13 +492,19 @@ final class WebViewController: UIViewController {
 
 	// MARK: API
 
-	/// True for an AO3-sourced article still on an RSS/Atom stub (`contentHTML`
-	/// nil/empty). Scroll/progress samples are withheld until the real content swaps
-	/// in (see ao3ChapterFetchDidComplete). Internal for direct testing; see
-	/// WebViewControllerAppearanceToggleTests.swift.
-	static func isProvisionalAO3Stub(_ article: Article?) -> Bool {
-		guard let article, AO3Link.workID(fromBookKey: article.bookKey) != nil else { return false }
+	/// True for an AO3-sourced or Ambrosia summary-mode article still on a stub
+	/// (`contentHTML` nil/empty). Scroll/progress samples are withheld until the
+	/// real content swaps in (see ao3ChapterFetchDidComplete).
+	static func isProvisionalStub(_ article: Article?) -> Bool {
+		guard let article else { return false }
+		guard AO3Link.workID(fromBookKey: article.bookKey) != nil || article.ambrosiaContentURL != nil else {
+			return false
+		}
 		return !article.hasContent
+	}
+
+	static func isProvisionalAO3Stub(_ article: Article?) -> Bool {
+		isProvisionalStub(article)
 	}
 
 	/// Returns true when `.ao3ChapterFetchDidStart` should trigger a stub reload.

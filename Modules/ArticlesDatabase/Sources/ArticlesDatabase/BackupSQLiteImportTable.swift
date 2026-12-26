@@ -63,7 +63,8 @@ enum BackupSQLiteImportTable {
 		"dateBookmarked", "lastPrefaceFetchDate", "isAmbrosiaItem", "bookKey", "firstAddedAt",
 		"pendingUpdateDetectedAt", "wordCountRegressionFlaggedAt", "ao3ConfirmedMissingAt",
 		"metadataCheckedAt", "metadataChangedAt", "contentCheckedAt", "contentFetchedAt", "contentChangedAt",
-		"activeContentHash", "activeContentSource", "isRevisionPinned"
+		"activeContentHash", "activeContentSource", "isRevisionPinned",
+		"ambrosiaContentURL", "ambrosiaContentHash", "ambrosiaCalibreID"
 	]
 
 	static let workContentColumns = [

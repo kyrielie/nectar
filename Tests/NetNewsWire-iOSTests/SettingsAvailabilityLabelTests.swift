@@ -2,8 +2,7 @@
 //  SettingsAvailabilityLabelTests.swift
 //  NetNewsWire-iOSTests
 //
-//  Coverage for SettingsModel's reason-label, disabled-control gating,
-//  and feed transfer format preference synchronization.
+//  Coverage for SettingsModel's Ambrosia feed mode preference synchronization.
 //
 
 import Testing
@@ -13,17 +12,17 @@ import Account
 @Suite struct SettingsAvailabilityLabelTests {
 
 	@MainActor
-	@Test func feedTransferFormatTextReflectsCurrentPreference() {
-		defer { AmbrosiaTransferFormatPreference.current = .json }
+	@Test func ambrosiaFeedModeTextReflectsCurrentPreference() {
+		defer { AmbrosiaFeedPreferences.feedMode = .summary }
 
-		AmbrosiaTransferFormatPreference.current = .sqlite
+		AmbrosiaFeedPreferences.feedMode = .full
 		let model = SettingsModel()
 
-		#expect(model.feedTransferFormatText == "SQLite")
+		#expect(model.ambrosiaFeedModeText == "Full Text")
 
-		AmbrosiaTransferFormatPreference.current = .json
+		AmbrosiaFeedPreferences.feedMode = .summary
 		model.refresh()
 
-		#expect(model.feedTransferFormatText == "JSON")
+		#expect(model.ambrosiaFeedModeText == "Summary (On-Demand)")
 	}
 }

@@ -127,6 +127,13 @@ public struct ParsedItem: Hashable, Sendable {
 	public let ao3SeriesID: String?
 	public let seriesName: String?
 
+	// Ambrosia v3 feed metadata for summary-mode feeds and on-demand book
+	// HTML fetching (`GET /book/<calibre_id>.html`).
+	public let ambrosiaVersion: Int?
+	public let ambrosiaCalibreID: Int?
+	public let ambrosiaContentURL: String?
+	public let ambrosiaContentHash: String?
+
 	/// Book-level identity key for read-state dedup across feeds/re-subscriptions.
 	/// Precedence: AO3 series id (anthology or series-group), then anthology
 	/// series name, then AO3 work id, then the bare stable `uniqueID`
@@ -201,7 +208,11 @@ public struct ParsedItem: Hashable, Sendable {
 	            ao3WorkID: String? = nil,
 	            isAnthology: Bool? = nil,
 	            ao3SeriesID: String? = nil,
-	            seriesName: String? = nil) {
+	            seriesName: String? = nil,
+	            ambrosiaVersion: Int? = nil,
+	            ambrosiaCalibreID: Int? = nil,
+	            ambrosiaContentURL: String? = nil,
+	            ambrosiaContentHash: String? = nil) {
 		self.syncServiceID = syncServiceID
 		self.uniqueID = uniqueID
 		self.feedURL = feedURL
@@ -245,6 +256,10 @@ public struct ParsedItem: Hashable, Sendable {
 		self.isAnthology = isAnthology
 		self.ao3SeriesID = ao3SeriesID
 		self.seriesName = seriesName
+		self.ambrosiaVersion = ambrosiaVersion
+		self.ambrosiaCalibreID = ambrosiaCalibreID
+		self.ambrosiaContentURL = ambrosiaContentURL
+		self.ambrosiaContentHash = ambrosiaContentHash
 
 		// `markdown` is carried and persisted but not rendered (Tidemark was removed to allow an iOS 16 target).
 		self.contentHTML = contentHTML

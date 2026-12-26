@@ -458,13 +458,15 @@ public enum BackupManager {
 		// this backup weren't restored because they don't exist on this
 		// device" rather than restoring a partial set with no explanation.
 		let accountsRoot = workingDirectory.appendingPathComponent("Accounts", isDirectory: true)
-		let localAccountsByFolderName = Dictionary(uniqueKeysWithValues: AccountManager.shared.accounts.map { (($0.dataFolder as NSString).lastPathComponent, $0) })
+		let localAccounts = AccountManager.shared.accounts
+		let localAccountsByFolderName = Dictionary(uniqueKeysWithValues: localAccounts.map { (($0.dataFolder as NSString).lastPathComponent, $0) })
+		let singleLocalAccountFallback: Account? = localAccounts.count == 1 ? localAccounts.first : nil
 
 		var matchedAccountFolderNames: [String] = []
 		var unmatchedAccountFolderNames: [String] = []
 
 		for accountFolderName in manifest.accountFolderNames {
-			guard let account = localAccountsByFolderName[accountFolderName] else {
+			guard let account = localAccountsByFolderName[accountFolderName] ?? singleLocalAccountFallback else {
 				unmatchedAccountFolderNames.append(accountFolderName)
 				continue
 			}

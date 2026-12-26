@@ -99,8 +99,11 @@ extension Article {
 		let pendingUpdateDetectedAt = row.date(forColumn: DatabaseKey.pendingUpdateDetectedAt)
 		let wordCountRegressionFlaggedAt = row.date(forColumn: DatabaseKey.wordCountRegressionFlaggedAt)
 		let ao3ConfirmedMissingAt = row.date(forColumn: DatabaseKey.ao3ConfirmedMissingAt)
+		let ambrosiaContentURL = row.swiftString(forColumn: DatabaseKey.ambrosiaContentURL)
+		let ambrosiaContentHash = row.swiftString(forColumn: DatabaseKey.ambrosiaContentHash)
+		let ambrosiaCalibreID: Int? = row.columnIsNull(DatabaseKey.ambrosiaCalibreID) ? nil : Int(row.longLongInt(forColumn: DatabaseKey.ambrosiaCalibreID))
 
-		self.init(accountID: accountID, articleID: articleID, feedID: feedID, uniqueID: uniqueID, title: title, contentHTML: contentHTML, contentText: contentText, markdown: markdown, url: url, externalURL: externalURL, summary: summary, imageURL: imageURL, datePublished: datePublished, dateModified: dateModified, authors: authors, wordCount: wordCount, chapterCurrent: chapterCurrent, chapterTotal: chapterTotal, isComplete: isComplete, fandoms: fandoms, relationships: relationships, characters: characters, ratings: ratings, warnings: warnings, categories: categories, additionalTags: additionalTags, series: series, commentCount: commentCount, kudosCount: kudosCount, bookmarkCount: bookmarkCount, hitCount: hitCount, isRestricted: isRestricted, language: language, collections: collections, dateBookmarked: dateBookmarked, lastPrefaceFetchDate: lastPrefaceFetchDate, pendingUpdateContentHTML: pendingUpdateContentHTML, pendingUpdateDetectedAt: pendingUpdateDetectedAt, wordCountRegressionFlaggedAt: wordCountRegressionFlaggedAt, ao3ConfirmedMissingAt: ao3ConfirmedMissingAt, isAmbrosiaItem: isAmbrosiaItem, bookKey: bookKey, membershipDateAdded: membershipDateAdded, hasContent: hasContent, hasPendingUpdate: hasPendingUpdate, isBodyLoaded: isBodyLoaded, status: status)
+		self.init(accountID: accountID, articleID: articleID, feedID: feedID, uniqueID: uniqueID, title: title, contentHTML: contentHTML, contentText: contentText, markdown: markdown, url: url, externalURL: externalURL, summary: summary, imageURL: imageURL, datePublished: datePublished, dateModified: dateModified, authors: authors, wordCount: wordCount, chapterCurrent: chapterCurrent, chapterTotal: chapterTotal, isComplete: isComplete, fandoms: fandoms, relationships: relationships, characters: characters, ratings: ratings, warnings: warnings, categories: categories, additionalTags: additionalTags, series: series, commentCount: commentCount, kudosCount: kudosCount, bookmarkCount: bookmarkCount, hitCount: hitCount, isRestricted: isRestricted, language: language, collections: collections, dateBookmarked: dateBookmarked, lastPrefaceFetchDate: lastPrefaceFetchDate, pendingUpdateContentHTML: pendingUpdateContentHTML, pendingUpdateDetectedAt: pendingUpdateDetectedAt, wordCountRegressionFlaggedAt: wordCountRegressionFlaggedAt, ao3ConfirmedMissingAt: ao3ConfirmedMissingAt, isAmbrosiaItem: isAmbrosiaItem, ambrosiaContentURL: ambrosiaContentURL, ambrosiaContentHash: ambrosiaContentHash, ambrosiaCalibreID: ambrosiaCalibreID, bookKey: bookKey, membershipDateAdded: membershipDateAdded, hasContent: hasContent, hasPendingUpdate: hasPendingUpdate, isBodyLoaded: isBodyLoaded, status: status)
 	}
 
 	private static func authorsFromRow(_ row: FMResultSet) -> Set<Author>? {
@@ -179,7 +182,7 @@ extension Article {
 		// themselves didn't change.
 		let additionalTags = parsedItem.additionalTags ?? parsedItem.tags.map { $0.sorted() }
 
-		self.init(accountID: accountID, articleID: parsedItem.articleID(feedID: feedID), feedID: feedID, uniqueID: parsedItem.uniqueID, title: parsedItem.title, contentHTML: parsedItem.contentHTML, contentText: parsedItem.contentText, markdown: parsedItem.markdown, url: parsedItem.url, externalURL: parsedItem.externalURL, summary: parsedItem.summary, imageURL: parsedItem.imageURL, datePublished: datePublished, dateModified: dateModified, authors: authors, wordCount: parsedItem.wordCount, chapterCurrent: parsedItem.chapterCurrent, chapterTotal: parsedItem.chapterTotal, isComplete: parsedItem.isComplete, fandoms: parsedItem.fandoms, relationships: parsedItem.relationships, characters: parsedItem.characters, ratings: parsedItem.ratings, warnings: parsedItem.warnings, categories: parsedItem.categories, additionalTags: additionalTags, series: series, commentCount: parsedItem.commentCount, kudosCount: parsedItem.kudosCount, bookmarkCount: parsedItem.bookmarkCount, hitCount: parsedItem.hitCount, isRestricted: parsedItem.isRestricted, language: parsedItem.ao3Language, collections: parsedItem.collections?.map { ArticleCollectionEntry(name: $0.name, slug: $0.slug) }, dateBookmarked: parsedItem.dateBookmarked, lastPrefaceFetchDate: parsedItem.lastPrefaceFetchDate, isAmbrosiaItem: parsedItem.isAmbrosiaItem, bookKey: parsedItem.bookKey, status: status)
+		self.init(accountID: accountID, articleID: parsedItem.articleID(feedID: feedID), feedID: feedID, uniqueID: parsedItem.uniqueID, title: parsedItem.title, contentHTML: parsedItem.contentHTML, contentText: parsedItem.contentText, markdown: parsedItem.markdown, url: parsedItem.url, externalURL: parsedItem.externalURL, summary: parsedItem.summary, imageURL: parsedItem.imageURL, datePublished: datePublished, dateModified: dateModified, authors: authors, wordCount: parsedItem.wordCount, chapterCurrent: parsedItem.chapterCurrent, chapterTotal: parsedItem.chapterTotal, isComplete: parsedItem.isComplete, fandoms: parsedItem.fandoms, relationships: parsedItem.relationships, characters: parsedItem.characters, ratings: parsedItem.ratings, warnings: parsedItem.warnings, categories: parsedItem.categories, additionalTags: additionalTags, series: series, commentCount: parsedItem.commentCount, kudosCount: parsedItem.kudosCount, bookmarkCount: parsedItem.bookmarkCount, hitCount: parsedItem.hitCount, isRestricted: parsedItem.isRestricted, language: parsedItem.ao3Language, collections: parsedItem.collections?.map { ArticleCollectionEntry(name: $0.name, slug: $0.slug) }, dateBookmarked: parsedItem.dateBookmarked, lastPrefaceFetchDate: parsedItem.lastPrefaceFetchDate, isAmbrosiaItem: parsedItem.isAmbrosiaItem, ambrosiaContentURL: parsedItem.ambrosiaContentURL, ambrosiaContentHash: parsedItem.ambrosiaContentHash, ambrosiaCalibreID: parsedItem.ambrosiaCalibreID, bookKey: parsedItem.bookKey, status: status)
 	}
 
 	private func addPossibleStringChangeWithKeyPath(_ comparisonKeyPath: KeyPath<Article, String?>, _ otherArticle: Article, _ key: String, _ dictionary: inout DatabaseDictionary) {
@@ -355,6 +358,15 @@ extension Article {
 		if isAmbrosiaItem != existingArticle.isAmbrosiaItem, isAmbrosiaItem {
 			d[DatabaseKey.isAmbrosiaItem] = isAmbrosiaItem
 		}
+		if ambrosiaContentURL != existingArticle.ambrosiaContentURL, let ambrosiaContentURL {
+			d[DatabaseKey.ambrosiaContentURL] = ambrosiaContentURL
+		}
+		if ambrosiaContentHash != existingArticle.ambrosiaContentHash, let ambrosiaContentHash {
+			d[DatabaseKey.ambrosiaContentHash] = ambrosiaContentHash
+		}
+		if ambrosiaCalibreID != existingArticle.ambrosiaCalibreID, let ambrosiaCalibreID {
+			d[DatabaseKey.ambrosiaCalibreID] = ambrosiaCalibreID
+		}
 
 		return d.count < 1 ? nil : d
 	}
@@ -500,6 +512,15 @@ extension Article {
 			d[DatabaseKey.lastPrefaceFetchDate] = lastPrefaceFetchDate
 		}
 		d[DatabaseKey.isAmbrosiaItem] = isAmbrosiaItem
+		if let ambrosiaContentURL {
+			d[DatabaseKey.ambrosiaContentURL] = ambrosiaContentURL
+		}
+		if let ambrosiaContentHash {
+			d[DatabaseKey.ambrosiaContentHash] = ambrosiaContentHash
+		}
+		if let ambrosiaCalibreID {
+			d[DatabaseKey.ambrosiaCalibreID] = ambrosiaCalibreID
+		}
 		d[DatabaseKey.bookKey] = bookKey
 		return d
 	}

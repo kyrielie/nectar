@@ -268,8 +268,10 @@ import Testing
 		#expect(store.object(forKey: "ambrosiaAO3StatsUpdatesEnabled") as? Bool == true)
 		AO3PrefaceRefetchPreference.current = .daily
 		#expect(store.object(forKey: "ao3PrefaceRefetchInterval") as? String == AO3PrefaceRefetchInterval.daily.rawValue)
-		AmbrosiaTransferFormatPreference.current = .sqlite
-		#expect(store.object(forKey: "ambrosiaTransferFormat") as? String == AmbrosiaTransferFormat.sqlite.rawValue)
+		AmbrosiaFeedPreferences.feedMode = .full
+		#expect(store.object(forKey: "ambrosiaFeedMode") as? String == AmbrosiaFeedMode.full.rawValue)
+		AmbrosiaFeedPreferences.lanAutoPrefetchEnabled = false
+		#expect(store.object(forKey: "ambrosiaLANAutoPrefetchEnabled") as? Bool == false)
 		FullTextSearchPreference.isEnabled = false
 		#expect(store.object(forKey: "fullTextSearchEnabled") as? Bool == false)
 	}

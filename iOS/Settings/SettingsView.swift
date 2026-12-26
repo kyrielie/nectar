@@ -55,7 +55,7 @@ final class SettingsHostingController: UIHostingController<AnyView> {}
 	weak var hostingController: UIViewController?
 	weak var presentingParentController: UIViewController?
 
-	@Published var isTransferFormatDialogPresented = false
+	@Published var isAmbrosiaFeedModeDialogPresented = false
 	@Published var isAO3WorkLinkImportDialogPresented = false
 	@Published var isExportArticlesFormatDialogPresented = false
 	@Published var isExportingBackup = false
@@ -566,19 +566,19 @@ struct SettingsView: View {
 				destinationView(for: destination)
 			}
 			.confirmationDialog(
-				NSLocalizedString("Transfer Format", comment: "Feed transfer format picker title"),
-				isPresented: $actions.isTransferFormatDialogPresented,
+				NSLocalizedString("Ambrosia Feed Mode", comment: "Ambrosia feed mode picker title"),
+				isPresented: $actions.isAmbrosiaFeedModeDialogPresented,
 				titleVisibility: .visible
 			) {
-				Button(NSLocalizedString("JSON", comment: "Feed transfer format")) {
-					model.feedTransferFormat = .json
+				Button(NSLocalizedString("Summary (On-Demand)", comment: "Ambrosia feed mode")) {
+					model.ambrosiaFeedMode = .summary
 				}
-				Button(NSLocalizedString("SQLite", comment: "Feed transfer format")) {
-					model.feedTransferFormat = .sqlite
+				Button(NSLocalizedString("Full Text", comment: "Ambrosia feed mode")) {
+					model.ambrosiaFeedMode = .full
 				}
 				Button(NSLocalizedString("Cancel", comment: "Cancel button"), role: .cancel) {}
 			} message: {
-				Text("Affects only Ambrosia-paired shelves. Most shelves are unaffected.", comment: "Feed transfer format picker explanation")
+				Text("Summary mode syncs catalog metadata quickly and fetches full book text from Ambrosia on demand or over Wi-Fi.", comment: "Ambrosia feed mode picker explanation")
 			}
 			.confirmationDialog(
 				NSLocalizedString("Import AO3 Links in Works", comment: "Setting dialog title for importing AO3 work or series links tapped inside a work"),

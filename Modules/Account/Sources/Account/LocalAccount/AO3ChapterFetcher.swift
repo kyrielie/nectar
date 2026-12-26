@@ -125,7 +125,7 @@ nonisolated public final class AO3ChapterFetcher: Sendable {
 
 	/// True while a chapter fetch or update check is actively running for `articleID`.
 	public func isFetching(articleID: String) -> Bool {
-		inFlightArticleIDs.withLock { $0.contains(articleID) }
+		inFlightArticleIDs.withLock { $0.contains(articleID) } || AmbrosiaContentFetcher.shared.isFetching(articleID: articleID)
 	}
 
 	/// The reason the most recent fetch attempt for this article failed, if
@@ -178,6 +178,23 @@ nonisolated public final class AO3ChapterFetcher: Sendable {
 	/// logs it once per article instead, so it shows up in the Activity
 	/// Log rather than silently doing nothing forever.
 	public func fetchIfNeeded(for article: Article, priority: Priority = .interactive) {
+		if case .ambrosia = AmbrosiaContentFetcher.resolveSource(for: article),
+		   !article.hasContent || article.ambrosiaContentHash != nil {
+			Task {
+				let result = await AmbrosiaContentFetcher.shared.fetch(for: article, forceUpdateCheck: false)
+				if case .failure(let error) = result,
+				   error.isConnectionFailure,
+				   !article.hasContent,
+				   let fallbackWorkID = AO3FetchPolicy.workID(fromBookKey: article.bookKey),
+				   AO3FetchPolicy.isNetworkRequestAllowed(for: article) {
+					self.downloadIfNeeded(workID: fallbackWorkID, articleID: article.articleID, accountID: article.accountID, feedID: article.feedID, priority: priority)
+				}
+			}
+			if !article.hasContent {
+				return
+			}
+		}
+
 		guard let workID = AO3FetchPolicy.workID(fromBookKey: article.bookKey) else {
 			Self.logger.debug("fetchIfNeeded: skipped articleID=\(article.articleID, privacy: .public) bookKey=\(article.bookKey, privacy: .public) -- no ao3WorkID")
 			noteAnthologyUnsupportedIfNeeded(for: article)
@@ -225,6 +242,15 @@ nonisolated public final class AO3ChapterFetcher: Sendable {
 	@discardableResult
 	public func checkForUpdatesWithResult(for article: Article) -> AO3UpdateCheckStart {
 		guard let workID = AO3FetchPolicy.workID(fromBookKey: article.bookKey) else {
+			if case .ambrosia = AmbrosiaContentFetcher.resolveSource(for: article) {
+				if AmbrosiaContentFetcher.shared.isFetching(articleID: article.articleID) {
+					return .inFlight
+				}
+				Task {
+					_ = await AmbrosiaContentFetcher.shared.fetch(for: article, forceUpdateCheck: true)
+				}
+				return .started
+			}
 			if Self.anthologyBookKeyPrefixes.contains(where: { article.bookKey.hasPrefix($0) }) {
 				noteAnthologyUnsupportedIfNeeded(for: article)
 				return .anthologyUnsupported

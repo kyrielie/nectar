@@ -41,8 +41,8 @@ extension SettingsView {
 						switch dialogAction {
 						case .importAO3LinksInWorks:
 							actions.isAO3WorkLinkImportDialogPresented = true
-						case .transferFormat:
-							actions.isTransferFormatDialogPresented = true
+						case .ambrosiaFeedMode:
+							actions.isAmbrosiaFeedModeDialogPresented = true
 						}
 					} label: {
 						searchResultLabel(for: item)
@@ -129,12 +129,20 @@ extension SettingsView {
 			}
 
 			SettingsDialogRow(
-				title: NSLocalizedString("Transfer Format", comment: "Transfer Format"),
-				value: model.feedTransferFormatText,
+				title: NSLocalizedString("Ambrosia Feed Mode", comment: "Ambrosia Feed Mode"),
+				value: model.ambrosiaFeedModeText,
 				systemImage: "arrow.left.arrow.right",
 				badgeColor: .purple
 			) {
-				actions.isTransferFormatDialogPresented = true
+				actions.isAmbrosiaFeedModeDialogPresented = true
+			}
+
+			Toggle(isOn: $model.ambrosiaLANAutoPrefetchEnabled) {
+				Label {
+					Text("Auto-Fetch Book Text on Wi-Fi", comment: "Ambrosia LAN auto-prefetch toggle")
+				} icon: {
+					SettingsIconBadge(systemImage: "wifi", color: .teal)
+				}
 			}
 		} header: {
 			Text("Import & Export", comment: "Import & Export section header")

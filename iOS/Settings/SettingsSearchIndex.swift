@@ -10,7 +10,7 @@ import SwiftUI
 
 enum SettingsSearchDialogAction: Equatable {
 	case importAO3LinksInWorks
-	case transferFormat
+	case ambrosiaFeedMode
 }
 
 struct SettingsSearchItem: Identifiable {

@@ -16,10 +16,17 @@ import AO3Kit
 
 @MainActor final class SettingsModel: ObservableObject {
 
-	@Published var feedTransferFormat: AmbrosiaTransferFormat {
+	@Published var ambrosiaFeedMode: AmbrosiaFeedMode {
 		didSet {
-			guard oldValue != feedTransferFormat else { return }
-			AmbrosiaTransferFormatPreference.current = feedTransferFormat
+			guard oldValue != ambrosiaFeedMode else { return }
+			AmbrosiaFeedPreferences.feedMode = ambrosiaFeedMode
+		}
+	}
+
+	@Published var ambrosiaLANAutoPrefetchEnabled: Bool {
+		didSet {
+			guard oldValue != ambrosiaLANAutoPrefetchEnabled else { return }
+			AmbrosiaFeedPreferences.lanAutoPrefetchEnabled = ambrosiaLANAutoPrefetchEnabled
 		}
 	}
 
@@ -92,7 +99,8 @@ import AO3Kit
 	private let observerBag: ObserverBag
 
 	init(notificationCenter: NotificationCenter = .default) {
-		self.feedTransferFormat = AmbrosiaTransferFormatPreference.current
+		self.ambrosiaFeedMode = AmbrosiaFeedPreferences.feedMode
+		self.ambrosiaLANAutoPrefetchEnabled = AmbrosiaFeedPreferences.lanAutoPrefetchEnabled
 		self.timelineSortField = AppDefaults.shared.timelineSortField
 		self.timelineSortDirection = AppDefaults.shared.timelineSortDirection
 		self.showLastUpdatedLabel = AppDefaults.shared.showLastUpdatedLabel
@@ -139,10 +147,10 @@ import AO3Kit
 			: NSLocalizedString("Not Signed In", comment: "AO3 status: not signed in")
 	}
 
-	var feedTransferFormatText: String {
-		feedTransferFormat == .sqlite
-			? NSLocalizedString("SQLite", comment: "Feed transfer format")
-			: NSLocalizedString("JSON", comment: "Feed transfer format")
+	var ambrosiaFeedModeText: String {
+		ambrosiaFeedMode == .full
+			? NSLocalizedString("Full Text", comment: "Ambrosia feed mode")
+			: NSLocalizedString("Summary (On-Demand)", comment: "Ambrosia feed mode")
 	}
 
 	var sortDirectionOptions: [(direction: ComparisonResult, label: String)] {
@@ -158,9 +166,13 @@ import AO3Kit
 
 	func refresh() {
 		let defaults = AppDefaults.shared
-		let latestTransfer = AmbrosiaTransferFormatPreference.current
-		if feedTransferFormat != latestTransfer {
-			feedTransferFormat = latestTransfer
+		let latestFeedMode = AmbrosiaFeedPreferences.feedMode
+		if ambrosiaFeedMode != latestFeedMode {
+			ambrosiaFeedMode = latestFeedMode
+		}
+		let latestAutoPrefetch = AmbrosiaFeedPreferences.lanAutoPrefetchEnabled
+		if ambrosiaLANAutoPrefetchEnabled != latestAutoPrefetch {
+			ambrosiaLANAutoPrefetchEnabled = latestAutoPrefetch
 		}
 		if timelineSortField != defaults.timelineSortField {
 			timelineSortField = defaults.timelineSortField

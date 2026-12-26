@@ -88,6 +88,9 @@ struct DatabaseKey {
 	static let nextWorkURL = "nextWorkURL"
 	static let lastPrefaceFetchDate = "lastPrefaceFetchDate"
 	static let isAmbrosiaItem = "isAmbrosiaItem"
+	static let ambrosiaContentURL = "ambrosiaContentURL"
+	static let ambrosiaContentHash = "ambrosiaContentHash"
+	static let ambrosiaCalibreID = "ambrosiaCalibreID"
 
 	// Task 8 (content archival & destructive-update protection)
 	static let pendingUpdateContentHTML = "pendingUpdateContentHTML"

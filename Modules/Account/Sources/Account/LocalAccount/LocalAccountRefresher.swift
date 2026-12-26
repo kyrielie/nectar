@@ -189,6 +189,7 @@ import os
 		// requirement to enforce here.
 		Task {
 			await AO3PrefetchQueue.shared.resetForNewRefreshCycle()
+			await AmbrosiaPrefetchQueue.shared.resetForNewRefreshCycle()
 		}
 
 		// Create a pending activity for each feed that will be fetched,
@@ -215,34 +216,16 @@ import os
 			return
 		}
 
-		// Feeds resolved to an Ambrosia `.sqlite` transfer route (per
-		// AmbrosiaTransferFormatPreference + Self.url(for:)) never go through
-		// DownloadSession at all: DownloadSession's default 15s
-		// timeoutIntervalForRequest would kill a multi-minute whole-database
-		// transfer outright, which is exactly why
-		// AmbrosiaSQLiteTransferFetcher uses its own dedicated URLSession with a
-		// 300s timeout instead. Route those feeds to it directly here and only
-		// hand the rest to DownloadSession.
 		// AO3 listing feeds (search/tag results, author works, bookmarks,
-		// marked-for-later, subscriptions, collections, series) are a third
-		// bucket alongside sqliteFeeds/downloadFeeds, matched on host + path,
-		// not extension -- see AO3Link.isListingFeed(_:). Like sqliteFeeds,
-		// these bypass DownloadSession entirely: they go through
-		// Downloader.shared, the same one-shot path AO3ChapterFetcher already
-		// uses, since a listing page is a single GET, not something
-		// DownloadSession's conditional-GET/feed-parsing machinery is built
-		// for. This checkpoint fetches page 1 only -- "load more"
-		// pagination is a later checkpoint.
+		// marked-for-later, subscriptions, collections, series) bypass
+		// DownloadSession and go through Downloader.shared directly.
 		var downloadFeeds = Set<Feed>()
-		var sqliteFeeds = Set<Feed>()
 		var ao3SearchResultFeeds = Set<Feed>()
 		for feed in filteredFeeds {
 			guard let url = Self.url(for: feed) else {
 				continue
 			}
-			if url.pathExtension.lowercased() == "sqlite" {
-				sqliteFeeds.insert(feed)
-			} else if AO3Link.isListingFeed(url) && !AO3Link.isNativeRSSOrAtomFeed(url) {
+			if AO3Link.isListingFeed(url) && !AO3Link.isNativeRSSOrAtomFeed(url) {
 				ao3SearchResultFeeds.insert(feed)
 			} else {
 				downloadFeeds.insert(feed)
@@ -252,10 +235,9 @@ import os
 		urlToFeedDictionary.removeAll()
 		for feed in downloadFeeds {
 			urlToFeedDictionary[feed.url] = feed
-		}
-
-		for feed in sqliteFeeds {
-			fetchAndImportAmbrosiaSQLiteTransfer(feed: feed)
+			if let resolvedURL = Self.url(for: feed) {
+				urlToFeedDictionary[resolvedURL.absoluteString] = feed
+			}
 		}
 
 		if !ao3SearchResultFeeds.isEmpty {
@@ -515,9 +497,13 @@ import os
 			self.newArticlesCount += articleChanges.new?.count ?? 0
 			self.updatedArticlesCount += articleChanges.updated?.count ?? 0
 
-			// Enqueue newly arrived AO3 works for background prefetch if opted in.
+			// Enqueue newly arrived AO3 works and Ambrosia summary-mode works for prefetch.
 			if let newArticles = articleChanges.new, !newArticles.isEmpty {
 				feed.account?.enqueueAO3PrefetchIfEnabled(for: newArticles)
+				feed.account?.enqueueAmbrosiaPrefetchIfEnabled(for: newArticles)
+			}
+			if let updatedArticles = articleChanges.updated, !updatedArticles.isEmpty {
+				feed.account?.enqueueAmbrosiaPrefetchIfEnabled(for: updatedArticles)
 			}
 
 			// contentHash is only meaningful for single-page feeds: a merged multi-page
@@ -817,6 +803,45 @@ import os
 		}
 		for activity in activityLog.runningActivities(for: owner) where activity.kind != .refreshAll {
 			activityLog.didComplete(owner, kind: activity.kind)
+		}
+	}
+
+	/// Fetches page 1 of an AO3 search-results feed and imports whatever
+	/// works it lists, via `AO3SearchResultsFetcher`.
+	///
+	/// `deleteOlder: false` on the `updateAsync` call inside
+	/// `AO3SearchFeedRefresher` is deliberate -- page 1 is a partial view of
+	/// the search, not the whole feed (pagination is lazy).
+	@MainActor func fetchAndImportAO3SearchResultsSerially(feeds: [Feed]) {
+		trackParseTask { [weak self] in
+			guard let self else { return }
+			for (index, feed) in feeds.enumerated() {
+				if Task.isCancelled { break }
+				if let resumeDate = AO3RateLimit.activeResumeDate(), resumeDate > Date() {
+					Self.logger.info("LocalAccountRefresher: stopping AO3 listing batch due to active rate-limit cooldown until \(resumeDate, privacy: .public)")
+					break
+				}
+				guard let url = Self.url(for: feed), let account = feed.account else {
+					continue
+				}
+				let activityKind = ActivityKind.refreshFeedContent(feedURL: feed.url)
+				feed.lastCheckDate = Date()
+
+				let result = await AO3SearchFeedRefresher.refresh(url: url, feedURL: feed.url, feedID: feed.feedID, tracker: feed, updater: account, activity: self.activityOwner.map { ($0, activityKind) })
+				switch result {
+				case .imported, .noResults:
+					break
+				case .failure(let failure):
+					if case .network = failure {
+						Self.logger.error("LocalAccountRefresher: AO3 search-results fetch failed for \(url.absoluteString): \(failure.localizedMessage)")
+					}
+					self.reportFeedRefreshError(feed: feed, error: NSError(domain: "Nectar", code: -1, userInfo: [NSLocalizedDescriptionKey: failure.localizedMessage]), activityKind: activityKind)
+				}
+
+				if index + 1 < feeds.count && !Task.isCancelled {
+					try? await Task.sleep(nanoseconds: 3_500_000_000)
+				}
+			}
 		}
 	}
 

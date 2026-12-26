@@ -662,6 +662,21 @@ public enum FetchType {
 		return await AO3PrefetchQueue.shared.enqueue(Array(visibleCandidates))
 	}
 
+	/// Enqueues Ambrosia v3 summary-mode works that lack stored body HTML for
+	/// LAN background prefetching when `AmbrosiaFeedPreferences.lanAutoPrefetchEnabled` is on.
+	public func enqueueAmbrosiaPrefetchIfEnabled(for articles: Set<Article>) {
+		guard AmbrosiaFeedPreferences.lanAutoPrefetchEnabled, !articles.isEmpty else {
+			return
+		}
+		let candidates = articles.filter { $0.ambrosiaContentURL != nil && !$0.hasContent }
+		guard !candidates.isEmpty else {
+			return
+		}
+		Task {
+			_ = await AmbrosiaPrefetchQueue.shared.enqueue(Array(candidates))
+		}
+	}
+
 	/// Convenience wrapper over `importAO3Links(_:destination:)` for callers that
 	/// only need the number of new links added (0 if none were recognized or all
 	/// were already imported).

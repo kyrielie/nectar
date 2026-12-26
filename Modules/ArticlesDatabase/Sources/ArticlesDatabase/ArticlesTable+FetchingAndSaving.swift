@@ -123,7 +123,8 @@ nonisolated extension ArticlesTable {
 		"bookmarkCount", "hitCount", "isRestricted", "language", "collections",
 		"dateBookmarked", "lastPrefaceFetchDate", "isAmbrosiaItem", "bookKey",
 		"firstAddedAt", "pendingUpdateDetectedAt", "wordCountRegressionFlaggedAt",
-		"ao3ConfirmedMissingAt"
+		"ao3ConfirmedMissingAt", "ambrosiaContentURL", "ambrosiaContentHash",
+		"ambrosiaCalibreID"
 	]
 
 	nonisolated static let worksMetadataSelectColumnsSQL: String = worksMetadataColumns

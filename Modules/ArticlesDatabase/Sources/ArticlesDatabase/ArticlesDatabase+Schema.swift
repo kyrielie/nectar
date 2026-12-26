@@ -64,7 +64,7 @@ extension ArticlesDatabase {
 	"""
 
 	nonisolated static let tableCreationStatements = """
-	CREATE TABLE IF NOT EXISTS works (workID TEXT NOT NULL PRIMARY KEY, uniqueID TEXT NOT NULL, title TEXT, contentText TEXT, markdown TEXT, url TEXT, externalURL TEXT, summary TEXT, imageURL TEXT, bannerImageURL TEXT, datePublished DATE, dateModified DATE, searchRowID INTEGER, authors TEXT, wordCount INTEGER, chapterCurrent INTEGER, chapterTotal INTEGER, isComplete BOOL, fandoms TEXT, relationships TEXT, characters TEXT, ratings TEXT, warnings TEXT, categories TEXT, additionalTags TEXT, series TEXT, commentCount INTEGER, kudosCount INTEGER, bookmarkCount INTEGER, hitCount INTEGER, isRestricted BOOL, language TEXT, collections TEXT, dateBookmarked DATE, lastPrefaceFetchDate DATE, isAmbrosiaItem BOOL NOT NULL DEFAULT 0, bookKey TEXT NOT NULL, firstAddedAt DATE NOT NULL DEFAULT 0, pendingUpdateDetectedAt DATE, wordCountRegressionFlaggedAt DATE, ao3ConfirmedMissingAt DATE, metadataCheckedAt DATE, metadataChangedAt DATE, contentCheckedAt DATE, contentFetchedAt DATE, contentChangedAt DATE, activeContentHash TEXT, activeContentSource TEXT, isRevisionPinned BOOL NOT NULL DEFAULT 0);
+	CREATE TABLE IF NOT EXISTS works (workID TEXT NOT NULL PRIMARY KEY, uniqueID TEXT NOT NULL, title TEXT, contentText TEXT, markdown TEXT, url TEXT, externalURL TEXT, summary TEXT, imageURL TEXT, bannerImageURL TEXT, datePublished DATE, dateModified DATE, searchRowID INTEGER, authors TEXT, wordCount INTEGER, chapterCurrent INTEGER, chapterTotal INTEGER, isComplete BOOL, fandoms TEXT, relationships TEXT, characters TEXT, ratings TEXT, warnings TEXT, categories TEXT, additionalTags TEXT, series TEXT, commentCount INTEGER, kudosCount INTEGER, bookmarkCount INTEGER, hitCount INTEGER, isRestricted BOOL, language TEXT, collections TEXT, dateBookmarked DATE, lastPrefaceFetchDate DATE, isAmbrosiaItem BOOL NOT NULL DEFAULT 0, bookKey TEXT NOT NULL, firstAddedAt DATE NOT NULL DEFAULT 0, pendingUpdateDetectedAt DATE, wordCountRegressionFlaggedAt DATE, ao3ConfirmedMissingAt DATE, metadataCheckedAt DATE, metadataChangedAt DATE, contentCheckedAt DATE, contentFetchedAt DATE, contentChangedAt DATE, activeContentHash TEXT, activeContentSource TEXT, isRevisionPinned BOOL NOT NULL DEFAULT 0, ambrosiaContentURL TEXT, ambrosiaContentHash TEXT, ambrosiaCalibreID INTEGER);
 
 	CREATE TABLE IF NOT EXISTS workContent (workID TEXT NOT NULL PRIMARY KEY REFERENCES works(workID) ON DELETE CASCADE, contentBytes INTEGER NOT NULL DEFAULT 0, pendingUpdateBytes INTEGER NOT NULL DEFAULT 0, contentHTML BLOB, pendingUpdateContentHTML BLOB, chapterHashesJSON TEXT);
 
@@ -99,7 +99,9 @@ extension ArticlesDatabase {
 			("metadataCheckedAt", "DATE"), ("metadataChangedAt", "DATE"),
 			("contentCheckedAt", "DATE"), ("contentFetchedAt", "DATE"), ("contentChangedAt", "DATE"),
 			("activeContentHash", "TEXT"), ("activeContentSource", "TEXT"),
-			("isRevisionPinned", "BOOL NOT NULL DEFAULT 0")
+			("isRevisionPinned", "BOOL NOT NULL DEFAULT 0"),
+			("ambrosiaContentURL", "TEXT"), ("ambrosiaContentHash", "TEXT"),
+			("ambrosiaCalibreID", "INTEGER")
 		], in: "works", database: database)
 
 		ensureColumns([
