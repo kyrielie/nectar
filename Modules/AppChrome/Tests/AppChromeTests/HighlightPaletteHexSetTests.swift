@@ -74,7 +74,7 @@ import HexColor
 	// MARK: - Every case (including the plan's five "fun" palettes) is included and distinct
 
 	@Test func newHighlightPaletteCasesAreIncludedInAllCases() {
-		let expectedCases: [HighlightPalette] = [.default, .muted, .vivid, .sepia, .mint, .flourescent, .refresh, .warm, .neutral]
+		let expectedCases: [HighlightPalette] = [.default, .muted, .vivid, .sepia, .mint, .fluorescent, .refresh, .warm, .neutral]
 		#expect(Set(HighlightPalette.allCases) == Set(expectedCases))
 	}
 

@@ -468,7 +468,7 @@ mark.nnw-highlight {
 	   forward-compatibility but currently has no effect in this
 	   environment.
 	   Test coverage: multi-line-highlight-clipping.test.js */
-	padding: min(0.1em, max(0em, (var(--nnw-line-height, 1.4) - 1.2) * 0.5em)) 0.05em;
+	padding: min(0.1em, max(0em, (var(--nnw-line-height, 1.4) - 1.2) * 0.5em)) 0;
 	-webkit-box-decoration-break: clone;
 	box-decoration-break: clone;
 	line-height: inherit;

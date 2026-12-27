@@ -28,12 +28,13 @@ private func url(_ string: String) -> URL {
 		"archiveofourown.com", "archiveofourown.gay", "archiveofourown.net", "archiveofourown.org",
 		"download.archiveofourown.org", "insecure.archiveofourown.org", "secure.archiveofourown.org",
 		"www.archiveofourown.com", "www.archiveofourown.net", "www.archiveofourown.org",
-		"www.ao3.org", "archive.transformativeworks.org"
+		"www.archiveofourown.gay", "www.ao3.org",
+		"archive.transformativeworks.org", "www.archive.transformativeworks.org"
 	]
 
 	@Test func recognizedHostsIsExactlyAO3sDeclaredList() {
 		#expect(AO3Link.recognizedHosts == Self.declaredHosts)
-		#expect(AO3Link.recognizedHosts.count == 16)
+		#expect(AO3Link.recognizedHosts.count == 18)
 	}
 
 	@Test(arguments: AO3LinkHostTests.declaredHosts)
@@ -90,7 +91,7 @@ private func url(_ string: String) -> URL {
 
 	@Test func credentialHostsIsSubsetOfRecognizedHosts() {
 		#expect(AO3Link.credentialHosts.isSubset(of: AO3Link.recognizedHosts))
-		#expect(AO3Link.credentialHosts.count == 10)
+		#expect(AO3Link.credentialHosts.count == 12)
 	}
 
 	@Test func sessionURLKeepsHTTPSAsIs() {

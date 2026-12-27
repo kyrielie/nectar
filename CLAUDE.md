@@ -26,7 +26,6 @@ task**, not this whole index cover-to-cover.
 - **Library Health & Update Feedback (Library Cleanup duplicates/anthologies/unfetchable report, Dinosaurs Stalled Works mode, honest AO3 update-check outcomes)** → `library-health.md`
 - **Article scroll position / reading progress** → `reading-progress.md`
 - **"Same book" identity across feeds/re-imports** (`bookKey`) → `book-identity.md`
-- **Large (`.sqlite`) library import** → `sqlite-transfer.md`
 - **Feed drag-reorder within a container (sidebar manual ordering)** → `feed-reordering.md`
 - **Folder drag-reorder, or folders nested inside folders (up to 3 levels)** → `nested-folders.md` (and `feed-reordering.md` for the shared `OrderedSet` mechanism)
 - **A feed's address changing / OPML repoint** → `feed-repointing.md`
@@ -149,7 +148,6 @@ it's trusted by default. Specifically:
 | --- | --- |
 | `RSParser`/`JSONFeedParser`, the `_ambrosia` extension fields, `ParsedItem` | `module-layout.md`, `ambrosia-feed.md` |
 | `bookKey` / `WorkIdentity` computation (Swift or the SQL `CASE` mirror), `workState` | `book-identity.md` |
-| `AmbrosiaSQLiteImportTable`, `AmbrosiaSQLiteTransferFetcher`, the `.sqlite` route | `sqlite-transfer.md` |
 | `OrderedSet<Feed>`, `Container.topLevelFeeds`, `addFeedToTreeAtTopLevel(_:at:)`, `AccountDelegate.moveFeed`'s `targetIndex` parameter | `feed-reordering.md` |
 | `OrderedSet<Folder>`, `Container.folders`, `Folder.parent`/`.pathNames`, `addFolderToTree(_:at:)`, `AccountDelegate.moveFolder`, `ContainerIdentifier.folder`/`SidebarItemIdentifier.folder`'s path encoding, `OPMLNormalizer`'s nesting behavior, the depth-3 cap | `nested-folders.md` |
 | `TagIgnoreEvaluator`, `TagBlacklistView`, the reader's "Ignore This Work"/"Ignore Author" actions (`ArticleIgnoreActions`, shared by the full-screen context menu and the `ToolbarFunction.ignore` toolbar item), `AO3SummaryExtractor` call sites in `RSSItem`/`AtomParser`, AO3 RSS/Atom subscription wiring | `ao3-direct-feed-ingestion.md` |

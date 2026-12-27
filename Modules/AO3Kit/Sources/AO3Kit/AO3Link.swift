@@ -48,9 +48,9 @@ public enum AO3Link {
 		"archiveofourown.com", "www.archiveofourown.com",
 		"archiveofourown.net", "www.archiveofourown.net",
 		"archiveofourown.org", "www.archiveofourown.org",
-		"archiveofourown.gay",
+		"archiveofourown.gay", "www.archiveofourown.gay",
 		"download.archiveofourown.org", "insecure.archiveofourown.org", "secure.archiveofourown.org",
-		"archive.transformativeworks.org"
+		"archive.transformativeworks.org", "www.archive.transformativeworks.org"
 	]
 
 	/// Hosts that may be sent a stored AO3 cookie. A subset of
@@ -64,8 +64,8 @@ public enum AO3Link {
 		"archiveofourown.com", "www.archiveofourown.com",
 		"archiveofourown.net", "www.archiveofourown.net",
 		"archiveofourown.org", "www.archiveofourown.org",
-		"archiveofourown.gay",
-		"archive.transformativeworks.org"
+		"archiveofourown.gay", "www.archiveofourown.gay",
+		"archive.transformativeworks.org", "www.archive.transformativeworks.org"
 	]
 
 	/// `url`'s host is one of `recognizedHosts`.

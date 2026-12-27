@@ -298,7 +298,10 @@ public enum HighlightPalette: Int, CaseIterable, Sendable {
 	/// Saturated pink/orange/yellow/teal/sky-blue -- brighter than Mint.
 	/// Same history as Mint above: originally shared lightHexSet/
 	/// darkHexSet, now has its own deepened dark set.
-	case flourescent = 5
+	case fluorescent = 5
+
+	@available(*, deprecated, renamed: "fluorescent")
+	public static let flourescent: HighlightPalette = .fluorescent
 	/// High-energy magenta/red/chartreuse/teal/indigo.
 	case refresh = 6
 	/// Muted teal/terracotta/gold/mauve/umber -- an earthier set than
@@ -319,8 +322,8 @@ public enum HighlightPalette: Int, CaseIterable, Sendable {
 			return NSLocalizedString("Sepia", comment: "Sepia highlight palette")
 		case .mint:
 			return NSLocalizedString("Mint", comment: "Mint highlight palette")
-		case .flourescent:
-			return NSLocalizedString("Flourescent", comment: "Flourescent highlight palette")
+		case .fluorescent:
+			return NSLocalizedString("Fluorescent", comment: "Fluorescent highlight palette")
 		case .refresh:
 			return NSLocalizedString("Refresh", comment: "Refresh highlight palette")
 		case .warm:
@@ -381,7 +384,7 @@ public enum HighlightPalette: Int, CaseIterable, Sendable {
 			return HexSet(yellow: "#D9A441", red: "#C06A4D", green: "#8A9A5B", blue: "#5E8A9E", purple: "#96789A")
 		case .mint:
 			return HexSet(yellow: "#a0d084", red: "#9cb2e3", green: "#d5d6da", blue: "#b6add8", purple: "#de556f")
-		case .flourescent:
+		case .fluorescent:
 			return HexSet(yellow: "#f1a5c7", red: "#f7c18e", green: "#f6e977", blue: "#85cbb3", purple: "#a4d3e6")
 		case .refresh:
 			return HexSet(yellow: "#e277cd", red: "#f9423a", green: "#cedc00", blue: "#00b2a9", purple: "#7474c1")
@@ -420,7 +423,7 @@ public enum HighlightPalette: Int, CaseIterable, Sendable {
 			return HexSet(yellow: "#976E29", red: "#8F4E38", green: "#64703F", blue: "#456B7A", purple: "#6B5470")
 		case .mint:
 			return HexSet(yellow: "#4F8232", red: "#4A72CC", green: "#727581", blue: "#7A6AB8", purple: "#D83654")
-		case .flourescent:
+		case .fluorescent:
 			return HexSet(yellow: "#DD2376", red: "#B45E0D", green: "#837609", blue: "#378269", purple: "#2C7E9F")
 		case .refresh:
 			return HexSet(yellow: "#CD2CAE", red: "#EA1107", green: "#737B00", blue: "#00837D", purple: "#6D6DBE")

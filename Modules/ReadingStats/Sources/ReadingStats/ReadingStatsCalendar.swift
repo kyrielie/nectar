@@ -60,8 +60,16 @@ public struct ReadingStatsTotals: Sendable, Equatable {
 	public let worksByTag: [String: Int]
 	public let worksByRelationship: [String: Int]
 
+	public static let minimumActiveSecondsForSpeed = 60
+	public static let minimumPlausibleWordsPerHour = 3_000.0
+	public static let maximumPlausibleWordsPerHour = 60_000.0
+
 	public var wordsPerHour: Double {
-		secondsActive > 0 ? Double(wordsRead) / (Double(secondsActive) / 3600.0) : 0
+		guard secondsActive >= Self.minimumActiveSecondsForSpeed, wordsRead > 0 else {
+			return 0
+		}
+		let raw = Double(wordsRead) / (Double(secondsActive) / 3600.0)
+		return min(Self.maximumPlausibleWordsPerHour, max(Self.minimumPlausibleWordsPerHour, raw))
 	}
 }
 
