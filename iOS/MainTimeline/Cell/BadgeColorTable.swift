@@ -207,6 +207,28 @@ enum BadgeColorTable {
 			return (.clear, textColor)
 		}
 
+		if palette == .editorial || palette == .harmony {
+			let role: OKLCHBadgeRole = switch category {
+			case .rating: .rating
+			case .warning: .warning
+			case .category: .category
+			case .fandom: .fandom
+			}
+			let defaults = AppDefaults.shared
+			let resolved = OKLCHBadgeResolver.resolve(
+				role: role,
+				palette: palette,
+				pillStyle: .solid,
+				badgeHarmony: defaults.badgeHarmony,
+				seedHue: defaults.surfaceSeedHue,
+				surface: defaults.resolvedOKLCHSurface(isDark: false),
+				isDark: false
+			)
+			let background = resolved.backgroundHex.flatMap { UIColor(cssHex: $0) } ?? .tertiarySystemFill
+			let textColor = UIColor(cssHex: resolved.textHex) ?? .white
+			return (background, textColor)
+		}
+
 		let ratingBackgrounds: [String: String]
 		let categoryBackgrounds: [String: String]
 		let warningBackgrounds: [String: String]
@@ -224,9 +246,8 @@ enum BadgeColorTable {
 			ratingBackgrounds = accentDerivedRatingBackgrounds(from: accentColor)
 			categoryBackgrounds = accentDerivedCategoryBackgrounds(from: accentColor)
 			warningBackgrounds = accentDerivedWarningBackgrounds(from: accentColor)
-		case .monochrome, .transparent:
-			// Handled by the early guard and the `.transparent` branch
-			// above respectively -- unreachable here.
+		case .monochrome, .transparent, .editorial, .harmony:
+			// Handled by the early guards/branches above -- unreachable here.
 			preconditionFailure("\(palette) should have returned earlier")
 		}
 

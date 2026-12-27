@@ -894,11 +894,19 @@ final class ArticleViewController: UIViewController, SurfacePaletteNavigationBar
 		let startResult = AO3ChapterFetcher.shared.checkForUpdatesWithResult(for: article)
 		if let message = AO3UpdateCheckMessaging.message(for: startResult) {
 			notificationBannerPresenter.show(message: message, style: .error, in: view)
+		} else if startResult == .started {
+			notificationBannerPresenter.show(
+				message: NSLocalizedString("Checking for updates...", comment: "AO3 update check started banner"),
+				style: .info,
+				systemImage: "arrow.clockwise.circle.fill",
+				in: view
+			)
 		}
 	}
 
 	@objc func ao3UpdateCheckDidFinish(_ note: Notification) {
-		guard presentedViewController == nil,
+		guard view.window != nil,
+		      presentedViewController == nil,
 		      let isExplicit = note.userInfo?[AO3ChapterFetchUserInfoKey.isExplicit] as? Bool, isExplicit,
 		      let articleID = note.userInfo?[AO3ChapterFetchUserInfoKey.articleID] as? String,
 		      article?.articleID == articleID,

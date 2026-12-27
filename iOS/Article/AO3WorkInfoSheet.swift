@@ -13,6 +13,7 @@ import ArticlesDatabase
 import Account
 import AO3Kit
 import AppChrome
+import HexColor
 import ErrorLog
 import RSParser
 
@@ -262,6 +263,7 @@ private struct ActivityShareSheet: UIViewControllerRepresentable {
 }
 
 struct AO3WorkInfoSheet: View {
+	@Environment(\.colorScheme) private var colorScheme
 
 	@StateObject private var model: AO3WorkInfoViewModel
 	@State private var exportedEPUB: ExportedEPUBItem?
@@ -894,8 +896,34 @@ struct AO3WorkInfoSheet: View {
 		}
 
 		if let badgeCategory {
-			let configured = AppDefaults.shared.badgeColorMode
+			let defaults = AppDefaults.shared
+			let configured = defaults.badgeColorMode
 			let effectivePalette: BadgeColorPalette = configured == .monochrome ? .default : configured
+			let pillStyle = defaults.badgePillStyle
+			if effectivePalette == .harmony || effectivePalette == .editorial || effectivePalette == .accent || pillStyle != .solid {
+				let isDark = colorScheme == .dark
+				let surface = defaults.resolvedOKLCHSurface(isDark: isDark)
+				let role: OKLCHBadgeRole = switch badgeCategory {
+				case .rating: .rating
+				case .warning: .warning
+				case .category: .category
+				case .fandom: .fandom
+				}
+				let resolved = OKLCHBadgeResolver.resolve(
+					role: role,
+					palette: effectivePalette,
+					pillStyle: pillStyle,
+					badgeHarmony: defaults.badgeHarmony,
+					seedHue: defaults.surfaceSeedHue,
+					surface: surface,
+					isDark: isDark
+				)
+				let fg = UIColor(cssHex: resolved.textHex).map(Color.init(uiColor:)) ?? .primary
+				if let bgHex = resolved.backgroundHex, let bgUI = UIColor(cssHex: bgHex) {
+					return (Color(uiColor: bgUI).opacity(resolved.backgroundAlpha), fg)
+				}
+				return (fg.opacity(0.14), fg)
+			}
 			let resolved = BadgeColorTable.colors(for: tag, category: badgeCategory, palette: effectivePalette)
 			if effectivePalette == .transparent {
 				return (Color(resolved.text).opacity(0.14), Color(resolved.text))

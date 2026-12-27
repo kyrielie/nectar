@@ -2,7 +2,7 @@
 //  AccentColorTableViewControllerSelectionTests.swift
 //  NetNewsWire-iOSTests
 //
-//  Regression coverage for AccentColorSettingsModel selection and external
+//  Regression coverage for AppearanceSettingsModel selection and external
 //  notification synchronization.
 //
 
@@ -13,37 +13,46 @@ import AppChrome
 @Suite struct AccentColorTableViewControllerSelectionTests {
 
 	@MainActor
-	@Test func selectingAnAccentColorUpdatesAppDefaults() {
-		defer { AppDefaults.shared.accentColor = .default }
+	@Test func selectingAMoodPinUpdatesSurfaceAndHarmonyInAppDefaults() {
+		defer { AppDefaults.shared.resetAppearanceToDefaults() }
 
-		let model = AccentColorSettingsModel()
-		model.accentColor = .forest
+		let model = AppearanceSettingsModel()
+		let twilight = OKLCHColorEngine.moodPins.first { $0.id == "twilight" }!
+		model.applyMoodPin(twilight)
 
-		#expect(AppDefaults.shared.accentColor == .forest)
+		#expect(AppDefaults.shared.surfaceSeedHue == twilight.hue)
+		#expect(AppDefaults.shared.surfaceTintStrength == twilight.tint)
+		#expect(AppDefaults.shared.accentMode == .harmony)
+		#expect(AppDefaults.shared.accentHarmony == twilight.harmony)
+		#expect(model.activeMoodPin?.id == "twilight")
 	}
 
 	@MainActor
-	@Test func selectingASecondAccentColorLandsOnTheNewSelectionNotThePrevious() {
-		defer { AppDefaults.shared.accentColor = .default }
+	@Test func selectingCustomAccentHexLandsOnCustomModeAndPersists() {
+		defer { AppDefaults.shared.resetAppearanceToDefaults() }
 
-		let model = AccentColorSettingsModel()
+		let model = AppearanceSettingsModel()
 
-		model.accentColor = .ocean
-		#expect(AppDefaults.shared.accentColor == .ocean)
-		#expect(model.accentColor == .ocean)
+		model.selectCustomHex("#2F6690")
+		#expect(AppDefaults.shared.accentMode == .custom)
+		#expect(AppDefaults.shared.customAccentHex == "#2F6690")
+		#expect(model.accentMode == .custom)
 
-		model.accentColor = .berry
-		#expect(AppDefaults.shared.accentColor == .berry)
-		#expect(model.accentColor == .berry)
+		model.selectHarmony(.complementary)
+		#expect(AppDefaults.shared.accentMode == .harmony)
+		#expect(AppDefaults.shared.accentHarmony == .complementary)
 	}
 
 	@MainActor
-	@Test func externalAccentColorNotificationUpdatesModel() {
-		defer { AppDefaults.shared.accentColor = .default }
+	@Test func externalAppearanceNotificationUpdatesModel() {
+		defer { AppDefaults.shared.resetAppearanceToDefaults() }
 
-		let model = AccentColorSettingsModel()
-		AppDefaults.shared.accentColor = .sunset
+		let model = AppearanceSettingsModel()
+		let sage = OKLCHColorEngine.moodPins.first { $0.id == "sage" }!
+		AppDefaults.shared.applyMoodPin(sage)
 
-		#expect(model.accentColor == .sunset)
+		#expect(model.surfaceSeedHue == sage.hue)
+		#expect(model.surfaceTintStrength == sage.tint)
+		#expect(model.accentHarmony == sage.harmony)
 	}
 }

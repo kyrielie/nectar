@@ -175,11 +175,49 @@ struct Assets {
 		/// assignments, updateColors()-style methods) repaint for free on the
 		/// next draw once `AccentColor`'s doc comment note on `static let
 		/// IconImage`s aside.
-		static var primaryAccent: RSColor {
-			AppDefaults.shared.accentColor.primaryHex.flatMap { RSColor(cssHex: $0) } ?? defaultPrimaryAccent
+		private static func usesDefaultSystemAccent() -> Bool {
+			let defaults = AppDefaults.shared
+			return defaults.accentMode == .harmony && defaults.accentHarmony == .matched && !defaults.hasCustomOKLCHSurface
 		}
+
+		static func primaryAccent(for traitCollection: UITraitCollection) -> RSColor {
+			if usesDefaultSystemAccent() {
+				return defaultPrimaryAccent
+			}
+			let isDark = traitCollection.userInterfaceStyle == .dark
+			let hex = AppDefaults.shared.resolvedOKLCHSurface(isDark: isDark).accent
+			return RSColor(cssHex: hex) ?? defaultPrimaryAccent
+		}
+
+		static func secondaryAccent(for traitCollection: UITraitCollection) -> RSColor {
+			if usesDefaultSystemAccent() {
+				return defaultSecondaryAccent
+			}
+			let isDark = traitCollection.userInterfaceStyle == .dark
+			let hex = AppDefaults.shared.resolvedOKLCHSurface(isDark: isDark).secondaryAccent
+			return RSColor(cssHex: hex) ?? defaultSecondaryAccent
+		}
+
+		static var primaryAccent: RSColor {
+			if usesDefaultSystemAccent() {
+				return defaultPrimaryAccent
+			}
+			return RSColor { traitCollection in
+				MainActor.assumeIsolated {
+					primaryAccent(for: traitCollection)
+				}
+			}
+		}
+
 		static var secondaryAccent: RSColor {
-			AppDefaults.shared.accentColor.secondaryHex.flatMap { RSColor(cssHex: $0) } ?? defaultSecondaryAccent
+			if usesDefaultSystemAccent() {
+				return defaultSecondaryAccent
+			}
+			return RSColor { traitCollection in
+				MainActor.assumeIsolated {
+					secondaryAccent(for: traitCollection)
+				}
+			}
 		}
 
 		/// Per-icon accent override. `AppDefaults.shared.accentColor.iconHexSet`
@@ -209,72 +247,66 @@ struct Assets {
 		/// `traitCollection` (see `ArticleSearchBar.updateBarBackground()`).
 		/// `.default` falls back to the asset catalog's colorset value,
 		/// unchanged from before `SurfacePalette` existed.
+		private static func activeOKLCHSurface(for traitCollection: UITraitCollection) -> OKLCHDerivedSurface? {
+			let defaults = AppDefaults.shared
+			guard defaults.hasCustomOKLCHSurface else { return nil }
+			return defaults.resolvedOKLCHSurface(isDark: traitCollection.userInterfaceStyle == .dark)
+		}
+
 		static func barBackground(for traitCollection: UITraitCollection) -> RSColor {
-			let hex = traitCollection.userInterfaceStyle == .dark
-				? AppDefaults.shared.surfaceTint.darkHexSet?.barBackground
-				: AppDefaults.shared.surfaceTint.lightHexSet?.barBackground
-			return hex.flatMap { RSColor(cssHex: $0) } ?? RSColor(named: "barBackgroundColor")!
+			if let surface = activeOKLCHSurface(for: traitCollection), let color = RSColor(cssHex: surface.toolbar) {
+				return color
+			}
+			return RSColor(named: "barBackgroundColor")!
 		}
+
 		static func vibrantText(for traitCollection: UITraitCollection) -> RSColor {
-			let hex = traitCollection.userInterfaceStyle == .dark
-				? AppDefaults.shared.surfaceTint.darkHexSet?.vibrantText
-				: AppDefaults.shared.surfaceTint.lightHexSet?.vibrantText
-			return hex.flatMap { RSColor(cssHex: $0) } ?? RSColor(named: "vibrantTextColor")!
+			if let surface = activeOKLCHSurface(for: traitCollection), let color = RSColor(cssHex: surface.text) {
+				return color
+			}
+			return RSColor(named: "vibrantTextColor")!
 		}
-		/// Backs the top nav bar's (and, since toolbarStyle's introduction,
-		/// the bottom toolbar's) tinted fill when
-		/// `AppDefaults.shared.toolbarStyle == .tinted` (see
-		/// `SurfacePaletteNavigationBarAware`). Genuinely needs a real fallback --
-		/// there's no sensible "leave it unset" for a background fill once tinting
-		/// is on and the hex fails to parse -- so this follows the
-		/// `barBackground`/`vibrantText`/`fullScreenBackground` pattern above
-		/// exactly, unlike `navigationBarTint` below.
+
 		static func navigationBarBackground(for traitCollection: UITraitCollection) -> RSColor {
-			let hex = traitCollection.userInterfaceStyle == .dark
-				? AppDefaults.shared.surfaceTint.darkHexSet?.navigationBarBackground
-				: AppDefaults.shared.surfaceTint.lightHexSet?.navigationBarBackground
-			return hex.flatMap { RSColor(cssHex: $0) } ?? RSColor(named: "navigationBarBackgroundColor")!
+			if let surface = activeOKLCHSurface(for: traitCollection), let color = RSColor(cssHex: surface.toolbar) {
+				return color
+			}
+			return RSColor(named: "navigationBarBackgroundColor")!
 		}
-		/// Deliberately stays `RSColor?`, not a forced fallback: when
-		/// `UIColor(cssHex:)` fails to parse, the caller leaves `tintColor` unset,
-		/// falling through to the normal accent-color-driven system cascade --
-		/// the same "don't override" contract the nil-hexSet reset path uses on
-		/// purpose. A named-asset fallback here would override that cascade with
-		/// a fixed color instead of deferring to accent color.
+
 		static func navigationBarTint(for traitCollection: UITraitCollection) -> RSColor? {
-			let hex = traitCollection.userInterfaceStyle == .dark
-				? AppDefaults.shared.surfaceTint.darkHexSet?.navigationBarTint
-				: AppDefaults.shared.surfaceTint.lightHexSet?.navigationBarTint
-			return hex.flatMap { RSColor(cssHex: $0) }
+			guard let surface = activeOKLCHSurface(for: traitCollection) else { return nil }
+			return RSColor(cssHex: surface.text)
 		}
+
 		static var iconBackground: RSColor { RSColor(named: "iconBackgroundColor")! }
+
 		static func fullScreenBackground(for traitCollection: UITraitCollection) -> RSColor {
-			let hex = traitCollection.userInterfaceStyle == .dark
-				? AppDefaults.shared.surfaceTint.darkHexSet?.fullScreenBackground
-				: AppDefaults.shared.surfaceTint.lightHexSet?.fullScreenBackground
-			return hex.flatMap { RSColor(cssHex: $0) } ?? RSColor(named: "fullScreenBackgroundColor")!
+			if let surface = activeOKLCHSurface(for: traitCollection), let color = RSColor(cssHex: surface.list) {
+				return color
+			}
+			return RSColor(named: "fullScreenBackgroundColor")!
 		}
-		/// See docs/app-chrome-palette.md. Backdrop for
-		/// settings/list table and collection views.
+
 		static func settingsBackground(for traitCollection: UITraitCollection) -> RSColor {
-			let hex = traitCollection.userInterfaceStyle == .dark
-				? AppDefaults.shared.surfaceTint.darkHexSet?.settingsBackground
-				: AppDefaults.shared.surfaceTint.lightHexSet?.settingsBackground
-			return hex.flatMap { RSColor(cssHex: $0) } ?? RSColor(named: "settingsBackgroundColor")!
+			if let surface = activeOKLCHSurface(for: traitCollection), let color = RSColor(cssHex: surface.list) {
+				return color
+			}
+			return RSColor(named: "settingsBackgroundColor")!
 		}
-		/// Individual settings-cell fill, distinct from `settingsBackground`.
+
 		static func settingsCellBackground(for traitCollection: UITraitCollection) -> RSColor {
-			let hex = traitCollection.userInterfaceStyle == .dark
-				? AppDefaults.shared.surfaceTint.darkHexSet?.settingsCellBackground
-				: AppDefaults.shared.surfaceTint.lightHexSet?.settingsCellBackground
-			return hex.flatMap { RSColor(cssHex: $0) } ?? RSColor(named: "settingsCellBackgroundColor")!
+			if let surface = activeOKLCHSurface(for: traitCollection), let color = RSColor(cssHex: surface.card) {
+				return color
+			}
+			return RSColor(named: "settingsCellBackgroundColor")!
 		}
-		/// Feed list + timeline backdrop.
+
 		static func listBackground(for traitCollection: UITraitCollection) -> RSColor {
-			let hex = traitCollection.userInterfaceStyle == .dark
-				? AppDefaults.shared.surfaceTint.darkHexSet?.listBackground
-				: AppDefaults.shared.surfaceTint.lightHexSet?.listBackground
-			return hex.flatMap { RSColor(cssHex: $0) } ?? RSColor(named: "listBackgroundColor")!
+			if let surface = activeOKLCHSurface(for: traitCollection), let color = RSColor(cssHex: surface.list) {
+				return color
+			}
+			return RSColor(named: "listBackgroundColor")!
 		}
 
 		/// A palette-aware fill for a card/row's "pressed" state -- swiped or

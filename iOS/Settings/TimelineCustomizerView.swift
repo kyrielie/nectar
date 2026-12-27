@@ -2,15 +2,16 @@
 //  TimelineCustomizerView.swift
 //  NetNewsWire-iOS
 //
-//  SwiftUI replacement for `TimelineCustomizerCollectionViewController`:
-//  Stepper for Number of Lines, segmented Picker for Tag Display, Toggle for
-//  Show Stats, and live `MainTimelineCell` preview.
+//  Timeline layout settings: live preview on top, line count stepper, tag display
+//  mode, conditional OKLCH Badges card (pill style + surface harmonies + fixed palettes),
+//  margin indicators, and stats visibility.
 //
 
 import SwiftUI
 import UIKit
 import Articles
 import AppChrome
+import HexColor
 import Images
 
 @MainActor final class TimelineCustomizerModel: ObservableObject {
@@ -75,8 +76,22 @@ import Images
 
 	@Published var badgeColorMode: BadgeColorPalette {
 		didSet {
-			guard oldValue != badgeColorMode else { return }
+			guard !isSyncing, oldValue != badgeColorMode else { return }
 			AppDefaults.shared.badgeColorMode = badgeColorMode
+		}
+	}
+
+	@Published var badgePillStyle: BadgePillStyle {
+		didSet {
+			guard !isSyncing, oldValue != badgePillStyle else { return }
+			AppDefaults.shared.badgePillStyle = badgePillStyle
+		}
+	}
+
+	@Published var badgeHarmony: AccentHarmony {
+		didSet {
+			guard !isSyncing, oldValue != badgeHarmony else { return }
+			AppDefaults.shared.badgeHarmony = badgeHarmony
 		}
 	}
 
@@ -94,23 +109,107 @@ import Images
 		}
 	}
 
-	init() {
-		self.numberOfLines = AppDefaults.shared.timelineNumberOfLines
-		self.tagDisplayMode = AppDefaults.shared.timelineTagDisplayMode
-		self.statsVisible = AppDefaults.shared.statsVisible
-		self.badgeColorMode = AppDefaults.shared.badgeColorMode
-		self.statusIndicatorMode = AppDefaults.shared.timelineStatusIndicatorMode
-		self.showLastOpenedIndicator = AppDefaults.shared.timelineShowLastOpenedIndicator
+	@Published private(set) var surfaceSeedHue: Double
+	@Published private(set) var surfaceTintStrength: Double
+
+	private var isSyncing = false
+	private let observerBag: ObserverBag
+
+	init(notificationCenter: NotificationCenter = .default) {
+		let defaults = AppDefaults.shared
+		self.numberOfLines = defaults.timelineNumberOfLines
+		self.tagDisplayMode = defaults.timelineTagDisplayMode
+		self.statsVisible = defaults.statsVisible
+		self.badgeColorMode = defaults.badgeColorMode
+		self.badgePillStyle = defaults.badgePillStyle
+		self.badgeHarmony = defaults.badgeHarmony
+		self.statusIndicatorMode = defaults.timelineStatusIndicatorMode
+		self.showLastOpenedIndicator = defaults.timelineShowLastOpenedIndicator
+		self.surfaceSeedHue = defaults.surfaceSeedHue
+		self.surfaceTintStrength = defaults.surfaceTintStrength
+
+		self.observerBag = ObserverBag(center: notificationCenter)
+		let names: [Notification.Name] = [
+			.surfaceTintDidChange,
+			.accentColorDidChange,
+			.badgeColorModeDidChange
+		]
+		for name in names {
+			observerBag.observe(name: name, object: nil, queue: .main) { [weak self] _ in
+				MainActor.assumeIsolated {
+					self?.syncAppearanceTokens()
+				}
+			}
+		}
+	}
+
+	func selectBadgeHarmony(_ harmony: AccentHarmony) {
+		badgeColorMode = .harmony
+		badgeHarmony = harmony
+	}
+
+	private func syncAppearanceTokens() {
+		isSyncing = true
+		defer { isSyncing = false }
+
+		let defaults = AppDefaults.shared
+		if badgeColorMode != defaults.badgeColorMode {
+			badgeColorMode = defaults.badgeColorMode
+		}
+		if badgePillStyle != defaults.badgePillStyle {
+			badgePillStyle = defaults.badgePillStyle
+		}
+		if badgeHarmony != defaults.badgeHarmony {
+			badgeHarmony = defaults.badgeHarmony
+		}
+		if abs(surfaceSeedHue - defaults.surfaceSeedHue) > 0.01 {
+			surfaceSeedHue = defaults.surfaceSeedHue
+		}
+		if abs(surfaceTintStrength - defaults.surfaceTintStrength) > 0.01 {
+			surfaceTintStrength = defaults.surfaceTintStrength
+		}
 	}
 }
 
 struct TimelineCustomizerView: View {
 
 	@StateObject private var model = TimelineCustomizerModel()
+	@Environment(\.surfacePaletteObserver) private var surfaceObserver
+	@Environment(\.colorScheme) private var colorScheme
+
+	private var isDark: Bool {
+		colorScheme == .dark
+	}
+
+	private var accentTint: Color {
+		surfaceObserver?.accentColor ?? .accentColor
+	}
+
+	private var resolvedSurface: OKLCHDerivedSurface {
+		AppDefaults.shared.resolvedOKLCHSurface(isDark: isDark)
+	}
 
 	var body: some View {
-
 		Form {
+			Section {
+				TimelinePreviewRepresentable(
+					numberOfLines: model.numberOfLines,
+					tagDisplayMode: model.tagDisplayMode,
+					statsVisible: model.statsVisible,
+					badgeColorMode: model.badgeColorMode,
+					badgePillStyle: model.badgePillStyle,
+					badgeHarmony: model.badgeHarmony,
+					surfaceSeedHue: model.surfaceSeedHue,
+					surfaceTintStrength: model.surfaceTintStrength,
+					statusIndicatorMode: model.statusIndicatorMode,
+					showLastOpenedIndicator: model.showLastOpenedIndicator
+				)
+				.listRowInsets(EdgeInsets())
+			} header: {
+				Text("Preview", comment: "Timeline layout: preview section header")
+			}
+			.surfacePaletteRowBackground()
+
 			Section {
 				Stepper(value: $model.numberOfLines, in: 1...6) {
 					LabeledContent(
@@ -136,30 +235,9 @@ struct TimelineCustomizerView: View {
 			}
 			.surfacePaletteRowBackground()
 
-			Section {
-				ForEach(BadgeColorPalette.allCases, id: \.self) { palette in
-					Button {
-						model.badgeColorMode = palette
-					} label: {
-						HStack(spacing: 10) {
-							Text(palette.description)
-								.foregroundStyle(.primary)
-							Spacer()
-							BadgePaletteSwatchesView(palette: palette)
-							if model.badgeColorMode == palette {
-								Image(systemName: "checkmark")
-									.font(.body.weight(.semibold))
-									.foregroundStyle(Color.accentColor)
-							}
-						}
-					}
-				}
-			} header: {
-				Text("Badge Colors", comment: "Badge color palette section header")
-			} footer: {
-				Text("Applies to timeline pills when Tag Display is set to Badges and to Nectar Solid widget pills.", comment: "Badge color palette footer")
+			if model.tagDisplayMode == .badges {
+				badgesSection
 			}
-			.surfacePaletteRowBackground()
 
 			Section {
 				Picker(NSLocalizedString("Status Icons", comment: "Timeline layout: status indicators mode"), selection: $model.statusIndicatorMode) {
@@ -182,53 +260,166 @@ struct TimelineCustomizerView: View {
 				Text("Shows word count, completion status, and work tags in the timeline.", comment: "Timeline layout: show stats footer")
 			}
 			.surfacePaletteRowBackground()
-
-			Section {
-				TimelinePreviewRepresentable(
-					numberOfLines: model.numberOfLines,
-					tagDisplayMode: model.tagDisplayMode,
-					statsVisible: model.statsVisible,
-					badgeColorMode: model.badgeColorMode,
-					statusIndicatorMode: model.statusIndicatorMode,
-					showLastOpenedIndicator: model.showLastOpenedIndicator
-				)
-				.listRowInsets(EdgeInsets())
-			} header: {
-				Text("Preview", comment: "Timeline layout: preview section header")
-			}
-			.surfacePaletteRowBackground()
 		}
 		.surfacePaletteListBackground()
 		.navigationTitle(Text("Timeline Layout", comment: "Timeline Layout"))
 		.navigationBarTitleDisplayMode(.inline)
 	}
+
+	private var badgesSection: some View {
+		let surface = resolvedSurface
+		return Section {
+			Picker(NSLocalizedString("Badge Style", comment: "Timeline layout: badge pill style"), selection: $model.badgePillStyle) {
+				ForEach(BadgePillStyle.allCases) { style in
+					Text(style.displayName).tag(style)
+				}
+			}
+			.pickerStyle(.segmented)
+			.labelsHidden()
+
+			HStack(spacing: 8) {
+				ForEach(AccentHarmony.allCases) { harmony in
+					let triple = OKLCHColorEngine.computeHarmonyBadgeHexes(
+						seedHue: model.surfaceSeedHue,
+						harmony: harmony,
+						cardHex: surface.card,
+						isDark: isDark
+					)
+					let isSelected = (model.badgeColorMode == .harmony || model.badgeColorMode == .accent)
+						&& model.badgeHarmony == harmony
+					BadgeHarmonyCard(
+						title: harmony.displayName,
+						hexes: [triple.rating, triple.fandom, triple.warning],
+						pillStyle: model.badgePillStyle,
+						isSelected: isSelected,
+						accentColor: accentTint
+					) {
+						Haptics.selection()
+						model.selectBadgeHarmony(harmony)
+					}
+				}
+			}
+			.padding(.vertical, 4)
+
+			ForEach(BadgeColorPalette.fixedPickerOrder, id: \.self) { palette in
+				Button {
+					Haptics.selection()
+					model.badgeColorMode = palette
+				} label: {
+					HStack(spacing: 10) {
+						Text(palette.description)
+							.foregroundStyle(.primary)
+						Spacer()
+						BadgePaletteSwatchesView(
+							palette: palette,
+							pillStyle: model.badgePillStyle,
+							surface: surface,
+							isDark: isDark
+						)
+						if model.badgeColorMode == palette {
+							Image(systemName: "checkmark")
+								.font(.body.weight(.semibold))
+								.foregroundStyle(accentTint)
+						}
+					}
+				}
+			}
+		} header: {
+			Text("Badges", comment: "Timeline layout: badges section header")
+		}
+		.surfacePaletteRowBackground()
+	}
+}
+
+private struct BadgeHarmonyCard: View {
+	let title: String
+	let hexes: [String]
+	let pillStyle: BadgePillStyle
+	let isSelected: Bool
+	let accentColor: Color
+	let action: () -> Void
+
+	var body: some View {
+		Button(action: action) {
+			VStack(spacing: 6) {
+				HStack(spacing: 5) {
+					ForEach(Array(hexes.enumerated()), id: \.offset) { _, hex in
+						let color = UIColor(cssHex: hex).map(Color.init(uiColor:)) ?? accentColor
+						BadgePreviewDot(color: color, pillStyle: pillStyle)
+					}
+				}
+				Text(title)
+					.font(.caption.weight(isSelected ? .semibold : .medium))
+					.foregroundStyle(.primary)
+					.lineLimit(1)
+			}
+			.frame(maxWidth: .infinity)
+			.padding(.vertical, 9)
+			.padding(.horizontal, 6)
+			.background(
+				RoundedRectangle(cornerRadius: 10, style: .continuous)
+					.fill(isSelected ? accentColor.opacity(0.14) : Color(uiColor: .tertiarySystemFill))
+			)
+			.overlay(
+				RoundedRectangle(cornerRadius: 10, style: .continuous)
+					.stroke(isSelected ? accentColor : Color.clear, lineWidth: 1.5)
+			)
+		}
+		.buttonStyle(.plain)
+	}
+}
+
+private struct BadgePreviewDot: View {
+	let color: Color
+	let pillStyle: BadgePillStyle
+
+	var body: some View {
+		switch pillStyle {
+		case .solid:
+			Circle()
+				.fill(color)
+				.frame(width: 11, height: 11)
+		case .translucent:
+			Circle()
+				.fill(color.opacity(0.24))
+				.overlay(Circle().stroke(color, lineWidth: 1.25))
+				.frame(width: 11, height: 11)
+		case .outline:
+			Circle()
+				.fill(Color.clear)
+				.overlay(Circle().stroke(color, lineWidth: 1.5))
+				.frame(width: 11, height: 11)
+		}
+	}
 }
 
 private struct BadgePaletteSwatchesView: View {
 	let palette: BadgeColorPalette
+	let pillStyle: BadgePillStyle
+	let surface: OKLCHDerivedSurface
+	let isDark: Bool
 
 	private var swatchColors: [Color] {
-		switch palette {
-		case .monochrome:
-			return [Color(uiColor: .systemGray3), Color(uiColor: .systemGray4)]
-		case .default:
-			return [Color(uiColor: UIColor(cssHex: "#9ccfd8") ?? .systemTeal), Color(uiColor: UIColor(cssHex: "#3e8fb0") ?? .systemBlue), Color(uiColor: UIColor(cssHex: "#eb6f92") ?? .systemPink)]
-		case .semantic, .transparent:
-			return [Color(uiColor: UIColor(cssHex: "#6fa971") ?? .systemGreen), Color(uiColor: UIColor(cssHex: "#d9a941") ?? .systemYellow), Color(uiColor: UIColor(cssHex: "#c0483f") ?? .systemRed)]
-		case .accent:
-			let base = AppDefaults.shared.accentColor.primaryHex.flatMap { UIColor(cssHex: $0) } ?? .systemBlue
-			let sec = AppDefaults.shared.accentColor.secondaryHex.flatMap { UIColor(cssHex: $0) } ?? .systemTeal
-			return [Color(uiColor: base), Color(uiColor: sec)]
+		let roles: [OKLCHBadgeRole] = [.rating, .fandom, .warning]
+		return roles.map { role in
+			let resolved = OKLCHBadgeResolver.resolve(
+				role: role,
+				palette: palette,
+				pillStyle: pillStyle,
+				badgeHarmony: .matched,
+				seedHue: AppDefaults.shared.surfaceSeedHue,
+				surface: surface,
+				isDark: isDark
+			)
+			let hex = (pillStyle == .solid ? resolved.backgroundHex : resolved.textHex) ?? resolved.textHex
+			return UIColor(cssHex: hex).map(Color.init(uiColor:)) ?? Color(uiColor: .systemGray3)
 		}
 	}
 
 	var body: some View {
-		HStack(spacing: 4) {
+		HStack(spacing: 5) {
 			ForEach(Array(swatchColors.enumerated()), id: \.offset) { _, color in
-				Circle()
-					.fill(palette == .transparent ? Color.clear : color)
-					.overlay(Circle().stroke(color, lineWidth: palette == .transparent ? 1.5 : 0.5))
-					.frame(width: 10, height: 10)
+				BadgePreviewDot(color: color, pillStyle: pillStyle)
 			}
 		}
 	}
@@ -239,6 +430,10 @@ private struct TimelinePreviewRepresentable: UIViewRepresentable {
 	let tagDisplayMode: TagDisplayMode
 	let statsVisible: Bool
 	let badgeColorMode: BadgeColorPalette
+	let badgePillStyle: BadgePillStyle
+	let badgeHarmony: AccentHarmony
+	let surfaceSeedHue: Double
+	let surfaceTintStrength: Double
 	let statusIndicatorMode: TimelineStatusIndicatorMode
 	let showLastOpenedIndicator: Bool
 
@@ -249,6 +444,10 @@ private struct TimelinePreviewRepresentable: UIViewRepresentable {
 			tagDisplayMode: tagDisplayMode,
 			statsVisible: statsVisible,
 			badgeColorMode: badgeColorMode,
+			badgePillStyle: badgePillStyle,
+			badgeHarmony: badgeHarmony,
+			surfaceSeedHue: surfaceSeedHue,
+			surfaceTintStrength: surfaceTintStrength,
 			statusIndicatorMode: statusIndicatorMode,
 			showLastOpenedIndicator: showLastOpenedIndicator
 		)
@@ -261,6 +460,10 @@ private struct TimelinePreviewRepresentable: UIViewRepresentable {
 			tagDisplayMode: tagDisplayMode,
 			statsVisible: statsVisible,
 			badgeColorMode: badgeColorMode,
+			badgePillStyle: badgePillStyle,
+			badgeHarmony: badgeHarmony,
+			surfaceSeedHue: surfaceSeedHue,
+			surfaceTintStrength: surfaceTintStrength,
 			statusIndicatorMode: statusIndicatorMode,
 			showLastOpenedIndicator: showLastOpenedIndicator
 		)
@@ -281,6 +484,10 @@ final class TimelinePreviewContainerView: UIView {
 	private var lastStatsVisible: Bool?
 	private var lastAccentColor: AccentColor?
 	private var lastBadgeColorMode: BadgeColorPalette?
+	private var lastBadgePillStyle: BadgePillStyle?
+	private var lastBadgeHarmony: AccentHarmony?
+	private var lastSurfaceSeedHue: Double?
+	private var lastSurfaceTintStrength: Double?
 	private var lastStatusIndicatorMode: TimelineStatusIndicatorMode?
 	private var lastShowLastOpenedIndicator: Bool?
 
@@ -308,6 +515,10 @@ final class TimelinePreviewContainerView: UIView {
 		statsVisible: Bool,
 		accentColor: AccentColor = AppDefaults.shared.accentColor,
 		badgeColorMode: BadgeColorPalette = AppDefaults.shared.badgeColorMode,
+		badgePillStyle: BadgePillStyle = AppDefaults.shared.badgePillStyle,
+		badgeHarmony: AccentHarmony = AppDefaults.shared.badgeHarmony,
+		surfaceSeedHue: Double = AppDefaults.shared.surfaceSeedHue,
+		surfaceTintStrength: Double = AppDefaults.shared.surfaceTintStrength,
 		statusIndicatorMode: TimelineStatusIndicatorMode = AppDefaults.shared.timelineStatusIndicatorMode,
 		showLastOpenedIndicator: Bool = AppDefaults.shared.timelineShowLastOpenedIndicator
 	) {
@@ -316,6 +527,10 @@ final class TimelinePreviewContainerView: UIView {
 			|| lastStatsVisible != statsVisible
 			|| lastAccentColor != accentColor
 			|| lastBadgeColorMode != badgeColorMode
+			|| lastBadgePillStyle != badgePillStyle
+			|| lastBadgeHarmony != badgeHarmony
+			|| lastSurfaceSeedHue != surfaceSeedHue
+			|| lastSurfaceTintStrength != surfaceTintStrength
 			|| lastStatusIndicatorMode != statusIndicatorMode
 			|| lastShowLastOpenedIndicator != showLastOpenedIndicator else {
 			return
@@ -325,6 +540,10 @@ final class TimelinePreviewContainerView: UIView {
 		lastStatsVisible = statsVisible
 		lastAccentColor = accentColor
 		lastBadgeColorMode = badgeColorMode
+		lastBadgePillStyle = badgePillStyle
+		lastBadgeHarmony = badgeHarmony
+		lastSurfaceSeedHue = surfaceSeedHue
+		lastSurfaceTintStrength = surfaceTintStrength
 		lastStatusIndicatorMode = statusIndicatorMode
 		lastShowLastOpenedIndicator = showLastOpenedIndicator
 

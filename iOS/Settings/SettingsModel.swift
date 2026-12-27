@@ -44,13 +44,6 @@ import AO3Kit
 		}
 	}
 
-	@Published var showLastUpdatedLabel: Bool {
-		didSet {
-			guard oldValue != showLastUpdatedLabel else { return }
-			AppDefaults.shared.showLastUpdatedLabel = showLastUpdatedLabel
-		}
-	}
-
 	@Published var openLinksInNectar: Bool {
 		didSet {
 			guard oldValue != openLinksInNectar else { return }
@@ -93,8 +86,7 @@ import AO3Kit
 	@Published private(set) var ao3HasSessionEnded: Bool
 	@Published private(set) var ao3HasActiveRateLimit: Bool
 	@Published private(set) var currentThemeName: String
-	@Published private(set) var colorPaletteDescription: String
-	@Published private(set) var accentColorDescription: String
+	@Published private(set) var appearanceDescription: String
 
 	private let observerBag: ObserverBag
 
@@ -103,7 +95,6 @@ import AO3Kit
 		self.ambrosiaLANAutoPrefetchEnabled = AmbrosiaFeedPreferences.lanAutoPrefetchEnabled
 		self.timelineSortField = AppDefaults.shared.timelineSortField
 		self.timelineSortDirection = AppDefaults.shared.timelineSortDirection
-		self.showLastUpdatedLabel = AppDefaults.shared.showLastUpdatedLabel
 		self.openLinksInNectar = !AppDefaults.shared.useSystemBrowser
 		self.disableArticleLinks = AppDefaults.shared.disableArticleLinks
 		self.ao3WorkLinkTapBehavior = AppDefaults.shared.ao3WorkLinkTapBehavior
@@ -113,8 +104,7 @@ import AO3Kit
 		self.ao3HasSessionEnded = !AO3SessionStore.isSignedIn && AO3SessionStore.lastEnded != nil
 		self.ao3HasActiveRateLimit = AO3RateLimit.activeResumeDate() != nil
 		self.currentThemeName = ArticleThemesManager.shared.currentTheme.name
-		self.colorPaletteDescription = String(describing: AppDefaults.userInterfaceColorPalette)
-		self.accentColorDescription = AppDefaults.shared.accentColor.description
+		self.appearanceDescription = Self.makeAppearanceDescription()
 
 		let names: [Notification.Name] = [
 			.ao3SessionDidChange,
@@ -123,6 +113,7 @@ import AO3Kit
 			.ArticleThemeNamesDidChangeNotification,
 			.accentColorDidChange,
 			.surfaceTintDidChange,
+			.userInterfaceColorPaletteDidUpdate,
 			UserDefaults.didChangeNotification
 		]
 		self.observerBag = ObserverBag(center: notificationCenter)
@@ -180,9 +171,6 @@ import AO3Kit
 		if timelineSortDirection != defaults.timelineSortDirection {
 			timelineSortDirection = defaults.timelineSortDirection
 		}
-		if showLastUpdatedLabel != defaults.showLastUpdatedLabel {
-			showLastUpdatedLabel = defaults.showLastUpdatedLabel
-		}
 		let latestOpenLinksInNectar = !defaults.useSystemBrowser
 		if openLinksInNectar != latestOpenLinksInNectar {
 			openLinksInNectar = latestOpenLinksInNectar
@@ -203,7 +191,23 @@ import AO3Kit
 		ao3HasSessionEnded = !AO3SessionStore.isSignedIn && AO3SessionStore.lastEnded != nil
 		ao3HasActiveRateLimit = AO3RateLimit.activeResumeDate() != nil
 		currentThemeName = ArticleThemesManager.shared.currentTheme.name
-		colorPaletteDescription = String(describing: AppDefaults.userInterfaceColorPalette)
-		accentColorDescription = defaults.accentColor.description
+		appearanceDescription = Self.makeAppearanceDescription()
+	}
+
+	private static func makeAppearanceDescription() -> String {
+		let defaults = AppDefaults.shared
+		let scheme = String(describing: AppDefaults.userInterfaceColorPalette)
+		guard defaults.hasCustomOKLCHSurface else {
+			return scheme
+		}
+		if defaults.accentMode == .harmony,
+		   let pin = OKLCHColorEngine.matchingPin(
+			hue: defaults.surfaceSeedHue,
+			tintStrength: defaults.surfaceTintStrength,
+			harmony: defaults.accentHarmony
+		   ) {
+			return pin.label
+		}
+		return NSLocalizedString("Custom", comment: "Custom appearance summary")
 	}
 }

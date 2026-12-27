@@ -53,6 +53,7 @@ private final class TransparentScrollEdgeScreen: UIViewController, SurfacePalett
 	private func resetDefaults() {
 		AppDefaults.shared.toolbarStyle = .system
 		AppDefaults.shared.surfaceTint = .default
+		AppDefaults.shared.surfaceTintStrength = 0
 	}
 
 	// MARK: Part 1 bugfix
@@ -95,7 +96,8 @@ private final class TransparentScrollEdgeScreen: UIViewController, SurfacePalett
 	@Test func tintedStyleAppliesAnOpaqueBackgroundOnBothAdopterKinds() {
 		defer { resetDefaults() }
 		resetDefaults()
-		AppDefaults.shared.surfaceTint = .slate
+		AppDefaults.shared.surfaceSeedHue = 235
+		AppDefaults.shared.surfaceTintStrength = 36
 		AppDefaults.shared.toolbarStyle = .tinted
 
 		let opaqueScreen = makeLoaded(OpaqueBlendCapableScreen.init)
@@ -165,7 +167,8 @@ private final class TransparentScrollEdgeScreen: UIViewController, SurfacePalett
 	@Test func bottomToolbarTintedStyleAppliesAndResetsToDefault() {
 		defer { resetDefaults() }
 		resetDefaults()
-		AppDefaults.shared.surfaceTint = .slate
+		AppDefaults.shared.surfaceSeedHue = 235
+		AppDefaults.shared.surfaceTintStrength = 36
 		AppDefaults.shared.toolbarStyle = .tinted
 
 		let screen = makeLoaded(TransparentScrollEdgeScreen.init)
@@ -179,8 +182,8 @@ private final class TransparentScrollEdgeScreen: UIViewController, SurfacePalett
 		#expect(toolbar?.scrollEdgeAppearance?.backgroundColor == expectedBG)
 		#expect(toolbar?.tintColor == expectedTint)
 
-		// Switching back to SurfacePalette.default resets tintColor and clears scrollEdgeAppearance.
-		AppDefaults.shared.surfaceTint = .default
+		// Clearing surfaceTintStrength resets tintColor and clears scrollEdgeAppearance.
+		AppDefaults.shared.surfaceTintStrength = 0
 		screen.applySurfacePaletteBottomToolbarStyle()
 		#expect(toolbar?.tintColor == UIView().tintColor)
 		#expect(toolbar?.compactAppearance == nil)

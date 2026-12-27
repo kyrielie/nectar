@@ -10,6 +10,9 @@
 
 import SwiftUI
 import UIKit
+import AppChrome
+import ArticleTheming
+import HexColor
 
 @MainActor final class ToolbarsSettingsModel: ObservableObject {
 
@@ -29,6 +32,13 @@ import UIKit
 		}
 	}
 
+	@Published var toolbarStyle: ToolbarStyle {
+		didSet {
+			guard oldValue != toolbarStyle else { return }
+			AppDefaults.shared.toolbarStyle = toolbarStyle
+		}
+	}
+
 	@Published var activeBar: ToolbarBar = .top {
 		didSet {
 			guard oldValue != activeBar else { return }
@@ -45,8 +55,18 @@ import UIKit
 	private let observerBag: ObserverBag
 
 	init(notificationCenter: NotificationCenter = .default) {
+		self.toolbarStyle = AppDefaults.shared.toolbarStyle
 		self.observerBag = ObserverBag(center: notificationCenter)
 		reload()
+		observerBag.observe(name: .surfaceTintDidChange, object: nil, queue: .main) { [weak self] _ in
+			MainActor.assumeIsolated {
+				guard let self else { return }
+				let latest = AppDefaults.shared.toolbarStyle
+				if self.toolbarStyle != latest {
+					self.toolbarStyle = latest
+				}
+			}
+		}
 		observerBag.observe(name: UserDefaults.didChangeNotification, object: nil, queue: .main) { [weak self] _ in
 			MainActor.assumeIsolated {
 				self?.reload()
@@ -172,6 +192,7 @@ struct ToolbarsSettingsView: View {
 	var body: some View {
 		Form {
 			Group {
+				readerBarStyleSection
 				barPickerSection
 				previewSection
 				overflowToggleSection
@@ -207,6 +228,24 @@ struct ToolbarsSettingsView: View {
 			}
 		} message: {
 			Text(NSLocalizedString("This will restore the default buttons and order for this bar.", comment: "Reset toolbar confirmation message"))
+		}
+	}
+
+	private var readerBarStyleSection: some View {
+		Section {
+			Picker(NSLocalizedString("Reader Bar Style", comment: "Reader bar style picker label"), selection: $model.toolbarStyle) {
+				ForEach(ToolbarStyle.allCases, id: \.self) { style in
+					Text(style.description).tag(style)
+				}
+			}
+			.pickerStyle(.segmented)
+			.labelsHidden()
+
+			ReaderBarStylePreviewView(toolbarStyle: model.toolbarStyle)
+		} header: {
+			Text("Reader Bar Style", comment: "Reader bar style section header")
+		} footer: {
+			Text("Blend matches the open work. Tinted follows your Surface Tint.", comment: "Reader bar style footer")
 		}
 	}
 
@@ -487,5 +526,73 @@ struct ToolbarPreviewView: View {
 			.scaledToFit()
 			.frame(width: 20, height: 20)
 			.foregroundStyle(surfaceObserver?.accentColor ?? .accentColor)
+	}
+}
+
+struct ReaderBarStylePreviewView: View {
+	let toolbarStyle: ToolbarStyle
+	@Environment(\.colorScheme) private var colorScheme
+
+	static func barPreviewColors(
+		toolbarStyle: ToolbarStyle,
+		isDark: Bool,
+		articleResolvedColors: (background: UIColor, text: UIColor)? = nil
+	) -> (background: UIColor, foreground: UIColor) {
+		switch toolbarStyle {
+		case .system:
+			return (.systemBackground, .label)
+		case .tinted:
+			let traits = UITraitCollection(userInterfaceStyle: isDark ? .dark : .light)
+			let bg = Assets.Colors.navigationBarBackground(for: traits)
+			let fg = Assets.Colors.navigationBarTint(for: traits) ?? .label
+			return (bg, fg)
+		case .blend:
+			let resolved = articleResolvedColors ?? ArticleResolvedColors.current(isDark: isDark)
+			return (resolved.background, resolved.text)
+		}
+	}
+
+	var body: some View {
+		let isDark = colorScheme == .dark
+		let colors = Self.barPreviewColors(toolbarStyle: toolbarStyle, isDark: isDark)
+		let bg = Color(uiColor: colors.background)
+		let fg = Color(uiColor: colors.foreground)
+
+		VStack(spacing: 0) {
+			HStack {
+				Image(systemName: "chevron.left")
+				Spacer()
+				Text("Chapter 1", comment: "Reader bar style preview sample title")
+					.font(.caption.weight(.semibold))
+				Spacer()
+				Image(systemName: "textformat.size")
+			}
+			.font(.caption)
+			.foregroundStyle(fg)
+			.padding(.horizontal, 12)
+			.padding(.vertical, 8)
+			.background(bg)
+
+			Divider()
+
+			HStack {
+				Image(systemName: "circle")
+				Spacer()
+				Image(systemName: "star")
+				Spacer()
+				Image(systemName: "square.and.arrow.up")
+			}
+			.font(.caption)
+			.foregroundStyle(fg)
+			.padding(.horizontal, 24)
+			.padding(.vertical, 7)
+			.background(bg)
+		}
+		.clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+		.overlay(
+			RoundedRectangle(cornerRadius: 10, style: .continuous)
+				.stroke(Color(uiColor: .separator), lineWidth: 0.75)
+		)
+		.padding(.vertical, 2)
 	}
 }

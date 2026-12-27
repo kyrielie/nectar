@@ -41,14 +41,8 @@ import AppChrome
 	}
 
 	@Test func allCasesOrderMatchesSettingsRowOrder() {
-		// AccentColorTableViewController's badgePalette section builds its
-		// rows from BadgeColorPalette.allCases, in declaration order, and
-		// (after the off-by-one fix alongside this change) maps a
-		// selected row straight back via allCases[indexPath.row] rather
-		// than treating the row index as a raw value. This test pins that
-		// declaration order so a future case reorder doesn't silently
-		// scramble which row selects which palette without any test
-		// catching it.
-		#expect(BadgeColorPalette.allCases == [.monochrome, .default, .semantic, .transparent, .accent])
+		// This test pins declaration order so a future case reorder doesn't
+		// silently scramble persisted or UI-mapped palette selections.
+		#expect(BadgeColorPalette.allCases == [.monochrome, .default, .semantic, .transparent, .accent, .editorial, .harmony])
 	}
 }

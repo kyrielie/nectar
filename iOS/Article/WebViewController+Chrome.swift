@@ -198,6 +198,13 @@ extension WebViewController {
 			let startResult = AO3ChapterFetcher.shared.checkForUpdatesWithResult(for: article)
 			if let message = AO3UpdateCheckMessaging.message(for: startResult) {
 				self.notificationBannerPresenter.show(message: message, style: .error, in: self.view)
+			} else if startResult == .started {
+				self.notificationBannerPresenter.show(
+					message: NSLocalizedString("Checking for updates...", comment: "AO3 update check started banner"),
+					style: .info,
+					systemImage: "arrow.clockwise.circle.fill",
+					in: self.view
+				)
 			}
 		}
 	}

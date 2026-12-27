@@ -80,7 +80,7 @@ enum SettingsSearchIndex {
 			id: "timeline-layout",
 			title: NSLocalizedString("Timeline Layout", comment: "Timeline Layout"),
 			breadcrumb: ["Timeline"],
-			keywords: ["lines", "tags", "badges", "stats", "word count", "preview"],
+			keywords: ["lines", "tags", "badges", "badge colors", "solid", "translucent", "outline", "harmony", "stats", "word count", "preview"],
 			systemImage: "list.bullet.rectangle.fill",
 			badgeColor: .indigo,
 			destination: .timelineLayout
@@ -109,7 +109,7 @@ enum SettingsSearchIndex {
 			id: "works-toolbars",
 			title: NSLocalizedString("Toolbars", comment: "Toolbars"),
 			breadcrumb: ["Reader"],
-			keywords: ["top bar", "bottom bar", "overflow", "buttons", "reorder", "reset"],
+			keywords: ["top bar", "bottom bar", "reader bar", "toolbar style", "blend", "tinted", "overflow", "buttons", "reorder", "reset"],
 			systemImage: "menubar.rectangle",
 			badgeColor: .indigo,
 			destination: .toolbars
@@ -191,22 +191,13 @@ enum SettingsSearchIndex {
 
 		// Appearance
 		SettingsSearchItem(
-			id: "appearance-palette",
-			title: NSLocalizedString("Color Palette", comment: "Color Palette"),
+			id: "appearance-unified",
+			title: NSLocalizedString("Appearance", comment: "Appearance settings row"),
 			breadcrumb: ["Appearance"],
-			keywords: ["dark", "light", "automatic", "surface", "toolbar style", "blend", "tinted"],
+			keywords: ["dark", "light", "automatic", "surface", "tint", "color wheel", "mood pins", "accent", "harmony", "custom color", "color palette", "slate", "parchment", "sage", "berry", "twilight", "terracotta", "noir teal", "ink"],
 			systemImage: "paintpalette.fill",
 			badgeColor: .pink,
-			destination: .colorPalette
-		),
-		SettingsSearchItem(
-			id: "appearance-accent",
-			title: NSLocalizedString("Accent Color", comment: "Accent Color"),
-			breadcrumb: ["Appearance"],
-			keywords: ["tint", "badge colors", "rose pine", "slate", "forest", "berry", "ocean"],
-			systemImage: "drop.halffull",
-			badgeColor: .blue,
-			destination: .accentColor
+			destination: .appearance
 		),
 		SettingsSearchItem(
 			id: "appearance-widgets",

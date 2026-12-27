@@ -55,13 +55,15 @@ import HexColor
 		])
 	}
 
-	// MARK: - SurfacePalettePreviewView.barPreviewColors
+	// MARK: - ReaderBarStylePreviewView.barPreviewColors
 
 	@MainActor
 	@Test func barPreviewColorsDifferentiatesSystemTintedAndBlend() {
-		let palette = SurfacePalette.sepia
-		let systemColors = SurfacePalettePreviewView.barPreviewColors(
-			surfaceTint: palette,
+		defer { AppDefaults.shared.resetAppearanceToDefaults() }
+		let parchment = OKLCHColorEngine.moodPins.first { $0.id == "parchment" }!
+		AppDefaults.shared.applyMoodPin(parchment)
+
+		let systemColors = ReaderBarStylePreviewView.barPreviewColors(
 			toolbarStyle: .system,
 			isDark: false,
 			articleResolvedColors: (.systemBrown, .white)
@@ -69,19 +71,16 @@ import HexColor
 		#expect(systemColors.background == UIColor.systemBackground)
 		#expect(systemColors.foreground == UIColor.label)
 
-		let tintedColors = SurfacePalettePreviewView.barPreviewColors(
-			surfaceTint: palette,
+		let tintedColors = ReaderBarStylePreviewView.barPreviewColors(
 			toolbarStyle: .tinted,
 			isDark: false,
 			articleResolvedColors: (.systemBrown, .white)
 		)
-		let expectedTintedBG = palette.lightHexSet.flatMap { UIColor(cssHex: $0.navigationBarBackground) }
-		let expectedTintedFG = palette.lightHexSet.flatMap { UIColor(cssHex: $0.navigationBarTint) }
-		#expect(tintedColors.background == expectedTintedBG)
-		#expect(tintedColors.foreground == expectedTintedFG)
+		let traits = UITraitCollection(userInterfaceStyle: .light)
+		#expect(tintedColors.background == Assets.Colors.navigationBarBackground(for: traits))
+		#expect(tintedColors.foreground == Assets.Colors.navigationBarTint(for: traits))
 
-		let blendColors = SurfacePalettePreviewView.barPreviewColors(
-			surfaceTint: palette,
+		let blendColors = ReaderBarStylePreviewView.barPreviewColors(
 			toolbarStyle: .blend,
 			isDark: false,
 			articleResolvedColors: (.systemBrown, .white)

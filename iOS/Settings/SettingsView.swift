@@ -27,8 +27,7 @@ enum SettingsDestination: Hashable {
 	case readingTime
 	case readingStats
 	case activityHistory
-	case colorPalette
-	case accentColor
+	case appearance
 	case widgets
 	case errorLog
 	case currentActivity

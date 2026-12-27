@@ -740,17 +740,19 @@ final class WidgetSnapshotWriter {
 	func buildThemeSnapshot() -> WidgetThemeSnapshot {
 		let defaults = AppDefaults.shared
 		let accent = defaults.accentColor
-		let primaryHex = accent.primaryHex ?? "#2F6690"
-		let secondaryHex = accent.secondaryHex ?? "#7EC8E3"
+		let lightSurface = defaults.resolvedOKLCHSurface(isDark: false)
+		let darkSurface = defaults.resolvedOKLCHSurface(isDark: true)
+		let primaryHex = lightSurface.accent
+		let secondaryHex = lightSurface.secondaryAccent
 		let paletteKey = Self.vibrantKey(for: accent)
 
 		let highlightLight = defaults.highlightPalette.hexSet(isDark: false).byColorKey
 		let highlightDark = defaults.highlightPalette.hexSet(isDark: true).byColorKey
-		let badgeIsTinted = defaults.badgeColorMode != .monochrome && defaults.badgeColorMode != .transparent
+		let badgeIsTinted = defaults.badgeColorMode != .monochrome && defaults.badgePillStyle != .outline
 
 		return WidgetThemeSnapshot(
-			surfaceLightHex: "#FFFFFF",
-			surfaceDarkHex: "#1C1C1E",
+			surfaceLightHex: lightSurface.card,
+			surfaceDarkHex: darkSurface.card,
 			accentPrimaryHex: primaryHex,
 			accentSecondaryHex: secondaryHex,
 			romanticBarHex: "#EC4899",
@@ -765,7 +767,12 @@ final class WidgetSnapshotWriter {
 			highlightColorsDark: highlightDark,
 			defaultWidgetStyle: WidgetDefaultStylePreference.current(),
 			vibrantPaletteKey: paletteKey,
-			badgeRoleHexes: Self.widgetBadgeRoleHexes(for: defaults.badgeColorMode, accent: accent),
+			badgeRoleHexes: Self.widgetBadgeRoleHexes(
+				for: defaults.badgeColorMode,
+				accent: accent,
+				seedHue: defaults.surfaceSeedHue,
+				badgeHarmony: defaults.badgeHarmony
+			),
 			badgeStyleIsTinted: badgeIsTinted,
 			tagPillStyle: WidgetPreferences.tagPillStyle,
 			rotationCadence: WidgetPreferences.rotationCadence,
@@ -1371,7 +1378,12 @@ final class WidgetSnapshotWriter {
 		return String(format: "%04d-%02d-%02d", comps.year ?? 1970, comps.month ?? 1, comps.day ?? 1)
 	}
 
-	private static func widgetBadgeRoleHexes(for mode: BadgeColorPalette, accent: AccentColor) -> [String: String] {
+	private static func widgetBadgeRoleHexes(
+		for mode: BadgeColorPalette,
+		accent: AccentColor,
+		seedHue: Double,
+		badgeHarmony: AccentHarmony
+	) -> [String: String] {
 		switch mode {
 		case .monochrome:
 			return [
@@ -1392,6 +1404,26 @@ final class WidgetSnapshotWriter {
 				"fandom": "#6d8ba7",
 				"relationship": "#a8618f",
 				"character": "#4d8f8b",
+				"freeform": "#8E8E93"
+			]
+		case .editorial:
+			return [
+				"fandom": "#6F5F90",
+				"relationship": "#9E4747",
+				"character": "#8B5E3C",
+				"freeform": "#54708F"
+			]
+		case .harmony:
+			let triple = OKLCHColorEngine.computeHarmonyBadgeHexes(
+				seedHue: seedHue,
+				harmony: badgeHarmony,
+				cardHex: "#FFFFFF",
+				isDark: false
+			)
+			return [
+				"fandom": triple.fandom,
+				"relationship": triple.warning,
+				"character": triple.rating,
 				"freeform": "#8E8E93"
 			]
 		case .accent:

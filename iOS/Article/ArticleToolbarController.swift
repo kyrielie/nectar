@@ -527,6 +527,8 @@ extension ArticleViewController {
 		// so leaving them in this list is harmless.
 		let toolbarButtonItems = bottomToolbarItems()
 
+		// Reader Bar Style applies while UIDesignRequiresCompatibility is enabled in Info.plist.
+		// Revisit opaque bar background styling if migrating to native iOS 26 Liquid Glass chrome.
 		switch AppDefaults.shared.toolbarStyle {
 		case .system:
 			// UIToolbar.standardAppearance is non-optional (unlike

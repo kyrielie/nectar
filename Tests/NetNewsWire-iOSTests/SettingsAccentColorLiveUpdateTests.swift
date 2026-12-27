@@ -2,7 +2,7 @@
 //  SettingsAccentColorLiveUpdateTests.swift
 //  NetNewsWire-iOSTests
 //
-//  Regression coverage for SettingsModel's live accent color tracking.
+//  Regression coverage for SettingsModel's live appearance summary tracking.
 //
 
 import Testing
@@ -12,22 +12,24 @@ import AppChrome
 @Suite struct SettingsAccentColorLiveUpdateTests {
 
 	@MainActor
-	@Test func accentColorDescriptionReflectsCurrentAccentColorAfterChange() {
-		defer { AppDefaults.shared.accentColor = .default }
+	@Test func appearanceDescriptionReflectsAppliedMoodPinAfterChange() {
+		defer { AppDefaults.shared.resetAppearanceToDefaults() }
 
 		let model = SettingsModel()
-		AppDefaults.shared.accentColor = .forest
+		let sage = OKLCHColorEngine.moodPins.first { $0.id == "sage" }!
+		AppDefaults.shared.applyMoodPin(sage)
 
-		#expect(model.accentColorDescription == AccentColor.forest.description)
+		#expect(model.appearanceDescription == "Sage")
 	}
 
 	@MainActor
-	@Test func accentColorDescriptionIsPopulatedOnInitialAppearanceNotJustOnChange() {
-		defer { AppDefaults.shared.accentColor = .default }
+	@Test func appearanceDescriptionIsPopulatedOnInitialAppearanceNotJustOnChange() {
+		defer { AppDefaults.shared.resetAppearanceToDefaults() }
 
-		AppDefaults.shared.accentColor = .ocean
+		let noirTeal = OKLCHColorEngine.moodPins.first { $0.id == "noir-teal" }!
+		AppDefaults.shared.applyMoodPin(noirTeal)
 		let model = SettingsModel()
 
-		#expect(model.accentColorDescription == AccentColor.ocean.description)
+		#expect(model.appearanceDescription == "Noir Teal")
 	}
 }

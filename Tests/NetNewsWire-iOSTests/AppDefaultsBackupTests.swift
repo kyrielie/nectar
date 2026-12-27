@@ -32,6 +32,10 @@ import Testing
 		#expect(!AppDefaults.backupEligibleKeys.contains(AppDefaults.Key.firstRunDate))
 	}
 
+	@Test func didMigrateOKLCHAppearanceIsExcluded() {
+		#expect(!AppDefaults.backupEligibleKeys.contains(AppDefaults.Key.didMigrateOKLCHAppearance))
+	}
+
 	// MARK: - Bookkeeping, not a preference
 
 	@Test func lastImageCacheFlushDateIsExcluded() {
@@ -170,6 +174,7 @@ import Testing
 	@Test func everyExcludedKeyAboveIsExhaustive() {
 		let excludedByThisFile: Set<String> = [
 			AppDefaults.Key.firstRunDate,
+			AppDefaults.Key.didMigrateOKLCHAppearance,
 			AppDefaults.Key.lastImageCacheFlushDate,
 			AppDefaults.Key.lastRefresh,
 			AppDefaults.Key.selectedArticle,
@@ -225,7 +230,8 @@ import Testing
 		}
 
 		let excluded: Set<String> = [
-			AppDefaults.Key.firstRunDate, AppDefaults.Key.lastImageCacheFlushDate,
+			AppDefaults.Key.firstRunDate, AppDefaults.Key.didMigrateOKLCHAppearance,
+			AppDefaults.Key.lastImageCacheFlushDate,
 			AppDefaults.Key.lastRefresh, AppDefaults.Key.selectedArticle,
 			AppDefaults.Key.selectedSidebarItem, AppDefaults.Key.lastOpenedSmartShelf,
 			AppDefaults.Key.lastOpenedArticleIDsByShelf, AppDefaults.Key.hideReadFeeds,

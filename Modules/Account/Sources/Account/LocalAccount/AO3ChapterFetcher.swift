@@ -246,8 +246,35 @@ nonisolated public final class AO3ChapterFetcher: Sendable {
 				if AmbrosiaContentFetcher.shared.isFetching(articleID: article.articleID) {
 					return .inFlight
 				}
+				let articleID = article.articleID
+				let chapterCurrent = article.chapterCurrent
+				let chapterTotal = article.chapterTotal
+				explicitCheckArticleIDs.withLock { _ = $0.insert(articleID) }
 				Task {
-					_ = await AmbrosiaContentFetcher.shared.fetch(for: article, forceUpdateCheck: true)
+					let result = await AmbrosiaContentFetcher.shared.fetch(for: article, forceUpdateCheck: true)
+					let outcome: AO3UpdateCheckOutcome
+					switch result {
+					case .success(.updated):
+						outcome = .refreshed
+					case .success(.notModified), .success(.skipped):
+						outcome = .upToDate(chapterCurrent: chapterCurrent, chapterTotal: chapterTotal)
+					case .failure(let error):
+						let reason: String
+						switch error {
+						case .invalidURL:
+							reason = NSLocalizedString("Invalid Ambrosia URL", comment: "Ambrosia update check error: invalid URL")
+						case .missingAccount:
+							reason = NSLocalizedString("Account unavailable", comment: "Ambrosia update check error: missing account")
+						case .httpStatus(let code):
+							reason = String(format: NSLocalizedString("HTTP %d", comment: "Ambrosia update check error: HTTP status"), code)
+						case .connectionFailed(let message):
+							reason = message
+						case .emptyBody:
+							reason = NSLocalizedString("Empty response", comment: "Ambrosia update check error: empty body")
+						}
+						outcome = .failed(message: reason, workMissing: false)
+					}
+					self.postUpdateCheckDidFinish(articleID: articleID, outcome: outcome)
 				}
 				return .started
 			}

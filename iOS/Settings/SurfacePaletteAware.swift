@@ -35,7 +35,7 @@ final class SurfacePaletteObserver: ObservableObject {
 
 		observerBag.observe(name: .accentColorDidChange, object: nil, queue: .main) { [weak self] _ in
 			Task { @MainActor in
-				self?.accentColor = Color(Assets.Colors.primaryAccent)
+				if let self { self.accentColor = Color(Assets.Colors.primaryAccent(for: self.latestTraitCollection)) }
 			}
 		}
 		observerBag.observe(name: .surfaceTintDidChange, object: nil, queue: .main) { [weak self] _ in
@@ -56,6 +56,7 @@ final class SurfacePaletteObserver: ObservableObject {
 		let navColors = Self.resolveNavigationBarColors(for: traitCollection)
 		navigationBarBackground = navColors.background
 		navigationBarTint = navColors.tint
+		accentColor = Color(Assets.Colors.primaryAccent(for: traitCollection))
 	}
 
 	private static func resolveNavigationBarColors(for traitCollection: UITraitCollection) -> (background: Color?, tint: Color?) {

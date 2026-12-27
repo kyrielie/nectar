@@ -190,14 +190,6 @@ extension SettingsView {
 					SettingsIconBadge(systemImage: "eye.slash.fill", color: .red)
 				}
 			}
-
-			Toggle(isOn: $model.showLastUpdatedLabel) {
-				Label {
-					Text(NSLocalizedString("Show Last Updated Label", comment: "Show Last Updated Label"))
-				} icon: {
-					SettingsIconBadge(systemImage: "clock.fill", color: .teal)
-				}
-			}
 		} header: {
 			Text("Timeline", comment: "Timeline section header")
 		}
@@ -321,27 +313,15 @@ extension SettingsView {
 
 	var appearanceSection: some View {
 		Section {
-			NavigationLink(value: SettingsDestination.colorPalette) {
+			NavigationLink(value: SettingsDestination.appearance) {
 				LabeledContent {
-					Text(model.colorPaletteDescription)
+					Text(model.appearanceDescription)
 						.foregroundStyle(.secondary)
 				} label: {
 					Label {
-						Text(NSLocalizedString("Color Palette", comment: "Color Palette"))
+						Text(NSLocalizedString("Appearance", comment: "Appearance settings row"))
 					} icon: {
 						SettingsIconBadge(systemImage: "paintpalette.fill", color: .pink)
-					}
-				}
-			}
-			NavigationLink(value: SettingsDestination.accentColor) {
-				LabeledContent {
-					Text(model.accentColorDescription)
-						.foregroundStyle(.secondary)
-				} label: {
-					Label {
-						Text(NSLocalizedString("Accent Color", comment: "Accent Color"))
-					} icon: {
-						SettingsIconBadge(systemImage: "drop.halffull", color: .blue)
 					}
 				}
 			}

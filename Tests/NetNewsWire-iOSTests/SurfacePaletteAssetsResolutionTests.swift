@@ -21,24 +21,38 @@ import AppChrome
 
 	@MainActor
 	@Test func listBackgroundAccessorResolvesSepiaLiveWithoutRestart() {
-		defer { AppDefaults.shared.surfaceTint = .default }
+		let previousHue = AppDefaults.shared.surfaceSeedHue
+		let previousTint = AppDefaults.shared.surfaceTintStrength
+		defer {
+			AppDefaults.shared.surfaceSeedHue = previousHue
+			AppDefaults.shared.surfaceTintStrength = previousTint
+		}
 
-		AppDefaults.shared.surfaceTint = .sepia
+		AppDefaults.shared.surfaceSeedHue = 78
+		AppDefaults.shared.surfaceTintStrength = 46
 		let lightTraits = UITraitCollection(userInterfaceStyle: .light)
 		let resolved = Assets.Colors.listBackground(for: lightTraits)
-		let expected = UIColor(cssHex: SurfacePalette.sepia.lightHexSet!.listBackground)!
+		let expectedHex = OKLCHColorEngine.deriveSurface(hue: 78, tintStrength: 46, isDark: false).list
+		let expected = UIColor(cssHex: expectedHex)!
 		#expect(resolved.cssHexString == expected.cssHexString)
 	}
 
 	@MainActor
 	@Test func settingsCellBackgroundAccessorDiffersBetweenForestAndBerry() {
-		defer { AppDefaults.shared.surfaceTint = .default }
+		let previousHue = AppDefaults.shared.surfaceSeedHue
+		let previousTint = AppDefaults.shared.surfaceTintStrength
+		defer {
+			AppDefaults.shared.surfaceSeedHue = previousHue
+			AppDefaults.shared.surfaceTintStrength = previousTint
+		}
 		let lightTraits = UITraitCollection(userInterfaceStyle: .light)
 
-		AppDefaults.shared.surfaceTint = .forest
+		AppDefaults.shared.surfaceSeedHue = 148
+		AppDefaults.shared.surfaceTintStrength = 42
 		let forestBackground = Assets.Colors.settingsCellBackground(for: lightTraits)
 
-		AppDefaults.shared.surfaceTint = .berry
+		AppDefaults.shared.surfaceSeedHue = 348
+		AppDefaults.shared.surfaceTintStrength = 44
 		let berryBackground = Assets.Colors.settingsCellBackground(for: lightTraits)
 
 		#expect(forestBackground.cssHexString != berryBackground.cssHexString)

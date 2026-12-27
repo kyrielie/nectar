@@ -991,6 +991,7 @@ extension MainTimelineModernViewController {
 		NotificationCenter.default.addObserver(self, selector: #selector(fullTextSearchSettingDidChange(_:)), name: .fullTextSearchSettingDidChange, object: nil)
 		NotificationCenter.default.addObserver(self, selector: #selector(ao3KudosDidSucceed(_:)), name: .ao3KudosDidSucceed, object: nil)
 		NotificationCenter.default.addObserver(self, selector: #selector(ao3KudosDidFail(_:)), name: .ao3KudosDidFail, object: nil)
+		NotificationCenter.default.addObserver(self, selector: #selector(ao3UpdateCheckDidFinish(_:)), name: .ao3UpdateCheckDidFinish, object: nil)
 	}
 
 	func configureSearchController() {
@@ -1027,6 +1028,37 @@ extension MainTimelineModernViewController {
 
 	@objc private func fullTextSearchSettingDidChange(_ note: Notification) {
 		updateSearchBarPlaceholder()
+	}
+
+	@objc private func ao3UpdateCheckDidFinish(_ note: Notification) {
+		guard view.window != nil,
+		      presentedViewController == nil,
+		      navigationController?.topViewController === self,
+		      let isExplicit = note.userInfo?[AO3ChapterFetchUserInfoKey.isExplicit] as? Bool, isExplicit,
+		      let articleID = note.userInfo?[AO3ChapterFetchUserInfoKey.articleID] as? String,
+		      let outcome = note.userInfo?[AO3ChapterFetchUserInfoKey.outcome] as? AO3UpdateCheckOutcome else {
+			return
+		}
+		// Avoid duplicating the banner on iPad split view when the open reader already handles it.
+		if coordinator?.currentArticle?.articleID == articleID,
+		   coordinator?.currentArticleViewController?.view.window != nil {
+			return
+		}
+		let message = AO3UpdateCheckMessaging.message(for: outcome)
+		let isError = AO3UpdateCheckMessaging.isError(outcome)
+		if isError {
+			Haptics.notification(.warning)
+		} else if case .upToDate = outcome {
+			Haptics.selection()
+		} else {
+			Haptics.notification(.success)
+		}
+		notificationBannerPresenter.show(
+			message: message,
+			style: isError ? .error : .info,
+			systemImage: isError ? nil : "arrow.clockwise.circle.fill",
+			in: view
+		)
 	}
 
 	@objc private func ao3KudosDidSucceed(_ note: Notification) {

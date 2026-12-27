@@ -83,6 +83,39 @@ final class WebViewController: UIViewController {
 	// inserted (see loadWebViewGeneration).
 	var webView: PreloadedWebView?
 
+	private lazy var loadingOverlayView: UIView = {
+		let container = UIView()
+		container.translatesAutoresizingMaskIntoConstraints = false
+		container.isUserInteractionEnabled = false
+		container.isHidden = true
+
+		let stack = UIStackView(arrangedSubviews: [loadingActivityIndicator, loadingStatusLabel])
+		stack.translatesAutoresizingMaskIntoConstraints = false
+		stack.axis = .vertical
+		stack.alignment = .center
+		stack.spacing = 10
+		container.addSubview(stack)
+		NSLayoutConstraint.activate([
+			stack.centerXAnchor.constraint(equalTo: container.centerXAnchor),
+			stack.centerYAnchor.constraint(equalTo: container.centerYAnchor)
+		])
+		return container
+	}()
+
+	private let loadingActivityIndicator: UIActivityIndicatorView = {
+		let indicator = UIActivityIndicatorView(style: .medium)
+		indicator.hidesWhenStopped = true
+		return indicator
+	}()
+
+	private let loadingStatusLabel: UILabel = {
+		let label = UILabel()
+		label.text = NSLocalizedString("Loading...", comment: "Reader loading overlay label")
+		label.font = .preferredFont(forTextStyle: .subheadline)
+		label.adjustsFontForContentSizeCategory = true
+		return label
+	}()
+
 	private var webViewProcessDidTerminate = false
 	private var isStartingInitialArticleLoad = false
 	private var lastRequestedAO3StubArticleID: String?
@@ -276,9 +309,14 @@ final class WebViewController: UIViewController {
 		// the cover would show the surrounding chrome instead of the theme background.
 		// Reading self.traitCollection is safe here since the view is loaded (see
 		// article-color-pipeline.md).
+		configureLoadingOverlayView()
 		let initialColors = Self.resolvedArticleColors(isDark: traitCollection.userInterfaceStyle == .dark)
 		view.backgroundColor = initialColors.background
+		applyLoadingOverlayColors(background: initialColors.background, text: initialColors.text)
 		updateNotchAndPageCounterVisibility(resolvedBackground: initialColors.background, resolvedText: initialColors.text)
+		if article != nil && finishedLoadingArticleID != article?.articleID {
+			showLoadingOverlay()
+		}
 
 		if activeInitialScrollFetchGeneration == nil && (article != nil || traitCollection.horizontalSizeClass == .regular) {
 			loadWebView(reason: "viewDidLoad")
@@ -612,10 +650,12 @@ final class WebViewController: UIViewController {
 			isContentProvisional = Self.isProvisionalAO3Stub(article)
 			if updateView {
 				guard let article = article, let account = article.account else {
+					hideLoadingOverlay(animated: false)
 					windowScrollY = 0
 					loadWebView(reason: "setArticle(nil)")
 					return
 				}
+				showLoadingOverlay()
 				let articleID = article.articleID
 				if let initialScrollPosition, article.isBodyLoaded {
 					nextInitialScrollFetchGeneration &+= 1
@@ -799,6 +839,7 @@ extension WebViewController: WKNavigationDelegate {
 				oldWebView.removeFromSuperview()
 			}
 		}
+		hideLoadingOverlay(animated: true)
 		initAnnotations()
 		applyHighlightPaletteColors()
 		Task {
@@ -811,12 +852,14 @@ extension WebViewController: WKNavigationDelegate {
 
 	func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
 		didFinishNavigationForCurrentLoad = false
+		hideLoadingOverlay(animated: false)
 		Self.logger.debug("webView didFail navigation for articleID=\(self.article?.articleID ?? "nil", privacy: .public) error=\(error.localizedDescription, privacy: .public)")
 		resumeAwaitingPageLoads()
 	}
 
 	func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
 		didFinishNavigationForCurrentLoad = false
+		hideLoadingOverlay(animated: false)
 		Self.logger.debug("webView didFailProvisionalNavigation for articleID=\(self.article?.articleID ?? "nil", privacy: .public) error=\(error.localizedDescription, privacy: .public)")
 		resumeAwaitingPageLoads()
 	}
@@ -855,6 +898,13 @@ extension WebViewController: WKNavigationDelegate {
 					let startResult = AO3ChapterFetcher.shared.checkForUpdatesWithResult(for: article)
 					if let message = AO3UpdateCheckMessaging.message(for: startResult) {
 						notificationBannerPresenter.show(message: message, style: .error, in: view)
+					} else if startResult == .started {
+						notificationBannerPresenter.show(
+							message: NSLocalizedString("Checking for updates...", comment: "AO3 update check started banner"),
+							style: .info,
+							systemImage: "arrow.clockwise.circle.fill",
+							in: view
+						)
 					}
 				}
 				return
@@ -1209,6 +1259,8 @@ private extension WebViewController {
 
 		if let article = article {
 			rendering = ArticleRenderer.articleHTML(article: article, theme: theme, timelineFeed: coordinator?.timelineFeed)
+		} else if activeInitialScrollFetchGeneration != nil {
+			rendering = ArticleRenderer.loadingHTML(theme: theme)
 		} else {
 			rendering = ArticleRenderer.noSelectionHTML(theme: theme)
 		}
@@ -1282,6 +1334,52 @@ private extension WebViewController {
 	// Also re-run on its own (no reload) from the observeTraits handler in
 	// viewDidLoad, since these native colors otherwise go stale until the next
 	// renderPage. See article-color-pipeline.md.
+	private func configureLoadingOverlayView() {
+		guard loadingOverlayView.superview == nil else { return }
+		view.addSubview(loadingOverlayView)
+		NSLayoutConstraint.activate([
+			loadingOverlayView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+			loadingOverlayView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+			loadingOverlayView.topAnchor.constraint(equalTo: view.topAnchor),
+			loadingOverlayView.bottomAnchor.constraint(equalTo: view.bottomAnchor)
+		])
+	}
+
+	private func applyLoadingOverlayColors(background: UIColor, text: UIColor) {
+		loadingOverlayView.backgroundColor = background
+		loadingActivityIndicator.color = text.withAlphaComponent(0.75)
+		loadingStatusLabel.textColor = text.withAlphaComponent(0.75)
+	}
+
+	private func showLoadingOverlay() {
+		guard isViewLoaded else { return }
+		configureLoadingOverlayView()
+		let colors = Self.resolvedArticleColors(isDark: traitCollection.userInterfaceStyle == .dark)
+		applyLoadingOverlayColors(background: colors.background, text: colors.text)
+		view.bringSubviewToFront(loadingOverlayView)
+		loadingOverlayView.alpha = 1
+		loadingOverlayView.isHidden = false
+		loadingActivityIndicator.startAnimating()
+	}
+
+	private func hideLoadingOverlay(animated: Bool) {
+		guard !loadingOverlayView.isHidden else { return }
+		let finish = {
+			self.loadingActivityIndicator.stopAnimating()
+			self.loadingOverlayView.isHidden = true
+			self.loadingOverlayView.alpha = 1
+		}
+		if animated {
+			UIView.animate(withDuration: 0.16, animations: {
+				self.loadingOverlayView.alpha = 0
+			}, completion: { _ in
+				finish()
+			})
+		} else {
+			finish()
+		}
+	}
+
 	private func applyResolvedBackgroundColors() {
 		// Read isDark from self, not webView: the pooled PreloadedWebView is reused and
 		// reattached outside the normal lifecycle, so its traitCollection can lag one
@@ -1295,6 +1393,7 @@ private extension WebViewController {
 		// Paint the host view and notch cover even before webView is attached so
 		// cold-launch restoration never exposes ArticleViewController's systemBackground.
 		view.backgroundColor = colors.background
+		applyLoadingOverlayColors(background: colors.background, text: colors.text)
 		updateNotchAndPageCounterVisibility(resolvedBackground: colors.background, resolvedText: colors.text)
 
 		guard let webView else { return }

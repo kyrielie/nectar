@@ -127,10 +127,7 @@ extension SurfacePaletteNavigationBarAware {
 		case .system:
 			resetToSystemBottomToolbarStyle(toolbar: toolbar)
 		case .tinted:
-			let isDark = traitCollection.userInterfaceStyle == .dark
-			let palette = AppDefaults.shared.surfaceTint
-			let hexSet = isDark ? palette.darkHexSet : palette.lightHexSet
-			guard hexSet != nil else {
+			guard AppDefaults.shared.hasCustomOKLCHSurface else {
 				resetToSystemBottomToolbarStyle(toolbar: toolbar)
 				return
 			}
@@ -221,11 +218,7 @@ extension SurfacePaletteNavigationBarAware {
 	}
 
 	private func applyTintedNavigationBarAppearance() {
-		let isDark = traitCollection.userInterfaceStyle == .dark
-		let palette = AppDefaults.shared.surfaceTint
-		let hexSet = isDark ? palette.darkHexSet : palette.lightHexSet
-
-		guard hexSet != nil else {
+		guard AppDefaults.shared.hasCustomOKLCHSurface else {
 			resetToSystemNavigationBarAppearance()
 			return
 		}

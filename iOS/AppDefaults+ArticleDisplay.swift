@@ -113,12 +113,4 @@ extension AppDefaults {
 
 	/// The "Updated X ago" / "Updated Just Now" label shown under the feed
 	/// list while idle. On by default, preserving current behavior.
-	var showLastUpdatedLabel: Bool {
-		get {
-			return AppDefaults.bool(for: Key.showLastUpdatedLabel)
-		}
-		set {
-			AppDefaults.setBool(for: Key.showLastUpdatedLabel, newValue)
-		}
-	}
 }

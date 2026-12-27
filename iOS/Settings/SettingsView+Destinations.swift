@@ -92,10 +92,8 @@ extension SettingsView {
 					actions.runSearchFromSettings(query: query, filterSummary: filterSummary)
 				}
 			)
-		case .colorPalette:
-			ColorPaletteSettingsView()
-		case .accentColor:
-			AccentColorSettingsView()
+		case .appearance:
+			AppearanceSettingsView()
 		case .widgets:
 			WidgetSettingsView()
 		case .errorLog:

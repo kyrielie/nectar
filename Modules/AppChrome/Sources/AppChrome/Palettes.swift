@@ -27,12 +27,38 @@ import Articles
 /// like "off" or "muted-but-still-tinted." `.default`/`.semantic` keep
 /// their original raw values (2/3) unchanged. `.transparent` and
 /// `.accent` are genuinely new and take the next free raw values (4/5).
+public enum BadgePillStyle: Int, CaseIterable, Codable, Identifiable, Sendable {
+	case solid = 0
+	case translucent = 1
+	case outline = 2
+
+	public var id: Int { rawValue }
+
+	public var displayName: String {
+		switch self {
+		case .solid:
+			return NSLocalizedString("Solid", comment: "Badge pill style: solid fill")
+		case .translucent:
+			return NSLocalizedString("Translucent", comment: "Badge pill style: translucent tinted fill")
+		case .outline:
+			return NSLocalizedString("Outline", comment: "Badge pill style: hairline outline")
+		}
+	}
+}
+
 public enum BadgeColorPalette: Int, CaseIterable, Sendable {
 	case monochrome = 1
 	case `default` = 2
 	case semantic = 3
 	case transparent = 4
 	case accent = 5
+	case editorial = 6
+	case harmony = 7
+
+	/// Fixed palettes shown beneath the 3 surface-linked OKLCH harmony options in Timeline Layout.
+	public static let fixedPickerOrder: [BadgeColorPalette] = [
+		.editorial, .semantic, .default, .monochrome
+	]
 
 	public var description: String {
 		switch self {
@@ -46,6 +72,173 @@ public enum BadgeColorPalette: Int, CaseIterable, Sendable {
 			return NSLocalizedString("Transparent", comment: "Transparent badge color palette")
 		case .accent:
 			return NSLocalizedString("Accent", comment: "Accent-following badge color palette")
+		case .editorial:
+			return NSLocalizedString("Editorial", comment: "Editorial earth/mineral badge color palette")
+		case .harmony:
+			return NSLocalizedString("Surface Harmony", comment: "Surface-linked OKLCH harmony badge palette")
+		}
+	}
+}
+
+public enum OKLCHBadgeRole: Sendable {
+	case rating
+	case warning
+	case fandom
+	case category
+}
+
+public struct ResolvedBadgeStyle: Equatable, Sendable {
+	public let backgroundHex: String?
+	public let backgroundAlpha: Double
+	public let textHex: String
+	public let borderHex: String?
+	public let borderAlpha: Double
+
+	public init(
+		backgroundHex: String?,
+		backgroundAlpha: Double,
+		textHex: String,
+		borderHex: String?,
+		borderAlpha: Double
+	) {
+		self.backgroundHex = backgroundHex
+		self.backgroundAlpha = backgroundAlpha
+		self.textHex = textHex
+		self.borderHex = borderHex
+		self.borderAlpha = borderAlpha
+	}
+}
+
+/// Pure-Swift OKLCH badge resolver supporting Solid, Translucent, and Outline pills
+/// across surface-linked harmonies and fixed palettes.
+public enum OKLCHBadgeResolver {
+
+	public static func resolve(
+		role: OKLCHBadgeRole,
+		palette: BadgeColorPalette,
+		pillStyle: BadgePillStyle,
+		badgeHarmony: AccentHarmony,
+		seedHue: Double,
+		surface: OKLCHDerivedSurface,
+		isDark: Bool
+	) -> ResolvedBadgeStyle {
+		let effectiveStyle: BadgePillStyle = (palette == .transparent) ? .outline : pillStyle
+
+		if palette == .monochrome {
+			switch effectiveStyle {
+			case .solid:
+				return ResolvedBadgeStyle(
+					backgroundHex: isDark ? "#48484A" : "#636366",
+					backgroundAlpha: 1.0,
+					textHex: "#FFFFFF",
+					borderHex: nil,
+					borderAlpha: 0
+				)
+			case .outline:
+				return ResolvedBadgeStyle(
+					backgroundHex: nil,
+					backgroundAlpha: 0,
+					textHex: surface.secondaryText,
+					borderHex: surface.secondaryText,
+					borderAlpha: 0.40
+				)
+			case .translucent:
+				return ResolvedBadgeStyle(
+					backgroundHex: surface.text,
+					backgroundAlpha: isDark ? 0.13 : 0.08,
+					textHex: surface.secondaryText,
+					borderHex: surface.secondaryText,
+					borderAlpha: 0.22
+				)
+			}
+		}
+
+		let rawHex: String
+		switch palette {
+		case .harmony, .accent:
+			let triple = OKLCHColorEngine.computeHarmonyBadgeHexes(
+				seedHue: seedHue,
+				harmony: badgeHarmony,
+				cardHex: surface.card,
+				isDark: isDark
+			)
+			switch role {
+			case .rating, .category: rawHex = triple.rating
+			case .warning: rawHex = triple.warning
+			case .fandom: rawHex = triple.fandom
+			}
+		case .editorial:
+			switch role {
+			case .rating: rawHex = "#8B5E3C"
+			case .warning: rawHex = "#9E4747"
+			case .fandom: rawHex = "#6F5F90"
+			case .category: rawHex = "#54708F"
+			}
+		case .semantic, .transparent:
+			switch role {
+			case .rating: rawHex = "#B5841A"
+			case .warning: rawHex = "#48855D"
+			case .fandom: rawHex = "#646B96"
+			case .category: rawHex = "#567799"
+			}
+		case .default:
+			switch role {
+			case .rating: rawHex = "#C46D1B"
+			case .warning: rawHex = "#C23B3B"
+			case .fandom: rawHex = "#7552B8"
+			case .category: rawHex = "#2F6DB5"
+			}
+		case .monochrome:
+			rawHex = surface.secondaryText
+		}
+
+		let oklch = OKLCHColorEngine.hexToOklch(rawHex)
+		switch effectiveStyle {
+		case .solid:
+			let solidBg = OKLCHColorEngine.solveAccessible(
+				hue: oklch.h,
+				baseChroma: min(max(oklch.C, 0.08), 0.16),
+				against: "#FFFFFF",
+				isDark: false,
+				minContrast: 4.6
+			)
+			return ResolvedBadgeStyle(
+				backgroundHex: solidBg,
+				backgroundAlpha: 1.0,
+				textHex: "#FFFFFF",
+				borderHex: nil,
+				borderAlpha: 0
+			)
+		case .outline:
+			let fg = OKLCHColorEngine.solveAccessible(
+				hue: oklch.h,
+				baseChroma: min(max(oklch.C, 0.08), 0.15),
+				against: surface.card,
+				isDark: isDark,
+				minContrast: 4.6
+			)
+			return ResolvedBadgeStyle(
+				backgroundHex: nil,
+				backgroundAlpha: 0,
+				textHex: fg,
+				borderHex: fg,
+				borderAlpha: 0.60
+			)
+		case .translucent:
+			let fg = OKLCHColorEngine.solveAccessible(
+				hue: oklch.h,
+				baseChroma: min(max(oklch.C, 0.08), 0.15),
+				against: surface.card,
+				isDark: isDark,
+				minContrast: 4.6
+			)
+			return ResolvedBadgeStyle(
+				backgroundHex: fg,
+				backgroundAlpha: isDark ? 0.16 : 0.12,
+				textHex: fg,
+				borderHex: fg,
+				borderAlpha: isDark ? 0.30 : 0.23
+			)
 		}
 	}
 }

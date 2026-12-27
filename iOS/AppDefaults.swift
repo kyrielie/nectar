@@ -79,6 +79,14 @@ final class AppDefaults: Sendable {
 		static let badgeColorMode = "badgeColorMode"
 		static let accentColor = "accentColor"
 		static let surfaceTint = "surfaceTint"
+		static let surfaceSeedHue = "surfaceSeedHue"
+		static let surfaceTintStrength = "surfaceTintStrength"
+		static let accentMode = "accentMode"
+		static let accentHarmony = "accentHarmony"
+		static let customAccentHex = "customAccentHex"
+		static let badgeHarmony = "badgeHarmony"
+		static let badgePillStyle = "badgePillStyle"
+		static let didMigrateOKLCHAppearance = "didMigrateOKLCHAppearance"
 		static let highlightPalette = "highlightPalette"
 		/// Backs AnnotationsListView.SortOrder -- see that type's doc
 		/// comment (Part 11, "Title by Author" grouping + sort orders).
@@ -217,7 +225,6 @@ final class AppDefaults: Sendable {
 		static let disableArticleLinks = "disableArticleLinks"
 		static let ao3WorkLinkTapBehavior = "ao3WorkLinkTapBehavior"
 		static let showArticleScrollbar = "showArticleScrollbar"
-		static let showLastUpdatedLabel = "showLastUpdatedLabel"
 		static let articleThemeOverrides = "articleThemeOverrides"
 		// Reading Time and Reading Stats keys live with their features, as
 		// `extension AppDefaults.Key` in iOS/ReadingTime/AppDefaults+ReadingTime.swift
@@ -320,6 +327,13 @@ final class AppDefaults: Sendable {
 		Key.badgeColorMode,
 		Key.accentColor,
 		Key.surfaceTint,
+		Key.surfaceSeedHue,
+		Key.surfaceTintStrength,
+		Key.accentMode,
+		Key.accentHarmony,
+		Key.customAccentHex,
+		Key.badgeHarmony,
+		Key.badgePillStyle,
 		Key.highlightPalette,
 		Key.toolbarStyle,
 		Key.statsVisible,
@@ -352,7 +366,6 @@ final class AppDefaults: Sendable {
 		Key.disableArticleLinks,
 		Key.ao3WorkLinkTapBehavior,
 		Key.showArticleScrollbar,
-		Key.showLastUpdatedLabel,
 		Key.articleThemeOverrides,
 		Key.readingTimeEnabled, Key.readingTimeDailyLimitMinutesByWeekday,
 		Key.readingTimeDailyLimitEnabled,
@@ -824,6 +837,162 @@ final class AppDefaults: Sendable {
 		}
 	}
 
+	var surfaceSeedHue: Double {
+		get {
+			if AppDefaults.store.object(forKey: Key.surfaceSeedHue) == nil {
+				return OKLCHColorEngine.defaultSeedHue
+			}
+			return OKLCHColorEngine.normalizeHue(AppDefaults.store.double(forKey: Key.surfaceSeedHue))
+		}
+		set {
+			AppDefaults.store.set(OKLCHColorEngine.normalizeHue(newValue), forKey: Key.surfaceSeedHue)
+			NotificationCenter.default.post(name: .surfaceTintDidChange, object: nil)
+			NotificationCenter.default.post(name: .accentColorDidChange, object: nil)
+		}
+	}
+
+	var surfaceTintStrength: Double {
+		get {
+			OKLCHColorEngine.clampTintStrength(AppDefaults.store.double(forKey: Key.surfaceTintStrength))
+		}
+		set {
+			AppDefaults.store.set(OKLCHColorEngine.clampTintStrength(newValue), forKey: Key.surfaceTintStrength)
+			NotificationCenter.default.post(name: .surfaceTintDidChange, object: nil)
+			NotificationCenter.default.post(name: .accentColorDidChange, object: nil)
+		}
+	}
+
+	var hasCustomOKLCHSurface: Bool {
+		surfaceTintStrength > 1.0
+	}
+
+	var accentMode: AccentSelectionMode {
+		get {
+			AccentSelectionMode(rawValue: AppDefaults.store.integer(forKey: Key.accentMode)) ?? .harmony
+		}
+		set {
+			AppDefaults.store.set(newValue.rawValue, forKey: Key.accentMode)
+			NotificationCenter.default.post(name: .accentColorDidChange, object: nil)
+		}
+	}
+
+	var accentHarmony: AccentHarmony {
+		get {
+			AccentHarmony(rawValue: AppDefaults.store.integer(forKey: Key.accentHarmony)) ?? .matched
+		}
+		set {
+			AppDefaults.store.set(newValue.rawValue, forKey: Key.accentHarmony)
+			NotificationCenter.default.post(name: .accentColorDidChange, object: nil)
+		}
+	}
+
+	var customAccentHex: String {
+		get {
+			let stored = AppDefaults.store.string(forKey: Key.customAccentHex)
+			return (stored.flatMap { OKLCHColorEngine.parseHex($0) != nil ? $0 : nil }) ?? OKLCHColorEngine.defaultCustomAccentHex
+		}
+		set {
+			AppDefaults.store.set(newValue, forKey: Key.customAccentHex)
+			NotificationCenter.default.post(name: .accentColorDidChange, object: nil)
+		}
+	}
+
+	var badgeHarmony: AccentHarmony {
+		get {
+			AccentHarmony(rawValue: AppDefaults.store.integer(forKey: Key.badgeHarmony)) ?? .matched
+		}
+		set {
+			AppDefaults.store.set(newValue.rawValue, forKey: Key.badgeHarmony)
+			NotificationCenter.default.post(name: .badgeColorModeDidChange, object: nil)
+		}
+	}
+
+	var badgePillStyle: BadgePillStyle {
+		get {
+			BadgePillStyle(rawValue: AppDefaults.store.integer(forKey: Key.badgePillStyle)) ?? .solid
+		}
+		set {
+			AppDefaults.store.set(newValue.rawValue, forKey: Key.badgePillStyle)
+			NotificationCenter.default.post(name: .badgeColorModeDidChange, object: nil)
+		}
+	}
+
+	/// Resolves the active OKLCH surface and Light/Dark-adapted accent tokens.
+	func resolvedOKLCHSurface(isDark: Bool) -> OKLCHDerivedSurface {
+		OKLCHColorEngine.deriveSurface(
+			hue: surfaceSeedHue,
+			tintStrength: surfaceTintStrength,
+			harmony: accentHarmony,
+			accentMode: accentMode,
+			customAccentHex: customAccentHex,
+			isDark: isDark
+		)
+	}
+
+	/// Applies a linked Mood Pin atomically (hue + tintStrength + accentHarmony, and badgeHarmony if surface-linked).
+	func applyMoodPin(_ pin: MoodPin) {
+		AppDefaults.store.set(OKLCHColorEngine.normalizeHue(pin.hue), forKey: Key.surfaceSeedHue)
+		AppDefaults.store.set(OKLCHColorEngine.clampTintStrength(pin.tint), forKey: Key.surfaceTintStrength)
+		AppDefaults.store.set(AccentSelectionMode.harmony.rawValue, forKey: Key.accentMode)
+		AppDefaults.store.set(pin.harmony.rawValue, forKey: Key.accentHarmony)
+		if badgeColorMode == .harmony {
+			AppDefaults.store.set(pin.harmony.rawValue, forKey: Key.badgeHarmony)
+			NotificationCenter.default.post(name: .badgeColorModeDidChange, object: nil)
+		}
+		NotificationCenter.default.post(name: .surfaceTintDidChange, object: nil)
+		NotificationCenter.default.post(name: .accentColorDidChange, object: nil)
+	}
+
+	func resetAppearanceToDefaults() {
+		AppDefaults.userInterfaceColorPalette = .automatic
+		AppDefaults.store.set(OKLCHColorEngine.defaultSeedHue, forKey: Key.surfaceSeedHue)
+		AppDefaults.store.set(0.0, forKey: Key.surfaceTintStrength)
+		AppDefaults.store.set(AccentSelectionMode.harmony.rawValue, forKey: Key.accentMode)
+		AppDefaults.store.set(AccentHarmony.matched.rawValue, forKey: Key.accentHarmony)
+		AppDefaults.store.set(SurfacePalette.default.rawValue, forKey: Key.surfaceTint)
+		AppDefaults.store.set(AccentColor.default.rawValue, forKey: Key.accentColor)
+		NotificationCenter.default.post(name: .surfaceTintDidChange, object: nil)
+		NotificationCenter.default.post(name: .accentColorDidChange, object: nil)
+	}
+
+	/// One-time non-destructive migration from legacy fixed SurfacePalette / AccentColor / Transparent badge settings.
+	static func migrateAppearanceToOKLCHIfNeeded() {
+		guard !store.bool(forKey: Key.didMigrateOKLCHAppearance) else { return }
+		store.set(true, forKey: Key.didMigrateOKLCHAppearance)
+
+		let legacySurface = SurfacePalette(rawValue: store.integer(forKey: Key.surfaceTint)) ?? .default
+		switch legacySurface {
+		case .default:
+			break
+		case .slate:
+			store.set(235.0, forKey: Key.surfaceSeedHue)
+			store.set(36.0, forKey: Key.surfaceTintStrength)
+		case .sepia:
+			store.set(78.0, forKey: Key.surfaceSeedHue)
+			store.set(46.0, forKey: Key.surfaceTintStrength)
+		case .forest:
+			store.set(148.0, forKey: Key.surfaceSeedHue)
+			store.set(42.0, forKey: Key.surfaceTintStrength)
+		case .berry:
+			store.set(348.0, forKey: Key.surfaceSeedHue)
+			store.set(44.0, forKey: Key.surfaceTintStrength)
+		}
+
+		let legacyAccent = AccentColor(rawValue: store.integer(forKey: Key.accentColor)) ?? .default
+		if legacyAccent != .default, let hex = legacyAccent.primaryHex {
+			store.set(AccentSelectionMode.custom.rawValue, forKey: Key.accentMode)
+			store.set(hex, forKey: Key.customAccentHex)
+		}
+
+		let legacyBadge = BadgeColorPalette(rawValue: store.integer(forKey: Key.badgeColorMode))
+		if legacyBadge == .transparent {
+			store.set(BadgeColorPalette.semantic.rawValue, forKey: Key.badgeColorMode)
+			store.set(BadgePillStyle.outline.rawValue, forKey: Key.badgePillStyle)
+		} else if legacyBadge == .accent {
+			store.set(BadgeColorPalette.harmony.rawValue, forKey: Key.badgeColorMode)
+		}
+	}
+
 	/// Which HighlightPalette an annotation's fixed color key resolves to.
 	/// Posts synchronously on set, same contract as accentColor/surfaceTint
 	/// above -- see those two setters' shared "Live-update pipeline shape"
@@ -1016,7 +1185,13 @@ final class AppDefaults: Sendable {
 										Key.timelineNumberOfLines: 3,
 										Key.timelineIconDimension: IconSize.medium.rawValue,
 										Key.timelineTagDisplayMode: TagDisplayMode.badges.rawValue,
-									Key.badgeColorMode: BadgeColorPalette.default.rawValue,
+									Key.badgeColorMode: BadgeColorPalette.harmony.rawValue,
+									Key.badgeHarmony: AccentHarmony.matched.rawValue,
+									Key.badgePillStyle: BadgePillStyle.solid.rawValue,
+									Key.surfaceSeedHue: OKLCHColorEngine.defaultSeedHue,
+									Key.surfaceTintStrength: 0.0,
+									Key.accentMode: AccentSelectionMode.harmony.rawValue,
+									Key.accentHarmony: AccentHarmony.matched.rawValue,
 										Key.accentColor: AccentColor.default.rawValue,
 										Key.timelineSortDirection: ComparisonResult.orderedDescending.rawValue,
 								Key.timelineSortField: ArticleSorter.SortField.date.rawValue,
@@ -1064,7 +1239,6 @@ final class AppDefaults: Sendable {
 									Key.toolbarBottomFunctionOrder: AppDefaults.defaultToolbarFunctionOrder(for: .bottom).map(\.rawValue),
 									Key.hideNotchInFullScreen: true,
 									Key.pageCounterDisplayMode: PageCounterDisplayMode.percentage.rawValue,
-									Key.showLastUpdatedLabel: false,
 									Key.showArticleScrollbar: ArticleScrollbarVisibility.whenNotFullScreen.rawValue,
 									Key.toolbarStyle: ToolbarStyle.system.rawValue,
 																	 Key.statsVisible: true,
@@ -1105,6 +1279,7 @@ final class AppDefaults: Sendable {
 										Key.currentThemeName: "System",
 									   Key.splitViewPreferredDisplayMode: UISplitViewController.DisplayMode.oneBesideSecondary.rawValue]
 		AppDefaults.store.register(defaults: defaults)
+		migrateAppearanceToOKLCHIfNeeded()
 	}
 }
 

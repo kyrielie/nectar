@@ -8,6 +8,8 @@
 import UIKit
 import RSCore
 import Images
+import AppChrome
+import HexColor
 
 ///  Manual-layout timeline cell modeled on the Mac timeline
 ///  and the pre-7.0 iOS table view cell.
@@ -324,14 +326,52 @@ private extension MainTimelineCell {
 	}
 
 	func updateMetadataBadges() {
+		guard let cellData else { return }
 		let badges = cellData.metadataBadges
 		ensureViewCount(badges.count, in: &metadataBadgeViews, makeView: MainTimelineCell.badgeLabel)
-		let palette = AppDefaults.shared.badgeColorMode
+		let defaults = AppDefaults.shared
+		let palette = defaults.badgeColorMode
+		let pillStyle = defaults.badgePillStyle
+		let useOKLCHResolver = palette == .harmony || palette == .editorial || palette == .accent || pillStyle != .solid
+		let isDark = traitCollection.userInterfaceStyle == .dark
+		let surface = useOKLCHResolver ? defaults.resolvedOKLCHSurface(isDark: isDark) : nil
+
 		for (index, badge) in badges.enumerated() {
 			let label = metadataBadgeViews[index]
-			let colors = BadgeColorTable.colors(for: badge.text, category: badge.category, palette: palette)
-			label.backgroundColor = colors.background
-			label.textColor = colors.text
+			if let surface, let category = badge.category {
+				let role: OKLCHBadgeRole = switch category {
+				case .rating: .rating
+				case .warning: .warning
+				case .category: .category
+				case .fandom: .fandom
+				}
+				let resolved = OKLCHBadgeResolver.resolve(
+					role: role,
+					palette: palette,
+					pillStyle: pillStyle,
+					badgeHarmony: defaults.badgeHarmony,
+					seedHue: defaults.surfaceSeedHue,
+					surface: surface,
+					isDark: isDark
+				)
+				label.backgroundColor = resolved.backgroundHex.flatMap {
+					UIColor(cssHex: $0)?.withAlphaComponent(resolved.backgroundAlpha)
+				} ?? .clear
+				label.textColor = UIColor(cssHex: resolved.textHex) ?? .label
+				if let borderHex = resolved.borderHex, resolved.borderAlpha > 0, let borderColor = UIColor(cssHex: borderHex) {
+					label.layer.borderWidth = 1.0
+					label.layer.borderColor = borderColor.withAlphaComponent(resolved.borderAlpha).cgColor
+				} else {
+					label.layer.borderWidth = 0
+					label.layer.borderColor = nil
+				}
+			} else {
+				let colors = BadgeColorTable.colors(for: badge.text, category: badge.category, palette: palette)
+				label.backgroundColor = colors.background
+				label.textColor = colors.text
+				label.layer.borderWidth = 0
+				label.layer.borderColor = nil
+			}
 			label.text = badge.text
 		}
 	}
@@ -351,6 +391,9 @@ private extension MainTimelineCell {
 		// reconstructed) across that change, so it needs to be re-applied on
 		// every cellData set the same way the other colors on this method are.
 		progressFillView.backgroundColor = Assets.Colors.secondaryAccent
+		if cellData != nil {
+			updateMetadataBadges()
+		}
 	}
 
 	func ensureIndicatorViewCount(_ count: Int) {

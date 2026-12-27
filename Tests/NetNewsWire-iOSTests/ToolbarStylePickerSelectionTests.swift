@@ -2,7 +2,7 @@
 //  ToolbarStylePickerSelectionTests.swift
 //  NetNewsWire-iOSTests
 //
-//  Coverage for ColorPaletteSettingsModel toolbarStyle and surfaceTint selection.
+//  Coverage for ToolbarsSettingsModel toolbarStyle selection.
 //
 
 import Testing
@@ -14,7 +14,7 @@ import Testing
 	@Test func selectingARowUpdatesAppDefaults() {
 		defer { AppDefaults.shared.toolbarStyle = .system }
 
-		let model = ColorPaletteSettingsModel()
+		let model = ToolbarsSettingsModel()
 		model.toolbarStyle = .blend
 
 		#expect(AppDefaults.shared.toolbarStyle == .blend)
@@ -25,7 +25,7 @@ import Testing
 	@Test func selectingASecondRowLandsOnTheNewSelectionNotThePrevious() {
 		defer { AppDefaults.shared.toolbarStyle = .system }
 
-		let model = ColorPaletteSettingsModel()
+		let model = ToolbarsSettingsModel()
 
 		model.toolbarStyle = .tinted
 		#expect(AppDefaults.shared.toolbarStyle == .tinted)
