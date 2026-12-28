@@ -675,6 +675,7 @@ final class ArticlesTable: DatabaseTable, Sendable {
 						withArgumentsIn: [idFilter.parameter]
 					)
 				}
+				self.archiveRegressedRevisions(forWorkIDs: clearedIDs, in: database)
 				self.removeArticleIDsFromCache(clearedIDs)
 			}
 			let count = clearedIDs.count
@@ -1114,6 +1115,7 @@ final class ArticlesTable: DatabaseTable, Sendable {
 				self.invalidateSearchIndex(whereClause: filter.sql, arguments: [filter.parameter], database: database)
 			}
 			self.deleteWorkContent(forWorkIDs: articleIDs, in: database)
+			self.archiveRegressedRevisions(forWorkIDs: articleIDs, in: database)
 			let clearedColumns: DatabaseDictionary = [
 				DatabaseKey.contentText: NSNull(),
 				DatabaseKey.pendingUpdateDetectedAt: NSNull(),
@@ -1915,5 +1917,18 @@ final class ArticlesTable: DatabaseTable, Sendable {
 			return []
 		}
 		return resultSet.mapToSet { $0.swiftString(forColumn: DatabaseKey.articleID) }
+	}
+}
+
+private extension ArticlesTable {
+
+	func archiveRegressedRevisions(forWorkIDs workIDs: Set<String>, in database: FMDatabase) {
+		guard !workIDs.isEmpty, let revFilter = SQLiteIDList.clause(column: DatabaseKey.workID, strings: workIDs) else {
+			return
+		}
+		database.executeUpdate(
+			"update workRevisions set status = 'archived' where status = 'regressed' and \(revFilter.sql);",
+			withArgumentsIn: [revFilter.parameter]
+		)
 	}
 }

@@ -76,6 +76,34 @@ struct AutomaticBackupManagerTests {
 		#expect(manager.lastFailureReason == "Previous failure")
 	}
 
+	@MainActor
+	@Test func runSerializedBackupReturnsFalseWhenCancelledWithNilFailureReason() async throws {
+		let suiteName = "AutomaticBackupManagerTests.serializedCancel.\(UUID().uuidString)"
+		guard let isolatedDefaults = UserDefaults(suiteName: suiteName) else {
+			Issue.record("Failed to create isolated UserDefaults suite")
+			return
+		}
+		defer { isolatedDefaults.removePersistentDomain(forName: suiteName) }
+
+		let tempDir = FileManager.default.temporaryDirectory
+			.appendingPathComponent("AutomaticBackupManagerTests-\(UUID().uuidString)", isDirectory: true)
+		try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+		defer { try? FileManager.default.removeItem(at: tempDir) }
+
+		let manager = AutomaticBackupManager(defaults: isolatedDefaults)
+		try manager.saveFolderURL(tempDir)
+		manager.lastFailureReason = nil
+
+		let task = Task { @MainActor in
+			await manager.runSerializedBackup()
+		}
+		task.cancel()
+		let succeeded = await task.value
+
+		#expect(succeeded == false)
+		#expect(manager.lastFailureReason == nil)
+	}
+
 	@Test func finalizeBackupFileWritesValidatedArchiveAndPrunesOldBackups() async throws {
 		let rootDir = FileManager.default.temporaryDirectory
 			.appendingPathComponent("AutomaticBackupFinalizeTests-\(UUID().uuidString)", isDirectory: true)

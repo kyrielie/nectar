@@ -280,4 +280,36 @@ struct LibrarySearchTests {
 		let matches = await db.fetchArticleSearchMatchesAsync(for: state, feedIDs: [Self.feedID])
 		#expect(matches.map(\.article.articleID) == [newerID, olderID])
 	}
+
+	@Test("fetchTagSuggestionsAsync unions scopedFandoms with OR to match search filter semantics")
+	func fetchTagSuggestionsUnionsMultipleScopedFandoms() async {
+		let db = TestFixtures.makeDatabase()
+		let itemA = TestFixtures.makeParsedItem(
+			uniqueID: "or-fandom-a",
+			feedURL: "https://archiveofourown.org/works/9101",
+			title: "Fandom A Work",
+			contentHTML: "<p>Body A</p>",
+			fandoms: ["Fandom One"],
+			relationships: ["Ship Alpha"]
+		)
+		let itemB = TestFixtures.makeParsedItem(
+			uniqueID: "or-fandom-b",
+			feedURL: "https://archiveofourown.org/works/9102",
+			title: "Fandom B Work",
+			contentHTML: "<p>Body B</p>",
+			fandoms: ["Fandom Two"],
+			relationships: ["Ship Beta"]
+		)
+		_ = await db.updateAsync(parsedItems: [itemA, itemB], feedID: Self.feedID, deleteOlder: false)
+
+		let suggestions = await db.fetchTagSuggestionsAsync(
+			category: .relationship,
+			prefix: "",
+			feedIDs: [Self.feedID],
+			scopedFandoms: ["Fandom One", "Fandom Two"]
+		)
+		let names = Set(suggestions.map(\.name))
+		#expect(names.contains("Ship Alpha"))
+		#expect(names.contains("Ship Beta"))
+	}
 }

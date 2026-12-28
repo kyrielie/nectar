@@ -347,7 +347,7 @@ public actor AO3ImportMetadataQueue {
 		}
 
 		let articles = await account.fetchArticlesAsync(bookKeys: ["ao3-work:\(item.workID)"])
-		guard let existingArticle = articles.first(where: { $0.feedID == item.feedID }) ?? articles.first else {
+		guard let existingArticle = articles.first(where: { $0.feedID == item.feedID }) else {
 			return
 		}
 

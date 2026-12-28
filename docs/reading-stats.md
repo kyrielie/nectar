@@ -237,3 +237,7 @@ flushes them periodically. A settings restore calls `discardPendingStats()`
 first (via `BackupRestoreCoordinator.refreshTrackersAfterSettingsRestore()`)
 so the next flush cannot overwrite restored values, then posts
 `.readingStatsDidChange`. See `backup-restore.md`.
+
+## Session baseline advancement
+
+`ReadingStatsEngine.processSample` advances `session.sessionBaseline` with `max(session.sessionBaseline, clamped)` whenever words are credited so ending a session on backgrounding or idle timeout does not re-credit already-read words when scrolling resumes.

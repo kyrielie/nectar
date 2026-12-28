@@ -390,7 +390,7 @@ final class WebViewController: UIViewController {
 		   scene !== myScene {
 			return
 		}
-		flushLastKnownScrollState()
+		flushLastKnownScrollState(useBackgroundTask: true)
 		// A share sheet popover on iPad is orphaned if opening another browser
 		// backgrounds the app mid-presentation; dismiss it on backgrounding. (#4269)
 		if presentedViewController is UIActivityViewController {

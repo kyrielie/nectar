@@ -36,7 +36,7 @@ final class AutomaticBackupManager {
 		static let lastFailureReason = "automaticBackupLastFailure"
 	}
 
-	private var inFlightTask: Task<Void, Never>?
+	private var inFlightTask: Task<Bool, Never>?
 
 	var isEnabled: Bool {
 		get { defaults.bool(forKey: Keys.enabled) }
@@ -148,24 +148,27 @@ final class AutomaticBackupManager {
 	@discardableResult
 	func runSerializedBackup() async -> Bool {
 		if let existing = inFlightTask {
-			await existing.value
-			return lastFailureReason == nil
+			return await existing.value
 		}
 		let task = startSerializedBackupTask(scheduleAfter: false)
-		await task.value
-		return lastFailureReason == nil
+		return await withTaskCancellationHandler {
+			await task.value
+		} onCancel: {
+			task.cancel()
+		}
 	}
 
-	private func startSerializedBackupTask(scheduleAfter: Bool) -> Task<Void, Never> {
+	private func startSerializedBackupTask(scheduleAfter: Bool) -> Task<Bool, Never> {
 		let task = Task(priority: .utility) { [weak self] in
-			guard let self else { return }
-			_ = await self.performBackup()
+			guard let self else { return false }
+			let succeeded = await self.performBackup()
 			await MainActor.run {
 				if scheduleAfter {
 					self.scheduleBackgroundTaskIfNeeded()
 				}
 				self.inFlightTask = nil
 			}
+			return succeeded
 		}
 		inFlightTask = task
 		return task

@@ -315,6 +315,7 @@ public struct StalledWorkInfo: Sendable, Equatable, Hashable {
 
 		queue.runCreateStatements(ArticlesDatabase.tableCreationStatements)
 		let searchTablePresent: Bool = queue.runInDatabaseSyncResult { database in
+			TagIgnoreEvaluator.registerNormalizeFunction(in: database)
 			Self.logger.debug("ArticlesDatabase: checking schema version \(accountID, privacy: .public)")
 
 			let existingVersion = database.userVersion()

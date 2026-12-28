@@ -458,7 +458,7 @@ final class SmartAddViewModel: ObservableObject {
 						if let title = imported.title, !title.isEmpty {
 							recordedTitle = title
 						}
-						recordedAuthor = result.feed?.nameForDisplay ?? fallbackShelfName
+						recordedAuthor = Self.recordedAuthorName(for: imported)
 					}
 				}
 				ActivityHistoryRecorder.recordImport(
@@ -579,6 +579,11 @@ final class SmartAddViewModel: ObservableObject {
 				seriesProcessed: importedSeriesCount
 			)
 		}
+	}
+
+	static func recordedAuthorName(for article: Article) -> String? {
+		let authorNames = article.authors?.compactMap(\.name).filter { !$0.isEmpty }.sorted() ?? []
+		return authorNames.isEmpty ? nil : authorNames.joined(separator: ", ")
 	}
 
 	func resetToEmpty() {

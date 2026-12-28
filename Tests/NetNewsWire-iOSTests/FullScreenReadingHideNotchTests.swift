@@ -55,4 +55,18 @@ struct FullScreenReadingHideNotchTests {
 			#expect(AppDefaults.shared.hideNotchInFullScreen == false)
 		}
 	}
+
+	@MainActor
+	@Test func transientShowBarsPreservesPersistedFullscreenPreference() {
+		withIsolatedAppDefaults {
+			AppDefaults.shared.articleFullscreenAvailable = true
+			AppDefaults.shared.articleFullscreenEnabled = true
+			let webViewController = WebViewController()
+			webViewController.showBars(animated: false, persistPreference: false)
+			#expect(AppDefaults.shared.articleFullscreenEnabled == true)
+
+			webViewController.showBars(animated: false, persistPreference: true)
+			#expect(AppDefaults.shared.articleFullscreenEnabled == false)
+		}
+	}
 }

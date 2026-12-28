@@ -92,3 +92,7 @@ Empty state: "Nothing Needs Attention".
 - Regressed AO3 fetches (fewer chapters or >= 10% and >= 300-word drop) are saved into `workRevisions` with `status = 'regressed'` while keeping the most complete copy active in `workContent`.
 - Legacy single-slot `workContent.pendingUpdateContentHTML` rows are promoted into `workRevisions(status: 'regressed')` on startup.
 - Readers review, switch to, or delete shorter copies inside `WorkHistoryView` (reachable via Timeline context menu -> `Work Info` -> `Work History`).
+
+## Clear Content revision cleanup
+
+`ArticlesTable.clearContentHTML` and `clearContentMatching` transition any `workRevisions` rows with `status = 'regressed'` to `'archived'` so cleared works do not reappear as pending updates in Works Needing Attention.

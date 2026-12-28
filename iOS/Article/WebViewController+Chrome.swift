@@ -233,13 +233,15 @@ extension WebViewController {
 		showBars()
 	}
 
-	func showBars(animated: Bool = true) {
+	func showBars(animated: Bool = true, persistPreference: Bool = true) {
 		let wasFullscreen = AppDefaults.shared.articleFullscreenEnabled
-		AppDefaults.shared.articleFullscreenEnabled = false
-		if animated && wasFullscreen {
+		if persistPreference {
+			AppDefaults.shared.articleFullscreenEnabled = false
+		}
+		if animated && wasFullscreen && persistPreference {
 			Haptics.impact(.light)
 		}
-		coordinator.showStatusBar()
+		coordinator?.showStatusBar()
 		topShowBarsViewConstraint?.constant = 0
 		bottomShowBarsViewConstraint?.constant = 0
 		navigationController?.setNavigationBarHidden(false, animated: animated)
@@ -252,7 +254,7 @@ extension WebViewController {
 		updateScrollbarVisibility()
 		// setNavigationBarHidden/setToolbarHidden reset the pop gesture recognizers'
 		// isEnabled to true, overriding articleBackSwipeEnabled = false; re-apply the gate.
-		coordinator.applyArticleBackSwipeGating()
+		coordinator?.applyArticleBackSwipeGating()
 	}
 
 	func hideBars(animated: Bool = true) {
@@ -388,6 +390,7 @@ extension WebViewController {
 	/// to the peek state made it flicker. pageCounterLabel is fullscreen-reading chrome,
 	/// so it is additionally gated on articleFullscreenEnabled.
 	func updateNotchAndPageCounterVisibility(resolvedBackground: UIColor? = nil, resolvedText: UIColor? = nil) {
+		guard isViewLoaded else { return }
 		cachedPageCounterDisplayMode = AppDefaults.shared.pageCounterDisplayMode
 		let pageCounterOn = cachedPageCounterDisplayMode != .off
 		// A visible page counter implies hiding the notch, without needing hideNotchInFullScreen.
@@ -412,6 +415,7 @@ extension WebViewController {
 	/// Shares pageCounterLabel's fullscreen-chrome visibility rule so the two can't drift;
 	/// additionally hidden when there is no active daily limit to show progress against.
 	func updateReadingTimePieIndicatorView(resolvedText: UIColor? = nil) {
+		guard isViewLoaded else { return }
 		if let resolvedText {
 			readingTimePieIndicatorView.tintColor = resolvedText
 		}

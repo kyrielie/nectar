@@ -104,6 +104,8 @@ public extension ArticlesDatabase {
 				]
 				if !database.executeUpdate(sql, withArgumentsIn: args) {
 					ErrorLogNotification.post(sourceName: "Database", sourceID: .database, operation: "Updating AO3 metadata", errorMessage: "workID \(workID): \(database.lastErrorMessage() ?? "unknown error")")
+				} else if update.title != nil {
+					TagIgnoreEvaluator.evaluateHiddenArticles(forArticleIDs: Set([workID]), in: database)
 				}
 				let shouldReindexSearch = update.title != nil || update.summary != nil
 				if shouldReindexSearch {

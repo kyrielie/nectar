@@ -149,7 +149,7 @@ extension WebViewController: UIScrollViewDelegate {
 
 	/// Synchronously persists the last known scroll position/progress (no JS evaluation,
 	/// so nothing races view teardown). See viewWillDisappear.
-	func flushLastKnownScrollState() {
+	func flushLastKnownScrollState(useBackgroundTask: Bool = false) {
 		guard let article, let account = article.account else { return }
 		guard Self.shouldFlushScrollState(
 			isRestoringScrollPosition: isRestoringScrollPosition,
@@ -165,8 +165,21 @@ extension WebViewController: UIScrollViewDelegate {
 		let articleID = article.articleID
 		let scrollY = windowScrollY
 		let readingProgress = lastKnownReadingProgress
+		var backgroundTaskID: UIBackgroundTaskIdentifier = .invalid
+		if useBackgroundTask {
+			backgroundTaskID = UIApplication.shared.beginBackgroundTask(withName: "SaveScrollState") {
+				if backgroundTaskID != .invalid {
+					UIApplication.shared.endBackgroundTask(backgroundTaskID)
+					backgroundTaskID = .invalid
+				}
+			}
+		}
 		Task {
 			await account.saveScrollState(Double(scrollY), readingProgress: readingProgress, forArticleID: articleID)
+			if backgroundTaskID != .invalid {
+				UIApplication.shared.endBackgroundTask(backgroundTaskID)
+				backgroundTaskID = .invalid
+			}
 		}
 	}
 

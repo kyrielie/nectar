@@ -1182,3 +1182,7 @@ highlight rendering, and text-edit payloads.
 - Automatic rule-based text replacement (typos, reader-insert, quote conversion) runs as a pure render-time pass rather than persisting SQLite `Annotation` rows; `TextReplacementOffsetShift` has been removed.
 - `TextReplacementRuleEngine` uses `(?<!\w)` / `(?!\w)` word-boundary lookarounds so parenthesized tokens like `(Y/N)` match in prose.
 - `annotations.js` decodes Base64 `initAnnotations` options, splices actual `replacementText` in `computeTextEditPlan` (eliminating `\u0000` NUL prefixes), and sorts descending inside `renderAnnotations`.
+
+## Ephemeral text replacement isolation
+
+`Annotations.revertEphemeralReplacements` restores `[data-ephemeral-replacement='1']` spans to `data-original-text` before `renderAnnotations`, `computeTextEditPlanEncoded`, and `computeRevertPlanEncoded`, and `WebViewController` re-applies `applyTextReplacementRulesIfNeeded()` afterward so length-changing ephemeral rules never shift persisted annotation offsets.

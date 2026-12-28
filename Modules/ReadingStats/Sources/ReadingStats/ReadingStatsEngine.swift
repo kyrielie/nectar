@@ -163,6 +163,7 @@ public enum ReadingStatsEngine {
 		}
 
 		session.sessionCreditedWords += words
+		session.sessionBaseline = max(session.sessionBaseline, clamped)
 		let isCompleted = clamped >= completionThreshold
 
 		return ReadingStatsCreditResult(

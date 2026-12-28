@@ -421,9 +421,13 @@ function scrollToRect({top, height}, pad=20, padBottom=60) {
 	window.scrollBy({ top: scrollBy });
 }
 
+function fromBase64(str) {
+	return decodeURIComponent(escape(atob(str)));
+}
+
 function withEncodedArg(fn) {
 	return function(encodedData, ...rest) {
-		const data = encodedData && JSON.parse(atob(encodedData));
+		const data = encodedData && JSON.parse(fromBase64(encodedData));
 		return fn(data, ...rest);
 	}
 }
@@ -668,7 +672,10 @@ scrollToWindowY = withEncodedArg(options => {
 // together.
 updateNectarSeriesLink = withEncodedArg(options => {
 	const { seriesKey, label, disabled } = options;
-	document.querySelectorAll('[data-nectar-series-key="' + seriesKey + '"]').forEach(el => {
+	const escapedKey = typeof CSS !== 'undefined' && typeof CSS.escape === 'function'
+		? CSS.escape(String(seriesKey))
+		: String(seriesKey).replace(/["\\]/g, '\\$&');
+	document.querySelectorAll('[data-nectar-series-key="' + escapedKey + '"]').forEach(el => {
 		el.textContent = label;
 		if (disabled) {
 			el.setAttribute('aria-disabled', 'true');

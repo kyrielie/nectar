@@ -550,7 +550,7 @@ final class ArticleViewController: UIViewController, SurfacePaletteNavigationBar
 		removeNavigationBarTapGesture()
 		// Pass animated: false — animating the nav bar / toolbar visibility change during the
 		// disappear transition triggers an Auto Layout assertion (NSISEngine) and crashes.
-		currentWebViewController?.showBars(animated: false)
+		currentWebViewController?.showBars(animated: false, persistPreference: false)
 	}
 
 	override func viewSafeAreaInsetsDidChange() {
@@ -1132,8 +1132,13 @@ extension ArticleViewController {
 	@objc func endFind(_ _: Any? = nil) {
 		searchBar.resignFirstResponder()
 		searchBar.isHidden = true
-		navigationController?.setToolbarHidden(false, animated: true)
-		currentWebViewController?.additionalSafeAreaInsets.bottom = 0
+		if AppDefaults.shared.logicalArticleFullscreenEnabled {
+			navigationController?.setToolbarHidden(true, animated: true)
+			currentWebViewController?.updateBottomSafeAreaForFullScreen()
+		} else {
+			navigationController?.setToolbarHidden(false, animated: true)
+			currentWebViewController?.additionalSafeAreaInsets.bottom = 0
+		}
 		currentWebViewController?.endSearch()
 	}
 

@@ -411,4 +411,34 @@ struct TagBlocklistTests {
 		let visibleWhenUnprotected = await db.fetchArticlesAsync(feedIDs: [Self.feedID])
 		#expect(visibleWhenUnprotected.isEmpty)
 	}
+
+	@Test func titleRulesFoldDiacriticsAndWhitespaceAndReevaluateOnTitleUpdates() async {
+		let db = TestFixtures.makeDatabase()
+		_ = await insertSampleArticle(into: db, id: "td1", title: "Café au Lait")
+		_ = await insertSampleArticle(into: db, id: "td2", title: "Slow   Burn\tSpecial")
+		_ = await insertSampleArticle(into: db, id: "td3", title: "AO3 Work td3")
+		_ = await insertSampleArticle(into: db, id: "td4", title: "AO3 Work td4")
+
+		let cafeImpact = await db.tagIgnoreImpactAsync(kind: .title, value: "Café")
+		#expect(cafeImpact.totalCount == 1)
+
+		let spaceImpact = await db.tagIgnoreImpactAsync(kind: .title, value: "slow burn")
+		#expect(spaceImpact.totalCount == 1)
+
+		_ = await db.addTagIgnoreRuleAsync(kind: .title, value: "Café")
+		_ = await db.addTagIgnoreRuleAsync(kind: .title, value: "slow burn")
+
+		let visibleInitially = await db.fetchArticlesAsync(feedIDs: [Self.feedID])
+		#expect(visibleInitially.map(\.articleID).sorted() == ["td3", "td4"])
+
+		// Updating a stub title via saveUpdatedArticle (updateAsync) triggers title ignore re-evaluation.
+		_ = await insertSampleArticle(into: db, id: "td3", title: "Midnight Café Chronicles")
+		let visibleAfterSaveUpdate = await db.fetchArticlesAsync(feedIDs: [Self.feedID])
+		#expect(visibleAfterSaveUpdate.map(\.articleID) == ["td4"])
+
+		// Updating a stub title via updateAO3Metadata triggers title ignore re-evaluation.
+		await db.updateAO3Metadata(AO3MetadataUpdate(title: "The  Slow   Burn Anthology"), forWorkID: "td4")
+		let visibleAfterMetadataUpdate = await db.fetchArticlesAsync(feedIDs: [Self.feedID])
+		#expect(visibleAfterMetadataUpdate.isEmpty)
+	}
 }

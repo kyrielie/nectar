@@ -236,4 +236,33 @@ struct ClearContentHTMLTests {
 		#expect(oldBody.isEmpty)
 		#expect(newBody.count == 1)
 	}
+
+	@Test("clearContentHTMLAsync archives regressed workRevisions so cleared works leave Works Needing Attention")
+	func clearContentHTMLArchivesRegressedRevisions() async {
+		let db = TestFixtures.makeDatabase()
+		let item = TestFixtures.makeParsedItem(
+			uniqueID: "u-regressed-clear-1",
+			feedURL: "https://archiveofourown.org/works/777001",
+			title: "Regressed Work",
+			contentHTML: "<div id=\"workskin\">Full story text</div>"
+		)
+		_ = await db.updateAsync(parsedItems: [item], feedID: "feed-1", deleteOlder: false)
+		let workID = TestFixtures.workID(feedID: "feed-1", uniqueID: "u-regressed-clear-1")
+
+		let detectedAt = Date(timeIntervalSince1970: 1_750_000_000)
+		await db.saveWorkRevision(
+			workID: workID, source: "ao3", status: "regressed", contentHash: "hash-reg-clear",
+			firstSeenAt: detectedAt, lastSeenAt: detectedAt,
+			wordCount: 25, chapterCount: 1, isProtected: false, changeSummary: "Shorter copy",
+			chapterHashesJSON: nil, contentHTML: "<div id=\"workskin\">stub</div>"
+		)
+
+		let before = await db.fetchAO3AttentionInfo(limit: 50)
+		#expect(before.first(where: { $0.articleID == workID })?.hasPendingUpdate == true)
+
+		await db.clearContentHTMLAsync(articleIDs: [workID])
+
+		let after = await db.fetchAO3AttentionInfo(limit: 50)
+		#expect(after.first(where: { $0.articleID == workID }) == nil)
+	}
 }

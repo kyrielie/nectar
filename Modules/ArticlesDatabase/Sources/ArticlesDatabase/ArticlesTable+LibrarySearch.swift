@@ -221,10 +221,12 @@ extension ArticlesTable {
 		}
 
 		if category != .fandom && !scopedFandoms.isEmpty {
+			var fandomSubclauses = [String]()
 			for fandom in scopedFandoms.sorted() {
-				whereClauses.append("exists (select 1 from article_tags af join tags tf on tf.tagID = af.tagID where af.articleID = works.workID and tf.category = 'fandom' and tf.name = ?)")
+				fandomSubclauses.append("exists (select 1 from article_tags af join tags tf on tf.tagID = af.tagID where af.articleID = works.workID and tf.category = 'fandom' and tf.name = ?)")
 				parameters.append(fandom as AnyObject)
 			}
+			whereClauses.append("(\(fandomSubclauses.joined(separator: " or ")))")
 		}
 
 		let trimmedPrefix = prefix.trimmingCharacters(in: .whitespacesAndNewlines)

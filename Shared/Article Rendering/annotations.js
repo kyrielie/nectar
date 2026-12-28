@@ -643,6 +643,8 @@
 		}
 		updateLineHeightProperty(root);
 
+		revertEphemeralReplacements(root);
+
 		annotations.forEach(function (annotation) {
 			unwrapAnnotation(root, annotation.annotationID);
 		});
@@ -1221,6 +1223,24 @@
 	// JSON {moved, orphanedIDs} report. Called by WebViewController once,
 	// after DOMContentLoaded, with the full annotation set fetched for the
 	// current article.
+	function revertEphemeralReplacements(root) {
+		var container = root || document.querySelector(DEFAULT_ROOT_SELECTOR);
+		if (!container || !container.querySelectorAll) return 0;
+		var spans = container.querySelectorAll("[data-ephemeral-replacement='1']");
+		var reverted = 0;
+		for (var i = 0; i < spans.length; i += 1) {
+			var span = spans[i];
+			var originalText = span.getAttribute("data-original-text");
+			if (originalText === null || !span.parentNode) continue;
+			span.parentNode.replaceChild(document.createTextNode(originalText), span);
+			reverted += 1;
+		}
+		if (reverted > 0 && container.normalize) {
+			container.normalize();
+		}
+		return reverted;
+	}
+
 	function applyEphemeralReplacementsEncoded(encodedArgs) {
 		try {
 			var items = JSON.parse(fromBase64(encodedArgs));
@@ -1538,6 +1558,7 @@
 		renderAnnotations: renderAnnotations,
 		renderAnnotationsEncoded: renderAnnotationsEncoded,
 		applyEphemeralReplacementsEncoded: applyEphemeralReplacementsEncoded,
+		revertEphemeralReplacements: revertEphemeralReplacements,
 		addAnnotationHighlight: addAnnotationHighlight,
 		removeAnnotationHighlight: removeAnnotationHighlight,
 		revertTextEdit: revertTextEdit,

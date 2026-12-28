@@ -331,6 +331,10 @@ import Account
 		activeTime.becomeActive(now: now)
 	}
 
+	func resignActiveForTesting() {
+		willResignActive()
+	}
+
 	func resetForTesting() {
 		session = ReadingStatsSession()
 		discardPendingStats()

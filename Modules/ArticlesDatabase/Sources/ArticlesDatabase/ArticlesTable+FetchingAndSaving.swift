@@ -832,8 +832,13 @@ nonisolated extension ArticlesTable {
 				DatabaseKey.additionalTags, DatabaseKey.ratings, DatabaseKey.warnings,
 				DatabaseKey.categories, DatabaseKey.authors
 			]
-			if !Set(changesDictionary.keys).isDisjoint(with: tagKeys) {
+			let changedKeys = Set(changesDictionary.keys)
+			let tagsChanged = !changedKeys.isDisjoint(with: tagKeys)
+			let titleChanged = changedKeys.contains(DatabaseKey.title)
+			if tagsChanged {
 				ArticleTagIndexer.syncTags(for: updatedArticle, in: database)
+			}
+			if tagsChanged || titleChanged {
 				TagIgnoreEvaluator.evaluateHiddenArticles(forArticleIDs: Set([updatedArticle.articleID]), in: database)
 			}
 		}

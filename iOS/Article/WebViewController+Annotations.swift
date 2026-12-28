@@ -621,6 +621,9 @@ extension WebViewController {
 		}
 		let encodedArgs = argsJSON.base64EncodedString()
 
+		_ = try? await self.webView?.evaluateJavaScript("Annotations.revertEphemeralReplacements()")
+		guard isCurrentArticleStillLoaded(articleID: articleID, generation: targetGeneration) else { return }
+
 		let plan: TextEditPlan
 		do {
 			let result = try await self.webView?.evaluateJavaScript("Annotations.computeTextEditPlanEncoded(\"\(encodedArgs)\")")
@@ -642,6 +645,7 @@ extension WebViewController {
 		guard isCurrentArticleStillLoaded(articleID: articleID, generation: targetGeneration) else { return }
 
 		if plan.status == "overlap" {
+			await self.applyTextReplacementRulesIfNeeded()
 			self.presentTextEditOverlapAlert()
 			return
 		}
@@ -672,6 +676,7 @@ extension WebViewController {
 
 		guard isCurrentArticleStillLoaded(articleID: articleID, generation: targetGeneration) else { return }
 		await self.loadAndRenderAnnotations()
+		await self.applyTextReplacementRulesIfNeeded()
 	}
 
 	/// Persists a `hasHighlight`-only change (checkbox flipped, text untouched).
@@ -690,6 +695,7 @@ extension WebViewController {
 		)
 		guard isCurrentArticleStillLoaded(articleID: targetArticleID, generation: targetGeneration) else { return }
 		await self.loadAndRenderAnnotations()
+		await self.applyTextReplacementRulesIfNeeded()
 	}
 
 	/// Blocking alert for the overlap case (docs/annotations.md, "Applying edits").
@@ -731,6 +737,7 @@ extension WebViewController {
 			await self.persistRevertShift(for: annotation, originalText: originalText)
 			guard isCurrentArticleStillLoaded(articleID: targetArticleID, generation: targetGeneration) else { return }
 			self.revertTextEditInDOM(annotation, originalText: originalText)
+			await self.applyTextReplacementRulesIfNeeded()
 		} else if let encoded = try? JSONEncoder().encode(annotation.annotationID),
 				  let jsLiteral = String(data: encoded, encoding: .utf8) {
 			_ = try? await webView?.evaluateJavaScript("Annotations.removeAnnotationHighlight(\(jsLiteral))")
@@ -781,6 +788,9 @@ extension WebViewController {
 			return
 		}
 		let encodedArgs = argsJSON.base64EncodedString()
+
+		_ = try? await webView.evaluateJavaScript("Annotations.revertEphemeralReplacements()")
+		guard isCurrentArticleStillLoaded(articleID: articleID, generation: targetGeneration) else { return }
 
 		let plan: TextEditPlan
 		do {

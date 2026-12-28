@@ -226,6 +226,37 @@ private actor TestProgressTracker {
 		XCTAssertNil(updated.contentHTML)
 	}
 
+	func testApplyMetadataDoesNotResurrectRemovedShelfMembership() async throws {
+		let queue = AO3ImportMetadataQueue(delayBetweenRequests: 0.01)
+
+		_ = await account.importAO3Links("https://archiveofourown.org/works/88888")
+		let articlesBefore = await account.fetchArticlesAsync(bookKeys: ["ao3-work:88888"])
+		let shelfAArticle = try XCTUnwrap(articlesBefore.first)
+		let removedShelfFeedID = "nectar-manual://removed-shelf-b"
+
+		let sampleHTML = Self.sampleWorkHTML(
+			workID: "88888",
+			title: "Should Not Resurrect",
+			author: "NectarAuthor",
+			summary: "Summary",
+			fandom: "Test Fandom",
+			chapters: "1/1"
+		)
+		await queue.setCustomFetchHandlerForTesting { url in
+			let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!
+			return (sampleHTML.data(using: .utf8), response)
+		}
+
+		await queue.enqueue(workIDs: ["88888"], accountID: account.accountID, feedID: removedShelfFeedID)
+
+		while await queue.isDraining {
+			try await Task.sleep(nanoseconds: 20_000_000)
+		}
+
+		let articlesAfter = await account.fetchArticlesAsync(bookKeys: ["ao3-work:88888"])
+		XCTAssertEqual(articlesAfter.map(\.feedID), [shelfAArticle.feedID])
+	}
+
 	// MARK: - Progress Notification
 
 	func testProgressNotificationPosted() async throws {

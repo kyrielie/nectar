@@ -8,6 +8,7 @@
 
 import Foundation
 import os
+import SQLite3
 import RSDatabase
 import RSDatabaseObjC
 
@@ -15,6 +16,49 @@ enum TagIgnoreEvaluator {
 
 	private static let logger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "com.kyrielie.nectar", category: "TagIgnoreEvaluator")
 	private static let keepProtectedDefaultsKey = "tagBlacklistKeepProtectedWorksVisible"
+	private static let sqliteTransient = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
+
+	/// Registers the deterministic `nectar_normalize_tag(text)` SQLite scalar
+	/// function so `kind = 'title'` ignore rules fold Unicode case, diacritics,
+	/// and whitespace identically to `TagNormalizer.normalize`.
+	nonisolated static func registerNormalizeFunction(in database: FMDatabase) {
+		guard let rawHandle = database.sqliteHandle() else {
+			return
+		}
+		let handle = OpaquePointer(rawHandle)
+		let flags = SQLITE_UTF8 | SQLITE_DETERMINISTIC
+		let result = sqlite3_create_function_v2(
+			handle,
+			"nectar_normalize_tag",
+			1,
+			flags,
+			nil,
+			{ context, argc, argv in
+				guard argc == 1, let arg = argv?[0] else {
+					sqlite3_result_null(context)
+					return
+				}
+				if sqlite3_value_type(arg) == SQLITE_NULL {
+					sqlite3_result_null(context)
+					return
+				}
+				guard let cText = sqlite3_value_text(arg) else {
+					sqlite3_result_text(context, "", 0, nil)
+					return
+				}
+				let normalized = TagNormalizer.normalize(String(cString: cText))
+				normalized.withCString { cString in
+					sqlite3_result_text(context, cString, -1, TagIgnoreEvaluator.sqliteTransient)
+				}
+			},
+			nil,
+			nil,
+			nil
+		)
+		if result != SQLITE_OK {
+			logger.error("TagIgnoreEvaluator: failed to register nectar_normalize_tag (code \(result))")
+		}
+	}
 
 	/// Injectable store for test isolation; defaults to `.standard`.
 	nonisolated(unsafe) static var defaults: UserDefaults = .standard
@@ -98,7 +142,7 @@ enum TagIgnoreEvaluator {
 			INNER JOIN ignoreRules r
 				ON r.kind = 'title'
 			   AND works.title IS NOT NULL
-			   AND instr(lower(works.title), lower(r.normalizedValue)) > 0
+			   AND instr(nectar_normalize_tag(works.title), r.normalizedValue) > 0
 			WHERE \(titleFilter.sql)
 			GROUP BY works.workID;
 			"""
@@ -139,7 +183,7 @@ enum TagIgnoreEvaluator {
 		INNER JOIN ignoreRules r
 			ON r.kind = 'title'
 		   AND works.title IS NOT NULL
-		   AND instr(lower(works.title), lower(r.normalizedValue)) > 0
+		   AND instr(nectar_normalize_tag(works.title), r.normalizedValue) > 0
 		GROUP BY works.workID;
 		"""
 		database.executeUpdate(insertTitleSQL, withArgumentsIn: [])
@@ -202,7 +246,7 @@ enum TagIgnoreEvaluator {
 			SELECT DISTINCT works.workID, ?
 			FROM works
 			WHERE works.title IS NOT NULL
-			  AND instr(lower(works.title), lower(?)) > 0;
+			  AND instr(nectar_normalize_tag(works.title), ?) > 0;
 			"""
 			database.executeUpdate(insertTitleSQL, withArgumentsIn: [ruleID, normalized])
 			removeAllowlistedFromHiddenArticles(forArticleIDs: nil, in: database)
@@ -321,7 +365,7 @@ enum TagIgnoreEvaluator {
 			FROM works
 			INNER JOIN workState ON workState.workID = works.workID
 			WHERE works.title IS NOT NULL
-			  AND instr(lower(works.title), lower(?)) > 0
+			  AND instr(nectar_normalize_tag(works.title), ?) > 0
 			  AND \(effectiveUnprotectedPredicateSQL);
 			"""
 			arguments = [normalized]

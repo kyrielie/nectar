@@ -325,4 +325,47 @@ import ReadingStats
 		ReadingStatsTracker.shared.setArticle(nil)
 		#expect(!ReadingStatsTracker.shared.isTickerRunningForTesting)
 	}
+
+	@Test func backgroundAndIdleSessionEnd_doesNotDoubleCountAlreadyReadWords() {
+		resetState()
+		defer { resetState() }
+
+		let start = Date(timeIntervalSince1970: 1_700_000_000)
+		ReadingStatsTracker.now = { start }
+		let article = makeArticle(bookKey: "book-no-double-count", wordCount: 10_000)
+		ReadingStatsTracker.shared.setArticle(article)
+		ReadingStatsTracker.shared.becomeActiveForTesting(now: start)
+
+		// Read steadily from 0% to 50% over 10 minutes (500 wpm cap allows 5,000 words).
+		ReadingStatsTracker.now = { start.addingTimeInterval(600) }
+		ReadingStatsTracker.shared.recordProgress(0.5)
+		ReadingStatsTracker.shared.flushPendingStats()
+		#expect(AppDefaults.shared.readingStatsAllTimeWords == 5_000)
+
+		// Background the app (ends session), return, anchor the new session at 50%,
+		// and scroll slightly forward to 51% after 60s of reading.
+		ReadingStatsTracker.shared.resignActiveForTesting()
+		let resume = start.addingTimeInterval(700)
+		ReadingStatsTracker.now = { resume }
+		ReadingStatsTracker.shared.becomeActiveForTesting(now: resume)
+		ReadingStatsTracker.shared.recordProgress(0.5)
+		ReadingStatsTracker.now = { resume.addingTimeInterval(60) }
+		ReadingStatsTracker.shared.recordProgress(0.51)
+		ReadingStatsTracker.shared.flushPendingStats()
+
+		// Only the new 1% (100 words) should be credited, not the prior 50%.
+		#expect(AppDefaults.shared.readingStatsAllTimeWords == 5_100)
+
+		// Exceed the 180s idle threshold, anchor the new session at 51%,
+		// then scroll slightly forward to 52% after 60s of reading.
+		let afterIdle = resume.addingTimeInterval(300)
+		ReadingStatsTracker.now = { afterIdle }
+		ReadingStatsTracker.shared.tickForTesting()
+		ReadingStatsTracker.shared.recordProgress(0.51)
+		ReadingStatsTracker.now = { afterIdle.addingTimeInterval(60) }
+		ReadingStatsTracker.shared.recordProgress(0.52)
+		ReadingStatsTracker.shared.flushPendingStats()
+
+		#expect(AppDefaults.shared.readingStatsAllTimeWords == 5_200)
+	}
 }

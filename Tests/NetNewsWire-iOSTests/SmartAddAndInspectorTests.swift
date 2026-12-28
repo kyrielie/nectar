@@ -746,6 +746,39 @@ struct SmartAddAndInspectorTests {
 		#expect(requestedStrings.contains { $0.contains("/series/9002") && $0.contains("page=2") })
 		#expect(!requestedStrings.contains { $0.contains("/series/9002") && !$0.contains("page=2") })
 	}
+
+	@Test("Single-work Smart Add records work authors rather than shelf name")
+	func singleWorkSmartAddRecordsWorkAuthorsNotShelfName() async throws {
+		clearAO3State()
+		defer { clearAO3State() }
+
+		let account = try makeTestAccount()
+		let resolvedMeta = AO3LightweightMetadata.basic(
+			title: "Author Attribution Story",
+			authorNames: ["Beta Writer", "Alpha Writer"],
+			wordCount: 3100
+		)
+		let vm = SmartAddViewModel(
+			account: account,
+			workFetcher: { _ in .success(resolvedMeta) }
+		)
+		vm.rawText = "https://archiveofourown.org/works/81234"
+		vm.newShelfName = "Custom Reading Shelf"
+
+		vm.startResolution()
+		await vm.awaitResolutionForTesting()
+		await vm.submit()
+
+		let feed = try #require(vm.importedFeed)
+		let articles = await account.fetchArticlesAsync(.feed(feed))
+		let imported = try #require(articles.first(where: { $0.bookKey == "ao3-work:81234" }))
+		#expect(SmartAddViewModel.recordedAuthorName(for: imported) == "Alpha Writer, Beta Writer")
+		#expect(SmartAddViewModel.recordedAuthorName(for: imported) != "Custom Reading Shelf")
+
+		let authorlessStatus = ArticleStatus(articleID: "no-author", read: false, starred: false, dateArrived: Date())
+		let authorless = Article(accountID: account.accountID, articleID: "no-author", feedID: feed.feedID, uniqueID: "no-author", title: "No Author", contentHTML: nil, contentText: nil, markdown: nil, url: nil, externalURL: nil, summary: nil, imageURL: nil, datePublished: nil, dateModified: nil, authors: nil, bookKey: nil, status: authorlessStatus)
+		#expect(SmartAddViewModel.recordedAuthorName(for: authorless) == nil)
+	}
 }
 
 private actor ScriptedFetchGate {
