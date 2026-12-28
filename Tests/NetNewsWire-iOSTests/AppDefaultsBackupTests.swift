@@ -175,8 +175,9 @@ import Testing
 			repositoryRoot.appendingPathComponent("iOS/ReadingTime/AppDefaults+ReadingTime.swift")
 		]
 		// Regex literal (not `Regex(String)`) so the output is statically typed and
-		// `match.1` works. `\w+` excludes non-key constants such as `folderPathSeparator`.
-		let pattern = #/static let \w+ = "(\w+)"/#
+		// `match.1` works. `[\w.]+` allows dotted key names while excluding non-key
+		// constants such as `folderPathSeparator` ("/").
+		let pattern = #/static let \w+ = "([\w.]+)"/#
 		var declaredKeys = Set<String>()
 		for file in sourceFiles {
 			let source = try String(contentsOf: file, encoding: .utf8)
@@ -490,5 +491,10 @@ import Testing
 		#expect(!AppDefaults.shared.hapticsEnabled)
 		AppDefaults.shared.hapticsEnabled = true
 		#expect(AppDefaults.shared.hapticsEnabled)
+	}
+
+	@Test func backupEligibleKeysIncludeRememberedThemeFontFamilyNames() {
+		#expect(AppDefaults.backupEligibleKeys.contains(AppDefaults.Key.lastSerifFontFamilyName))
+		#expect(AppDefaults.backupEligibleKeys.contains(AppDefaults.Key.lastSansFontFamilyName))
 	}
 }

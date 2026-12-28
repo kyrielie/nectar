@@ -241,16 +241,11 @@ import BackupRestore
 
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse, withCompletionHandler completionHandler: @escaping () -> Void) {
 
-		// Wrapper to safely transfer non-Sendable values to MainActor
-		struct UnsafeSendable<T>: @unchecked Sendable {
-			let value: T
-		}
-
-		let wrappedResponse = UnsafeSendable(value: response)
-		let wrappedCompletionHandler = UnsafeSendable(value: completionHandler)
+		nonisolated(unsafe) let notificationResponse = response
+		nonisolated(unsafe) let completion = completionHandler
 
 		Task { @MainActor in
-			await handleNotificationResponse(wrappedResponse.value, completionHandler: wrappedCompletionHandler.value)
+			await handleNotificationResponse(notificationResponse, completionHandler: completion)
 		}
     }
 
@@ -444,15 +439,16 @@ private extension AppDelegate {
 
 		Self.logger.info("Performing background refresh.")
 
-		final class CompletionBox: @unchecked Sendable {
-			var didComplete = false
-		}
-		let completionBox = CompletionBox()
+		let didCompleteLock = OSAllocatedUnfairLock(initialState: false)
 		nonisolated(unsafe) let bgTask = task
 
 		@MainActor func finish(success: Bool) {
-			guard !completionBox.didComplete else { return }
-			completionBox.didComplete = true
+			let shouldComplete = didCompleteLock.withLock { completed -> Bool in
+				if completed { return false }
+				completed = true
+				return true
+			}
+			guard shouldComplete else { return }
 			AccountManager.shared.backgroundRefreshDeadline = nil
 			self.suspendApplication()
 			if success {

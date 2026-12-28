@@ -258,6 +258,21 @@ final class AO3ChapterFetcherTests: XCTestCase {
 		XCTAssertTrue(isolatedLog.runningActivities.isEmpty)
 	}
 
+	func testIsolatedAO3ChapterFetcherUnregistersObserversOnDeinit() {
+		weak var weakFetcher: AO3ChapterFetcher?
+		autoreleasepool {
+			let fetcher = AO3ChapterFetcher(
+				accountLookup: { _ in nil },
+				activityLogProvider: { ActivityLog() }
+			)
+			weakFetcher = fetcher
+			XCTAssertNotNil(weakFetcher)
+		}
+		XCTAssertNil(weakFetcher, "Isolated AO3ChapterFetcher should deallocate cleanly without retain cycles")
+		NotificationCenter.default.post(name: .lowMemory, object: nil)
+		NotificationCenter.default.post(name: .appDidGoToBackground, object: nil)
+	}
+
 	// MARK: - Fixtures
 
 	/// AO3Link.workURL(id:...) requires an ASCII-digits-only id (see

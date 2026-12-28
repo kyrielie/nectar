@@ -17,9 +17,6 @@ import HexColor
 
 	static let availableFonts = ArticleThemeOverrides.FontChoice.all
 
-	private static let lastSerifFontFamilyNameDefaultsKey = "ArticleThemeListView.lastSerifFontFamilyName"
-	private static let lastSansFontFamilyNameDefaultsKey = "ArticleThemeListView.lastSansFontFamilyName"
-
 	@Published private(set) var currentTheme: ArticleTheme
 	@Published private(set) var hasDarkModeVariant: Bool
 
@@ -75,8 +72,8 @@ import HexColor
 
 		let storedSerif = ArticleThemeOverrides.FontChoice.choice(forStoredName: overrides.serifFontFamilyName)?.id
 		let storedSans = ArticleThemeOverrides.FontChoice.choice(forStoredName: overrides.sansFontFamilyName)?.id
-		let lastSerif = ArticleThemeOverrides.FontChoice.choice(forStoredName: UserDefaults.standard.string(forKey: Self.lastSerifFontFamilyNameDefaultsKey))?.id
-		let lastSans = ArticleThemeOverrides.FontChoice.choice(forStoredName: UserDefaults.standard.string(forKey: Self.lastSansFontFamilyNameDefaultsKey))?.id
+		let lastSerif = ArticleThemeOverrides.FontChoice.choice(forStoredName: AppDefaults.shared.lastSerifFontFamilyName)?.id
+		let lastSans = ArticleThemeOverrides.FontChoice.choice(forStoredName: AppDefaults.shared.lastSansFontFamilyName)?.id
 
 		self.currentTheme = theme
 		self.hasDarkModeVariant = themeColors.hasDarkModeVariant
@@ -246,8 +243,8 @@ import HexColor
 
 	private func save() {
 		AppDefaults.shared.articleThemeOverrides = liveOverrides
-		UserDefaults.standard.set(serifFontFamilyName, forKey: Self.lastSerifFontFamilyNameDefaultsKey)
-		UserDefaults.standard.set(sansFontFamilyName, forKey: Self.lastSansFontFamilyNameDefaultsKey)
+		AppDefaults.shared.lastSerifFontFamilyName = serifFontFamilyName
+		AppDefaults.shared.lastSansFontFamilyName = sansFontFamilyName
 	}
 }
 

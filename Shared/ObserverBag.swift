@@ -39,6 +39,22 @@ final class ObserverBag {
 		return token
 	}
 
+	@discardableResult
+	func observeOnMain(
+		name: Notification.Name,
+		object: Any? = nil,
+		using block: @escaping @MainActor (Notification) -> Void
+	) -> NSObjectProtocol {
+		let token = center.addObserver(forName: name, object: object, queue: .main) { note in
+			nonisolated(unsafe) let notification = note
+			MainActor.assumeIsolated {
+				block(notification)
+			}
+		}
+		tokens.append(token)
+		return token
+	}
+
 	func removeAll() {
 		for token in tokens {
 			center.removeObserver(token)

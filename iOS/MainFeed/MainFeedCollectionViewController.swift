@@ -77,7 +77,7 @@ final class MainFeedCollectionViewController: UICollectionViewController, Undoab
 	// Serialized snapshot updates -- see enqueueSidebarUpdate below.
 	private var isApplyingSnapshot = false
 	private var queuedSidebarUpdates = [QueuedSidebarUpdate]()
-	private var pendingExportCleanupURL: URL?
+	private lazy var exportCoordinator = SidebarExportCoordinator(presentationDelegate: self)
 
 	// Write via applySnapshot/reconfigureItems. Read via currentSidebarSnapshot
 	// and the lookup methods below -- in an apply completion if you need post-update state.
@@ -1252,227 +1252,189 @@ extension MainFeedCollectionViewController {
 		present(alert, animated: true)
 	}
 
-	func homePageAction(indexPath: IndexPath) -> UIAction? {
+	@MainActor
+	private struct SidebarCommand {
+		let title: String
+		let image: UIImage?
+		let handler: () -> Void
+
+		func makeUIAction() -> UIAction {
+			UIAction(title: title, image: image) { _ in
+				handler()
+			}
+		}
+
+		func makeAlertAction(completion: @escaping (Bool) -> Void) -> UIAlertAction {
+			UIAlertAction(title: title, style: .default) { _ in
+				handler()
+				completion(true)
+			}
+		}
+	}
+
+	private func homePageCommand(indexPath: IndexPath) -> SidebarCommand? {
 		guard let feed = dataSource.itemIdentifier(for: indexPath)?.node.representedObject as? Feed,
 			  !feed.isManualImportShelf,
 			  let urlString = feed.homePageURL ?? Optional(feed.url),
 			  let url = URL(string: urlString) else {
 			return nil
 		}
-
 		let title = AO3Link.isAO3Host(url)
 			? NSLocalizedString("Open on AO3", comment: "Command")
 			: NSLocalizedString("Open in Browser", comment: "Command")
-		let action = UIAction(title: title, image: Assets.Images.safari) { [weak self] _ in
+		return SidebarCommand(title: title, image: Assets.Images.safari) { [weak self] in
 			InAppLinkRouter.open(url, from: self, mode: .respectSetting, tryUniversalLinks: true)
 		}
-		return action
+	}
+
+	func homePageAction(indexPath: IndexPath) -> UIAction? {
+		homePageCommand(indexPath: indexPath)?.makeUIAction()
 	}
 
 	func homePageAlertAction(indexPath: IndexPath, completion: @escaping (Bool) -> Void) -> UIAlertAction? {
+		homePageCommand(indexPath: indexPath)?.makeAlertAction(completion: completion)
+	}
+
+	private func copyFeedPageCommand(indexPath: IndexPath) -> SidebarCommand? {
 		guard let feed = dataSource.itemIdentifier(for: indexPath)?.node.representedObject as? Feed,
 			  !feed.isManualImportShelf,
-			  let urlString = feed.homePageURL ?? Optional(feed.url),
-			  let url = URL(string: urlString) else {
+			  let url = URL(string: feed.url) else {
 			return nil
 		}
-
-		let title = AO3Link.isAO3Host(url)
-			? NSLocalizedString("Open on AO3", comment: "Command")
-			: NSLocalizedString("Open in Browser", comment: "Command")
-		let action = UIAlertAction(title: title, style: .default) { [weak self] _ in
-			InAppLinkRouter.open(url, from: self, mode: .respectSetting, tryUniversalLinks: true)
-			completion(true)
+		let title = NSLocalizedString("Copy Link", comment: "Command")
+		return SidebarCommand(title: title, image: Assets.Images.copy) {
+			UIPasteboard.general.url = url
+			Haptics.notification(.success)
 		}
-		return action
 	}
 
 	func copyFeedPageAction(indexPath: IndexPath) -> UIAction? {
-		guard let feed = dataSource.itemIdentifier(for: indexPath)?.node.representedObject as? Feed,
-			  !feed.isManualImportShelf,
-			  let url = URL(string: feed.url) else {
-				  return nil
-			  }
-
-		let title = NSLocalizedString("Copy Link", comment: "Command")
-		let action = UIAction(title: title, image: Assets.Images.copy) { _ in
-			UIPasteboard.general.url = url
-			Haptics.notification(.success)
-		}
-		return action
+		copyFeedPageCommand(indexPath: indexPath)?.makeUIAction()
 	}
 
 	func copyFeedPageAlertAction(indexPath: IndexPath, completion: @escaping (Bool) -> Void) -> UIAlertAction? {
-		guard let feed = dataSource.itemIdentifier(for: indexPath)?.node.representedObject as? Feed,
-			  !feed.isManualImportShelf,
-			  let url = URL(string: feed.url) else {
-				  return nil
-			  }
+		copyFeedPageCommand(indexPath: indexPath)?.makeAlertAction(completion: completion)
+	}
 
-		let title = NSLocalizedString("Copy Link", comment: "Command")
-		let action = UIAlertAction(title: title, style: .default) { _ in
+	private func copyHomePageCommand(indexPath: IndexPath) -> SidebarCommand? {
+		guard let feed = dataSource.itemIdentifier(for: indexPath)?.node.representedObject as? Feed,
+			  let homePageURL = feed.homePageURL,
+			  homePageURL != feed.url,
+			  let url = URL(string: homePageURL) else {
+			return nil
+		}
+		let title = NSLocalizedString("Copy Home Page URL", comment: "Command")
+		return SidebarCommand(title: title, image: Assets.Images.copy) {
 			UIPasteboard.general.url = url
 			Haptics.notification(.success)
-			completion(true)
 		}
-		return action
 	}
 
 	func copyHomePageAction(indexPath: IndexPath) -> UIAction? {
-		guard let feed = dataSource.itemIdentifier(for: indexPath)?.node.representedObject as? Feed,
-			  let homePageURL = feed.homePageURL,
-			  homePageURL != feed.url,
-			  let url = URL(string: homePageURL) else {
-				  return nil
-			  }
-
-		let title = NSLocalizedString("Copy Home Page URL", comment: "Command")
-		let action = UIAction(title: title, image: Assets.Images.copy) { _ in
-			UIPasteboard.general.url = url
-			Haptics.notification(.success)
-		}
-		return action
+		copyHomePageCommand(indexPath: indexPath)?.makeUIAction()
 	}
 
 	func copyHomePageAlertAction(indexPath: IndexPath, completion: @escaping (Bool) -> Void) -> UIAlertAction? {
-		guard let feed = dataSource.itemIdentifier(for: indexPath)?.node.representedObject as? Feed,
-			  let homePageURL = feed.homePageURL,
-			  homePageURL != feed.url,
-			  let url = URL(string: homePageURL) else {
-				  return nil
-			  }
+		copyHomePageCommand(indexPath: indexPath)?.makeAlertAction(completion: completion)
+	}
 
-		let title = NSLocalizedString("Copy Home Page URL", comment: "Command")
-		let action = UIAlertAction(title: title, style: .default) { _ in
-			UIPasteboard.general.url = url
-			Haptics.notification(.success)
-			completion(true)
+	private func confirmMarkAllAsRead(for sidebarItem: SidebarItem, title: String, sourceView: UIView, completion: ((Bool) -> Void)? = nil) {
+		let cancel = completion.map { done in { done(true) } }
+		MarkAsReadAlertController.confirm(self, coordinator: coordinator, confirmTitle: title, sourceType: sourceView, cancelCompletion: cancel) { [weak self] in
+			Task { @MainActor [weak self] in
+				let articles = await sidebarItem.fetchUnreadArticlesAsync()
+				self?.coordinator.markAllAsRead(Array(articles))
+				completion?(true)
+			}
 		}
-		return action
 	}
 
 	func markAllAsReadAlertAction(indexPath: IndexPath, completion: @escaping (Bool) -> Void) -> UIAlertAction? {
 		guard let feed = dataSource.itemIdentifier(for: indexPath)?.node.representedObject as? Feed,
-			  feed.unreadCount > 0 else {
+			  feed.unreadCount > 0,
+			  let contentView = self.collectionView.cellForItem(at: indexPath)?.contentView else {
 			return nil
 		}
-		guard let contentView = self.collectionView.cellForItem(at: indexPath)?.contentView else {
-				return nil
-		}
-
 		let localizedMenuText = NSLocalizedString("Mark All as Read in “%@”", comment: "Command")
 		let title = NSString.localizedStringWithFormat(localizedMenuText as NSString, feed.nameForDisplay) as String
-		let cancel = {
-			completion(true)
+		return UIAlertAction(title: title, style: .default) { [weak self] _ in
+			self?.confirmMarkAllAsRead(for: feed, title: title, sourceView: contentView, completion: completion)
 		}
-
-		let action = UIAlertAction(title: title, style: .default) { [weak self] _ in
-			MarkAsReadAlertController.confirm(self, coordinator: self?.coordinator, confirmTitle: title, sourceType: contentView, cancelCompletion: cancel) { [weak self] in
-				Task { @MainActor [weak self] in
-					let articles = await feed.fetchUnreadArticlesAsync()
-					self?.coordinator.markAllAsRead(Array(articles))
-					completion(true)
-				}
-			}
-		}
-		return action
 	}
 
 	func deleteAction(indexPath: IndexPath) -> UIAction {
 		let title = NSLocalizedString("Delete", comment: "Delete button")
-
-		let action = UIAction(title: title, image: Assets.Images.trash, attributes: .destructive) { [weak self] _ in
+		return UIAction(title: title, image: Assets.Images.trash, attributes: .destructive) { [weak self] _ in
 			self?.delete(indexPath: indexPath)
 		}
-		return action
 	}
 
 	func renameAction(indexPath: IndexPath) -> UIAction {
 		let title = NSLocalizedString("Rename", comment: "Command")
-		let action = UIAction(title: title, image: Assets.Images.edit) { [weak self] _ in
+		return UIAction(title: title, image: Assets.Images.edit) { [weak self] _ in
 			self?.rename(indexPath: indexPath)
 		}
-		return action
 	}
 
-	func getInfoAction(indexPath: IndexPath) -> UIAction? {
+	private func getInfoCommand(indexPath: IndexPath) -> SidebarCommand? {
 		guard let feed = dataSource.itemIdentifier(for: indexPath)?.node.representedObject as? Feed else {
 			return nil
 		}
-
 		let title = NSLocalizedString("Get Info", comment: "Get Info")
-		let action = UIAction(title: title, image: Assets.Images.info) { [weak self] _ in
+		return SidebarCommand(title: title, image: Assets.Images.info) { [weak self] in
 			self?.coordinator.showFeedInspector(for: feed)
 		}
-		return action
+	}
+
+	func getInfoAction(indexPath: IndexPath) -> UIAction? {
+		getInfoCommand(indexPath: indexPath)?.makeUIAction()
+	}
+
+	func getInfoAlertAction(indexPath: IndexPath, completion: @escaping (Bool) -> Void) -> UIAlertAction? {
+		getInfoCommand(indexPath: indexPath)?.makeAlertAction(completion: completion)
 	}
 
 	func getAccountInfoAction(account: Account) -> UIAction {
 		let title = NSLocalizedString("Get Info", comment: "Get Info")
-		let action = UIAction(title: title, image: Assets.Images.info) { [weak self] _ in
+		return UIAction(title: title, image: Assets.Images.info) { [weak self] _ in
 			self?.coordinator.showAccountInspector(for: account)
 		}
-		return action
 	}
 
 	func getAccountNotificationsAction(account: Account) -> UIAction {
 		let title = NSLocalizedString("Notifications", comment: "Notifications")
-		let action = UIAction(title: title, image: UIImage(systemName: "bell.badge")) { [weak self] _ in
+		return UIAction(title: title, image: UIImage(systemName: "bell.badge")) { [weak self] _ in
 			self?.coordinator.showNotificationInspector(for: account)
 		}
-		return action
 	}
 
 	func deactivateAccountAction(account: Account) -> UIAction {
 		let title = NSLocalizedString("Deactivate", comment: "Deactivate")
-		let action = UIAction(title: title, image: Assets.Images.deactivate) { _ in
+		return UIAction(title: title, image: Assets.Images.deactivate) { _ in
 			account.isActive = false
 		}
-		return action
-	}
-
-	func getInfoAlertAction(indexPath: IndexPath, completion: @escaping (Bool) -> Void) -> UIAlertAction? {
-		guard let feed = dataSource.itemIdentifier(for: indexPath)?.node.representedObject as? Feed else {
-			return nil
-		}
-
-		let title = NSLocalizedString("Get Info", comment: "Get Info")
-		let action = UIAlertAction(title: title, style: .default) { [weak self] _ in
-			self?.coordinator.showFeedInspector(for: feed)
-			completion(true)
-		}
-		return action
 	}
 
 	func markAllAsReadAction(indexPath: IndexPath) -> UIAction? {
 		guard let sidebarItem = dataSource.itemIdentifier(for: indexPath)?.node.representedObject as? SidebarItem,
 			  let contentView = self.collectionView.cellForItem(at: indexPath)?.contentView,
 			  sidebarItem.unreadCount > 0 else {
-				  return nil
-			  }
-
+			return nil
+		}
 		let localizedMenuText = NSLocalizedString("Mark All as Read in “%@”", comment: "Command")
 		let title = NSString.localizedStringWithFormat(localizedMenuText as NSString, sidebarItem.nameForDisplay) as String
-		let action = UIAction(title: title, image: Assets.Images.markAllAsRead) { [weak self] _ in
-			MarkAsReadAlertController.confirm(self, coordinator: self?.coordinator, confirmTitle: title, sourceType: contentView) { [weak self] in
-				Task { @MainActor [weak self] in
-					let articles = await sidebarItem.fetchUnreadArticlesAsync()
-					self?.coordinator.markAllAsRead(Array(articles))
-				}
-			}
+		return UIAction(title: title, image: Assets.Images.markAllAsRead) { [weak self] _ in
+			self?.confirmMarkAllAsRead(for: sidebarItem, title: title, sourceView: contentView)
 		}
-
-		return action
 	}
 
 	func markAllAsReadAction(account: Account, contentView: UIView?) -> UIAction? {
 		guard account.unreadCount > 0, let contentView else {
 			return nil
 		}
-
 		let localizedMenuText = NSLocalizedString("Mark All as Read in “%@”", comment: "Command")
 		let title = NSString.localizedStringWithFormat(localizedMenuText as NSString, account.nameForDisplay) as String
-		let action = UIAction(title: title, image: Assets.Images.markAllAsRead) { [weak self] _ in
+		return UIAction(title: title, image: Assets.Images.markAllAsRead) { [weak self] _ in
 			MarkAsReadAlertController.confirm(self, coordinator: self?.coordinator, confirmTitle: title, sourceType: contentView) { [weak self] in
 				Task { @MainActor [weak self] in
 					// If you don't have this delay the screen flashes when it executes this code
@@ -1482,33 +1444,26 @@ extension MainFeedCollectionViewController {
 				}
 			}
 		}
-
-		return action
 	}
 
-	func exportArticlesAction(indexPath: IndexPath) -> UIAction? {
+	private func exportArticlesCommand(indexPath: IndexPath, sourceView: UIView?) -> SidebarCommand? {
 		guard let sidebarItem = dataSource.itemIdentifier(for: indexPath)?.node.representedObject as? SidebarItem,
-			  let contentView = self.collectionView.cellForItem(at: indexPath)?.contentView else {
-				  return nil
-			  }
-
-		let title = NSLocalizedString("Export Works…", comment: "Command")
-		let action = UIAction(title: title, image: Assets.Images.share) { [weak self] _ in
-			self?.presentExportFormatPicker(sourceView: contentView, sourceRect: contentView.bounds, sidebarItem: sidebarItem)
-		}
-
-		return action
-	}
-
-	func exportArticlesAlertAction(indexPath: IndexPath, sourceView: UIView, completion: @escaping (Bool) -> Void) -> UIAlertAction? {
-		guard let sidebarItem = dataSource.itemIdentifier(for: indexPath)?.node.representedObject as? SidebarItem else {
+			  let sourceView else {
 			return nil
 		}
 		let title = NSLocalizedString("Export Works…", comment: "Command")
-		return UIAlertAction(title: title, style: .default) { [weak self] _ in
-			completion(true)
-			self?.presentExportFormatPicker(sourceView: sourceView, sourceRect: sourceView.bounds, sidebarItem: sidebarItem)
+		return SidebarCommand(title: title, image: Assets.Images.share) { [weak self] in
+			self?.exportCoordinator.presentExportFormatPicker(sourceView: sourceView, sourceRect: sourceView.bounds, sidebarItem: sidebarItem)
 		}
+	}
+
+	func exportArticlesAction(indexPath: IndexPath) -> UIAction? {
+		let contentView = self.collectionView.cellForItem(at: indexPath)?.contentView
+		return exportArticlesCommand(indexPath: indexPath, sourceView: contentView)?.makeUIAction()
+	}
+
+	func exportArticlesAlertAction(indexPath: IndexPath, sourceView: UIView, completion: @escaping (Bool) -> Void) -> UIAlertAction? {
+		exportArticlesCommand(indexPath: indexPath, sourceView: sourceView)?.makeAlertAction(completion: completion)
 	}
 
 	func changeFolderIconAction(indexPath: IndexPath) -> UIAction {
@@ -1528,119 +1483,6 @@ extension MainFeedCollectionViewController {
 			let host = UIHostingController(rootView: NavigationStack { picker })
 			host.modalPresentationStyle = .formSheet
 			self.present(host, animated: true)
-		}
-	}
-
-	/// Feed/Folder sidebar items resolve to concrete feedIDs, so both CSV and
-	/// SQLite export are offered. Other SidebarItem kinds (smart feeds like
-	/// Unread/Starred/Today) have no feedID-scoped meaning for the SQLite
-	/// path's `WHERE feedID IN (...)` bulk copy, so only CSV is offered for
-	/// those -- same underlying export code either way, just a narrower
-	/// format choice.
-	private func feedIDs(for sidebarItem: SidebarItem) -> Set<String>? {
-		if let feed = sidebarItem as? Feed {
-			return [feed.feedID]
-		} else if let folder = sidebarItem as? Folder {
-			return Set(folder.flattenedFeeds().map { $0.feedID })
-		}
-		return nil
-	}
-
-	func presentExportFormatPicker(sourceView: UIView, sourceRect: CGRect, sidebarItem: SidebarItem) {
-		let feedIDs = self.feedIDs(for: sidebarItem)
-
-		guard feedIDs != nil else {
-			// No feedID scoping available for this sidebar item kind (e.g. a
-			// smart feed) -- CSV doesn't need one, so skip the format picker
-			// entirely rather than offering a SQLite option that can't work.
-			let nameForDisplay = sidebarItem.nameForDisplay
-			Task { @MainActor [weak self] in
-				let articles = await sidebarItem.fetchArticlesAsync()
-				self?.exportArticlesCSV(articles: Array(articles), nameForDisplay: nameForDisplay)
-			}
-			return
-		}
-
-		let title = NSLocalizedString("Choose an export format", comment: "Export Format")
-		let alert = UIAlertController(title: title, message: nil, preferredStyle: .actionSheet)
-
-		if let popoverController = alert.popoverPresentationController {
-			popoverController.sourceView = sourceView
-			popoverController.sourceRect = sourceRect
-		}
-
-		let csvTitle = NSLocalizedString("CSV", comment: "Export format")
-		alert.addAction(UIAlertAction(title: csvTitle, style: .default) { [weak self] _ in
-			let nameForDisplay = sidebarItem.nameForDisplay
-			Task { @MainActor [weak self] in
-				let articles = await sidebarItem.fetchArticlesAsync()
-				self?.exportArticlesCSV(articles: Array(articles), nameForDisplay: nameForDisplay)
-			}
-		})
-
-		let sqliteTitle = NSLocalizedString("SQLite", comment: "Export format")
-		alert.addAction(UIAlertAction(title: sqliteTitle, style: .default) { [weak self] _ in
-			guard let account = sidebarItem.account else { return }
-			self?.exportArticlesSQLite(account: account, feedIDs: feedIDs, nameForDisplay: sidebarItem.nameForDisplay)
-		})
-
-		let cancelTitle = NSLocalizedString("Cancel", comment: "Cancel button")
-		alert.addAction(UIAlertAction(title: cancelTitle, style: .cancel))
-
-		self.present(alert, animated: true)
-	}
-
-	func exportArticlesCSV(articles: [Article], nameForDisplay: String) {
-		let name = nameForDisplay.replacingOccurrences(of: " ", with: "").trimmingCharacters(in: .whitespaces)
-		let filename = "Articles-\(name).csv"
-		let tempFile = FileManager.default.temporaryDirectory.appendingPathComponent(filename)
-		Task { @MainActor [weak self] in
-			guard let self else { return }
-			do {
-				try await Task.detached(priority: .userInitiated) {
-					let csvString = ArticleCSVExporter.CSVString(with: articles)
-					try csvString.write(to: tempFile, atomically: true, encoding: String.Encoding.utf8)
-				}.value
-				self.presentExportDocumentPicker(for: tempFile)
-			} catch {
-				try? FileManager.default.removeItem(at: tempFile)
-				self.presentError(title: "CSV Export Error", message: error.localizedDescription)
-			}
-		}
-	}
-
-	func exportArticlesSQLite(account: Account, feedIDs: Set<String>?, nameForDisplay: String) {
-		let name = nameForDisplay.replacingOccurrences(of: " ", with: "").trimmingCharacters(in: .whitespaces)
-		let filename = "Articles-\(name).sqlite"
-		let tempFile = FileManager.default.temporaryDirectory.appendingPathComponent(filename)
-		// exportArticlesSQLite (ArticlesDatabase.ArticleSQLiteExportTable) ATTACHes
-		// destinationPath as a new database and requires it not already exist.
-		try? FileManager.default.removeItem(at: tempFile)
-		Task { @MainActor [weak self] in
-			guard let self else { return }
-			do {
-				try await account.exportArticlesSQLiteAsync(feedIDs: feedIDs, toPath: tempFile.path)
-				self.presentExportDocumentPicker(for: tempFile)
-			} catch {
-				try? FileManager.default.removeItem(at: tempFile)
-				self.presentError(title: "SQLite Export Error", message: error.localizedDescription)
-			}
-		}
-	}
-
-	private func presentExportDocumentPicker(for tempFile: URL) {
-		cleanupPendingExportURL()
-		pendingExportCleanupURL = tempFile
-		let docPicker = UIDocumentPickerViewController(forExporting: [tempFile])
-		docPicker.delegate = self
-		docPicker.modalPresentationStyle = .formSheet
-		self.present(docPicker, animated: true)
-	}
-
-	private func cleanupPendingExportURL() {
-		if let url = pendingExportCleanupURL {
-			try? FileManager.default.removeItem(at: url)
-			pendingExportCleanupURL = nil
 		}
 	}
 
@@ -1780,16 +1622,16 @@ extension MainFeedCollectionViewController {
 	}
 }
 
-// MARK: - UIDocumentPickerDelegate
+// MARK: - SidebarExportPresentationDelegate
 
-extension MainFeedCollectionViewController: UIDocumentPickerDelegate {
+extension MainFeedCollectionViewController: SidebarExportPresentationDelegate {
 
-	func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
-		cleanupPendingExportURL()
+	func presentExportViewController(_ viewController: UIViewController, animated: Bool) {
+		present(viewController, animated: animated)
 	}
 
-	func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
-		cleanupPendingExportURL()
+	func presentExportError(title: String, message: String) {
+		presentError(title: title, message: message)
 	}
 }
 

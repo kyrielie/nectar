@@ -29,6 +29,8 @@ final class MainTimelineModernViewController: UIViewController, UndoableCommandR
 	var wantsTransparentScrollEdgeAppearance: Bool { true }
 
 	// MARK: Private Variables
+
+	private let observerBag = ObserverBag()
 	var numberOfTextLines = 0
 	var iconSize = IconSize.medium
 	var tagDisplayMode = TagDisplayMode.compact
@@ -956,42 +958,83 @@ extension MainTimelineModernViewController: UICollectionViewDelegate {
 extension MainTimelineModernViewController {
 
 	func addNotificationObservers() {
-		NotificationCenter.default.addObserver(self, selector: #selector(unreadCountDidChange(_:)), name: .UnreadCountDidChange, object: nil)
-		NotificationCenter.default.addObserver(self, selector: #selector(statusesDidChange(_:)), name: .StatusesDidChange, object: nil)
-		NotificationCenter.default.addObserver(self, selector: #selector(readingProgressDidChange(_:)), name: .ReadingProgressDidChange, object: nil)
-		NotificationCenter.default.addObserver(self, selector: #selector(feedIconDidBecomeAvailable(_:)), name: .feedIconDidBecomeAvailable, object: nil)
-		NotificationCenter.default.addObserver(self, selector: #selector(avatarDidBecomeAvailable(_:)), name: .AvatarDidBecomeAvailable, object: nil)
-		NotificationCenter.default.addObserver(self, selector: #selector(faviconDidBecomeAvailable(_:)), name: .FaviconDidBecomeAvailable, object: nil)
-
+		observerBag.observeOnMain(name: .UnreadCountDidChange) { [weak self] note in
+			self?.unreadCountDidChange(note)
+		}
+		observerBag.observeOnMain(name: .StatusesDidChange) { [weak self] note in
+			self?.statusesDidChange(note)
+		}
+		observerBag.observeOnMain(name: .ReadingProgressDidChange) { [weak self] note in
+			self?.readingProgressDidChange(note)
+		}
+		observerBag.observeOnMain(name: .feedIconDidBecomeAvailable) { [weak self] note in
+			self?.feedIconDidBecomeAvailable(note)
+		}
+		observerBag.observeOnMain(name: .AvatarDidBecomeAvailable) { [weak self] note in
+			self?.avatarDidBecomeAvailable(note)
+		}
+		observerBag.observeOnMain(name: .FaviconDidBecomeAvailable) { [weak self] note in
+			self?.faviconDidBecomeAvailable(note)
+		}
 		// TODO: fix this temporary hack, which will probably require refactoring image handling.
-		// We want to know when to possibly reconfigure our cells with a new image, and we don’t
-		// always know when an image is available — but watching the .htmlMetadataAvailable Notification
-		// lets us know that it’s time to request an image.
-		NotificationCenter.default.addObserver(self, selector: #selector(faviconDidBecomeAvailable(_:)), name: .htmlMetadataAvailable, object: nil)
-
-		NotificationCenter.default.addObserver(self, selector: #selector(timelineIconSizeDidChange(_:)), name: .timelineIconSizeDidChange, object: nil)
-		NotificationCenter.default.addObserver(self, selector: #selector(timelineNumberOfLinesDidChange(_:)), name: .timelineNumberOfLinesDidChange, object: nil)
-		NotificationCenter.default.addObserver(self, selector: #selector(timelineTagDisplayModeDidChange(_:)), name: .timelineTagDisplayModeDidChange, object: nil)
-		NotificationCenter.default.addObserver(self, selector: #selector(timelineIndicatorsDidChange(_:)), name: .timelineIndicatorsDidChange, object: nil)
-		NotificationCenter.default.addObserver(self, selector: #selector(badgeColorModeDidChange(_:)), name: .badgeColorModeDidChange, object: nil)
-		NotificationCenter.default.addObserver(self, selector: #selector(accentColorDidChange(_:)), name: .accentColorDidChange, object: nil)
-		// Bug fix: this collection view's background was never set from
-		// Assets.Colors.listBackground(for:) at all -- it stayed the plain
-		// system background regardless of SurfacePalette, which is why a
-		// non-default palette (e.g. Slate) never colored the timeline. See
-		// MainFeedCollectionViewController's applyListBackground()/
-		// surfaceTintDidChange(_:), the working reference this mirrors.
-		NotificationCenter.default.addObserver(self, selector: #selector(surfaceTintDidChange(_:)), name: .surfaceTintDidChange, object: nil)
-		NotificationCenter.default.addObserver(self, selector: #selector(statsVisibilityDidChange(_:)), name: .statsVisibilityDidChange, object: nil)
-		NotificationCenter.default.addObserver(self, selector: #selector(contentSizeCategoryDidChange), name: UIContentSizeCategory.didChangeNotification, object: nil)
-		NotificationCenter.default.addObserver(self, selector: #selector(displayNameDidChange), name: .DisplayNameDidChange, object: nil)
-		NotificationCenter.default.addObserver(self, selector: #selector(willEnterForeground(_:)), name: UIApplication.willEnterForegroundNotification, object: nil)
-		NotificationCenter.default.addObserver(self, selector: #selector(handleLowMemory(_:)), name: .lowMemory, object: nil)
-		NotificationCenter.default.addObserver(self, selector: #selector(handleLowMemory(_:)), name: .appDidGoToBackground, object: nil)
-		NotificationCenter.default.addObserver(self, selector: #selector(fullTextSearchSettingDidChange(_:)), name: .fullTextSearchSettingDidChange, object: nil)
-		NotificationCenter.default.addObserver(self, selector: #selector(ao3KudosDidSucceed(_:)), name: .ao3KudosDidSucceed, object: nil)
-		NotificationCenter.default.addObserver(self, selector: #selector(ao3KudosDidFail(_:)), name: .ao3KudosDidFail, object: nil)
-		NotificationCenter.default.addObserver(self, selector: #selector(ao3UpdateCheckDidFinish(_:)), name: .ao3UpdateCheckDidFinish, object: nil)
+		// We want to know when to possibly reconfigure our cells with a new image, and we don't
+		// always know when an image is available -- looking at the .FaviconDidBecomeAvailable
+		// notification, for instance, isn't enough, because we might be displaying the feed's
+		// image instead of the favicon. So we also listen to .htmlMetadataAvailable.
+		observerBag.observeOnMain(name: .htmlMetadataAvailable) { [weak self] note in
+			self?.faviconDidBecomeAvailable(note)
+		}
+		observerBag.observeOnMain(name: .timelineIconSizeDidChange) { [weak self] note in
+			self?.timelineIconSizeDidChange(note)
+		}
+		observerBag.observeOnMain(name: .timelineNumberOfLinesDidChange) { [weak self] note in
+			self?.timelineNumberOfLinesDidChange(note)
+		}
+		observerBag.observeOnMain(name: .timelineTagDisplayModeDidChange) { [weak self] note in
+			self?.timelineTagDisplayModeDidChange(note)
+		}
+		observerBag.observeOnMain(name: .timelineIndicatorsDidChange) { [weak self] note in
+			self?.timelineIndicatorsDidChange(note)
+		}
+		observerBag.observeOnMain(name: .badgeColorModeDidChange) { [weak self] note in
+			self?.badgeColorModeDidChange(note)
+		}
+		observerBag.observeOnMain(name: .accentColorDidChange) { [weak self] note in
+			self?.accentColorDidChange(note)
+		}
+		observerBag.observeOnMain(name: .surfaceTintDidChange) { [weak self] note in
+			self?.surfaceTintDidChange(note)
+		}
+		observerBag.observeOnMain(name: .statsVisibilityDidChange) { [weak self] note in
+			self?.statsVisibilityDidChange(note)
+		}
+		observerBag.observeOnMain(name: UIContentSizeCategory.didChangeNotification) { [weak self] note in
+			self?.contentSizeCategoryDidChange(note)
+		}
+		observerBag.observeOnMain(name: .DisplayNameDidChange) { [weak self] note in
+			self?.displayNameDidChange(note)
+		}
+		observerBag.observeOnMain(name: UIApplication.willEnterForegroundNotification) { [weak self] note in
+			self?.willEnterForeground(note)
+		}
+		observerBag.observeOnMain(name: .lowMemory) { [weak self] note in
+			self?.handleLowMemory(note)
+		}
+		observerBag.observeOnMain(name: .appDidGoToBackground) { [weak self] note in
+			self?.handleLowMemory(note)
+		}
+		observerBag.observeOnMain(name: .fullTextSearchSettingDidChange) { [weak self] note in
+			self?.fullTextSearchSettingDidChange(note)
+		}
+		observerBag.observeOnMain(name: .ao3KudosDidSucceed) { [weak self] note in
+			self?.ao3KudosDidSucceed(note)
+		}
+		observerBag.observeOnMain(name: .ao3KudosDidFail) { [weak self] note in
+			self?.ao3KudosDidFail(note)
+		}
+		observerBag.observeOnMain(name: .ao3UpdateCheckDidFinish) { [weak self] note in
+			self?.ao3UpdateCheckDidFinish(note)
+		}
 	}
 
 	func configureSearchController() {

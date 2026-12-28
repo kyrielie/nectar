@@ -1166,19 +1166,6 @@ public enum FetchType {
 		await database.clearContentForOrphanedWorksAsync()
 	}
 
-	// MARK: - Kudos-on-like (Task 6)
-
-	/// Whether/how a kudos POST has already been attempted for this book.
-	/// See ArticlesDatabase.kudosAttempt(bookKey:) for the re-attempt policy.
-	public func kudosAttempt(bookKey: String) async -> (attemptedAt: Date, authenticated: Bool)? {
-		await database.kudosAttempt(bookKey: bookKey)
-	}
-
-	/// Records that a kudos POST was attempted for this book.
-	public func setKudosAttempted(bookKey: String, authenticated: Bool) async {
-		await database.setKudosAttempted(bookKey: bookKey, authenticated: authenticated)
-	}
-
 	/// Returns a dictionary of feedID → latest article date for all feeds with articles.
 	public func fetchLastUpdateDates() async -> [String: Date] {
 		await database.fetchLastUpdateDates()
@@ -1366,107 +1353,6 @@ public enum FetchType {
 	@discardableResult
 	func markAsReadAsync(articleIDs: Set<String>) async -> Set<String> {
 		await markAndFetchNewAsync(articleIDs: articleIDs, statusKey: .read, flag: true)
-	}
-
-	// MARK: - Scroll Position (Phase 2)
-
-	/// Per-article scroll position (raw window.scrollY pixel value, same convention as
-	/// windowScrollY). Local UI state only -- unlike read/starred, it isn't part of the
-	/// syncable ArticleStatus.Key set and doesn't send a .StatusesDidChange notification.
-	public func saveScrollPosition(_ scrollPosition: Double, forArticleID articleID: String) async {
-		await database.saveScrollPositionAsync(scrollPosition, articleID: articleID)
-	}
-
-	public func fetchScrollPositionSync(forArticleID articleID: String) -> Double {
-		database.fetchScrollPositionSync(articleID: articleID)
-	}
-
-	public func fetchScrollPosition(forArticleID articleID: String) async -> Double {
-		await database.fetchScrollPositionAsync(articleID: articleID)
-	}
-
-	// MARK: - Pending content update (Task 8: content archival & destructive-update protection)
-
-	/// Stashes a freshly fetched contentHTML as a pending update instead of
-	/// writing it straight to contentHTML -- called by
-	/// AO3ChapterFetcher.download when its regression guard flags the fetch
-	/// as a likely destructive edit. See ArticlesTable.setPendingContentUpdate.
-	public func setPendingContentUpdateAsync(_ contentHTML: String, forArticleID articleID: String) async {
-		await database.setPendingContentUpdateAsync(contentHTML, detectedAt: Date(), articleID: articleID)
-	}
-
-	/// Resolves an article's pending content update: `accept == true`
-	/// promotes the pending copy to contentHTML, `accept == false` discards
-	/// it. Either way clears the pending slot, unblocking
-	/// AO3FetchPolicy.isStale's auto-fetch gate for this article again.
-	public func resolvePendingContentUpdateAsync(forArticleID articleID: String, accept: Bool) async {
-		await database.resolvePendingContentUpdateAsync(articleID: articleID, accept: accept)
-	}
-
-	// MARK: - AO3 confirmed-missing
-
-	/// Marks an article's AO3 work as confirmed gone -- called by
-	/// AO3ChapterFetcher.download only on positive evidence
-	/// (`AO3FetchFailure.workMissing`), and from both attempts when signed in. See
-	/// ArticlesTable.setAO3ConfirmedMissing.
-	public func setAO3ConfirmedMissingAsync(forArticleID articleID: String) async {
-		await database.setAO3ConfirmedMissingAsync(articleID: articleID)
-	}
-
-	/// Clears a previously-set confirmed-missing flag -- called on a
-	/// successful fetch (author restored the work, or an earlier gate was a
-	/// false positive), unblocking AO3FetchPolicy.isStale's auto-fetch
-	/// gate for this article again.
-	public func clearAO3ConfirmedMissingAsync(forArticleID articleID: String) async {
-		await database.clearAO3ConfirmedMissingAsync(articleID: articleID)
-	}
-
-	/// Clears the feed-derived word-count regression flag -- called on a
-	/// successful non-regression fetch, which proves the stored content is
-	/// not being threatened. Resolving a pending update clears it too, in
-	/// the same statement.
-	public func clearWordCountRegressionFlagAsync(forArticleID articleID: String) async {
-		await database.clearWordCountRegressionFlagAsync(articleID: articleID)
-	}
-
-	// MARK: - Last Opened (Last Opened smart feed)
-
-	/// Records that this book was just opened into the reader. bookKey-keyed and
-	/// shared across every duplicate copy, same as read/starred/loved/
-	/// scrollPosition -- opening any copy bumps the whole book. Does not send
-	/// .StatusesDidChange (see StatusesTable.setLastOpenedAt); SceneCoordinator
-	/// is responsible for deciding *whether* to call this at all (see
-	/// currentArticle's didSet) so that opening a book from the Last Opened feed
-	/// itself doesn't reorder that feed.
-	public func recordBookOpened(articleID: String) async {
-		await database.recordBookOpenedAsync(articleID: articleID)
-		NotificationCenter.default.post(name: .BookOpenedDidChange, object: self, userInfo: [UserInfoKey.articleIDs: Set([articleID])])
-	}
-
-	// MARK: - Reading Progress (Phase A1)
-
-	/// Fraction (0...1) of the article read. Local UI state, same treatment as scroll
-	/// position -- not part of the syncable ArticleStatus.Key set, so it does not send
-	/// a .StatusesDidChange notification (that would also fire unrelated observers, like
-	/// SceneCoordinator's unread-count recompute, on every scroll tick). It's mirrored
-	/// onto the cached ArticleStatus for the article (see StatusesTable.saveReadingProgress),
-	/// so the timeline can read it synchronously via `article.status.readingProgress` --
-	/// but reading it synchronously into the model isn't enough on its own, since the
-	/// timeline's collection view only redraws a cell when told to. Post a dedicated,
-	/// lighter-weight .ReadingProgressDidChange notification so the timeline knows to
-	/// refresh the affected row(s) -- as of the bookKey write-through below, that can be
-	/// more than one articleID when the same book appears via more than one feed.
-	public func saveReadingProgress(_ readingProgress: Double, forArticleID articleID: String) async {
-		let changedArticleIDs = await database.saveReadingProgressAsync(readingProgress, articleID: articleID)
-		NotificationCenter.default.post(name: .ReadingProgressDidChange, object: self, userInfo: [UserInfoKey.articleIDs: changedArticleIDs])
-	}
-
-	/// Persists scroll position and optional reading progress in a single SQLite transaction.
-	public func saveScrollState(_ scrollPosition: Double, readingProgress: Double?, forArticleID articleID: String) async {
-		let changedArticleIDs = await database.saveScrollStateAsync(scrollPosition: scrollPosition, readingProgress: readingProgress, articleID: articleID)
-		if readingProgress != nil, !changedArticleIDs.isEmpty {
-			NotificationCenter.default.post(name: .ReadingProgressDidChange, object: self, userInfo: [UserInfoKey.articleIDs: changedArticleIDs])
-		}
 	}
 
 	/// Mark articleIDs as unread.

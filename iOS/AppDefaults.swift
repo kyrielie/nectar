@@ -226,6 +226,8 @@ final class AppDefaults: Sendable {
 		static let ao3WorkLinkTapBehavior = "ao3WorkLinkTapBehavior"
 		static let showArticleScrollbar = "showArticleScrollbar"
 		static let articleThemeOverrides = "articleThemeOverrides"
+		static let lastSerifFontFamilyName = "ArticleThemeListView.lastSerifFontFamilyName"
+		static let lastSansFontFamilyName = "ArticleThemeListView.lastSansFontFamilyName"
 		// Reading Time and Reading Stats keys live with their features, as
 		// `extension AppDefaults.Key` in iOS/ReadingTime/AppDefaults+ReadingTime.swift
 		// and iOS/ReadingStats/AppDefaults+ReadingStats.swift.
@@ -361,6 +363,8 @@ final class AppDefaults: Sendable {
 		Key.ao3WorkLinkTapBehavior,
 		Key.showArticleScrollbar,
 		Key.articleThemeOverrides,
+		Key.lastSerifFontFamilyName,
+		Key.lastSansFontFamilyName,
 		Key.readingTimeEnabled, Key.readingTimeDailyLimitMinutesByWeekday,
 		Key.readingTimeDailyLimitEnabled,
 		Key.readingTimeBedtimeEnabled, Key.readingTimeBedtimeStartMinutesFromMidnight,

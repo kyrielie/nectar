@@ -289,6 +289,32 @@ extension AppDefaults {
 			AppDefaults.setString(for: Key.currentThemeName, newValue)
 		}
 	}
+
+	/// Remembers the most recently chosen serif font override when toggling
+	/// custom serif fonts off and back on. Falls back to `UserDefaults.standard`
+	/// for pre-migration installs.
+	var lastSerifFontFamilyName: String? {
+		get {
+			AppDefaults.string(for: Key.lastSerifFontFamilyName)
+				?? UserDefaults.standard.string(forKey: Key.lastSerifFontFamilyName)
+		}
+		set {
+			AppDefaults.setString(for: Key.lastSerifFontFamilyName, newValue)
+		}
+	}
+
+	/// Remembers the most recently chosen sans-serif font override when toggling
+	/// custom sans-serif fonts off and back on. Falls back to `UserDefaults.standard`
+	/// for pre-migration installs.
+	var lastSansFontFamilyName: String? {
+		get {
+			AppDefaults.string(for: Key.lastSansFontFamilyName)
+				?? UserDefaults.standard.string(forKey: Key.lastSansFontFamilyName)
+		}
+		set {
+			AppDefaults.setString(for: Key.lastSansFontFamilyName, newValue)
+		}
+	}
 }
 
 extension AppDefaults: ArticleThemeNameStoring {}

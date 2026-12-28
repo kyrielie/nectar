@@ -198,6 +198,8 @@ codebase but nothing macOS is currently built or shipped for Nectar.
 - **Injectable AO3 orchestrators (`Modules/Account`):** `AO3ChapterFetcher`, `AO3ImportMetadataQueue`, and `AO3KudosManager` inject `accountLookup` and `activityLogProvider` closures (defaulting to `AccountManager.shared` and `ActivityLog.shared`) so unit tests can instantiate isolated coordinators without touching process singletons.
 - **Reader coordinators (`iOS/Article`):** `WebViewController` delegates reading progress (`ReaderProgressCoordinator`), highlights/notes/text-edits (`ReaderAnnotationCoordinator`), and AO3 link/series interception (`ReaderAO3LinkCoordinator` + `AO3SeriesPreviewSheet`) to focused `@MainActor` coordinators over `ReaderJSBridge`.
 
+- **Track D decompositions (`iOS/MainFeed`, `iOS/MainTimeline`, `iOS/Article`, `Modules/ArticlesDatabase`, `Modules/Account`):** `SidebarExportCoordinator` owns sidebar CSV/SQLite export, `MainTimelineModernViewController` extensions are split by concern (`+AO3Pagination`, `+Notifications`, `+Search`, `+ArticleActions`) with `ObserverBag`, `ArticleFindController` and `+Paging` are extracted from `ArticleViewController`, `ReadingStateStore` (`Account+ReadingState.swift`) wraps local per-article/per-book reading and AO3 state, and `AO3ChapterFetcher+Persistence.swift` separates SQLite persistence from fetch orchestration.
+
 ## Platform scope
 
 iPad is supported at functional parity, not layout polish. `TARGETED_DEVICE_FAMILY = 1,2`

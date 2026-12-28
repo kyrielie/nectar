@@ -187,13 +187,21 @@ final class ArticleViewController: UIViewController, SurfacePaletteNavigationBar
 
 	@IBOutlet private var searchBar: ArticleSearchBar!
 	@IBOutlet private var searchBarBottomConstraint: NSLayoutConstraint!
+	private let observerBag = ObserverBag()
+	private lazy var findController = ArticleFindController(
+		hostView: view,
+		searchBar: searchBar,
+		searchBarBottomConstraint: searchBarBottomConstraint,
+		navigationController: { [weak self] in self?.navigationController },
+		currentWebViewController: { [weak self] in self?.currentWebViewController }
+	)
 
-	private var pageViewController: UIPageViewController!
-	private var isPageTransitionInProgress = false
-	private var pendingSetViewController: WebViewController?
-	private var leftEdgePagingBlockerGesture: UIPanGestureRecognizer?
-	private var lastKnownPrevArticleID: String?
-	private var lastKnownNextArticleID: String?
+	var pageViewController: UIPageViewController!
+	var isPageTransitionInProgress = false
+	var pendingSetViewController: WebViewController?
+	var leftEdgePagingBlockerGesture: UIPanGestureRecognizer?
+	var lastKnownPrevArticleID: String?
+	var lastKnownNextArticleID: String?
 
 	var currentWebViewController: WebViewController? {
 		return pageViewController?.viewControllers?.first as? WebViewController
@@ -233,7 +241,7 @@ final class ArticleViewController: UIViewController, SurfacePaletteNavigationBar
 	/// shared navigation bar, so it is added in viewDidAppear (once, repeated calls do not re-add it)
 	/// and removed in viewWillDisappear; left in place it would also fire over a screen pushed on top
 	/// of the article (the theme picker, for example).
-	private var navigationBarTapGesture: UITapGestureRecognizer?
+	var navigationBarTapGesture: UITapGestureRecognizer?
 
 	/// One-shot pre-fetched scroll position for synchronous cold-launch restoration.
 	var pendingInitialScrollPosition: Double?
@@ -281,12 +289,24 @@ final class ArticleViewController: UIViewController, SurfacePaletteNavigationBar
 	override func viewDidLoad() {
 		super.viewDidLoad()
 
-		NotificationCenter.default.addObserver(self, selector: #selector(unreadCountDidChange(_:)), name: .UnreadCountDidChange, object: nil)
-		NotificationCenter.default.addObserver(self, selector: #selector(statusesDidChange(_:)), name: .StatusesDidChange, object: nil)
-		NotificationCenter.default.addObserver(self, selector: #selector(contentSizeCategoryDidChange(_:)), name: UIContentSizeCategory.didChangeNotification, object: nil)
-		NotificationCenter.default.addObserver(self, selector: #selector(willEnterForeground(_:)), name: UIApplication.willEnterForegroundNotification, object: nil)
-		NotificationCenter.default.addObserver(self, selector: #selector(userDefaultsDidChange(_:)), name: .toolbarConfigurationDidChange, object: nil)
-		NotificationCenter.default.addObserver(self, selector: #selector(articleNavigationGesturesDidChange(_:)), name: .articleNavigationGesturesDidChange, object: nil)
+		observerBag.observeOnMain(name: .UnreadCountDidChange) { [weak self] note in
+			self?.unreadCountDidChange(note)
+		}
+		observerBag.observeOnMain(name: .StatusesDidChange) { [weak self] note in
+			self?.statusesDidChange(note)
+		}
+		observerBag.observeOnMain(name: UIContentSizeCategory.didChangeNotification) { [weak self] note in
+			self?.contentSizeCategoryDidChange(note)
+		}
+		observerBag.observeOnMain(name: UIApplication.willEnterForegroundNotification) { [weak self] note in
+			self?.willEnterForeground(note)
+		}
+		observerBag.observeOnMain(name: .toolbarConfigurationDidChange) { [weak self] note in
+			self?.userDefaultsDidChange(note)
+		}
+		observerBag.observeOnMain(name: .articleNavigationGesturesDidChange) { [weak self] note in
+			self?.articleNavigationGesturesDidChange(note)
+		}
 		// Top-toolbar-colors-wrong-on-live-switch bug: this screen used to rely
 		// solely on the generic UserDefaults.didChangeNotification observer
 		// above to repaint the nav bar on a Surface Palette change, unlike
@@ -302,9 +322,15 @@ final class ArticleViewController: UIViewController, SurfacePaletteNavigationBar
 		// live switch while this screen stayed on screen. Observing the
 		// dedicated notifications directly closes that gap; matches
 		// MainFeedCollectionViewController/MainTimelineModernViewController.
-		NotificationCenter.default.addObserver(self, selector: #selector(surfaceTintDidChange(_:)), name: .surfaceTintDidChange, object: nil)
-		NotificationCenter.default.addObserver(self, selector: #selector(accentColorDidChange(_:)), name: .accentColorDidChange, object: nil)
-		NotificationCenter.default.addObserver(self, selector: #selector(readingTimeUsageDidChange(_:)), name: .readingTimeUsageDidChange, object: nil)
+		observerBag.observeOnMain(name: .surfaceTintDidChange) { [weak self] note in
+			self?.surfaceTintDidChange(note)
+		}
+		observerBag.observeOnMain(name: .accentColorDidChange) { [weak self] note in
+			self?.accentColorDidChange(note)
+		}
+		observerBag.observeOnMain(name: .readingTimeUsageDidChange) { [weak self] note in
+			self?.readingTimeUsageDidChange(note)
+		}
 
 		observeTraits([.userInterfaceStyle]) { (self: ArticleViewController, previousTraitCollection: UITraitCollection) in
 			guard self.traitCollection.userInterfaceStyle != previousTraitCollection.userInterfaceStyle else { return }
@@ -318,11 +344,21 @@ final class ArticleViewController: UIViewController, SurfacePaletteNavigationBar
 		// with an article already open would leave a stale toolbar color
 		// showing until the article is re-entered. See app-chrome-palette.md,
 		// "Live-update pipeline shape."
-		NotificationCenter.default.addObserver(self, selector: #selector(articleThemeDidChange(_:)), name: .CurrentArticleThemeDidChangeNotification, object: nil)
-		NotificationCenter.default.addObserver(self, selector: #selector(articleThemeOverridesDidChange(_:)), name: .articleThemeOverridesDidChange, object: nil)
-		NotificationCenter.default.addObserver(self, selector: #selector(ao3UpdateCheckDidFinish(_:)), name: .ao3UpdateCheckDidFinish, object: nil)
-		NotificationCenter.default.addObserver(self, selector: #selector(ao3KudosDidSucceed(_:)), name: .ao3KudosDidSucceed, object: nil)
-		NotificationCenter.default.addObserver(self, selector: #selector(ao3KudosDidFail(_:)), name: .ao3KudosDidFail, object: nil)
+		observerBag.observeOnMain(name: .CurrentArticleThemeDidChangeNotification) { [weak self] note in
+			self?.articleThemeDidChange(note)
+		}
+		observerBag.observeOnMain(name: .articleThemeOverridesDidChange) { [weak self] note in
+			self?.articleThemeOverridesDidChange(note)
+		}
+		observerBag.observeOnMain(name: .ao3UpdateCheckDidFinish) { [weak self] note in
+			self?.ao3UpdateCheckDidFinish(note)
+		}
+		observerBag.observeOnMain(name: .ao3KudosDidSucceed) { [weak self] note in
+			self?.ao3KudosDidSucceed(note)
+		}
+		observerBag.observeOnMain(name: .ao3KudosDidFail) { [weak self] note in
+			self?.ao3KudosDidFail(note)
+		}
 
 		// The opaque baseline this screen always wants, regardless of
 		// toolbarStyle's scroll-edge behavior, now lives entirely inside
@@ -389,10 +425,16 @@ final class ArticleViewController: UIViewController, SurfacePaletteNavigationBar
 
 		// Search bar
 		searchBar.translatesAutoresizingMaskIntoConstraints = false
-		NotificationCenter.default.addObserver(self, selector: #selector(beginFind(_:)), name: .FindInArticle, object: nil)
-		NotificationCenter.default.addObserver(self, selector: #selector(endFind(_:)), name: .EndFindInArticle, object: nil)
-		NotificationCenter.default.addObserver(self, selector: #selector(keyboardWillChangeFrame(_:)), name: UIWindow.keyboardWillChangeFrameNotification, object: nil)
-		searchBar.delegate = self
+		observerBag.observeOnMain(name: .FindInArticle) { [weak self] _ in
+			self?.findController.beginFind()
+		}
+		observerBag.observeOnMain(name: .EndFindInArticle) { [weak self] _ in
+			self?.findController.endFind()
+		}
+		observerBag.observeOnMain(name: UIWindow.keyboardWillChangeFrameNotification) { [weak self] note in
+			self?.findController.handleKeyboardWillChangeFrame(note)
+		}
+		searchBar.delegate = findController
 		view.bringSubviewToFront(searchBar)
 
 		updateUI()
@@ -1084,274 +1126,21 @@ final class ArticleViewController: UIViewController, SurfacePaletteNavigationBar
 }
 
 // MARK: Find in Article
-public extension Notification.Name {
-	static let FindInArticle = Notification.Name("FindInArticle")
-	static let EndFindInArticle = Notification.Name("EndFindInArticle")
-}
-
-extension ArticleViewController: SearchBarDelegate {
-
-	func searchBar(_ searchBar: ArticleSearchBar, textDidChange searchText: String) {
-		currentWebViewController?.searchText(searchText) { found in
-			searchBar.resultsCount = found.count
-
-			if let index = found.index {
-				searchBar.selectedResult = index + 1
-			}
-		}
-	}
-
-	func doneWasPressed(_ searchBar: ArticleSearchBar) {
-		NotificationCenter.default.post(name: .EndFindInArticle, object: nil)
-	}
-
-	func nextWasPressed(_ searchBar: ArticleSearchBar) {
-		if searchBar.selectedResult < searchBar.resultsCount {
-			currentWebViewController?.selectNextSearchResult()
-			searchBar.selectedResult += 1
-		}
-	}
-
-	func previousWasPressed(_ searchBar: ArticleSearchBar) {
-		if searchBar.selectedResult > 1 {
-			currentWebViewController?.selectPreviousSearchResult()
-			searchBar.selectedResult -= 1
-		}
-	}
-}
 
 extension ArticleViewController {
 
 	@objc func beginFind(_ _: Any? = nil) {
-		searchBar.isHidden = false
-		navigationController?.setToolbarHidden(true, animated: true)
-		currentWebViewController?.additionalSafeAreaInsets.bottom = searchBar.frame.height
-		searchBar.becomeFirstResponder()
+		findController.beginFind()
 	}
 
 	@objc func endFind(_ _: Any? = nil) {
-		searchBar.resignFirstResponder()
-		searchBar.isHidden = true
-		if AppDefaults.shared.logicalArticleFullscreenEnabled {
-			navigationController?.setToolbarHidden(true, animated: true)
-			currentWebViewController?.updateBottomSafeAreaForFullScreen()
-		} else {
-			navigationController?.setToolbarHidden(false, animated: true)
-			currentWebViewController?.additionalSafeAreaInsets.bottom = 0
-		}
-		currentWebViewController?.endSearch()
+		findController.endFind()
 	}
-
-	@objc func keyboardWillChangeFrame(_ notification: Notification) {
-		if !searchBar.isHidden,
-			let duration = notification.userInfo?[UIWindow.keyboardAnimationDurationUserInfoKey] as? Double,
-			let curveRaw = notification.userInfo?[UIWindow.keyboardAnimationCurveUserInfoKey] as? UInt,
-			let frame = notification.userInfo?[UIWindow.keyboardFrameEndUserInfoKey] as? CGRect {
-
-			let curve = UIView.AnimationOptions(rawValue: curveRaw)
-			let newHeight = view.safeAreaLayoutGuide.layoutFrame.maxY - frame.minY
-			currentWebViewController?.additionalSafeAreaInsets.bottom = newHeight + searchBar.frame.height + 10
-			self.searchBarBottomConstraint.constant = newHeight
-			UIView.animate(withDuration: duration, delay: 0, options: curve, animations: {
-				self.view.layoutIfNeeded()
-			})
-		}
-	}
-
-}
-
-// MARK: UIPageViewControllerDataSource
-
-extension ArticleViewController: UIPageViewControllerDataSource {
-
-	func pageViewController(_ pageViewController: UIPageViewController, viewControllerBefore viewController: UIViewController) -> UIViewController? {
-		guard let webViewController = viewController as? WebViewController,
-			let currentArticle = webViewController.article,
-			let article = coordinator.findPrevArticle(currentArticle) else {
-			return nil
-		}
-		return createWebViewController(article)
-	}
-
-	func pageViewController(_ pageViewController: UIPageViewController, viewControllerAfter viewController: UIViewController) -> UIViewController? {
-		guard let webViewController = viewController as? WebViewController,
-			let currentArticle = webViewController.article,
-			let article = coordinator.findNextArticle(currentArticle) else {
-			return nil
-		}
-		return createWebViewController(article)
-	}
-
-}
-
-// MARK: UIPageViewControllerDelegate
-
-extension ArticleViewController: UIPageViewControllerDelegate {
-
-	func pageViewController(_ pageViewController: UIPageViewController, willTransitionTo pendingViewControllers: [UIViewController]) {
-		isPageTransitionInProgress = true
-	}
-
-	func pageViewController(_ pageViewController: UIPageViewController, didFinishAnimating finished: Bool, previousViewControllers: [UIViewController], transitionCompleted completed: Bool) {
-		isPageTransitionInProgress = false
-
-		if let pending = pendingSetViewController {
-			pendingSetViewController = nil
-			pageViewController.setViewControllers([pending], direction: .forward, animated: false, completion: nil)
-		}
-
-		guard finished, completed else { return }
-		guard let article = currentWebViewController?.article else { return }
-
-		syncLastKnownNeighborArticleIDs(for: article)
-		coordinator.selectArticle(article, animations: [.select, .scroll, .navigation])
-
-		for viewController in previousViewControllers {
-			if let webViewController = viewController as? WebViewController {
-				webViewController.stopWebViewActivity()
-			}
-		}
-	}
-}
-
-// MARK: UIGestureRecognizerDelegate
-
-extension ArticleViewController {
-
-	nonisolated static let leftEdgeBackSwipeDeadZoneWidth: CGFloat = 40
-
-	nonisolated static func shouldBlockLeftEdgePaging(touchX: CGFloat, backSwipeEnabled: Bool, gesturesLocked: Bool) -> Bool {
-		backSwipeEnabled && !gesturesLocked && touchX <= leftEdgeBackSwipeDeadZoneWidth
-	}
-
-	func refreshPageViewControllerNeighborsIfNeeded() {
-		guard isViewLoaded,
-			let coordinator,
-			let controller = currentWebViewController,
-			let currentArticle = controller.article else {
-			return
-		}
-		let prevID = coordinator.findPrevArticle(currentArticle)?.articleID
-		let nextID = coordinator.findNextArticle(currentArticle)?.articleID
-		guard prevID != lastKnownPrevArticleID || nextID != lastKnownNextArticleID else {
-			return
-		}
-		lastKnownPrevArticleID = prevID
-		lastKnownNextArticleID = nextID
-
-		if isPageTransitionInProgress {
-			pendingSetViewController = controller
-		} else {
-			DispatchQueue.main.async { [weak self] in
-				guard let self, let current = self.currentWebViewController, current === controller else {
-					return
-				}
-				if self.isPageTransitionInProgress {
-					self.pendingSetViewController = current
-				} else {
-					self.pageViewController.setViewControllers([current], direction: .forward, animated: false, completion: nil)
-				}
-			}
-		}
-		updateUI()
-	}
-
-	private func syncLastKnownNeighborArticleIDs(for article: Article?) {
-		guard let article, let coordinator else {
-			lastKnownPrevArticleID = nil
-			lastKnownNextArticleID = nil
-			return
-		}
-		lastKnownPrevArticleID = coordinator.findPrevArticle(article)?.articleID
-		lastKnownNextArticleID = coordinator.findNextArticle(article)?.articleID
-	}
-
-}
-
-extension ArticleViewController: UIGestureRecognizerDelegate {
-
-	func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
-		// This gates the extra edge-detection pan added to
-		// pageViewController.scrollViewInsidePageControl in viewDidLoad, used only
-		// to prevent simultaneous interactive back-swipe + page-back at the left edge.
-		// When back-swipe is disabled or gestures are locked, do not claim left-edge
-		// touches so swiping from the left edge can still page to the previous article.
-		if gestureRecognizer === leftEdgePagingBlockerGesture {
-			let point = gestureRecognizer.location(in: nil)
-			return Self.shouldBlockLeftEdgePaging(
-				touchX: point.x,
-				backSwipeEnabled: AppDefaults.shared.articleBackSwipeEnabled,
-				gesturesLocked: coordinator?.isArticleGesturesLocked ?? false
-			)
-		}
-		return true
-	}
-
-	func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer) -> Bool {
-		guard gestureRecognizer === leftEdgePagingBlockerGesture else {
-			return false
-		}
-		let point = gestureRecognizer.location(in: nil)
-		return !Self.shouldBlockLeftEdgePaging(
-			touchX: point.x,
-			backSwipeEnabled: AppDefaults.shared.articleBackSwipeEnabled,
-			gesturesLocked: coordinator?.isArticleGesturesLocked ?? false
-		)
-	}
-
-	// Tap-passthrough with an exclusion zone: the nav-bar tap gesture added in
-	// configureNavigationBarTapGestureIfNeeded(on:) covers the whole bar, so
-	// this rejects touches that fall over the back button or the visible right
-	// bar button items and lets those controls handle them instead. Both
-	// exclusion widths below are estimates, not measured -- same category of
-	// approximation the old titleView <= 150pt cap already was, just now
-	// correctly tracking button count instead of a fixed number:
-	//   - trailing: 44pt per visible right bar button item, matching the
-	//     standard system tap-target width used elsewhere in the app.
-	//   - leading: a conservative 80pt constant for the back button. Its actual
-	//     width varies with chevron-only vs. chevron+label, which depends on
-	//     the previous screen's title and available space, and there's no
-	//     public API to read its real frame.
-	// If bug 5 turns out to be a hit-testing problem (the gesture never
-	// receiving touches at all) rather than an undersized tap zone, this
-	// change won't fix that on its own -- but it removes titleView layout as a
-	// variable, which was one of the two live hypotheses in that
-	// investigation. isFullScreenAvailable (and this whole flow) is
-	// phone-only, so no iPad-specific exclusion logic is needed here.
-	func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
-		guard gestureRecognizer === navigationBarTapGesture else {
-			return true
-		}
-		// Same parentNavController resolution used in viewDidAppear/
-		// configureNavigationBarTapGestureIfNeeded(on:): this is the nav bar the
-		// gesture was actually installed on.
-		guard let parentNavController = navigationController?.parent as? UINavigationController else {
-			return true
-		}
-		let navigationBar = parentNavController.navigationBar
-
-		let location = touch.location(in: navigationBar)
-
-		let backButtonExclusionWidth: CGFloat = 80
-		if location.x < backButtonExclusionWidth {
-			return false
-		}
-
-		let perButtonWidth: CGFloat = 44
-		let rightButtonCount = navigationItem.rightBarButtonItems?.count ?? 0
-		let trailingExclusionWidth = CGFloat(rightButtonCount) * perButtonWidth
-		if location.x > navigationBar.bounds.width - trailingExclusionWidth {
-			return false
-		}
-
-		return true
-	}
-
 }
 
 // MARK: Private
 
-private extension ArticleViewController {
+extension ArticleViewController {
 
 	func createWebViewController(_ article: Article?, initialScrollPosition: Double? = nil, updateView: Bool = true) -> WebViewController {
 		let controller = WebViewController()
