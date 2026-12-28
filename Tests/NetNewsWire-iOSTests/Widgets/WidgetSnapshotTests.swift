@@ -821,4 +821,38 @@ final class WidgetSnapshotTests: XCTestCase {
 		XCTAssertNotEqual(resultOff.poolSeed, resultOn.poolSeed)
 	}
 
+	func testWidgetThemeBuilderBadgeHexesAndVibrantKeys() {
+		let mono = WidgetThemeBuilder.badgeRoleHexes(for: .monochrome, accent: .default, seedHue: 210, badgeHarmony: .analogous)
+		XCTAssertEqual(mono["fandom"], "#8E8E93")
+		XCTAssertEqual(mono["relationship"], "#8E8E93")
+
+		let editorial = WidgetThemeBuilder.badgeRoleHexes(for: .editorial, accent: .default, seedHue: 210, badgeHarmony: .analogous)
+		XCTAssertEqual(editorial["fandom"], "#6F5F90")
+		XCTAssertEqual(editorial["freeform"], "#54708F")
+
+		XCTAssertEqual(WidgetThemeBuilder.vibrantKey(for: .rosePine), "rosePine")
+		XCTAssertEqual(WidgetThemeBuilder.vibrantKey(for: .graphite), "graphite")
+	}
+
+	func testWidgetReadingStatsBuilderHeatmapLevelsAndDateKey() {
+		var calendar = Calendar(identifier: .gregorian)
+		calendar.timeZone = TimeZone(secondsFromGMT: 0)!
+		let now = calendar.date(from: DateComponents(year: 2026, month: 6, day: 15))!
+		let yesterday = calendar.date(byAdding: .day, value: -1, to: now)!
+		let todayKey = WidgetReadingStatsBuilder.isoDateKey(for: now, calendar: calendar)
+		let yesterdayKey = WidgetReadingStatsBuilder.isoDateKey(for: yesterday, calendar: calendar)
+		XCTAssertEqual(todayKey, "2026-06-15")
+
+		let days = WidgetReadingStatsBuilder.buildHeatmapDays(
+			dailyWords: [todayKey: 4000, yesterdayKey: 1000],
+			now: now,
+			calendar: calendar
+		)
+		XCTAssertEqual(days.count, WidgetAppGroup.heatmapDayCount)
+		XCTAssertEqual(days.last?.dateISO, todayKey)
+		XCTAssertEqual(days.last?.level, 4)
+		XCTAssertEqual(days[days.count - 2].level, 2)
+		XCTAssertEqual(days.first?.level, 0)
+	}
+
 }

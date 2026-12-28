@@ -714,136 +714,15 @@ final class WidgetSnapshotWriter {
 	}
 
 	func buildThemeSnapshot() -> WidgetThemeSnapshot {
-		let defaults = AppDefaults.shared
-		let accent = defaults.accentColor
-		let lightSurface = defaults.resolvedOKLCHSurface(isDark: false)
-		let darkSurface = defaults.resolvedOKLCHSurface(isDark: true)
-		let primaryHex = lightSurface.accent
-		let secondaryHex = lightSurface.secondaryAccent
-		let paletteKey = Self.vibrantKey(for: accent)
-
-		let highlightLight = defaults.highlightPalette.hexSet(isDark: false).byColorKey
-		let highlightDark = defaults.highlightPalette.hexSet(isDark: true).byColorKey
-		let badgeIsTinted = defaults.badgeColorMode != .monochrome && defaults.badgePillStyle != .outline
-
-		return WidgetThemeSnapshot(
-			surfaceLightHex: lightSurface.card,
-			surfaceDarkHex: darkSurface.card,
-			accentPrimaryHex: primaryHex,
-			accentSecondaryHex: secondaryHex,
-			romanticBarHex: "#EC4899",
-			platonicBarHex: "#3B82F6",
-			readerBgLightHex: "#FFFDF6",
-			readerBgDarkHex: "#1C1C1E",
-			readerFgLightHex: "#1A1A1A",
-			readerFgDarkHex: "#E8E0D4",
-			readerFontFamily: "Iowan Old Style",
-			readerTextAlignment: "left",
-			highlightColors: highlightLight,
-			highlightColorsDark: highlightDark,
-			defaultWidgetStyle: WidgetDefaultStylePreference.current(),
-			vibrantPaletteKey: paletteKey,
-			badgeRoleHexes: Self.widgetBadgeRoleHexes(
-				for: defaults.badgeColorMode,
-				accent: accent,
-				seedHue: defaults.surfaceSeedHue,
-				badgeHarmony: defaults.badgeHarmony
-			),
-			badgeStyleIsTinted: badgeIsTinted,
-			tagPillStyle: WidgetPreferences.tagPillStyle,
-			rotationCadence: WidgetPreferences.rotationCadence,
-			sentencePaperStyle: WidgetPreferences.sentencePaperStyle,
-			sentenceFontStyle: WidgetPreferences.sentenceFontStyle,
-			sentenceAlignment: WidgetPreferences.sentenceAlignment,
-			sentenceTextSize: WidgetPreferences.sentenceTextSize,
-			refreshNonce: WidgetPreferences.manualRefreshNonce
-		)
+		WidgetThemeBuilder.buildThemeSnapshot()
 	}
 
 	private func buildReadingStatsSnapshot(now: Date, calendar: Calendar, currentYearCompletedWorks: Int? = nil) -> (WidgetTodayStats, WidgetInsightsSnapshot) {
-		let defaults = AppDefaults.shared
-		let history = defaults.readingStatsDailyHistory
-		let dailyWords = defaults.readingStatsDailyWordCounts
-		let todayKey = Self.isoDateKey(for: now, calendar: calendar)
-		let todayEntry = history[todayKey]
-
-		let streaks = ReadingStatsCalendar.streakLengths(dailyWords: dailyWords, asOf: now, calendar: calendar)
-		let yearly = ReadingStatsCalendar.yearlyMonthData(dailyWords: dailyWords, calendar: calendar)
-		let currentYear = calendar.component(.year, from: now)
-		let currentYearData = yearly.first(where: { $0.year == currentYear })?.data
-
-		let resolvedGoal = Self.resolveReadingGoal(
-			targetWorks: defaults.readingGoalTargetWorks,
-			targetWords: defaults.readingGoalTargetWords,
-			history: history,
-			currentYearWords: currentYearData?.total ?? 0,
-			currentYear: currentYear,
+		WidgetReadingStatsBuilder.buildReadingStatsSnapshot(
+			now: now,
+			calendar: calendar,
 			currentYearCompletedWorks: currentYearCompletedWorks
 		)
-
-		let weekday = calendar.component(.weekday, from: now)
-		let resolvedReadingTime = Self.resolveReadingTime(
-			enabled: defaults.readingTimeEnabled,
-			dailyLimitEnabled: defaults.readingTimeDailyLimitEnabled,
-			dailyLimitMinutes: defaults.readingTimeDailyLimitMinutes(for: weekday),
-			bedtimeEnabled: defaults.readingTimeBedtimeEnabled,
-			bedtimeStartMinutesFromMidnight: defaults.readingTimeBedtimeStartMinutesFromMidnight,
-			bedtimeEndMinutesFromMidnight: defaults.readingTimeBedtimeEndMinutesFromMidnight,
-			usedTodaySeconds: defaults.readingTimeMinutesUsedTodaySeconds,
-			usageDate: defaults.readingTimeUsageDate,
-			recurringBreakEndDate: defaults.readingTimeRecurringBreakEndDate,
-			now: now,
-			calendar: calendar
-		)
-
-		let todayStats = WidgetTodayStats(
-			activeMinutes: (todayEntry?.secondsActive ?? 0) / 60,
-			wordsRead: todayEntry?.wordsRead ?? dailyWords[todayKey] ?? 0,
-			currentStreakDays: streaks.current,
-			goalKind: resolvedGoal.kind,
-			goalCompleted: resolvedGoal.completed,
-			goalTarget: resolvedGoal.target,
-			goalProgress: resolvedGoal.progress,
-			readingTimeEnabled: resolvedReadingTime.enabled,
-			readingTimeUsedMinutes: resolvedReadingTime.usedMinutes,
-			readingTimeDailyLimitMinutes: resolvedReadingTime.dailyLimitMinutes,
-			readingTimeRemainingMinutes: resolvedReadingTime.remainingMinutes,
-			readingTimeLockout: resolvedReadingTime.lockout,
-			bedtimeEndMinutesFromMidnight: resolvedReadingTime.bedtimeEndMinutesFromMidnight
-		)
-
-		let heatmapDays = Self.buildHeatmapDays(dailyWords: dailyWords, now: now, calendar: calendar)
-
-		let monthSymbols = calendar.shortMonthSymbols
-		let monthlyStats: [WidgetMonthlyStat] = ReadingMonth.allCases.map { month in
-			let label = monthSymbols.indices.contains(month.rawValue - 1) ? monthSymbols[month.rawValue - 1] : "\(month.rawValue)"
-			return WidgetMonthlyStat(
-				monthIndex: month.rawValue,
-				label: label,
-				words: currentYearData?.value(for: month) ?? 0
-			)
-		}
-
-		let thirtyDaysAgo = calendar.date(byAdding: .day, value: -29, to: calendar.startOfDay(for: now)) ?? now
-		let totals = ReadingStatsCalendar.totals(history: history, range: thirtyDaysAgo...now, calendar: calendar)
-		let topFandoms = totals.byFandom
-			.sorted { $0.value > $1.value }
-			.prefix(5)
-			.map { WidgetFandomStat(name: $0.key, words: $0.value, works: totals.worksByFandom[$0.key] ?? 0) }
-		let topRelationships = totals.byRelationship
-			.sorted { $0.value > $1.value }
-			.prefix(5)
-			.map { WidgetRelationshipStat(name: $0.key, words: $0.value, works: totals.worksByRelationship[$0.key] ?? 0, isRomantic: $0.key.contains("/")) }
-
-		let insights = WidgetInsightsSnapshot(
-			wordsPerHour: totals.wordsPerHour,
-			activeSeconds: Double(totals.secondsActive),
-			heatmapDays: heatmapDays,
-			topFandoms: Array(topFandoms),
-			topRelationships: Array(topRelationships),
-			monthlyWords: monthlyStats
-		)
-		return (todayStats, insights)
 	}
 
 	private func buildSentences(
@@ -853,107 +732,19 @@ final class WidgetSnapshotWriter {
 		account: Account,
 		poolSeed: Int
 	) async -> [WidgetSentenceItem] {
-		let articleByID = Dictionary(articles.map { ($0.articleID, $0) }, uniquingKeysWith: { first, _ in first })
-
-		switch WidgetPreferences.quoteField {
-		case .highlights:
-			let eligible = annotations
-				.filter { $0.hasHighlight && $0.orphanedAt == nil && !$0.quoteExact.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
-				.compactMap { annotation -> WidgetSentenceItem? in
-					guard let article = articleByID[annotation.articleID],
-					      Self.allows(article: article, ceiling: ceiling) else {
-						return nil
-					}
-					let quote = Self.clipSentence(annotation.quoteExact, maxChars: 240)
-					return WidgetSentenceItem(
-						id: annotation.annotationID,
-						articleID: annotation.articleID,
-						title: article.title ?? "Untitled",
-						author: article.authors?.compactMap(\.name).sorted().joined(separator: ", ") ?? "",
-						sentence: quote,
-						highlightStartUTF16: 0,
-						highlightLengthUTF16: quote.utf16.count,
-						colorKey: annotation.color.rawValue,
-						annotationID: annotation.annotationID,
-						offsetUTF16: annotation.startOffset,
-						sourceLabel: "Highlight"
-					)
-				}
-			let sampled = WidgetSelectionMath.deterministicSample(items: eligible, limit: 160, seed: poolSeed) { $0.id }
-			return Self.diversifyByAuthor(sampled, limit: 40, maxPerAuthor: 2) { $0.author }
-
-		case .summaries:
-			let allowedArticles = articles.filter { Self.allows(article: $0, ceiling: ceiling) }
-			let sampledArticles = WidgetSelectionMath.deterministicSample(items: allowedArticles, limit: 160, seed: poolSeed) { $0.articleID }
-			let candidates = sampledArticles.compactMap { article -> WidgetSentenceItem? in
-				guard let rawSummary = article.summary,
-				      let cleaned = Self.extractSummaryQuote(from: rawSummary, maxChars: 240, minChars: 20) else {
-					return nil
-				}
-				return WidgetSentenceItem(
-					id: "summary-\(article.articleID)",
-					articleID: article.articleID,
-					title: article.title ?? "Untitled",
-					author: article.authors?.compactMap(\.name).sorted().joined(separator: ", ") ?? "",
-					sentence: cleaned,
-					highlightStartUTF16: nil,
-					highlightLengthUTF16: nil,
-					colorKey: "yellow",
-					annotationID: nil,
-					offsetUTF16: 0,
-					sourceLabel: "Summary"
-				)
-			}
-			return Self.diversifyByAuthor(candidates, limit: 40, maxPerAuthor: 2) { $0.author }
-
-		case .fulltext:
-			let allowedArticles = articles.filter { Self.allows(article: $0, ceiling: ceiling) }
-			let sampledArticles = WidgetSelectionMath.deterministicSample(items: allowedArticles, limit: 30, seed: poolSeed) { $0.articleID }
-			let candidateIDs = Set(sampledArticles.map(\.articleID))
-			guard !candidateIDs.isEmpty else { return [] }
-			let loadedWithContent = await account.fetchArticlesAsync(articleIDs: candidateIDs, includeContent: true)
-			let loadedByID = Dictionary(loadedWithContent.map { ($0.articleID, $0) }, uniquingKeysWith: { first, _ in first })
-			let candidates = sampledArticles.compactMap { sampled -> WidgetSentenceItem? in
-				guard let article = loadedByID[sampled.articleID],
-				      Self.allows(article: article, ceiling: ceiling),
-				      let excerpt = Self.extractFulltextExcerpt(from: article.contentHTML ?? article.contentText, maxChars: 240) else {
-					return nil
-				}
-				return WidgetSentenceItem(
-					id: "fulltext-\(article.articleID)",
-					articleID: article.articleID,
-					title: article.title ?? "Untitled",
-					author: article.authors?.compactMap(\.name).sorted().joined(separator: ", ") ?? "",
-					sentence: excerpt,
-					highlightStartUTF16: nil,
-					highlightLengthUTF16: nil,
-					colorKey: "yellow",
-					annotationID: nil,
-					offsetUTF16: 0,
-					sourceLabel: "Excerpt"
-				)
-			}
-			return Self.diversifyByAuthor(candidates, limit: 15, maxPerAuthor: 2) { $0.author }
-		}
+		await WidgetQuoteBuilder.buildSentences(
+			annotations: annotations,
+			articles: articles,
+			ceiling: ceiling,
+			account: account,
+			poolSeed: poolSeed
+		)
 	}
 
 	// MARK: - Pure Static Helpers (Unit-Testable)
 
-	struct ResolvedReadingGoal: Equatable, Sendable {
-		let kind: WidgetReadingGoalKind
-		let completed: Int
-		let target: Int
-		let progress: Double
-	}
-
-	struct ResolvedReadingTime: Equatable, Sendable {
-		let enabled: Bool
-		let usedMinutes: Int
-		let dailyLimitMinutes: Int?
-		let remainingMinutes: Int?
-		let lockout: WidgetReadingTimeLockoutReason
-		let bedtimeEndMinutesFromMidnight: Int?
-	}
+	typealias ResolvedReadingGoal = WidgetReadingStatsBuilder.ResolvedReadingGoal
+	typealias ResolvedReadingTime = WidgetReadingStatsBuilder.ResolvedReadingTime
 
 	static func resolveReadingGoal(
 		targetWorks: Int,
@@ -963,35 +754,14 @@ final class WidgetSnapshotWriter {
 		currentYear: Int,
 		currentYearCompletedWorks: Int? = nil
 	) -> ResolvedReadingGoal {
-		if targetWorks > 0 {
-			let completed: Int
-			if let currentYearCompletedWorks {
-				completed = max(0, currentYearCompletedWorks)
-			} else {
-				let yearPrefix = "\(currentYear)-"
-				let completedKeys = history.reduce(into: Set<String>()) { result, pair in
-					guard pair.key.hasPrefix(yearPrefix) else { return }
-					result.formUnion(pair.value.completedBookKeys)
-				}
-				completed = completedKeys.count
-			}
-			return ResolvedReadingGoal(
-				kind: .works,
-				completed: completed,
-				target: targetWorks,
-				progress: ReadingGoalMath.progress(completed: completed, target: targetWorks)
-			)
-		}
-		if targetWords > 0 {
-			let completed = max(0, currentYearWords)
-			return ResolvedReadingGoal(
-				kind: .words,
-				completed: completed,
-				target: targetWords,
-				progress: ReadingGoalMath.progress(completed: completed, target: targetWords)
-			)
-		}
-		return ResolvedReadingGoal(kind: .none, completed: 0, target: 0, progress: 0.0)
+		WidgetReadingStatsBuilder.resolveReadingGoal(
+			targetWorks: targetWorks,
+			targetWords: targetWords,
+			history: history,
+			currentYearWords: currentYearWords,
+			currentYear: currentYear,
+			currentYearCompletedWorks: currentYearCompletedWorks
+		)
 	}
 
 	static func resolveReadingTime(
@@ -1007,56 +777,18 @@ final class WidgetSnapshotWriter {
 		now: Date,
 		calendar: Calendar = .current
 	) -> ResolvedReadingTime {
-		guard enabled else {
-			return ResolvedReadingTime(
-				enabled: false,
-				usedMinutes: 0,
-				dailyLimitMinutes: nil,
-				remainingMinutes: nil,
-				lockout: .none,
-				bedtimeEndMinutesFromMidnight: nil
-			)
-		}
-
-		let effectiveUsedSeconds: Int
-		if let usageDate, !ReadingTimeCalendar.isSameUsageDay(usageDate, now, calendar: calendar) {
-			effectiveUsedSeconds = 0
-		} else {
-			effectiveUsedSeconds = max(0, usedTodaySeconds)
-		}
-
-		let usedMinutes = effectiveUsedSeconds / 60
-		let limitMinutes: Int? = dailyLimitEnabled ? max(1, dailyLimitMinutes) : nil
-		let remainingMinutes: Int? = limitMinutes.map { max(0, $0 - usedMinutes) }
-
-		let limitReached = dailyLimitEnabled && effectiveUsedSeconds >= max(1, dailyLimitMinutes) * 60
-		let bedtimeReached = bedtimeEnabled && ReadingTimeCalendar.isWithinBedtimeWindow(
-			now,
-			startMinutes: bedtimeStartMinutesFromMidnight,
-			endMinutes: bedtimeEndMinutesFromMidnight,
+		WidgetReadingStatsBuilder.resolveReadingTime(
+			enabled: enabled,
+			dailyLimitEnabled: dailyLimitEnabled,
+			dailyLimitMinutes: dailyLimitMinutes,
+			bedtimeEnabled: bedtimeEnabled,
+			bedtimeStartMinutesFromMidnight: bedtimeStartMinutesFromMidnight,
+			bedtimeEndMinutesFromMidnight: bedtimeEndMinutesFromMidnight,
+			usedTodaySeconds: usedTodaySeconds,
+			usageDate: usageDate,
+			recurringBreakEndDate: recurringBreakEndDate,
+			now: now,
 			calendar: calendar
-		)
-		let recurringBreakActive = recurringBreakEndDate.map { $0 > now } ?? false
-
-		let lockout: WidgetReadingTimeLockoutReason
-		switch (limitReached, bedtimeReached) {
-		case (true, true):
-			lockout = .limitAndBedtime
-		case (true, false):
-			lockout = .dailyLimit
-		case (false, true):
-			lockout = .bedtime
-		case (false, false):
-			lockout = recurringBreakActive ? .recurringBreak : .none
-		}
-
-		return ResolvedReadingTime(
-			enabled: true,
-			usedMinutes: usedMinutes,
-			dailyLimitMinutes: limitMinutes,
-			remainingMinutes: remainingMinutes,
-			lockout: lockout,
-			bedtimeEndMinutesFromMidnight: bedtimeReached ? bedtimeEndMinutesFromMidnight : nil
 		)
 	}
 
@@ -1173,56 +905,16 @@ final class WidgetSnapshotWriter {
 		return selected
 	}
 
-	/// Extracts a clean prose passage from stored `contentHTML`, stripping
-	/// `<style>` / `<script>` blocks, HTML tags, and AO3 boilerplate prefixes before clipping.
 	nonisolated static func extractFulltextExcerpt(from rawHTML: String?, maxChars: Int = 240) -> String? {
-		guard let rawHTML, !rawHTML.isEmpty else { return nil }
-		let withoutStyles = rawHTML
-			.replacingOccurrences(of: "<style[^>]*>[\\s\\S]*?</style>", with: " ", options: [.regularExpression, .caseInsensitive])
-			.replacingOccurrences(of: "<script[^>]*>[\\s\\S]*?</script>", with: " ", options: [.regularExpression, .caseInsensitive])
-		let cleaned = stripHTMLForQuote(withoutStyles)
-		guard cleaned.count >= 40 else { return nil }
-		let lowered = cleaned.lowercased()
-		let boilerplatePrefixes = ["chapter ", "archive of our own", "notes:", "rating:", "table of contents"]
-		if boilerplatePrefixes.contains(where: { lowered.hasPrefix($0) }) {
-			return nil
-		}
-		return clipSentence(cleaned, maxChars: maxChars)
+		WidgetQuoteBuilder.extractFulltextExcerpt(from: rawHTML, maxChars: maxChars)
 	}
 
 	nonisolated static func extractSummaryQuote(from rawHTML: String?, maxChars: Int = 240, minChars: Int = 0) -> String? {
-		guard let rawHTML, !rawHTML.isEmpty else { return nil }
-		var stripped = stripHTMLForQuote(rawHTML)
-		if stripped.lowercased().hasPrefix("summary:") {
-			stripped = String(stripped.dropFirst("summary:".count)).trimmingCharacters(in: .whitespacesAndNewlines)
-		}
-		guard !stripped.isEmpty, stripped.count >= minChars else { return nil }
-		return clipSentence(stripped, maxChars: maxChars)
-	}
-
-	nonisolated private static func stripHTMLForQuote(_ rawHTML: String) -> String {
-		rawHTML
-			.replacingOccurrences(of: "<[^>]+>", with: " ", options: .regularExpression)
-			.replacingOccurrences(of: "&nbsp;", with: " ")
-			.replacingOccurrences(of: "&amp;", with: "&")
-			.replacingOccurrences(of: "&quot;", with: "\"")
-			.replacingOccurrences(of: "&#39;", with: "'")
-			.replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)
-			.trimmingCharacters(in: .whitespacesAndNewlines)
+		WidgetQuoteBuilder.extractSummaryQuote(from: rawHTML, maxChars: maxChars, minChars: minChars)
 	}
 
 	nonisolated static func clipSentence(_ text: String, maxChars: Int) -> String {
-		let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-		guard trimmed.count > maxChars else { return trimmed }
-		let prefix = String(trimmed.prefix(maxChars))
-		if let lastPunct = prefix.lastIndex(where: { $0 == "." || $0 == "!" || $0 == "?" }),
-		   prefix.distance(from: prefix.startIndex, to: lastPunct) >= 40 {
-			return String(prefix[...lastPunct]).trimmingCharacters(in: .whitespacesAndNewlines)
-		}
-		if let lastSpace = prefix.lastIndex(of: " ") {
-			return String(prefix[..<lastSpace]).trimmingCharacters(in: .whitespacesAndNewlines) + "..."
-		}
-		return prefix + "..."
+		WidgetQuoteBuilder.clipSentence(text, maxChars: maxChars)
 	}
 
 	nonisolated static func buildFreeformTags(
@@ -1316,116 +1008,10 @@ final class WidgetSnapshotWriter {
 		now: Date,
 		calendar: Calendar
 	) -> [WidgetHeatmapDay] {
-		let totalDays = WidgetAppGroup.heatmapDayCount
-		let todayStart = calendar.startOfDay(for: now)
-		let startDay = calendar.date(byAdding: .day, value: -(totalDays - 1), to: todayStart) ?? todayStart
-
-		var rawDays: [(String, Int)] = []
-		rawDays.reserveCapacity(totalDays)
-		for offset in 0..<totalDays {
-			let day = calendar.date(byAdding: .day, value: offset, to: startDay) ?? startDay
-			let key = isoDateKey(for: day, calendar: calendar)
-			rawDays.append((key, max(0, dailyWords[key] ?? 0)))
-		}
-
-		let maxWords = max(1, rawDays.map(\.1).max() ?? 1)
-		return rawDays.map { key, words in
-			let level: Int
-			if words == 0 {
-				level = 0
-			} else {
-				let ratio = Double(words) / Double(maxWords)
-				if ratio < 0.25 {
-					level = 1
-				} else if ratio < 0.50 {
-					level = 2
-				} else if ratio < 0.75 {
-					level = 3
-				} else {
-					level = 4
-				}
-			}
-			return WidgetHeatmapDay(dateISO: key, words: words, level: level)
-		}
+		WidgetReadingStatsBuilder.buildHeatmapDays(dailyWords: dailyWords, now: now, calendar: calendar)
 	}
 
 	static func isoDateKey(for date: Date, calendar: Calendar = .current) -> String {
-		let comps = calendar.dateComponents([.year, .month, .day], from: date)
-		return String(format: "%04d-%02d-%02d", comps.year ?? 1970, comps.month ?? 1, comps.day ?? 1)
-	}
-
-	private static func widgetBadgeRoleHexes(
-		for mode: BadgeColorPalette,
-		accent: AccentColor,
-		seedHue: Double,
-		badgeHarmony: AccentHarmony
-	) -> [String: String] {
-		switch mode {
-		case .monochrome:
-			return [
-				"fandom": "#8E8E93",
-				"relationship": "#8E8E93",
-				"character": "#8E8E93",
-				"freeform": "#8E8E93"
-			]
-		case .default:
-			return [
-				"fandom": "#8E8E93",
-				"relationship": "#eb6f92",
-				"character": "#3e8fb0",
-				"freeform": "#9ccfd8"
-			]
-		case .semantic, .transparent:
-			return [
-				"fandom": "#6d8ba7",
-				"relationship": "#a8618f",
-				"character": "#4d8f8b",
-				"freeform": "#8E8E93"
-			]
-		case .editorial:
-			return [
-				"fandom": "#6F5F90",
-				"relationship": "#9E4747",
-				"character": "#8B5E3C",
-				"freeform": "#54708F"
-			]
-		case .harmony:
-			let triple = OKLCHColorEngine.computeHarmonyBadgeHexes(
-				seedHue: seedHue,
-				harmony: badgeHarmony,
-				cardHex: "#FFFFFF",
-				isDark: false
-			)
-			return [
-				"fandom": triple.fandom,
-				"relationship": triple.warning,
-				"character": triple.rating,
-				"freeform": "#8E8E93"
-			]
-		case .accent:
-			let primary = accent.primaryHex ?? "#3e8fb0"
-			let secondary = accent.secondaryHex ?? "#9ccfd8"
-			return [
-				"fandom": "#8E8E93",
-				"relationship": primary,
-				"character": secondary,
-				"freeform": "#8E8E93"
-			]
-		}
-	}
-
-	private static func vibrantKey(for accent: AccentColor) -> String {
-		switch accent {
-		case .default: return "default"
-		case .rosePine: return "rosePine"
-		case .sepia: return "sepia"
-		case .forest: return "forest"
-		case .slate: return "slate"
-		case .berry: return "berry"
-		case .ocean: return "ocean"
-		case .sunset: return "sunset"
-		case .lavender: return "lavender"
-		case .graphite: return "graphite"
-		}
+		WidgetReadingStatsBuilder.isoDateKey(for: date, calendar: calendar)
 	}
 }

@@ -28,20 +28,8 @@ enum LibraryTagSelectionState {
 
 struct LibrarySearchSheetView: View {
 
-	private static let canonicalCategories: [TagSuggestion] = [
-		"F/F", "F/M", "Gen", "M/M", "Multi", "Other"
-	].map { TagSuggestion(name: $0, category: .category, articleCount: 0) }
+	@StateObject private var viewModel: LibrarySearchSheetViewModel
 
-	@State private var state: LibrarySearchState
-	@State private var wordsFromText: String
-	@State private var wordsToText: String
-	@State private var availableLanguages = [String]()
-	@State private var availableRatings = [TagSuggestion]()
-	@State private var availableWarnings = [TagSuggestion]()
-	@State private var showingSavePrompt = false
-	@State private var saveName: String
-
-	private let editingSavedSearch: SavedSearch?
 	private let onSearch: (LibrarySearchState) -> Void
 	private let onSave: (SavedSearch) -> Void
 	private let onCancel: () -> Void
@@ -53,31 +41,21 @@ struct LibrarySearchSheetView: View {
 		onSave: @escaping (SavedSearch) -> Void,
 		onCancel: @escaping () -> Void
 	) {
-		var resolvedState = editingSavedSearch?.state ?? initialState
-		if editingSavedSearch == nil && !initialState.hasActiveFilters && initialState.query.isEmpty {
-			resolvedState.includeOrphanedWorks = AppDefaults.shared.includeOrphanedWorksInSearch
-		}
-		_state = State(initialValue: resolvedState)
-		_wordsFromText = State(initialValue: resolvedState.wordsFrom.map(String.init) ?? "")
-		_wordsToText = State(initialValue: resolvedState.wordsTo.map(String.init) ?? "")
-		_saveName = State(initialValue: editingSavedSearch?.name ?? resolvedState.query)
-		self.editingSavedSearch = editingSavedSearch
+		_viewModel = StateObject(
+			wrappedValue: LibrarySearchSheetViewModel(
+				initialState: initialState,
+				editingSavedSearch: editingSavedSearch
+			)
+		)
 		self.onSearch = onSearch
 		self.onSave = onSave
 		self.onCancel = onCancel
 	}
 
-	@State private var isFTSEnabled = FullTextSearchPreference.isEnabled
-	@State private var expandedCategories = Set<ArticleTagCategory>()
-
-	private var scopedFandoms: Set<String> {
-		state.includedTags[.fandom] ?? []
-	}
-
 	private var displayedSortBinding: Binding<LibrarySearchSort> {
 		Binding(
-			get: { (!isFTSEnabled && state.sort == .relevance) ? .dateModified : state.sort },
-			set: { state.sort = $0 }
+			get: { viewModel.displayedSort },
+			set: { viewModel.displayedSort = $0 }
 		)
 	}
 
@@ -87,8 +65,8 @@ struct LibrarySearchSheetView: View {
 				Group {
 				Section {
 					TextField(
-						isFTSEnabled ? "Title, text, or keywords (3+ chars)" : "Title, summary, or author (3+ chars)",
-						text: $state.query
+						viewModel.isFTSEnabled ? "Title, text, or keywords (3+ chars)" : "Title, summary, or author (3+ chars)",
+						text: $viewModel.state.query
 					)
 						.textInputAutocapitalization(.never)
 						.autocorrectionDisabled()
@@ -99,8 +77,8 @@ struct LibrarySearchSheetView: View {
 				} header: {
 					Text("Search Text")
 				} footer: {
-					if !isFTSEnabled {
-						Text("Full-text body search is off. You can re-enable it in Settings → Library Stats & Storage.")
+					if !viewModel.isFTSEnabled {
+						Text("Full-text body search is off. You can re-enable it in Settings -> Library Stats & Storage.")
 					}
 				}
 
@@ -116,37 +94,37 @@ struct LibrarySearchSheetView: View {
 					Text("Tap a tag chip to cycle include, exclude, and clear.")
 				}
 
-				facetSection(title: "Ratings", category: .rating, suggestions: availableRatings)
-				facetSection(title: "Warnings", category: .warning, suggestions: availableWarnings)
-				facetSection(title: "Categories", category: .category, suggestions: Self.canonicalCategories)
+				facetSection(title: "Ratings", category: .rating, suggestions: viewModel.availableRatings)
+				facetSection(title: "Warnings", category: .warning, suggestions: viewModel.availableWarnings)
+				facetSection(title: "Categories", category: .category, suggestions: LibrarySearchSheetViewModel.canonicalCategories)
 
 				Section("Work Details") {
-					Picker("Completion", selection: $state.completion) {
+					Picker("Completion", selection: $viewModel.state.completion) {
 						Text("Any").tag(LibrarySearchCompletionFilter.any)
 						Text("Complete Only").tag(LibrarySearchCompletionFilter.completeOnly)
 						Text("WIP Only").tag(LibrarySearchCompletionFilter.wipOnly)
 					}
 
-					Picker("Crossovers", selection: $state.crossover) {
+					Picker("Crossovers", selection: $viewModel.state.crossover) {
 						Text("Any").tag(LibrarySearchCrossoverFilter.any)
 						Text("Crossovers Only").tag(LibrarySearchCrossoverFilter.crossoverOnly)
 						Text("Single Fandom").tag(LibrarySearchCrossoverFilter.singleFandomOnly)
 					}
 
-					Picker("Relationship Count", selection: $state.relationshipCount) {
+					Picker("Relationship Count", selection: $viewModel.state.relationshipCount) {
 						Text("Any").tag(LibrarySearchRelationshipCountFilter.any)
 						Text("1 (Solo Ship)").tag(LibrarySearchRelationshipCountFilter.solo)
 						Text("2 or Fewer").tag(LibrarySearchRelationshipCountFilter.twoOrFewer)
 						Text("3 or More").tag(LibrarySearchRelationshipCountFilter.threeOrMore)
 					}
 
-					if !availableLanguages.isEmpty {
+					if !viewModel.availableLanguages.isEmpty {
 						Picker("Language", selection: Binding(
-							get: { state.language ?? "" },
-							set: { state.language = $0.isEmpty ? nil : $0 }
+							get: { viewModel.state.language ?? "" },
+							set: { viewModel.state.language = $0.isEmpty ? nil : $0 }
 						)) {
 							Text("Any").tag("")
-							ForEach(availableLanguages, id: \.self) { language in
+							ForEach(viewModel.availableLanguages, id: \.self) { language in
 								Text(language).tag(language)
 							}
 						}
@@ -155,28 +133,28 @@ struct LibrarySearchSheetView: View {
 					HStack {
 						Text("Word Count")
 						Spacer()
-						TextField("Any", text: $wordsFromText)
+						TextField("Any", text: $viewModel.wordsFromText)
 							.keyboardType(.numberPad)
 							.multilineTextAlignment(.trailing)
 							.frame(width: 80)
-							.onChange(of: wordsFromText) { newValue in
-								state.wordsFrom = Int(newValue.trimmingCharacters(in: .whitespaces))
+							.onChange(of: viewModel.wordsFromText) { newValue in
+								viewModel.syncWordsFrom(newValue)
 							}
-						Text("–")
+						Text("-")
 							.foregroundStyle(.secondary)
-						TextField("Any", text: $wordsToText)
+						TextField("Any", text: $viewModel.wordsToText)
 							.keyboardType(.numberPad)
 							.multilineTextAlignment(.trailing)
 							.frame(width: 80)
-							.onChange(of: wordsToText) { newValue in
-								state.wordsTo = Int(newValue.trimmingCharacters(in: .whitespaces))
+							.onChange(of: viewModel.wordsToText) { newValue in
+								viewModel.syncWordsTo(newValue)
 							}
 					}
 				}
 
 				Section {
 					Picker("Sort By", selection: displayedSortBinding) {
-						if isFTSEnabled {
+						if viewModel.isFTSEnabled {
 							Text("Best Match").tag(LibrarySearchSort.relevance)
 						}
 						Text("Date Updated").tag(LibrarySearchSort.dateModified)
@@ -192,32 +170,27 @@ struct LibrarySearchSheetView: View {
 						Text("Date Bookmarked").tag(LibrarySearchSort.dateBookmarked)
 					}
 
-					Toggle("Include Unshelved Works", isOn: $state.includeOrphanedWorks)
-						.onChange(of: state.includeOrphanedWorks) { newValue in
-							AppDefaults.shared.includeOrphanedWorksInSearch = newValue
+					Toggle("Include Unshelved Works", isOn: $viewModel.state.includeOrphanedWorks)
+						.onChange(of: viewModel.state.includeOrphanedWorks) { newValue in
+							viewModel.persistIncludeOrphanedWorks(newValue)
 						}
 				}
 
 				Section {
 					Button {
-						if saveName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-							saveName = defaultSavedSearchName()
-						}
-						showingSavePrompt = true
+						viewModel.prepareSavePrompt()
 					} label: {
 						HStack {
 							Spacer()
-							Label(editingSavedSearch == nil ? "Save Search…" : "Update Saved Search…", systemImage: "bookmark")
+							Label(viewModel.editingSavedSearch == nil ? "Save Search…" : "Update Saved Search…", systemImage: "bookmark")
 							Spacer()
 						}
 					}
-					.disabled(!state.hasExecutableCriteria)
+					.disabled(!viewModel.state.hasExecutableCriteria)
 
-					if state.hasActiveFilters {
+					if viewModel.state.hasActiveFilters {
 						Button("Reset Filters", role: .destructive) {
-							state.resetFilters()
-							wordsFromText = ""
-							wordsToText = ""
+							viewModel.resetFilters()
 						}
 					}
 				}
@@ -226,9 +199,9 @@ struct LibrarySearchSheetView: View {
 			}
 			.surfacePaletteListBackground()
 			.onReceive(NotificationCenter.default.publisher(for: .fullTextSearchSettingDidChange)) { _ in
-				isFTSEnabled = FullTextSearchPreference.isEnabled
+				viewModel.isFTSEnabled = FullTextSearchPreference.isEnabled
 			}
-			.navigationTitle(editingSavedSearch == nil ? "Search Library" : "Edit Saved Search")
+			.navigationTitle(viewModel.editingSavedSearch == nil ? "Search Library" : "Edit Saved Search")
 			.navigationBarTitleDisplayMode(.inline)
 			.toolbar {
 				ToolbarItem(placement: .cancellationAction) {
@@ -236,57 +209,42 @@ struct LibrarySearchSheetView: View {
 				}
 				ToolbarItem(placement: .primaryAction) {
 					Button {
-						if saveName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-							saveName = defaultSavedSearchName()
-						}
-						showingSavePrompt = true
+						viewModel.prepareSavePrompt()
 					} label: {
-						Label(editingSavedSearch == nil ? "Save Search" : "Update Saved Search", systemImage: "bookmark")
+						Label(viewModel.editingSavedSearch == nil ? "Save Search" : "Update Saved Search", systemImage: "bookmark")
 					}
-					.disabled(!state.hasExecutableCriteria)
+					.disabled(!viewModel.state.hasExecutableCriteria)
 				}
 				ToolbarItem(placement: .confirmationAction) {
 					Button("Search") {
 						runSearchIfReady()
 					}
-					.disabled(!state.hasExecutableCriteria)
+					.disabled(!viewModel.state.hasExecutableCriteria)
 				}
 			}
-			.alert(editingSavedSearch == nil ? "Save Search" : "Update Saved Search", isPresented: $showingSavePrompt) {
-				TextField("Name", text: $saveName)
+			.alert(viewModel.editingSavedSearch == nil ? "Save Search" : "Update Saved Search", isPresented: $viewModel.showingSavePrompt) {
+				TextField("Name", text: $viewModel.saveName)
 				Button("Save") {
-					let trimmed = saveName.trimmingCharacters(in: .whitespacesAndNewlines)
-					let finalName = trimmed.isEmpty ? defaultSavedSearchName() : trimmed
-					let saved = SavedSearch(
-						id: editingSavedSearch?.id ?? UUID(),
-						name: finalName,
-						state: state,
-						createdAt: editingSavedSearch?.createdAt ?? Date(),
-						updatedAt: Date()
-					)
-					onSave(saved)
+					onSave(viewModel.buildSavedSearch())
 				}
 				Button("Cancel", role: .cancel) {}
 			} message: {
 				Text("Saved searches appear in the Saved Searches shelf on the main menu.")
 			}
 			.task {
-				async let ratings = AccountManager.shared.fetchTagSuggestionsAsync(category: .rating, prefix: "", limit: 20)
-				async let warnings = AccountManager.shared.fetchTagSuggestionsAsync(category: .warning, prefix: "", limit: 20)
-				availableRatings = await ratings
-				availableWarnings = await warnings
+				await viewModel.loadInitialFacets()
 			}
-			.task(id: state.includeOrphanedWorks) {
-				availableLanguages = await AccountManager.shared.fetchAvailableLanguagesAsync(includeOrphanedWorks: state.includeOrphanedWorks)
+			.task(id: viewModel.state.includeOrphanedWorks) {
+				await viewModel.loadAvailableLanguages()
 			}
 		}
 		.surfacePaletteModalSheet()
 	}
 
 	private func tagNavigationRow(title: String, category: ArticleTagCategory) -> some View {
-		let included = (state.includedTags[category] ?? []).sorted()
-		let excluded = (state.excludedTags[category] ?? []).sorted()
-		let pickerFandomScope = category == .fandom ? Set<String>() : scopedFandoms
+		let included = (viewModel.state.includedTags[category] ?? []).sorted()
+		let excluded = (viewModel.state.excludedTags[category] ?? []).sorted()
+		let pickerFandomScope = category == .fandom ? Set<String>() : viewModel.scopedFandoms
 
 		return VStack(alignment: .leading, spacing: 8) {
 			NavigationLink {
@@ -294,7 +252,7 @@ struct LibrarySearchSheetView: View {
 					title: title,
 					category: category,
 					scopedFandoms: pickerFandomScope,
-					state: $state
+					state: $viewModel.state
 				)
 			} label: {
 				LabeledContent(title) {
@@ -302,7 +260,7 @@ struct LibrarySearchSheetView: View {
 						Text("Any")
 							.foregroundStyle(.secondary)
 					} else {
-						Text(summaryText(includeCount: included.count, excludeCount: excluded.count))
+						Text(LibrarySearchSheetViewModel.summaryText(includeCount: included.count, excludeCount: excluded.count))
 							.foregroundStyle(.secondary)
 					}
 				}
@@ -311,7 +269,7 @@ struct LibrarySearchSheetView: View {
 			let allChips: [(name: String, state: LibraryTagSelectionState)] =
 				included.map { ($0, .included) } + excluded.map { ($0, .excluded) }
 			if !allChips.isEmpty {
-				let isExpanded = expandedCategories.contains(category)
+				let isExpanded = viewModel.expandedCategories.contains(category)
 				let hasOverflow = allChips.count > 5
 				let visibleChips = (hasOverflow && !isExpanded) ? Array(allChips.prefix(5)) : allChips
 				TagChipFlowLayout(spacing: 6, rowSpacing: 6) {
@@ -319,26 +277,26 @@ struct LibrarySearchSheetView: View {
 						LibraryFilterTagChip(
 							name: item.name,
 							selectionState: item.state,
-							isPrimary: item.state == .included && state.isPrimaryTag(item.name, category: category)
+							isPrimary: item.state == .included && viewModel.state.isPrimaryTag(item.name, category: category)
 						) {
-							cycleTag(item.name, category: category)
+							viewModel.cycleTag(item.name, category: category)
 						}
 						.contextMenu {
 							if category == .relationship || category == .character {
-								let isPrimary = state.isPrimaryTag(item.name, category: category)
+								let isPrimary = viewModel.state.isPrimaryTag(item.name, category: category)
 								Button {
-									state.setPrimaryTag(isPrimary ? nil : item.name, category: category)
+									viewModel.state.setPrimaryTag(isPrimary ? nil : item.name, category: category)
 								} label: {
 									Label(isPrimary ? "Any Position" : "1st Listed Only", systemImage: isPrimary ? "plus.circle" : "1.circle.fill")
 								}
 							}
 							Button {
-								state.excludeTag(item.name, category: category)
+								viewModel.state.excludeTag(item.name, category: category)
 							} label: {
 								Label("Exclude", systemImage: "minus.circle")
 							}
 							Button(role: .destructive) {
-								state.removeTag(item.name, category: category)
+								viewModel.state.removeTag(item.name, category: category)
 							} label: {
 								Label("Remove", systemImage: "trash")
 							}
@@ -350,11 +308,7 @@ struct LibrarySearchSheetView: View {
 					HStack {
 						Spacer()
 						Button(isExpanded ? "Collapse" : "Show All") {
-							if isExpanded {
-								expandedCategories.remove(category)
-							} else {
-								expandedCategories.insert(category)
-							}
+							viewModel.toggleExpanded(category: category)
 						}
 						.font(.footnote.weight(.medium))
 						.buttonStyle(.borderless)
@@ -369,9 +323,9 @@ struct LibrarySearchSheetView: View {
 		if !suggestions.isEmpty {
 			Section(title) {
 				ForEach(suggestions) { suggestion in
-					let currentState = tagState(for: suggestion.name, category: category)
+					let currentState = viewModel.tagState(for: suggestion.name, category: category)
 					Button {
-						cycleTag(suggestion.name, category: category)
+						viewModel.cycleTag(suggestion.name, category: category)
 					} label: {
 						HStack {
 							Text(suggestion.name)
@@ -403,47 +357,9 @@ struct LibrarySearchSheetView: View {
 		}
 	}
 
-	private func tagState(for name: String, category: ArticleTagCategory) -> LibraryTagSelectionState {
-		if state.includedTags[category]?.contains(name) == true { return .included }
-		if state.excludedTags[category]?.contains(name) == true { return .excluded }
-		return .clear
-	}
-
-	private func cycleTag(_ name: String, category: ArticleTagCategory) {
-		switch tagState(for: name, category: category).next {
-		case .included:
-			state.includeTag(name, category: category)
-		case .excluded:
-			state.excludeTag(name, category: category)
-		case .clear:
-			state.removeTag(name, category: category)
-		}
-	}
-
-	private func summaryText(includeCount: Int, excludeCount: Int) -> String {
-		var parts = [String]()
-		if includeCount > 0 { parts.append("\(includeCount) included") }
-		if excludeCount > 0 { parts.append("\(excludeCount) excluded") }
-		return parts.joined(separator: " · ")
-	}
-
 	private func runSearchIfReady() {
-		guard state.hasExecutableCriteria else { return }
-		onSearch(state)
-	}
-
-	private func defaultSavedSearchName() -> String {
-		let trimmedQuery = state.query.trimmingCharacters(in: .whitespacesAndNewlines)
-		if !trimmedQuery.isEmpty {
-			return trimmedQuery
-		}
-		if let firstFandom = state.includedTags[.fandom]?.sorted().first {
-			return firstFandom
-		}
-		if let firstShip = state.includedTags[.relationship]?.sorted().first {
-			return firstShip
-		}
-		return "Saved Search"
+		guard viewModel.state.hasExecutableCriteria else { return }
+		onSearch(viewModel.state)
 	}
 }
 
