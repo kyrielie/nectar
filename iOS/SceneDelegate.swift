@@ -352,11 +352,13 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
 							throw ArticleThemeDownloader.ArticleThemeDownloaderError.noThemeFile
 						}
 						let movedFileLocation = try ArticleThemeDownloader.shared.moveDownloadedTheme(from: location)
-						Task { @MainActor in
+						Task.detached(priority: .userInitiated) {
 							do {
 								try ArticleThemeDownloader.shared.finishImportingTheme(at: movedFileLocation)
 							} catch {
-								NotificationCenter.default.post(name: .didFailToImportThemeWithError, object: nil, userInfo: ["error": error])
+								await MainActor.run {
+									NotificationCenter.default.post(name: .didFailToImportThemeWithError, object: nil, userInfo: ["error": error])
+								}
 							}
 						}
 					} catch {

@@ -34,7 +34,7 @@ final class SidebarExportCoordinator: NSObject, UIDocumentPickerDelegate {
 	}
 
 	nonisolated static func sanitizedFilename(nameForDisplay: String, fileExtension: String) -> String {
-		let name = nameForDisplay.replacingOccurrences(of: " ", with: "").trimmingCharacters(in: .whitespaces)
+		let name = ExportFilenameSanitizer.sanitize(nameForDisplay)
 		return "Articles-\(name).\(fileExtension)"
 	}
 
@@ -158,5 +158,28 @@ final class SidebarExportCoordinator: NSObject, UIDocumentPickerDelegate {
 
 	func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
 		cleanupPendingExportURL()
+	}
+}
+
+enum ExportFilenameSanitizer {
+	/// Sanitizes an arbitrary display name (such as an account name, shelf name,
+	/// or AO3 ship tag like `A/B`) for safe single-component export filenames.
+	/// Replaces path separators (`/`, `\`), `:`, and control characters with `-`,
+	/// removes spaces, and falls back to `fallback` when empty or dot-only.
+	static func sanitize(_ raw: String, fallback: String = "Export") -> String {
+		var result = ""
+		result.reserveCapacity(raw.count)
+		for scalar in raw.unicodeScalars {
+			if scalar == " " {
+				continue
+			}
+			if scalar == "/" || scalar == ":" || scalar == "\\" || CharacterSet.controlCharacters.contains(scalar) {
+				result.append("-")
+			} else {
+				result.unicodeScalars.append(scalar)
+			}
+		}
+		let trimmed = result.trimmingCharacters(in: CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: ".-")))
+		return trimmed.isEmpty ? fallback : trimmed
 	}
 }

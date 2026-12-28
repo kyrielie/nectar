@@ -70,4 +70,51 @@ import Articles
 		}
 		#expect(formatter.summaryCacheCountForTesting <= ArticleStringFormatter.maxCacheEntries)
 	}
+
+	@MainActor
+	@Test func truncatedSummaryHandlesLargeHTMLAndDistinctLengths() {
+		let prefix = "<p>Opening sentence for summary preview.</p>"
+		let tailA = String(repeating: "<p>filler</p>", count: 4000)
+		let tailB = String(repeating: "<p>filler</p>", count: 4001)
+		let articleA = Article(
+			accountID: "acct",
+			articleID: "large-a",
+			feedID: "feed",
+			uniqueID: "large-a",
+			title: "Large A",
+			contentHTML: prefix + tailA,
+			contentText: nil,
+			markdown: nil,
+			url: nil,
+			externalURL: nil,
+			summary: nil,
+			imageURL: nil,
+			datePublished: nil,
+			dateModified: nil,
+			authors: nil,
+			status: ArticleStatus(articleID: "large-a", read: false, dateArrived: Date())
+		)
+		let articleB = Article(
+			accountID: "acct",
+			articleID: "large-b",
+			feedID: "feed",
+			uniqueID: "large-b",
+			title: "Large B",
+			contentHTML: prefix + tailB,
+			contentText: nil,
+			markdown: nil,
+			url: nil,
+			externalURL: nil,
+			summary: nil,
+			imageURL: nil,
+			datePublished: nil,
+			dateModified: nil,
+			authors: nil,
+			status: ArticleStatus(articleID: "large-b", read: false, dateArrived: Date())
+		)
+		let summaryA = ArticleStringFormatter.shared.truncatedSummary(articleA)
+		let summaryB = ArticleStringFormatter.shared.truncatedSummary(articleB)
+		#expect(summaryA.hasPrefix("Opening sentence for summary preview."))
+		#expect(summaryA == summaryB)
+	}
 }

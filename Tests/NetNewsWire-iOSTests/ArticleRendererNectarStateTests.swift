@@ -109,4 +109,37 @@ import Articles
 		}
 		#expect(preface.contains("<span data-value='gen'>Gen</span>"))
 	}
+
+	@MainActor
+	@Test func bylineEscapesHTMLInAuthorNameAndEmail() throws {
+		let author = try #require(Author(
+			authorID: "a1",
+			name: "Alice <script>alert(1)</script>",
+			url: nil,
+			avatarURL: nil,
+			emailAddress: "alice&bob@example.com"
+		))
+		let article = Article(
+			accountID: "acct",
+			articleID: "art1",
+			feedID: "feed1",
+			uniqueID: "u1",
+			title: "Title",
+			contentHTML: "<p>Body</p>",
+			contentText: nil,
+			markdown: nil,
+			url: nil,
+			externalURL: nil,
+			summary: nil,
+			imageURL: nil,
+			datePublished: nil,
+			dateModified: nil,
+			authors: [author],
+			status: ArticleStatus(articleID: "art1", read: false, dateArrived: Date())
+		)
+		let byline = ArticleRenderer.byline(for: article)
+		#expect(!byline.contains("<script>"))
+		#expect(byline.contains("&lt;script&gt;alert(1)&lt;/script&gt;"))
+		#expect(byline.contains("alice&amp;bob@example.com"))
+	}
 }

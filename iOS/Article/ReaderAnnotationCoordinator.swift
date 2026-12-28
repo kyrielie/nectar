@@ -201,10 +201,15 @@ final class ReaderAnnotationCoordinator {
 		}
 	}
 
+	private func isCurrentArticleStillLoaded(articleID: String, generation: UInt64) -> Bool {
+		currentArticle()?.articleID == articleID && currentGeneration() == generation
+	}
+
 	func applyTextReplacementRulesIfNeeded() async {
 		guard AppDefaults.shared.textReplacementApplyAutomatically else { return }
 		guard let article = currentArticle() else { return }
 		let articleID = article.articleID
+		let generation = currentGeneration()
 
 		var table = TextReplacementRuleTable()
 		if AppDefaults.shared.textReplacementTypoFixesEnabled {
@@ -223,7 +228,7 @@ final class ReaderAnnotationCoordinator {
 			  let text = textResult as? String, !text.isEmpty else {
 			return
 		}
-		guard currentArticle()?.articleID == articleID else { return }
+		guard isCurrentArticleStillLoaded(articleID: articleID, generation: generation) else { return }
 
 		let finalTable = table
 		let descending = await Task.detached(priority: .userInitiated) {
@@ -239,7 +244,7 @@ final class ReaderAnnotationCoordinator {
 			return matches.sorted { $0.startOffset > $1.startOffset }
 		}.value
 
-		guard !descending.isEmpty, currentArticle()?.articleID == articleID else { return }
+		guard !descending.isEmpty, isCurrentArticleStillLoaded(articleID: articleID, generation: generation) else { return }
 
 		let payload = descending.map { [
 			"startOffset": $0.startOffset,
@@ -250,7 +255,7 @@ final class ReaderAnnotationCoordinator {
 		let encoded = payloadData.base64EncodedString()
 		let appliedCount = (try? await jsBridge.evaluateAsync("Annotations.applyEphemeralReplacementsEncoded(\"\(encoded)\")") as? Int) ?? 0
 
-		if appliedCount > 0, currentArticle()?.articleID == articleID {
+		if appliedCount > 0, isCurrentArticleStillLoaded(articleID: articleID, generation: generation) {
 			Self.logger.debug("applyTextReplacementRulesIfNeeded: applied \(appliedCount, privacy: .public) render-time replacements for articleID=\(articleID, privacy: .public)")
 			onTextReplacementReplacementsApplied()?(appliedCount)
 		}
@@ -259,12 +264,13 @@ final class ReaderAnnotationCoordinator {
 	func loadAndRenderAnnotations() async {
 		guard let article = currentArticle(), let account = article.account else { return }
 		let articleID = article.articleID
+		let generation = currentGeneration()
 
 		let annotations = await account.annotations.fetchAnnotations(forArticleID: articleID)
 		guard !annotations.isEmpty else { return }
 
-		guard currentArticle()?.articleID == articleID else {
-			Self.logger.debug("loadAndRenderAnnotations: articleID changed before annotation fetch resolved, discarding for articleID=\(articleID, privacy: .public)")
+		guard isCurrentArticleStillLoaded(articleID: articleID, generation: generation) else {
+			Self.logger.debug("loadAndRenderAnnotations: article or generation changed before annotation fetch resolved, discarding for articleID=\(articleID, privacy: .public)")
 			return
 		}
 
@@ -273,6 +279,10 @@ final class ReaderAnnotationCoordinator {
 
 		do {
 			let result = try await jsBridge.evaluateAsync("Annotations.renderAnnotationsEncoded(\"\(encoded)\")")
+			guard isCurrentArticleStillLoaded(articleID: articleID, generation: generation) else {
+				Self.logger.debug("loadAndRenderAnnotations: article or generation changed during renderAnnotationsEncoded(), skipping reconcile for articleID=\(articleID, privacy: .public)")
+				return
+			}
 			guard let b64 = result as? String, let report = Self.decodeReanchorReport(base64: b64) else {
 				Self.logger.error("loadAndRenderAnnotations: failed to decode ReanchorReport from renderAnnotationsEncoded() result")
 				return

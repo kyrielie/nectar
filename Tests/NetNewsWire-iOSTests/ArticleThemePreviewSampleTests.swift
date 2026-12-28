@@ -102,4 +102,28 @@ import Foundation
 			#expect(userstuff.lowerBound < link.lowerBound)
 		}
 	}
+
+	@MainActor
+	@Test func previewWebViewConfigurationHardening() {
+		let config = ArticleThemePreviewWebView.makeConfiguration()
+		#expect(!config.websiteDataStore.isPersistent)
+		#expect(!config.defaultWebpagePreferences.allowsContentJavaScript)
+		#expect(!config.preferences.javaScriptCanOpenWindowsAutomatically)
+	}
+
+	@MainActor
+	@Test func previewNavigationPolicyBlocksLinksAndExternalURLs() {
+		#expect(
+			ArticleThemePreviewWebView.Coordinator.navigationPolicy(for: .other, targetURL: URL(string: "about:blank")) == .allow
+		)
+		#expect(
+			ArticleThemePreviewWebView.Coordinator.navigationPolicy(for: .other, targetURL: URL(string: ArticleThemeSampleContent.baseURLString)) == .allow
+		)
+		#expect(
+			ArticleThemePreviewWebView.Coordinator.navigationPolicy(for: .linkActivated, targetURL: URL(string: "https://example.com")) == .cancel
+		)
+		#expect(
+			ArticleThemePreviewWebView.Coordinator.navigationPolicy(for: .other, targetURL: URL(string: "https://evil.example.com/phish")) == .cancel
+		)
+	}
 }

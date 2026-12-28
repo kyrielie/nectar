@@ -435,6 +435,10 @@ private extension ArticleRenderer {
 		Self.byline(for: article)
 	}
 
+}
+
+extension ArticleRenderer {
+
 	static func byline(for article: Article?) -> String {
 		guard let authors = article?.authors ?? article?.feed?.authors, !authors.isEmpty else {
 			return ""
@@ -464,17 +468,17 @@ private extension ArticleRenderer {
 			}
 
 			if let emailAddress = authorEmailAddress, emailAddress.contains(" ") {
-				byline += emailAddress // probably name plus email address
+				byline += emailAddress.escapingSpecialXMLCharacters // probably name plus email address
 			} else if let name = author.name, let url = author.url {
-				byline += name.htmlByAddingLink(url)
+				byline += name.escapingSpecialXMLCharacters.htmlByAddingLink(url.escapingSpecialXMLCharacters)
 			} else if let name = author.name, let emailAddress = authorEmailAddress {
-				byline += "\(name) &lt;\(emailAddress)&gt;"
+				byline += "\(name.escapingSpecialXMLCharacters) &lt;\(emailAddress.escapingSpecialXMLCharacters)&gt;"
 			} else if let name = author.name {
-				byline += name
+				byline += name.escapingSpecialXMLCharacters
 			} else if let emailAddress = authorEmailAddress {
-				byline += "&lt;\(emailAddress)&gt;" // TODO: mailto link
+				byline += "&lt;\(emailAddress.escapingSpecialXMLCharacters)&gt;" // TODO: mailto link
 			} else if let url = author.url {
-				byline += String.htmlWithLink(url)
+				byline += String.htmlWithLink(url.escapingSpecialXMLCharacters)
 			}
 		}
 

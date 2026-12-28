@@ -25,15 +25,26 @@ struct ReadingInsightsProvider: AppIntentTimelineProvider {
     }
 
     func timeline(for configuration: ReadingInsightsIntent, in context: Context) async -> Timeline<ReadingInsightsEntry> {
+        let now = Date()
         let snap = WidgetSnapshotStore.load() ?? .placeholder
         let entry = ReadingInsightsEntry(
-            date: Date(),
+            date: now,
             snapshot: snap,
             insightStyle: configuration.insightStyle,
             styleOption: configuration.style
         )
-        let nextRefresh = Calendar.current.date(byAdding: .hour, value: 4, to: Date()) ?? Date().addingTimeInterval(14_400)
+        let nextRefresh = Self.nextRefreshDate(after: now)
         return Timeline(entries: [entry], policy: .after(nextRefresh))
+    }
+
+    static func nextRefreshDate(after now: Date, calendar: Calendar = .current) -> Date {
+        var candidates: [Date] = [
+            calendar.date(byAdding: .hour, value: 4, to: now) ?? now.addingTimeInterval(14_400)
+        ]
+        if let nextMidnight = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: now)) {
+            candidates.append(nextMidnight)
+        }
+        return candidates.min() ?? now.addingTimeInterval(14_400)
     }
 }
 

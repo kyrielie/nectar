@@ -237,7 +237,7 @@ public typealias DownloadCallback = @MainActor (DownloadResponse, Error?) -> Swi
 			return
 		}
 
-		let isCacheableRequest = urlRequest.httpMethod == HTTPMethod.get
+		let isCacheableRequest = Self.isCacheableRequest(urlRequest)
 
 		// Return cached record if available.
 		if isCacheableRequest {
@@ -285,6 +285,25 @@ public typealias DownloadCallback = @MainActor (DownloadResponse, Error?) -> Swi
 }
 
 extension Downloader {
+
+	/// Only cache plain GET requests without credential-bearing headers.
+	/// Requests carrying `Cookie` or `Authorization` (case-insensitive) bypass
+	/// the bare-URL cache so authenticated/clearance responses cannot leak to
+	/// guest callers or return stale guest entries.
+	nonisolated public static func isCacheableRequest(_ urlRequest: URLRequest) -> Bool {
+		guard urlRequest.httpMethod == HTTPMethod.get else {
+			return false
+		}
+		if let headers = urlRequest.allHTTPHeaderFields {
+			for key in headers.keys {
+				if key.caseInsensitiveCompare("Cookie") == .orderedSame
+					|| key.caseInsensitiveCompare("Authorization") == .orderedSame {
+					return false
+				}
+			}
+		}
+		return true
+	}
 
 	// Not actor-isolated -- called from the dataTask completion handler,
 	// which doesn't run on the main actor. Reads only its arguments, so

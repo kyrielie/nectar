@@ -62,7 +62,6 @@ import ArticleTheming
 			let visitSiteTitle = NSLocalizedString("Show Website", comment: "Show Website")
 			let visitSiteAction = UIAlertAction(title: visitSiteTitle, style: .default) { _ in
 				UIApplication.shared.open(websiteURL)
-				try? Self.importTheme(controller: controller, url: url)
 			}
 			alertController.addAction(visitSiteAction)
 		}

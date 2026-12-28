@@ -33,4 +33,17 @@ final class SidebarExportCoordinatorTests: XCTestCase {
 		XCTAssertNil(coordinator.pendingExportCleanupURL)
 		XCTAssertFalse(FileManager.default.fileExists(atPath: tempFile.path))
 	}
+
+	func testExportFilenameSanitizerHandlesPathSeparatorsControlCharsAndFallbacks() {
+		XCTAssertEqual(ExportFilenameSanitizer.sanitize("A/B"), "A-B")
+		XCTAssertEqual(ExportFilenameSanitizer.sanitize("Ship: A\\B"), "Ship-A-B")
+		XCTAssertEqual(ExportFilenameSanitizer.sanitize("Line\nBreak\0Test"), "Line-Break-Test")
+		XCTAssertEqual(ExportFilenameSanitizer.sanitize("///"), "Export")
+		XCTAssertEqual(ExportFilenameSanitizer.sanitize(".."), "Export")
+		XCTAssertEqual(ExportFilenameSanitizer.sanitize("   "), "Export")
+		XCTAssertEqual(
+			SidebarExportCoordinator.sanitizedFilename(nameForDisplay: "A/B", fileExtension: "csv"),
+			"Articles-A-B.csv"
+		)
+	}
 }

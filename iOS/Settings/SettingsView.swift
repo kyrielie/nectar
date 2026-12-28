@@ -359,7 +359,7 @@ final class SettingsHostingController: UIHostingController<AnyView> {}
 	}
 
 	private func exportOPMLDocumentPicker(for account: Account) {
-		let accountName = account.nameForDisplay.replacingOccurrences(of: " ", with: "").trimmingCharacters(in: .whitespaces)
+		let accountName = ExportFilenameSanitizer.sanitize(account.nameForDisplay)
 		let filename = "Subscriptions-\(accountName).opml"
 		let tempFile = FileManager.default.temporaryDirectory.appendingPathComponent(filename)
 		do {
@@ -376,7 +376,7 @@ final class SettingsHostingController: UIHostingController<AnyView> {}
 	}
 
 	private func exportArticlesCSVDocumentPicker(for account: Account) {
-		let accountName = account.nameForDisplay.replacingOccurrences(of: " ", with: "").trimmingCharacters(in: .whitespaces)
+		let accountName = ExportFilenameSanitizer.sanitize(account.nameForDisplay)
 		let filename = "Articles-\(accountName).csv"
 		let tempFile = FileManager.default.temporaryDirectory.appendingPathComponent(filename)
 		Task {
@@ -399,7 +399,7 @@ final class SettingsHostingController: UIHostingController<AnyView> {}
 	}
 
 	private func exportArticlesSQLiteDocumentPicker(for account: Account) {
-		let accountName = account.nameForDisplay.replacingOccurrences(of: " ", with: "").trimmingCharacters(in: .whitespaces)
+		let accountName = ExportFilenameSanitizer.sanitize(account.nameForDisplay)
 		let filename = "Articles-\(accountName).sqlite"
 		let tempFile = FileManager.default.temporaryDirectory.appendingPathComponent(filename)
 		try? FileManager.default.removeItem(at: tempFile)
@@ -416,7 +416,7 @@ final class SettingsHostingController: UIHostingController<AnyView> {}
 	}
 
 	private func exportAnnotationsCSVDocumentPicker(for account: Account) {
-		let accountName = account.nameForDisplay.replacingOccurrences(of: " ", with: "").trimmingCharacters(in: .whitespaces)
+		let accountName = ExportFilenameSanitizer.sanitize(account.nameForDisplay)
 		let filename = "Highlights-\(accountName).csv"
 		let tempFile = FileManager.default.temporaryDirectory.appendingPathComponent(filename)
 

@@ -109,6 +109,7 @@ import Images
 	}
 
 	func invalidateReading() {
+		pendingReadingArticleID = nil
 		readingActivity?.invalidate()
 		readingActivity = nil
 		readingArticle = nil
@@ -149,7 +150,8 @@ import Images
 
 	@objc func feedIconDidBecomeAvailable(_ note: Notification) {
 		guard let feedID = note.userInfo?[FeedIconDownloader.UserInfoKey.feedID] as? String,
-		      let activityFeedId = selectingActivity?.userInfo?[ArticlePathKey.feedID] as? String else {
+		      let sidebarItemUserInfo = selectingActivity?.userInfo?[UserInfoKey.sidebarItemID] as? [AnyHashable: Any],
+		      let activityFeedId = sidebarItemUserInfo[ArticlePathKey.feedID] as? String else {
 			return
 		}
 

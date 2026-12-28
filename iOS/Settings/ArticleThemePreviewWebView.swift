@@ -69,18 +69,14 @@ struct ArticleThemePreviewWebView: UIViewRepresentable {
 	/// `data-nnw-keep`, the same per-element opt-in `removeArticleIconAvatar()` in
 	/// `main.js` honors. The removal does not depend on `showFeedName`.
 	private static let removeArticleIconAvatarScript = """
-	<script>
-	function removeArticleIconAvatar() {
+	(function () {
 		var icon = document.getElementById("nnwImageIcon");
 		if (icon && !icon.hasAttribute("data-nnw-keep")) { icon.remove(); }
-	}
-	document.addEventListener("DOMContentLoaded", removeArticleIconAvatar);
-	</script>
+	})();
 	"""
 
 	private static let removeFeedNameLinkScript = """
-	<script>
-	function removeFeedNameLink() {
+	(function () {
 		var links = document.querySelectorAll("a[href]");
 		for (var i = 0; i < links.length; i++) {
 			var link = links[i];
@@ -97,9 +93,7 @@ struct ArticleThemePreviewWebView: UIViewRepresentable {
 				parent.remove();
 			}
 		}
-	}
-	document.addEventListener("DOMContentLoaded", removeFeedNameLink);
-	</script>
+	})();
 	"""
 
 	/// Mirrors `applyVersalCaps()`/`applyChapterDividers()` from
@@ -114,7 +108,7 @@ struct ArticleThemePreviewWebView: UIViewRepresentable {
 	/// Keep this in sync with `applyVersalCaps`/`applyChapterDividers` in
 	/// `main.js` if either changes -- see docs/nnwtheme-format.md.
 	private static let versalAndDividerScript = """
-	<script>
+	(function () {
 	function applyVersalCaps() {
 		var container = document.getElementById("bodyContainer");
 		if (!container || !container.hasAttribute("data-versal-target")) return;
@@ -185,23 +179,63 @@ struct ArticleThemePreviewWebView: UIViewRepresentable {
 			heading.parentNode.insertBefore(divider, heading);
 		});
 	}
-	document.addEventListener("DOMContentLoaded", applyVersalCaps);
-	document.addEventListener("DOMContentLoaded", applyChapterDividers);
-	</script>
+	applyVersalCaps();
+	applyChapterDividers();
+	})();
 	"""
 
-	func makeUIView(context: Context) -> WKWebView {
+	final class Coordinator: NSObject, WKNavigationDelegate {
+		func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction, decisionHandler: @escaping @MainActor (WKNavigationActionPolicy) -> Void) {
+			decisionHandler(Self.navigationPolicy(for: navigationAction.navigationType, targetURL: navigationAction.request.url))
+		}
+
+		/// Only allow the initial `loadHTMLString` document load; block all
+		/// link clicks, redirects, and script-initiated navigations inside
+		/// third-party theme previews.
+		static func navigationPolicy(for navigationType: WKNavigationType, targetURL: URL?) -> WKNavigationActionPolicy {
+			guard navigationType == .other else {
+				return .cancel
+			}
+			guard let url = targetURL else {
+				return .allow
+			}
+			if url.absoluteString == "about:blank" || url.absoluteString == ArticleThemeSampleContent.baseURLString {
+				return .allow
+			}
+			return .cancel
+		}
+	}
+
+	static func makeConfiguration() -> WKWebViewConfiguration {
 		let configuration = WKWebViewConfiguration()
+		configuration.websiteDataStore = .nonPersistent()
+		configuration.defaultWebpagePreferences.allowsContentJavaScript = false
+		configuration.preferences.javaScriptCanOpenWindowsAutomatically = false
 		configuration.userContentController = WKUserContentController()
+		return configuration
+	}
+
+	private static func configureUserScripts(on controller: WKUserContentController, showFeedName: Bool) {
+		controller.removeAllUserScripts()
+		controller.addUserScript(WKUserScript(source: removeArticleIconAvatarScript, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
+		if !showFeedName {
+			controller.addUserScript(WKUserScript(source: removeFeedNameLinkScript, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
+		}
+		controller.addUserScript(WKUserScript(source: versalAndDividerScript, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
+	}
+
+	func makeCoordinator() -> Coordinator {
+		Coordinator()
+	}
+
+	func makeUIView(context: Context) -> WKWebView {
+		let configuration = Self.makeConfiguration()
 		let webView = WKWebView(frame: .zero, configuration: configuration)
+		webView.navigationDelegate = context.coordinator
 		webView.isOpaque = false
 		webView.backgroundColor = .clear
 		webView.scrollView.isScrollEnabled = true
 		webView.scrollView.bounces = true
-		// Interaction is needed for the scroll gesture, but this preview still isn't
-		// meant to be a real reader: the sample's links all point at "#" and there's
-		// no navigation delegate to intercept a tap, so there's nothing else here to
-		// interact with.
 		webView.isUserInteractionEnabled = true
 		return webView
 	}
@@ -219,10 +253,11 @@ struct ArticleThemePreviewWebView: UIViewRepresentable {
 		webView.backgroundColor = resolved.background
 		webView.underPageBackgroundColor = resolved.background
 
+		Self.configureUserScripts(on: webView.configuration.userContentController, showFeedName: showFeedName)
+
 		let templateText = template ?? ArticleThemeSampleContent.fallbackTemplate
-		let renderedBody = (try? MacroProcessor.renderedText(withTemplate: templateText, substitutions: ArticleThemeSampleContent.substitutions(showFeedName: showFeedName)))
+		let body = (try? MacroProcessor.renderedText(withTemplate: templateText, substitutions: ArticleThemeSampleContent.substitutions(showFeedName: showFeedName)))
 			?? templateText
-		let body = renderedBody + Self.removeArticleIconAvatarScript + (showFeedName ? "" : Self.removeFeedNameLinkScript) + Self.versalAndDividerScript
 
 		// Same page skeleton and style macro pass the reader uses (`page.html`), so
 		// canvas, viewport and margin behavior match a real article.

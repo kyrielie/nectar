@@ -70,6 +70,7 @@ public enum BackupManagerError: Error, CustomStringConvertible {
 	case unzipFailed(String)
 	case manifestMissingOrUnreadable
 	case unsupportedSchemaVersion(found: Int, expected: Int)
+	case invalidAccountFolderName(String)
 
 	public var description: String {
 		switch self {
@@ -83,6 +84,8 @@ public enum BackupManagerError: Error, CustomStringConvertible {
 			return "This doesn't look like a valid Nectar backup (manifest.json is missing or unreadable)."
 		case .unsupportedSchemaVersion(let found, let expected):
 			return "This backup was created with an older version of Nectar (v\(found)) and isn't compatible with this version (v\(expected))."
+		case .invalidAccountFolderName(let name):
+			return "This backup contains an invalid account folder name (\(name))."
 		}
 	}
 }
@@ -397,27 +400,11 @@ public enum BackupManager {
 		// SettingsViewController's restore screen is expected to gate the
 		// toggle on manifest.settingsIncluded in the first place and this is
 		// just the belt-and-suspenders check on the import side.
+		// Defer applying Settings.plist and invoking onSettingsRestored until
+		// after all account database and OPML restores succeed, so a partial
+		// restore failure never mutates preferences or triggers FTS5
+		// reconciliation against unrestored databases.
 		let shouldApplySettings = includeSettings && manifest.settingsIncluded
-		if shouldApplySettings {
-			let settingsPlistURL = workingDirectory.appendingPathComponent("Settings.plist")
-			if let plistData = try? Data(contentsOf: settingsPlistURL),
-			   let settingsDictionary = try? PropertyListSerialization.propertyList(from: plistData, options: [], format: nil) as? [String: Any] {
-				// The one deliberate exception to "never delete/overwrite" in
-				// this whole restore flow (see the merge guarantees table in
-				// the plan) -- a person restoring settings is explicitly
-				// asking to replace their current device's preferences.
-				// Still scoped to backupEligibleKeys only: a backup written
-				// by an older app version can't smuggle in a key this
-				// version doesn't recognize as eligible, since the loop only
-				// ever reads keys the *current* app's allowlist names.
-				for key in settingsStore.eligibleKeys {
-					if let value = settingsDictionary[key] {
-						settingsStore.set(value, forKey: key)
-					}
-				}
-			}
-			await onSettingsRestored?()
-		}
 
 		// Custom themes: unconditional, not gated by includeSettings (see
 		// "Custom themes" in the plan) -- a custom theme file is user
@@ -466,13 +453,15 @@ public enum BackupManager {
 		var unmatchedAccountFolderNames: [String] = []
 
 		for accountFolderName in manifest.accountFolderNames {
+			guard let backupAccountFolder = Self.validatedAccountFolderURL(named: accountFolderName, under: accountsRoot) else {
+				Self.logger.error("BackupManager: rejecting invalid accountFolderName in manifest: \(accountFolderName, privacy: .public)")
+				throw BackupManagerError.invalidAccountFolderName(accountFolderName)
+			}
 			guard let account = localAccountsByFolderName[accountFolderName] ?? singleLocalAccountFallback else {
 				unmatchedAccountFolderNames.append(accountFolderName)
 				continue
 			}
 			matchedAccountFolderNames.append(accountFolderName)
-
-			let backupAccountFolder = accountsRoot.appendingPathComponent(accountFolderName, isDirectory: true)
 
 			// FeedSettings.db: INSERT OR IGNORE, keep-local-backfill-missing
 			// (Correction 6). This merges directly into the live
@@ -523,6 +512,19 @@ public enum BackupManager {
 			}
 		}
 
+		if shouldApplySettings {
+			let settingsPlistURL = workingDirectory.appendingPathComponent("Settings.plist")
+			if let plistData = try? Data(contentsOf: settingsPlistURL),
+			   let settingsDictionary = try? PropertyListSerialization.propertyList(from: plistData, options: [], format: nil) as? [String: Any] {
+				for key in settingsStore.eligibleKeys {
+					if let value = settingsDictionary[key] {
+						settingsStore.set(value, forKey: key)
+					}
+				}
+			}
+			await onSettingsRestored?()
+		}
+
 		Self.logger.debug("BackupManager: importBackup matched \(matchedAccountFolderNames.count, privacy: .public) account(s), \(unmatchedAccountFolderNames.count, privacy: .public) unmatched")
 
 		return BackupImportResult(
@@ -533,5 +535,24 @@ public enum BackupManager {
 			installedThemeFilenames: installedThemeFilenames,
 			skippedThemeFilenames: skippedThemeFilenames
 		)
+	}
+
+	/// Validates a manifest account folder name against path traversal and
+	/// verifies the resolved folder stays a direct child of `accountsRoot`.
+	public static func validatedAccountFolderURL(named folderName: String, under accountsRoot: URL) -> URL? {
+		guard !folderName.isEmpty,
+			  folderName != ".",
+			  folderName != "..",
+			  !folderName.contains("/"),
+			  !folderName.contains("\\"),
+			  folderName.unicodeScalars.allSatisfy({ !CharacterSet.controlCharacters.contains($0) }) else {
+			return nil
+		}
+		let standardizedRoot = accountsRoot.standardizedFileURL
+		let candidate = standardizedRoot.appendingPathComponent(folderName, isDirectory: true).standardizedFileURL
+		guard candidate.deletingLastPathComponent() == standardizedRoot else {
+			return nil
+		}
+		return candidate
 	}
 }

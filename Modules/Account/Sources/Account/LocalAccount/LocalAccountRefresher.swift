@@ -610,16 +610,39 @@ import os
 		}
 	}
 
+	/// Validates a `next_url` pagination candidate: requires `http`/`https`,
+	/// the same host (case-insensitive) as `originalURL`, and that it has not
+	/// already been visited during this pagination walk.
+	static func validatedNextPageURL(_ nextURLString: String, originalURL: URL, visited: Set<String>) -> URL? {
+		guard let nextURL = URL(string: nextURLString),
+			  nextURL.isHTTPOrHTTPSURL(),
+			  let nextHost = nextURL.host?.lowercased(),
+			  let originalHost = originalURL.host?.lowercased(),
+			  nextHost == originalHost,
+			  !visited.contains(nextURL.absoluteString) else {
+			return nil
+		}
+		return nextURL
+	}
+
 	private func mergedParsedFeed(startingWith parsedFeed: ParsedFeed, originalURL: URL, owner: ActivityOwner?, activityKind: ActivityKind) async -> (feed: ParsedFeed, isPartial: Bool, cutoffReason: PaginationCutoffReason?) {
 		var mergedItems = parsedFeed.items
 		var currentNextURLString = parsedFeed.nextURL
+		var visitedNextURLs: Set<String> = [originalURL.absoluteString]
 		var pageCount = 1
 		var isPartial = false
 		var cutoffReason: PaginationCutoffReason?
 
 		while let nextURLString = currentNextURLString,
-			  let nextURL = URL(string: nextURLString),
 			  pageCount < Self.maxPaginationPages {
+
+			guard let nextURL = Self.validatedNextPageURL(nextURLString, originalURL: originalURL, visited: visitedNextURLs) else {
+				Self.logger.error("LocalAccountRefresher: rejecting invalid or cyclic next_url '\(nextURLString)' for \(originalURL.absoluteString)")
+				isPartial = true
+				cutoffReason = .pageFetchFailed(page: pageCount + 1)
+				break
+			}
+			visitedNextURLs.insert(nextURL.absoluteString)
 
 			if let deadline = AccountManager.shared.backgroundRefreshDeadline, Date() >= deadline {
 				// Running out of background execution time. Stop fetching more
@@ -652,10 +675,12 @@ import os
 			paginationProgress.addTask()
 			defer { paginationProgress.completeTask() }
 			do {
-				let (pageData, response) = try await URLSession.shared.data(from: nextURL)
-				guard let httpResponse = response as? HTTPURLResponse, httpResponse.statusIsOK else {
+				let downloadResponse = try await Downloader.shared.download(nextURL)
+				let response = downloadResponse.response
+				guard let httpResponse = response as? HTTPURLResponse, httpResponse.statusIsOK, let pageData = downloadResponse.data else {
 					let statusCode = (response as? HTTPURLResponse)?.statusCode
-					let bodyPreview = String(data: pageData.prefix(500), encoding: .utf8) ?? "<non-UTF8 body, \(pageData.count) bytes>"
+					let rawData = downloadResponse.data ?? Data()
+					let bodyPreview = String(data: rawData.prefix(500), encoding: .utf8) ?? "<non-UTF8 body, \(rawData.count) bytes>"
 					Self.logger.error("LocalAccountRefresher: next_url page \(pageNumber) fetch failed for \(nextURL.absoluteString) -- status: \(statusCode.map(String.init) ?? "none"), body: \(bodyPreview)")
 					ErrorLogNotification.post(sourceName: "Refresh", sourceID: .importExport, operation: "Fetching page \(pageNumber) of \(originalURL.absoluteString)", errorMessage: "HTTP status \(statusCode.map(String.init) ?? "none")")
 					isPartial = true

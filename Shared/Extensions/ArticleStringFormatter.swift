@@ -301,16 +301,20 @@ import RSParser
 
 private extension ArticleStringFormatter {
 
-	// Fixed-size SHA-256 digest key for the summary cache so caching a
-	// 300-character preview never retains multi-MB `contentHTML` strings in RAM.
+	// Fixed-size SHA-256 digest key over a bounded UTF-8 prefix plus total
+	// byte count so caching a 300-character preview never copies or hashes
+	// multi-MB `contentHTML` strings on @MainActor.
 	struct SummaryCacheKey: Hashable {
+		static let maxHashedPrefixBytes = 4096
+
 		let utf8Count: Int
 		let digest: Data
 
 		init(source: String) {
 			let utf8 = source.utf8
 			self.utf8Count = utf8.count
-			self.digest = Data(SHA256.hash(data: Data(utf8)))
+			let prefix = utf8.prefix(Self.maxHashedPrefixBytes)
+			self.digest = Data(SHA256.hash(data: Data(prefix)))
 		}
 	}
 

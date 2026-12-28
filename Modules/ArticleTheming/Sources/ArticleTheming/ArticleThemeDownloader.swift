@@ -80,7 +80,9 @@ public final class ArticleThemeDownloader: Sendable {
 	///   `moveDownloadedTheme(from:)`.
 	public func finishImportingTheme(at location: URL) throws {
 		let unzippedFileLocation = try unzipFile(at: location)
-		NotificationCenter.default.post(name: .didEndDownloadingTheme, object: nil, userInfo: ["url": unzippedFileLocation])
+		Task { @MainActor in
+			NotificationCenter.default.post(name: .didEndDownloadingTheme, object: nil, userInfo: ["url": unzippedFileLocation])
+		}
 	}
 
 	/// Creates `Application Support/NetNewsWire/Downloads` if needed.
