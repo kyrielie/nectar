@@ -145,3 +145,4 @@ test-works/
 *.html.dump
 *.json.dump
 docs/mockups/scratch/
+lookup_snapshots/*.tsv.gz

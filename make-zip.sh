@@ -36,6 +36,11 @@
 # that is large and rarely needed for a review session:
 #   - scripts/MacCrashLogs/        (upstream sample crash logs, about 2.6 MB raw)
 #   - gallery-themes/              (theme bundles; Themes/ keeps the bundled ones)
+#   - lookup_snapshots/            (gzipped Fanlore TSV snapshots, ~1.7 MB)
+#   - site/packaging/mockup dirs   (gallery/, landing/, fastlane/, demo-feeds/,
+#                                   appstore/, LICENSES/, docs/mockups/,
+#                                   buildscripts/theme-generation/)
+#   - lockfiles                    (Gemfile.lock, Tests/JS/package-lock.json)
 #   - package test fixtures        (Modules/*/Tests/*/Resources/*) of
 #                                  MAX_FIXTURE_BYTES or more, which are mostly
 #                                  large feed/HTML samples. Small fixtures stay so
@@ -139,7 +144,9 @@ drop_bulk() {
     cat
     return
   fi
-  grep -Ev -e '^(scripts/MacCrashLogs|gallery-themes)/' |
+  grep -Ev \
+    -e '^(scripts/MacCrashLogs|gallery-themes|lookup_snapshots|gallery|landing|fastlane|demo-feeds|appstore|LICENSES|docs/mockups|buildscripts/theme-generation)/' \
+    -e '^(Gemfile\.lock|Tests/JS/package-lock\.json)$' |
     while IFS= read -r f; do
       case "$f" in
         Modules/*/Tests/*/Resources/*)
