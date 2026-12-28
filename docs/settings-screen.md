@@ -22,15 +22,11 @@ Export, `.troubleshooting`, `.help`) plus `.searchable` (backed by
 - **`.feeds`** (`FeedsRow`): import subscriptions, export subscriptions
   (renamed "Export Feeds" — re-importing a feed you already have, for
   example after its network address changed, updates it automatically;
-  you don't need to delete the old feed first), export articles (CSV or
-  SQLite), and Feed Transfer Format — a disclosure row presenting a
-  JSON/SQLite picker, backed by `AmbrosiaTransferFormatPreference.current`
-  and read by `LocalAccountRefresher.url(for:)` on every refresh (see
-  `sqlite-transfer.md`). This row only affects feeds that support the
-  SQLite transfer protocol; most feeds are unaffected, which is why the
-  explanation lives in the picker's own action-sheet message rather than
-  the section footer (the footer already covers what exporting includes,
-  and the two settings are otherwise unrelated).
+  you don't need to delete the old feed first), and export articles (CSV or
+  SQLite). The legacy SQLite feed-transfer format picker
+  (`AmbrosiaTransferFormatPreference` / `.sqlite` route) has been removed;
+  Ambrosia feeds now use summary/content HTTP endpoints configured via
+  `AmbrosiaFeedPreferences` (see `ambrosia-feed.md`).
 - **`.timeline`** (`TimelineRow`): sort field, sort direction, Timeline Layout
   (pushes `TimelineCustomizerView`, below), show-last-updated label.
   Upstream's "Group by Shelf" toggle (`AppDefaults.Key.timelineGroupByFeed`,

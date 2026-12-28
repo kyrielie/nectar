@@ -100,7 +100,7 @@ state. It requires `article.bookKey` to have the
   compilation could fetch from; fetching+merging every member work was
   explicitly deferred in `ao3-merged-plan.md` — cited in-code but, like
   `nectar-audit-remediation-plan.md` and `nectar-implementation-plan.md`
-  (see `refresh-throttling.md` and `sqlite-transfer.md`), not present
+  (see `refresh-throttling.md`), not present
   anywhere in the current tree). What changed:
   `fetchIfNeeded` now calls `noteAnthologyUnsupportedIfNeeded`, which logs
   an `ActivityKind.skipAO3SeriesFetch` entry and records a

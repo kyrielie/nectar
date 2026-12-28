@@ -73,13 +73,13 @@ SPM packages live under `Modules/`. All 21 local packages use `swift-tools-versi
   `Modules/CloudKitSync`/`Modules/NewsBlur` packages, are fully deleted
   from the tree, not merely unreachable-but-compiled (intentional: an
   unsigned IPA can't use iCloud, and the removed backends have no route to
-  reach without it). `LocalAccountRefresher` (LocalAccount) routes each
-  feed to one of two fetch paths per refresh (see `sqlite-transfer.md`) and,
-  separately, decides per-refresh whether a feed should be skipped this pass
-  at all (see `refresh-throttling.md`). A
+  reach without it). `LocalAccountRefresher` (LocalAccount) routes AO3
+  listing feeds to `AO3SearchFeedRefresher` and standard/Ambrosia feeds to
+  `DownloadSession`, and separately decides per-refresh whether a feed should
+  be skipped this pass at all (see `refresh-throttling.md`). A
   feed's fetch address (the Ambrosia server's LAN IP) can change without
   changing its `feedID` — see `feed-repointing.md`.
-  Standalone Ambrosia identity, transfer-format, walk-state, and SQLite-fetch
+  Standalone Ambrosia identity, preferences, content-fetching, and prefetch
   utilities live under `Sources/Account/LocalAccount/Ambrosia/`. They remain in
   Account because they orchestrate Account refreshes and database APIs; there
   is intentionally no standalone Ambrosia package or shared identity package.

@@ -245,20 +245,19 @@ import Testing
 				if let value { defaults.set(value, forKey: key) } else { defaults.removeObject(forKey: key) }
 			}
 		}
-		let store = AppDefaults.shared
 
 		AO3KudosOnLikePreference.isEnabled = true
-		#expect(store.object(forKey: "ao3KudosOnLikeEnabled") as? Bool == true)
+		#expect(defaults.object(forKey: "ao3KudosOnLikeEnabled") as? Bool == true)
 		AO3PrefetchNewWorksPreference.isEnabled = true
-		#expect(store.object(forKey: "ao3PrefetchNewWorksEnabled") as? Bool == true)
+		#expect(defaults.object(forKey: "ao3PrefetchNewWorksEnabled") as? Bool == true)
 		AmbrosiaAO3NetworkPreference.updatesEnabled = true
-		#expect(store.object(forKey: "ambrosiaAO3StatsUpdatesEnabled") as? Bool == true)
+		#expect(defaults.object(forKey: "ambrosiaAO3StatsUpdatesEnabled") as? Bool == true)
 		AO3PrefaceRefetchPreference.current = .daily
-		#expect(store.object(forKey: "ao3PrefaceRefetchInterval") as? String == AO3PrefaceRefetchInterval.daily.rawValue)
+		#expect(defaults.object(forKey: "ao3PrefaceRefetchInterval") as? String == AO3PrefaceRefetchInterval.daily.rawValue)
 		AmbrosiaFeedPreferences.lanAutoPrefetchEnabled = false
-		#expect(store.object(forKey: "ambrosiaLANAutoPrefetchEnabled") as? Bool == false)
+		#expect(defaults.object(forKey: "ambrosiaLANAutoPrefetchEnabled") as? Bool == false)
 		FullTextSearchPreference.isEnabled = false
-		#expect(store.object(forKey: "fullTextSearchEnabled") as? Bool == false)
+		#expect(defaults.object(forKey: "fullTextSearchEnabled") as? Bool == false)
 	}
 
 	@Test func appGroupKeysAreNeverAlsoAppDefaultsKeys() {
@@ -278,34 +277,33 @@ import Testing
 				if let value { defaults.set(value, forKey: key) } else { defaults.removeObject(forKey: key) }
 			}
 		}
-		let store = AppDefaults.shared
 
 		WidgetDefaultStylePreference.set(.ao3)
-		#expect(store.object(forKey: WidgetAppGroup.defaultStyleKey) as? String == WidgetStyle.ao3.rawValue)
+		#expect(defaults.object(forKey: WidgetAppGroup.defaultStyleKey) as? String == WidgetStyle.ao3.rawValue)
 		WidgetRatingCeilingPreference.set(.teenAndUp)
-		#expect(store.object(forKey: WidgetAppGroup.ratingCeilingKey) as? String == WidgetRatingCeiling.teenAndUp.rawValue)
+		#expect(defaults.object(forKey: WidgetAppGroup.ratingCeilingKey) as? String == WidgetRatingCeiling.teenAndUp.rawValue)
 		WidgetPreferences.bookPool = .loved
-		#expect(store.object(forKey: "widget.bookPool") as? String == WidgetBookPool.loved.rawValue)
+		#expect(defaults.object(forKey: "widget.bookPool") as? String == WidgetBookPool.loved.rawValue)
 		WidgetPreferences.onThisDayOnly = true
-		#expect(store.object(forKey: "widget.onThisDayOnly") as? Bool == true)
+		#expect(defaults.object(forKey: "widget.onThisDayOnly") as? Bool == true)
 		WidgetPreferences.quoteField = .summaries
-		#expect(store.object(forKey: "widget.quoteField") as? String == WidgetQuoteField.summaries.rawValue)
+		#expect(defaults.object(forKey: "widget.quoteField") as? String == WidgetQuoteField.summaries.rawValue)
 		WidgetPreferences.tagMode = .customMaxWorks
-		#expect(store.object(forKey: "widget.tagMode") as? String == WidgetTagMode.customMaxWorks.rawValue)
+		#expect(defaults.object(forKey: "widget.tagMode") as? String == WidgetTagMode.customMaxWorks.rawValue)
 		WidgetPreferences.tagMaxWorkCount = 12
-		#expect(store.object(forKey: "widget.tagMaxWorkCount") as? Int == 12)
+		#expect(defaults.object(forKey: "widget.tagMaxWorkCount") as? Int == 12)
 		WidgetPreferences.rotationCadence = .every4Hours
-		#expect(store.object(forKey: "widget.rotationCadence") as? String == WidgetRotationCadence.every4Hours.rawValue)
+		#expect(defaults.object(forKey: "widget.rotationCadence") as? String == WidgetRotationCadence.every4Hours.rawValue)
 		WidgetPreferences.sentencePaperStyle = .sepia
-		#expect(store.object(forKey: "widget.sentencePaperStyle") as? String == WidgetSentencePaperStyle.sepia.rawValue)
+		#expect(defaults.object(forKey: "widget.sentencePaperStyle") as? String == WidgetSentencePaperStyle.sepia.rawValue)
 		WidgetPreferences.sentenceFontStyle = .serif
-		#expect(store.object(forKey: "widget.sentenceFontStyle") as? String == WidgetSentenceFontStyle.serif.rawValue)
+		#expect(defaults.object(forKey: "widget.sentenceFontStyle") as? String == WidgetSentenceFontStyle.serif.rawValue)
 		WidgetPreferences.sentenceAlignment = .center
-		#expect(store.object(forKey: "widget.sentenceAlignment") as? String == WidgetSentenceAlignment.center.rawValue)
+		#expect(defaults.object(forKey: "widget.sentenceAlignment") as? String == WidgetSentenceAlignment.center.rawValue)
 		WidgetPreferences.sentenceTextSize = .large
-		#expect(store.object(forKey: "widget.sentenceTextSize") as? String == WidgetSentenceTextSize.large.rawValue)
+		#expect(defaults.object(forKey: "widget.sentenceTextSize") as? String == WidgetSentenceTextSize.large.rawValue)
 		WidgetPreferences.tagPillStyle = .ambrosiaTinted
-		#expect(store.object(forKey: "widget.tagPillStyle") as? String == WidgetTagPillStyle.ambrosiaTinted.rawValue)
+		#expect(defaults.object(forKey: "widget.tagPillStyle") as? String == WidgetTagPillStyle.ambrosiaTinted.rawValue)
 	}
 
 	@Test func widgetBackupKeysAreNeverAlsoAppDefaultsKeys() {

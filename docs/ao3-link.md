@@ -10,15 +10,18 @@ Tests: `Modules/AO3Kit/Tests/AO3KitTests/AO3LinkTests.swift`.
 Recognizing a link as AO3 and trusting a host with a cookie are different
 jobs, so there are two lists.
 
-- `recognizedHosts` (16 entries): AO3's own `permitted_hosts` list, the one
+- `recognizedHosts` (18 entries): AO3's own `permitted_hosts` list, the one
   its work-skin proxy-detection script carries (the work and series
-  fixtures under `AO3KitTests/Resources` embed it). Exact match,
+  fixtures under `AO3KitTests/Resources` embed it), plus
+  `www.archiveofourown.gay` and `www.archive.transformativeworks.org`. Exact match,
   case-insensitive. Includes three raw IPs that are AO3's own server
   addresses (not Ambrosia's; Ambrosia feed identity is host-independent, see
   `ambrosia-feed.md`). Used to RECOGNIZE: `isAO3Host`, `workID`,
   `isListingFeed`, `isAlwaysAuthenticatedListing`.
-- `credentialHosts` (10 entries): the subset that may be sent a stored
-  cookie. Leaves out the raw IPs, `insecure.` and `download.` hosts.
+- `credentialHosts` (12 entries): the subset that may be sent a stored
+  cookie (including `www.archiveofourown.gay` and
+  `www.archive.transformativeworks.org`). Leaves out the raw IPs, `insecure.`
+  and `download.` hosts.
   `mayReceiveSession(_:)` additionally requires `https`.
   `sessionURL(for:)` upgrades an `http` URL on a credential host to `https`
   (a feed can be stored as `http://archiveofourown.org/...`; the app allows

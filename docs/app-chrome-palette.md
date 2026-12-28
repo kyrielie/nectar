@@ -1,4 +1,23 @@
-# App chrome color pipeline (Accent Color / Surface Palette)
+# App chrome color pipeline (Accent Color / Surface Palette / OKLCH)
+
+> **OKLCH appearance system (current):** The Settings UI consolidates the
+> legacy `AccentColorSettingsView` and `ColorPaletteSettingsView` into
+> `AppearanceSettingsView` + `OKLCHColorWheelView`, backed by
+> `Modules/AppChrome/Sources/AppChrome/OKLCHColorEngine.swift`. Live surface
+> tokens in `Assets.Colors` (`barBackground`, `vibrantText`,
+> `navigationBarBackground`, `navigationBarTint`, `fullScreenBackground`,
+> `settingsCellBackground`, `listBackground`) and bar tinting in
+> `SurfacePaletteNavigationBarAware` are gated on
+> `AppDefaults.shared.hasCustomOKLCHSurface` (driven by `surfaceSeedHue` and
+> `surfaceTintStrength`), with `accentMode` (`.harmony` / `.custom`),
+> `accentHarmony`, and `customAccentHex` selecting WCAG-adapted accents.
+> Badge colors add `BadgePillStyle` (`.solid` / `.translucent` / `.outline`),
+> `BadgeColorPalette.editorial` (raw value `6`) and `.harmony` (raw value `7`),
+> and `OKLCHBadgeResolver` (used by `MainTimelineCell`, `AO3WorkInfoSheet`,
+> `BadgeColorTable`, and `WidgetSnapshotWriter`). The one-time migration flag
+> `AppDefaults.Key.didMigrateOKLCHAppearance` is excluded from backups.
+> The sections below preserve the underlying `SurfacePalette` / `ToolbarStyle`
+> mechanics that remain relevant.
 
 How native UIKit chrome (icons, bars, list/settings backgrounds) gets
 tinted, independent of the article-reader theme pipeline documented in
