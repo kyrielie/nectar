@@ -85,3 +85,7 @@ once every caller has moved.
 `AO3ChapterFetcher.download` returns without posting a completion or failure
 notification when it cannot build a URL, which would leave the awaiting
 continuation suspended forever.
+
+## Reader link interception
+
+In-reader AO3 link handling lives in `iOS/Article/ReaderAO3LinkCoordinator.swift` (with the ephemeral series preview UI in `iOS/Article/AO3SeriesPreviewSheet.swift`), owning `nectar-series:` navigation, `nectar-ao3-fetch:` update triggers, HTTP AO3 work/series tap routing, long-press context menus, and direct manual-shelf imports. `WebViewController` delegates link events and conforms to `ReaderAO3LinkPresentationDelegate`.

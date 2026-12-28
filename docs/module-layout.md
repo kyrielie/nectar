@@ -195,6 +195,9 @@ codebase but nothing macOS is currently built or shipped for Nectar.
 - **Swift 6 strictness in core packages:** All 21 local packages use `swift-tools-version:6.2` with `NonisolatedNonsendingByDefault`, `InferIsolatedConformances`, and explicit `.swiftLanguageMode(.v6)` on every test target.
 - **Legacy UIKit / app target (`iOS/`, `Shared/`):** Most app-target coordinators (`SceneCoordinator`, `WebViewController`, `MainTimelineModernViewController`) remain `@MainActor` UIKit classes or carryover `DispatchQueue` / `@unchecked Sendable` types from upstream NetNewsWire. New asynchronous state or networking in `AO3Kit`/`Account` should prefer actors and `async/await` rather than adding new `DispatchQueue` state locks.
 
+- **Injectable AO3 orchestrators (`Modules/Account`):** `AO3ChapterFetcher`, `AO3ImportMetadataQueue`, and `AO3KudosManager` inject `accountLookup` and `activityLogProvider` closures (defaulting to `AccountManager.shared` and `ActivityLog.shared`) so unit tests can instantiate isolated coordinators without touching process singletons.
+- **Reader coordinators (`iOS/Article`):** `WebViewController` delegates reading progress (`ReaderProgressCoordinator`), highlights/notes/text-edits (`ReaderAnnotationCoordinator`), and AO3 link/series interception (`ReaderAO3LinkCoordinator` + `AO3SeriesPreviewSheet`) to focused `@MainActor` coordinators over `ReaderJSBridge`.
+
 ## Platform scope
 
 iPad is supported at functional parity, not layout polish. `TARGETED_DEVICE_FAMILY = 1,2`

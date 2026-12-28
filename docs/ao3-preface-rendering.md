@@ -317,3 +317,7 @@ Before a work's first chapter fetch (`article.contentHTML == nil`), `ArticleRend
 ## Persistence Planning
 
 `AO3FetchPolicy.planPersistence(...)` (`Modules/AO3Kit/Sources/AO3Kit/AO3ChapterPersistencePlan.swift`) computes the pure `AO3ChapterPersistencePlan` (regression hold, unchanged refresh, chapter append with optional Ambrosia baseline archival, pinned edit archival, unpinned edit archive-and-apply, or initial fetch) that `AO3ChapterFetcher.finishSuccessfulFetch` executes against SQLite.
+
+## Fetcher and queue dependency injection
+
+`AO3ChapterFetcher`, `AO3ImportMetadataQueue`, and `AO3KudosManager` keep their `.shared` singletons for production callers while exposing public initializers that accept `accountLookup: @MainActor @Sendable (String) -> Account?` and `activityLogProvider: @MainActor @Sendable () -> ActivityLog` (defaulting to `AccountManager.shared.existingAccount(accountID:)` and `ActivityLog.shared`). Tests can construct isolated instances without mutating global singleton state. `AO3PrefetchQueue` and `AmbrosiaPrefetchQueue` remain separate due to their distinct pacing and local-network semantics.

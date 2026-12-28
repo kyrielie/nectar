@@ -58,12 +58,6 @@ final class WebViewController: UIViewController {
 		static let imageDidFailToLoad = "imageDidFailToLoad"
 	}
 
-	// Private scheme for AO3PrefaceRenderer's inline series nav links
-	// (`nectar-series:<direction>?ao3id=...&workurl=...`), handled in
-	// decidePolicyFor navigationAction. See docs/ao3-feeds.md.
-	private static let nectarSeriesScheme = "nectar-series"
-	private static let nectarAO3FetchScheme = "nectar-ao3-fetch"
-
 	var topShowBarsView: UIView!
 	var bottomShowBarsView: UIView!
 	var topShowBarsViewConstraint: NSLayoutConstraint!
@@ -123,29 +117,9 @@ final class WebViewController: UIViewController {
 	private var webContentReloadGuard = WebContentTerminationReloadGuard()
 	private var mediaSourceURLs = Set<URL>()
 
-	/// Non-nil (view coordinates) only in .nativeMenu mode while a live, non-empty
-	/// selection exists. Set/cleared in textWasSelected(body:); backs
-	/// isSelectionHighlightable, which buildMenu(with:) uses to decide whether to
-	/// offer "Highlight". Stays nil in .popup/.off.
-	var currentSelectionRect: CGRect?
-
 	/// Backing storage for awaitNextPageLoad(), resumed from webView(_:didFinish:).
 	/// An array so concurrent awaiters are all resumed rather than one dropped.
 	let nextPageLoadContinuations = OSAllocatedUnfairLock<[CheckedContinuation<Void, Never>]>(initialState: [])
-
-	// Per-(series, direction) in-flight/failure state for the inline series nav
-	// links. Keyed on SeriesNavKey so different series' links (or one series'
-	// Previous and Next) can be in flight or failed independently. Reset when
-	// `article` changes. See docs/ao3-feeds.md and handleNectarSeriesLink.
-	private struct SeriesNavKey: Hashable {
-		let ao3SeriesID: String
-		let direction: AO3SeriesNavigator.Direction
-	}
-	private enum SeriesNavState {
-		case inFlight
-		case failed(String)
-	}
-	private var seriesNavState: [SeriesNavKey: SeriesNavState] = [:]
 
 	// Bumped on every loadWebView() call and captured by each dequeue/ready
 	// completion, so a completion arriving after a newer call can detect it is
@@ -159,6 +133,68 @@ final class WebViewController: UIViewController {
 		currentArticleID: { [weak self] in self?.article?.articleID },
 		currentGeneration: { [weak self] in self?.loadWebViewGeneration ?? 0 }
 	)
+
+	lazy var progressCoordinator = ReaderProgressCoordinator(
+		jsBridge: jsBridge,
+		currentArticle: { [weak self] in self?.article },
+		stateSnapshot: { [weak self] in
+			guard let self else {
+				return ReaderProgressStateSnapshot(
+					isRestoringScrollPosition: true,
+					isContentProvisional: true,
+					hasActiveInitialScrollFetch: true,
+					hasCommittedCurrentArticleLoad: false,
+					lastRenderedArticleID: nil,
+					maxObservedScrollHeight: 0,
+					windowScrollY: 0
+				)
+			}
+			return ReaderProgressStateSnapshot(
+				isRestoringScrollPosition: self.isRestoringScrollPosition,
+				isContentProvisional: self.isContentProvisional,
+				hasActiveInitialScrollFetch: self.activeInitialScrollFetchGeneration != nil,
+				hasCommittedCurrentArticleLoad: self.hasCommittedCurrentArticleLoad,
+				lastRenderedArticleID: self.lastRenderedArticleID,
+				maxObservedScrollHeight: self.maxObservedScrollHeight,
+				windowScrollY: self.windowScrollY
+			)
+		},
+		updateObservedScroll: { [weak self] scrollY, maxHeight in
+			self?.windowScrollY = scrollY
+			self?.maxObservedScrollHeight = maxHeight
+		},
+		updatePageCounterText: { [weak self] text in
+			self?.pageCounterLabel.text = text
+		},
+		markArticleReadFromScroll: { [weak self] in
+			self?.coordinator.markCurrentArticleAsReadFromScrollCompletion()
+		},
+		openExternalLink: { [weak self] url in
+			self?.openExternalLink(url)
+		}
+	)
+
+	lazy var annotationCoordinator: ReaderAnnotationCoordinator = {
+		let coordinator = ReaderAnnotationCoordinator(
+			jsBridge: jsBridge,
+			currentArticle: { [weak self] in self?.article },
+			currentGeneration: { [weak self] in self?.loadWebViewGeneration ?? 0 },
+			currentWindowScrollY: { [weak self] in self?.windowScrollY ?? 0 },
+			pushJumpOrigin: { [weak self] originY in self?.progressCoordinator.pushJumpOrigin(originY) },
+			onTextReplacementReplacementsApplied: { [weak self] in self?.onTextReplacementReplacementsApplied }
+		)
+		coordinator.presentationDelegate = self
+		return coordinator
+	}()
+
+	lazy var ao3LinkCoordinator: ReaderAO3LinkCoordinator = {
+		let coordinator = ReaderAO3LinkCoordinator(
+			jsBridge: jsBridge,
+			currentArticle: { [weak self] in self?.article }
+		)
+		coordinator.presentationDelegate = self
+		return coordinator
+	}()
 
 	lazy var contextMenuInteraction = UIContextMenuInteraction(delegate: self)
 	var isFullScreenAvailable: Bool {
@@ -181,17 +217,11 @@ final class WebViewController: UIViewController {
 			// A different work has its own separate prev/next/first state --
 			// don't carry over another article's in-flight/error state.
 			if article?.articleID != oldValue?.articleID {
-				seriesNavState.removeAll()
+				ao3LinkCoordinator.resetSeriesNavState()
 			}
 		}
 	}
 
-	let scrollPositionQueue = CoalescingQueue(name: "Article Scroll Position", interval: 1.5, maxInterval: 2.0)
-
-	// Last scroll position / reading progress confirmed via the JS bridge in
-	// scrollPositionDidChange(). Plain properties so viewWillDisappear can flush a
-	// final save synchronously, without an async JS round trip racing teardown.
-	var lastKnownReadingProgress: Double?
 	// Diagnostic only (traces duplicate renderPage reports); loadWebViewGeneration gates behavior.
 	private var loadWebViewCallCount = 0
 	// True from the start of renderPage() until page.html reports
@@ -224,14 +254,6 @@ final class WebViewController: UIViewController {
 	// save 0 over the real position).
 	var activeInitialScrollFetchGeneration: UInt64?
 	private var nextInitialScrollFetchGeneration: UInt64 = 0
-	var cachedPageCounterDisplayMode: PageCounterDisplayMode = AppDefaults.shared.pageCounterDisplayMode
-	var lastDisplayedPageCounterText: String?
-	var lastScrollStatsSampleDate: Date?
-
-	/// Session-only stack of pre-jump windowScrollY values, pushed before each
-	/// programmatic jump (scrollToHeading, scrollToAnnotation); see scrollBack().
-	/// Large manual scroll deltas are not detected as jumps (docs/reading-progress.md).
-	var scrollJumpHistory: [Double] = []
 
 	/// URL the current page was loaded with (set in renderPage). nil when the article has no
 	/// usable base URL. Used to recognise links that only change the fragment (same-document).
@@ -262,7 +284,6 @@ final class WebViewController: UIViewController {
 	}
 
 	var windowScrollY = 0
-	var didMarkReadFromScroll = false
 	let notificationBannerPresenter = NotificationBannerPresenter()
 	deinit {
 		resumeAwaitingPageLoads()
@@ -340,7 +361,7 @@ final class WebViewController: UIViewController {
 	// a key window. Re-resolving here is a no-op when the earlier read was right.
 	override func viewDidAppear(_ animated: Bool) {
 		super.viewDidAppear(animated)
-		cachedPageCounterDisplayMode = AppDefaults.shared.pageCounterDisplayMode
+		progressCoordinator.cachedPageCounterDisplayMode = AppDefaults.shared.pageCounterDisplayMode
 		applyResolvedBackgroundColors()
 	}
 
@@ -373,7 +394,7 @@ final class WebViewController: UIViewController {
 		// could drop the save or land it on the wrong article. windowScrollY and
 		// lastKnownReadingProgress already hold the last confirmed values, so save
 		// those synchronously and drop whatever is pending in the queue.
-		scrollPositionQueue.cancelPendingCalls()
+		progressCoordinator.cancelPendingSaves()
 		flushLastKnownScrollState()
 		// Pause media before dismissal: a playing video can trigger a RELEASE_ASSERT in
 		// WebFullScreenManagerProxy on iOS 26 when full-screen entry fires on a stale hierarchy.
@@ -592,17 +613,15 @@ final class WebViewController: UIViewController {
 		currentArticleID: String?,
 		maxObservedScrollHeight: Double
 	) -> Bool {
-		guard !isRestoringScrollPosition,
-		      !isContentProvisional,
-		      !hasActiveInitialScrollFetch,
-		      hasCommittedCurrentArticleLoad,
-		      let currentArticleID,
-		      lastRenderedArticleID == currentArticleID,
-		      maxObservedScrollHeight.isFinite,
-		      maxObservedScrollHeight > 0 else {
-			return false
-		}
-		return true
+		ReaderProgressCoordinator.shouldFlushScrollState(
+			isRestoringScrollPosition: isRestoringScrollPosition,
+			isContentProvisional: isContentProvisional,
+			hasActiveInitialScrollFetch: hasActiveInitialScrollFetch,
+			hasCommittedCurrentArticleLoad: hasCommittedCurrentArticleLoad,
+			lastRenderedArticleID: lastRenderedArticleID,
+			currentArticleID: currentArticleID,
+			maxObservedScrollHeight: maxObservedScrollHeight
+		)
 	}
 
 	/// Extracts `<video>`, `<audio>`, and `<source>` `src` URLs from article HTML so
@@ -638,10 +657,7 @@ final class WebViewController: UIViewController {
 			if self.article != nil {
 				flushLastKnownScrollState()
 			}
-			lastKnownReadingProgress = nil
-			lastDisplayedPageCounterText = nil
-			lastScrollStatsSampleDate = nil
-			didMarkReadFromScroll = false
+			progressCoordinator.resetForArticleChange()
 			self.article = article
 			finishedLoadingArticleID = nil
 			didFinishNavigationForCurrentLoad = false
@@ -840,11 +856,11 @@ extension WebViewController: WKNavigationDelegate {
 			}
 		}
 		hideLoadingOverlay(animated: true)
-		initAnnotations()
-		applyHighlightPaletteColors()
+		annotationCoordinator.initAnnotations()
+		annotationCoordinator.applyHighlightPaletteColors()
 		Task {
-			await self.loadAndRenderAnnotations()
-			await self.applyTextReplacementRulesIfNeeded()
+			await self.annotationCoordinator.loadAndRenderAnnotations()
+			await self.annotationCoordinator.applyTextReplacementRulesIfNeeded()
 			self.finishedLoadingArticleID = self.article?.articleID
 			self.resumeAwaitingPageLoads()
 		}
@@ -884,29 +900,17 @@ extension WebViewController: WKNavigationDelegate {
 
 			// nectar-series: links are app-internal navigation, not what disableArticleLinks
 			// guards, so handle them before that early return.
-			if url?.scheme == Self.nectarSeriesScheme {
+			if url?.scheme == ReaderAO3LinkCoordinator.nectarSeriesScheme {
 				decisionHandler(.cancel)
 				if let url {
-					handleNectarSeriesLink(url)
+					ao3LinkCoordinator.handleNectarSeriesLink(url)
 				}
 				return
 			}
 
-			if url?.scheme == Self.nectarAO3FetchScheme {
+			if url?.scheme == ReaderAO3LinkCoordinator.nectarAO3FetchScheme {
 				decisionHandler(.cancel)
-				if let article {
-					let startResult = AO3ChapterFetcher.shared.checkForUpdatesWithResult(for: article)
-					if let message = AO3UpdateCheckMessaging.message(for: startResult) {
-						notificationBannerPresenter.show(message: message, style: .error, in: view)
-					} else if startResult == .started {
-						notificationBannerPresenter.show(
-							message: NSLocalizedString("Checking for updates...", comment: "AO3 update check started banner"),
-							style: .info,
-							systemImage: "arrow.clockwise.circle.fill",
-							in: view
-						)
-					}
-				}
+				ao3LinkCoordinator.handleNectarAO3Fetch()
 				return
 			}
 
@@ -938,7 +942,7 @@ extension WebViewController: WKNavigationDelegate {
 			let components = URLComponents(url: url, resolvingAgainstBaseURL: false)
 			if components?.scheme == "http" || components?.scheme == "https" {
 				decisionHandler(.cancel)
-				handleArticleHTTPLinkTap(url)
+				ao3LinkCoordinator.handleArticleHTTPLinkTap(url)
 
 			} else if components?.scheme == "mailto" {
 				decisionHandler(.cancel)
@@ -1008,7 +1012,7 @@ extension WebViewController: WKUIDelegate {
 		case .nonMemberSeries(let seriesID, let originalURL):
 			let importableLink = AO3ArticleImportableLink.series(id: seriesID, url: originalURL)
 			Task { @MainActor [weak self] in
-				let existingSeries = await self?.existingSeriesTarget(forSeriesID: seriesID)
+				let existingSeries = await self?.ao3LinkCoordinator.existingSeriesTarget(forSeriesID: seriesID)
 				let configuration = UIContextMenuConfiguration(identifier: nil, previewProvider: nil) { [weak self] _ in
 					self?.makeAO3LinkContextMenu(for: importableLink, existingSeriesTarget: existingSeries)
 				}
@@ -1018,7 +1022,7 @@ extension WebViewController: WKUIDelegate {
 		case .work(let workID, let originalURL):
 			let importableLink = AO3ArticleImportableLink.work(id: workID, url: originalURL)
 			Task { @MainActor [weak self] in
-				let existing = await self?.existingArticle(for: importableLink)
+				let existing = await self?.ao3LinkCoordinator.existingArticle(for: importableLink)
 				let configuration = UIContextMenuConfiguration(identifier: nil, previewProvider: nil) { [weak self] _ in
 					self?.makeAO3LinkContextMenu(for: importableLink, existingArticle: existing)
 				}
@@ -1036,7 +1040,7 @@ extension WebViewController: WKUIDelegate {
 	func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration, for navigationAction: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
 		// nectar-series: links are never target="_blank", so this shouldn't be reachable;
 		// block anyway. Taps are handled only in decidePolicyFor navigationAction.
-		if navigationAction.request.url?.scheme == Self.nectarSeriesScheme {
+		if navigationAction.request.url?.scheme == ReaderAO3LinkCoordinator.nectarSeriesScheme {
 			return nil
 		}
 
@@ -1048,7 +1052,7 @@ extension WebViewController: WKUIDelegate {
 			return nil
 		}
 
-		handleArticleHTTPLinkTap(url)
+		ao3LinkCoordinator.handleArticleHTTPLinkTap(url)
 		return nil
 	}
 
@@ -1107,9 +1111,9 @@ extension WebViewController: WKScriptMessageHandler {
 				ReadingStatsTracker.shared.setArticle(article)
 			}
 		case MessageName.textWasSelected:
-			textWasSelected(body: message.body as? [String: Any])
+			annotationCoordinator.textWasSelected(body: message.body as? [String: Any])
 		case MessageName.annotationWasTapped:
-			annotationWasTapped(body: message.body as? [String: Any])
+			annotationCoordinator.annotationWasTapped(body: message.body as? [String: Any])
 		default:
 			return
 		}
@@ -1261,7 +1265,7 @@ private extension WebViewController {
 
 		// New HTML means no selection: clear any tracked rect so a stale one doesn't make
 		// isSelectionHighlightable offer "Highlight" with nothing live to resolve against.
-		currentSelectionRect = nil
+		annotationCoordinator.resetSelectionState()
 		lastRenderedArticleID = article?.articleID
 		finishedLoadingArticleID = nil
 		didFinishNavigationForCurrentLoad = false
@@ -1515,135 +1519,6 @@ private extension WebViewController {
 		webView.evaluateJavaScript("cancelImageLoad();")
 	}
 
-	/// Handles a tap on a `nectar-series:` link that `AO3PrefaceRenderer` builds into the
-	/// preface Series row and footer: `first?ao3id=<id>` or
-	/// `previous|next?ao3id=<id>&workurl=<permalink>`. For a non-hierarchical URI (no
-	/// `//`), `URLComponents` puts the direction in `path`, not `host`.
-	///
-	/// Flow: bounded two-page series-listing walk via `AO3SeriesNavigator.openSeriesWork`,
-	/// direct selection via `SceneCoordinator.selectArticleDirectly` (stays in the
-	/// reader), and a JS repaint of the tapped link's text/disabled state
-	/// (`updateNectarSeriesLink`) while the fetch is in flight.
-	private func handleNectarSeriesLink(_ url: URL) {
-		guard let article, let account = article.account else { return }
-		guard let components = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return }
-
-		let directionString = components.path
-		let queryItems = components.queryItems ?? []
-		let ao3ID = queryItems.first(where: { $0.name == "ao3id" })?.value
-		let workURL = queryItems.first(where: { $0.name == "workurl" })?.value
-
-		Self.logger.debug("handleNectarSeriesLink: tapped direction=\(directionString, privacy: .public) ao3ID=\(ao3ID ?? "nil", privacy: .public) workURL=\(workURL ?? "nil", privacy: .public)")
-
-		let direction: AO3SeriesNavigator.Direction
-		switch directionString {
-		case "first":
-			direction = .first
-		case "previous":
-			direction = .previous
-		case "next":
-			direction = .next
-		default:
-			Self.logger.debug("handleNectarSeriesLink: unrecognized direction '\(directionString, privacy: .public)' in \(url.absoluteString, privacy: .public)")
-			return
-		}
-
-		guard let ao3ID else { return }
-
-		// .previous/.next need the tapped link's own permalink -- it's
-		// already known (Phase 2's per-span parse), no re-derivation.
-		if direction != .first, workURL == nil {
-			return
-		}
-
-		let key = SeriesNavKey(ao3SeriesID: ao3ID, direction: direction)
-
-		// A fast double-tap on the same link while the first tap is
-		// still in flight is a no-op, not a second fetch.
-		if case .inFlight = seriesNavState[key] {
-			Self.logger.debug("handleNectarSeriesLink: ignored, already in flight for ao3ID=\(ao3ID, privacy: .public) direction=\(directionString, privacy: .public)")
-			return
-		}
-
-		// targetIndex only matters for .previous/.next: this article's series entry index
-		// +/- 1, used to pick the listing page if openSeriesWork doesn't find it on page 1.
-		// nil for .first, or if no entry matches (openSeriesWork then reports
-		// .seriesListingMismatch rather than guessing a page).
-		var targetIndex: Int?
-		if direction != .first, let matchingEntry = article.series?.first(where: { $0.ao3ID == ao3ID }) {
-			targetIndex = direction == .previous ? matchingEntry.index - 1 : matchingEntry.index + 1
-		}
-
-		seriesNavState[key] = .inFlight
-		updateNectarSeriesLinkUI(key: key, disabled: true)
-
-		Self.logger.debug("handleNectarSeriesLink: starting openSeriesWork ao3ID=\(ao3ID, privacy: .public) direction=\(directionString, privacy: .public) targetIndex=\(targetIndex.map(String.init) ?? "nil", privacy: .public)")
-
-		Task { @MainActor in
-			let result = await AO3SeriesNavigator.openSeriesWork(
-				ao3SeriesID: ao3ID,
-				direction: direction,
-				targetWorkURL: workURL,
-				targetIndex: targetIndex,
-				existingArticle: article,
-				account: account
-			)
-
-			// The person may have navigated away; state and repaint belong to the originating article.
-			guard self.article?.articleID == article.articleID else { return }
-
-			switch result {
-			case .success(let newArticleID):
-				Self.logger.debug("handleNectarSeriesLink: openSeriesWork succeeded, newArticleID=\(newArticleID, privacy: .public)")
-				self.seriesNavState[key] = nil
-				self.updateNectarSeriesLinkUI(key: key, disabled: false)
-				await self.coordinator.selectArticleDirectly(newArticleID, account: account)
-			case .failure(let error):
-				self.seriesNavState[key] = .failed(error.displayMessage)
-				self.updateNectarSeriesLinkUI(key: key, disabled: false)
-				UIAccessibility.post(notification: .announcement, argument: error.displayMessage)
-				Self.logger.debug("nectar-series link navigation failed: \(error.displayMessage, privacy: .public)")
-			}
-		}
-	}
-
-	/// The label AO3PrefaceRenderer rendered for this direction, restored when the
-	/// fetch ends. Failure is announced via `UIAccessibility.post`, not the label.
-	private func seriesNavLabel(for direction: AO3SeriesNavigator.Direction) -> String {
-		switch direction {
-		case .first: return NSLocalizedString("First", comment: "Inline series navigation link")
-		case .previous: return NSLocalizedString("Previous", comment: "Inline series navigation link")
-		case .next: return NSLocalizedString("Next", comment: "Inline series navigation link")
-		}
-	}
-
-	/// Repaints every on-page occurrence of `key`'s link (it can appear in both the
-	/// preface row and the footer). `seriesKey` must match the `data-nectar-series-key`
-	/// format `AO3PrefaceRenderer.seriesNavKey(ao3ID:direction:)` stamps
-	/// (`"<ao3ID>|<direction>"`, lowercase); kept in sync by hand.
-	private struct UpdateNectarSeriesLinkOptions: Encodable {
-		let seriesKey: String
-		let label: String
-		let disabled: Bool
-	}
-
-	private func updateNectarSeriesLinkUI(key: SeriesNavKey, disabled: Bool) {
-		let directionString: String
-		switch key.direction {
-		case .first: directionString = "first"
-		case .previous: directionString = "previous"
-		case .next: directionString = "next"
-		}
-		let options = UpdateNectarSeriesLinkOptions(
-			seriesKey: "\(key.ao3SeriesID)|\(directionString)",
-			label: seriesNavLabel(for: key.direction),
-			disabled: disabled
-		)
-		guard let json = try? JSONEncoder().encode(options) else { return }
-		let encoded = json.base64EncodedString()
-		webView?.evaluateJavaScript("updateNectarSeriesLink(\"\(encoded)\");")
-	}
-
 	// Opens an http(s) link via the unified link router (honoring useSystemBrowser).
 	func openURL(_ url: URL) {
 		InAppLinkRouter.open(url, from: self, mode: .respectSetting, tryUniversalLinks: true)
@@ -1750,4 +1625,216 @@ extension WebViewController {
 		InAppLinkRouter.open(url, from: self, mode: .respectSetting, tryUniversalLinks: true)
 	}
 
+}
+
+// MARK: - Annotations Forwarding & Presentation
+
+extension WebViewController {
+
+	nonisolated static func textEditBaseParameters(for annotation: Annotation) -> (originalText: String, liveEndOffset: Int) {
+		ReaderAnnotationCoordinator.textEditBaseParameters(for: annotation)
+	}
+
+	@objc func highlightPaletteDidChange(_ note: Notification) {
+		annotationCoordinator.applyHighlightPaletteColors()
+	}
+
+	func scrollToAnnotation(annotationID: String) {
+		annotationCoordinator.scrollToAnnotation(annotationID: annotationID)
+	}
+
+	func revertOrUnwrapAnnotationDOM(_ annotation: Annotation) async {
+		await annotationCoordinator.revertOrUnwrapAnnotationDOM(annotation)
+	}
+
+	func awaitNextPageLoad(forArticleID articleID: String? = nil) async {
+		if let articleID, finishedLoadingArticleID == articleID, !needsReloadForCurrentArticle {
+			return
+		}
+		await withCheckedContinuation { continuation in
+			nextPageLoadContinuations.withLock { $0.append(continuation) }
+		}
+	}
+
+	nonisolated func resumeAwaitingPageLoads() {
+		let continuations = nextPageLoadContinuations.withLock { list -> [CheckedContinuation<Void, Never>] in
+			let current = list
+			list = []
+			return current
+		}
+		for continuation in continuations {
+			continuation.resume()
+		}
+	}
+}
+
+extension WebViewController: ReaderAnnotationPresentationDelegate {
+
+	func convertWebViewRect(_ rect: CGRect) -> CGRect? {
+		guard let webView else { return nil }
+		let adjustedRect = CGRect(
+			x: rect.origin.x,
+			y: rect.origin.y + webView.safeAreaInsets.top,
+			width: rect.width,
+			height: rect.height
+		)
+		return webView.convert(adjustedRect, to: view)
+	}
+
+	func presentHighlightColorPopover(sourceRect: CGRect, onSelectColor: @escaping (Annotation.Color) -> Void) {
+		if let existing = presentedViewController {
+			guard existing is UIHostingController<HighlightColorPopover> else { return }
+			dismiss(animated: false) { [weak self] in
+				self?.performPresentHighlightColorPopover(sourceRect: sourceRect, animated: false, onSelectColor: onSelectColor)
+			}
+			return
+		}
+		performPresentHighlightColorPopover(sourceRect: sourceRect, animated: true, onSelectColor: onSelectColor)
+	}
+
+	private func performPresentHighlightColorPopover(
+		sourceRect: CGRect,
+		animated: Bool,
+		onSelectColor: @escaping (Annotation.Color) -> Void
+	) {
+		let popover = HighlightColorPopover(
+			onSelectColor: { [weak self] color in
+				self?.dismiss(animated: true)
+				onSelectColor(color)
+			}
+		)
+		let hostingController = UIHostingController(rootView: popover)
+		hostingController.modalPresentationStyle = .popover
+		hostingController.preferredContentSize = CGSize(width: 144, height: 56)
+		if let presentationController = hostingController.popoverPresentationController {
+			presentationController.sourceView = view
+			presentationController.sourceRect = sourceRect.intersects(view.bounds)
+				? sourceRect
+				: sourceRect.clamped(toBounds: view.bounds)
+			presentationController.permittedArrowDirections = [.up, .down]
+			presentationController.delegate = self
+		}
+		present(hostingController, animated: animated)
+	}
+
+	func presentNoteEditor(
+		for annotation: Annotation,
+		onSave: @escaping (String?, Annotation.Color, String?, Bool) -> Void,
+		onDelete: @escaping () -> Void
+	) {
+		let editorView = AnnotationEditorView(
+			annotation: annotation,
+			onSave: onSave,
+			onDelete: onDelete
+		)
+		let hostingController = UIHostingController(rootView: editorView)
+		if let sheet = hostingController.sheetPresentationController {
+			sheet.detents = [.medium(), .large()]
+			sheet.prefersGrabberVisible = true
+		}
+		present(hostingController, animated: true)
+	}
+
+	func presentTextEditOverlapAlert() {
+		let alert = UIAlertController(
+			title: NSLocalizedString("Can't Edit This Text", comment: "Text-edit overlap alert title"),
+			message: NSLocalizedString("This text is part of an existing highlight or edit. Remove or resize it first.", comment: "Text-edit overlap alert message"),
+			preferredStyle: .alert
+		)
+		alert.addAction(UIAlertAction(title: NSLocalizedString("OK", comment: "OK button"), style: .default))
+		present(alert, animated: true)
+	}
+}
+
+extension WebViewController: UIPopoverPresentationControllerDelegate {
+
+	func adaptivePresentationStyle(for controller: UIPresentationController) -> UIModalPresentationStyle {
+		.none
+	}
+}
+
+extension WebViewController: PreloadedWebViewAnnotationDelegate {
+
+	var isSelectionHighlightable: Bool {
+		annotationCoordinator.isSelectionHighlightable
+	}
+
+	func nativeMenuHighlightWasTapped() {
+		annotationCoordinator.nativeMenuHighlightWasTapped()
+	}
+}
+
+// MARK: - ReaderAO3LinkPresentationDelegate
+
+extension WebViewController: ReaderAO3LinkPresentationDelegate {
+
+	typealias ExistingAO3SeriesTarget = ReaderAO3LinkCoordinator.ExistingAO3SeriesTarget
+
+	var currentTimelineFeed: Feed? {
+		coordinator?.timelineFeed as? Feed
+	}
+
+	func selectArticleDirectly(_ articleID: String, account: Account) async {
+		await coordinator?.selectArticleDirectly(articleID, account: account)
+	}
+
+	func openAO3SeriesTimeline(for entry: ArticleSeriesEntry, article: Article) async {
+		await coordinator?.openAO3SeriesTimeline(for: entry, article: article)
+	}
+
+	func presentSmartAdd(initialText: String, preferredManualShelf: Feed?) {
+		coordinator?.presentSmartAddFromReader(
+			initialText: initialText,
+			preferredManualShelf: preferredManualShelf,
+			from: self
+		)
+	}
+
+	func presentViewController(_ viewController: UIViewController, animated: Bool) {
+		present(viewController, animated: animated)
+	}
+
+	func presentShareSheet(for url: URL) {
+		let activityViewController = UIActivityViewController(activityItems: [url], applicationActivities: nil)
+		activityViewController.popoverPresentationController?.sourceView = view
+		activityViewController.popoverPresentationController?.sourceRect = CGRect(
+			x: view.bounds.midX,
+			y: view.bounds.midY,
+			width: 1,
+			height: 1
+		)
+		present(activityViewController, animated: true)
+	}
+
+	func showBanner(message: String, style: NotificationBannerStyle, systemImage: String?) {
+		notificationBannerPresenter.show(message: message, style: style, systemImage: systemImage, in: view)
+	}
+
+	nonisolated static func directImportBannerMessage(
+		for link: AO3ArticleImportableLink,
+		result: Account.AO3BatchImportResult,
+		shelfName: String
+	) -> (text: String, isError: Bool) {
+		ReaderAO3LinkCoordinator.directImportBannerMessage(for: link, result: result, shelfName: shelfName)
+	}
+
+	func makeAO3LinkContextMenu(
+		for link: AO3ArticleImportableLink,
+		existingArticle: Article? = nil,
+		existingSeriesTarget: ExistingAO3SeriesTarget? = nil
+	) -> UIMenu {
+		ao3LinkCoordinator.makeAO3LinkContextMenu(
+			for: link,
+			existingArticle: existingArticle,
+			existingSeriesTarget: existingSeriesTarget
+		)
+	}
+
+	func makeAO3MemberSeriesContextMenu(
+		for entry: ArticleSeriesEntry,
+		url: URL,
+		anchorArticle: Article?
+	) -> UIMenu {
+		ao3LinkCoordinator.makeAO3MemberSeriesContextMenu(for: entry, url: url, anchorArticle: anchorArticle)
+	}
 }

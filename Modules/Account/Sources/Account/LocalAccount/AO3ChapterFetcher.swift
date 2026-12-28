@@ -106,7 +106,18 @@ nonisolated public final class AO3ChapterFetcher: Sendable {
 	/// Coalesced async continuations waiting on `downloadAndWait`, keyed by `articleID`.
 	private let waiters = OSAllocatedUnfairLock(initialState: [String: [FetchWaiter]]())
 
-	private init() {
+	public typealias AccountLookup = @MainActor @Sendable (String) -> Account?
+	public typealias ActivityLogProvider = @MainActor @Sendable () -> ActivityLog
+
+	private let accountLookup: AccountLookup
+	private let activityLogProvider: ActivityLogProvider
+
+	public init(
+		accountLookup: @escaping AccountLookup = { AccountManager.shared.existingAccount(accountID: $0) },
+		activityLogProvider: @escaping ActivityLogProvider = { ActivityLog.shared }
+	) {
+		self.accountLookup = accountLookup
+		self.activityLogProvider = activityLogProvider
 		NotificationCenter.default.addObserver(forName: .lowMemory, object: nil, queue: nil) { [weak self] _ in
 			self?.pruneTransientState()
 		}
@@ -434,7 +445,7 @@ extension AO3ChapterFetcher {
 		let articleID = article.articleID
 		let bookKey = article.bookKey
 		Task { @MainActor in
-			let activityLog = ActivityLog.shared
+			let activityLog = self.activityLogProvider()
 			let kind = ActivityKind.skipAO3SeriesFetch(bookKey: bookKey)
 			let activityID = activityLog.createActivity(owner: .ao3ChapterFetcher, kind: kind, detail: nil)
 			activityLog.didStart(id: activityID)
@@ -493,14 +504,14 @@ nonisolated extension AO3ChapterFetcher {
 		}
 
 		Task { @MainActor in
-			let activityLog = ActivityLog.shared
+			let activityLog = self.activityLogProvider()
 			let kind = ActivityKind.fetchAO3Chapter(workID: workID)
 			let interactive = priority == .interactive
 
 			let activityID = activityLog.createActivity(owner: .ao3ChapterFetcher, kind: kind, detail: nil)
 			activityLog.didStart(id: activityID)
 
-			guard let account = AccountManager.shared.existingAccount(accountID: accountID),
+			guard let account = self.accountLookup(accountID),
 			      let article = (await account.fetchArticlesAsync(.articleIDs([articleID]))).first else {
 				await self.performDownload(workID: workID, articleID: articleID, accountID: accountID, feedID: feedID, priority: priority, activityLog: activityLog, activityID: activityID)
 				return
@@ -716,7 +727,7 @@ nonisolated extension AO3ChapterFetcher {
 		}
 
 		Task { @MainActor in
-			let activityLog = ActivityLog.shared
+			let activityLog = self.activityLogProvider()
 			let kind = ActivityKind.fetchAO3Chapter(workID: workID)
 			let activityID = activityLog.createActivity(owner: .ao3ChapterFetcher, kind: kind, detail: nil)
 			activityLog.didStart(id: activityID)
@@ -795,7 +806,7 @@ nonisolated extension AO3ChapterFetcher {
 			// authenticated attempt was made it must have seen the same
 			// evidence. Every other failure is transient.
 			if failure.evidencesMissing, !authenticatedAttemptMade || authenticatedAttemptSawMissing,
-			   let account = AccountManager.shared.existingAccount(accountID: accountID) {
+			   let account = self.accountLookup(accountID) {
 				await account.setAO3ConfirmedMissingAsync(forArticleID: articleID)
 			}
 			if failure == .unrecognizedPage {
@@ -918,7 +929,7 @@ nonisolated extension AO3ChapterFetcher {
 	/// cached).
 	@MainActor
 	private func finishSuccessfulFetch(extraction: AO3ChapterExtractionResult, workID: String, articleID: String, accountID: String, feedID: String, activityLog: ActivityLog, activityID: Int, dataSizeMessage: String, returnedFromCache: Bool) async {
-		guard let account = AccountManager.shared.existingAccount(accountID: accountID) else {
+		guard let account = self.accountLookup(accountID) else {
 			fail(articleID: articleID, activityID: activityID, activityLog: activityLog, failure: .accountMissing)
 			return
 		}

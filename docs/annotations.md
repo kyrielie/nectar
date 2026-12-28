@@ -5,7 +5,10 @@ HTML articles/chapters rendered through `WebViewController` /
 `ArticleRenderer`. Every reading surface here is a `WKWebView` loaded with
 rendered `template.html` — no EPUB, no PDF.
 
-## Persistence Facade
+## Reader Coordinator & Persistence Facade
+
+Reader-side highlight, note, text-edit, and render-time text-replacement orchestration lives in `ReaderAnnotationCoordinator` (`iOS/Article/ReaderAnnotationCoordinator.swift`), with `WebViewController` implementing the narrow `ReaderAnnotationPresentationDelegate` for UIKit popovers, sheets, and alerts.
+
 
 Annotation persistence is exposed through `ArticlesDatabase.annotations` (`AnnotationsStore` / `AnnotationsStoring` in `Modules/ArticlesDatabase/Sources/ArticlesDatabase/Stores/AnnotationsStore.swift`) and surfaced on `Account` via `account.annotations` (`AccountAnnotationsStore` in `Account+Annotations.swift`), which posts `.AnnotationsDidChange` on create/update/delete mutations.
 

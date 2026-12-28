@@ -391,8 +391,8 @@ extension WebViewController {
 	/// so it is additionally gated on articleFullscreenEnabled.
 	func updateNotchAndPageCounterVisibility(resolvedBackground: UIColor? = nil, resolvedText: UIColor? = nil) {
 		guard isViewLoaded else { return }
-		cachedPageCounterDisplayMode = AppDefaults.shared.pageCounterDisplayMode
-		let pageCounterOn = cachedPageCounterDisplayMode != .off
+		progressCoordinator.cachedPageCounterDisplayMode = AppDefaults.shared.pageCounterDisplayMode
+		let pageCounterOn = progressCoordinator.cachedPageCounterDisplayMode != .off
 		// A visible page counter implies hiding the notch, without needing hideNotchInFullScreen.
 		let shouldHideNotch = AppDefaults.shared.hideNotchInFullScreen || pageCounterOn
 

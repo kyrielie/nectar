@@ -61,11 +61,23 @@ public actor AO3ImportMetadataQueue {
 	public var delayBetweenRequests: TimeInterval
 
 	public typealias FetchHandler = @Sendable (URL) async throws -> (Data?, HTTPURLResponse?)
-	private var customFetchHandler: FetchHandler?
+	public typealias AccountLookup = @MainActor @Sendable (String) -> Account?
+	public typealias ActivityLogProvider = @MainActor @Sendable () -> ActivityLog
 
-	public init(delayBetweenRequests: TimeInterval = defaultDelayBetweenRequests, fetchHandler: FetchHandler? = nil) {
+	private var customFetchHandler: FetchHandler?
+	private let accountLookup: AccountLookup
+	private let activityLogProvider: ActivityLogProvider
+
+	public init(
+		delayBetweenRequests: TimeInterval = defaultDelayBetweenRequests,
+		fetchHandler: FetchHandler? = nil,
+		accountLookup: @escaping AccountLookup = { AccountManager.shared.existingAccount(accountID: $0) },
+		activityLogProvider: @escaping ActivityLogProvider = { ActivityLog.shared }
+	) {
 		self.delayBetweenRequests = delayBetweenRequests
 		self.customFetchHandler = fetchHandler
+		self.accountLookup = accountLookup
+		self.activityLogProvider = activityLogProvider
 	}
 
 	// MARK: - Enqueue
@@ -228,9 +240,11 @@ public actor AO3ImportMetadataQueue {
 			return .completed
 		}
 
+		let activityLogProvider = self.activityLogProvider
 		let activityID = await MainActor.run {
-			let id = ActivityLog.shared.createActivity(owner: .app, kind: .downloadHTMLMetadata(urlString: url.absoluteString), detail: item.workID)
-			ActivityLog.shared.didStart(id: id)
+			let activityLog = activityLogProvider()
+			let id = activityLog.createActivity(owner: .app, kind: .downloadHTMLMetadata(urlString: url.absoluteString), detail: item.workID)
+			activityLog.didStart(id: id)
 			return id
 		}
 
@@ -244,7 +258,7 @@ public actor AO3ImportMetadataQueue {
 				Self.logger.warning("AO3ImportMetadataQueue received 429 for work \(item.workID, privacy: .public); re-queueing")
 				cooldownUntil = until
 				await MainActor.run {
-					ActivityLog.shared.didComplete(id: activityID, message: "Rate limited, queued to retry", durationIsSignificant: false)
+					activityLogProvider().didComplete(id: activityID, message: "Rate limited, queued to retry", durationIsSignificant: false)
 				}
 				return .requeuedForRateLimit
 			case .httpResponse(let fetchedData, let httpResponse):
@@ -265,7 +279,7 @@ public actor AO3ImportMetadataQueue {
 					cooldownUntil = resumeDate
 				}
 				await MainActor.run {
-					ActivityLog.shared.didComplete(id: activityID, message: "Rate limited, queued to retry", durationIsSignificant: false)
+					activityLogProvider().didComplete(id: activityID, message: "Rate limited, queued to retry", durationIsSignificant: false)
 				}
 				return .requeuedForRateLimit
 			}
@@ -273,7 +287,7 @@ public actor AO3ImportMetadataQueue {
 			guard let data, let html = String(data: data, encoding: .utf8) else {
 				queuedWorkIDs.remove(item.workID)
 				await MainActor.run {
-					ActivityLog.shared.didComplete(id: activityID, message: "Empty response", durationIsSignificant: false)
+					activityLogProvider().didComplete(id: activityID, message: "Empty response", durationIsSignificant: false)
 				}
 				return .completed
 			}
@@ -282,7 +296,7 @@ public actor AO3ImportMetadataQueue {
 				queuedWorkIDs.remove(item.workID)
 				Self.logger.info("Skipping metadata update for work \(item.workID, privacy: .public): received interstitial page")
 				await MainActor.run {
-					ActivityLog.shared.didComplete(id: activityID, message: "Interstitial page", durationIsSignificant: false)
+					activityLogProvider().didComplete(id: activityID, message: "Interstitial page", durationIsSignificant: false)
 				}
 				return .completed
 			}
@@ -291,20 +305,20 @@ public actor AO3ImportMetadataQueue {
 				queuedWorkIDs.remove(item.workID)
 				Self.logger.info("Could not extract metadata for work \(item.workID, privacy: .public)")
 				await MainActor.run {
-					ActivityLog.shared.didComplete(id: activityID, message: "Metadata unavailable", durationIsSignificant: false)
+					activityLogProvider().didComplete(id: activityID, message: "Metadata unavailable", durationIsSignificant: false)
 				}
 				return .completed
 			}
 
 			await applyMetadata(metadata, for: item)
 			await MainActor.run {
-				ActivityLog.shared.didComplete(id: activityID, message: metadata.title)
+				activityLogProvider().didComplete(id: activityID, message: metadata.title)
 			}
 		} catch {
 			queuedWorkIDs.remove(item.workID)
 			Self.logger.error("Error fetching metadata for work \(item.workID, privacy: .public): \(error.localizedDescription, privacy: .public)")
 			await MainActor.run {
-				ActivityLog.shared.didFail(id: activityID, error: error)
+				activityLogProvider().didFail(id: activityID, error: error)
 			}
 			ErrorLogNotification.post(sourceName: "AO3", sourceID: .ao3, operation: "Fetching metadata for work \(item.workID)", error: error)
 		}
@@ -342,7 +356,7 @@ public actor AO3ImportMetadataQueue {
 
 	@MainActor
 	private func applyMetadata(_ metadata: AO3LightweightMetadata, for item: WorkItem) async {
-		guard let account = AccountManager.shared.existingAccount(accountID: item.accountID) else {
+		guard let account = accountLookup(item.accountID) else {
 			return
 		}
 

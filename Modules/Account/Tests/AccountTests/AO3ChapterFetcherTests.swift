@@ -19,6 +19,7 @@ import RSParser
 import RSWeb
 import Articles
 import AO3Kit
+import ActivityLog
 @testable import Account
 
 final class AO3ChapterFetcherTests: XCTestCase {
@@ -171,6 +172,90 @@ final class AO3ChapterFetcherTests: XCTestCase {
 			return
 		}
 		XCTAssertEqual(error, .network("Cancelled"))
+	}
+
+	// MARK: - Dependency Injection & Isolated Instances
+
+	@MainActor
+	func testIsolatedAO3ChapterFetcherUsesInjectedActivityLog() async {
+		let isolatedLog = ActivityLog()
+		let fetcher = AO3ChapterFetcher(
+			accountLookup: { _ in nil },
+			activityLogProvider: { isolatedLog }
+		)
+		let siblingFetcher = AO3ChapterFetcher(
+			accountLookup: { _ in nil },
+			activityLogProvider: { ActivityLog() }
+		)
+
+		let article = Self.makeArticle(
+			contentHTML: nil,
+			chapterCurrent: nil,
+			ao3WorkID: nil,
+			bookKeyOverride: "ao3-series:di-\(UUID().uuidString)"
+		)
+		let expectation = XCTNSNotificationExpectation(name: .ao3ChapterFetchDidFail, object: nil, notificationCenter: .default)
+
+		fetcher.fetchIfNeeded(for: article)
+
+		await fulfillment(of: [expectation], timeout: 1.0)
+		XCTAssertEqual(isolatedLog.completedActivities.count, 1)
+		XCTAssertNotNil(fetcher.lastFetchFailureMessage(forArticleID: article.articleID))
+		XCTAssertNil(siblingFetcher.lastFetchFailureMessage(forArticleID: article.articleID))
+	}
+
+	@MainActor
+	func testIsolatedAO3ImportMetadataQueueUsesInjectedDependencies() async throws {
+		let isolatedLog = ActivityLog()
+		let lookedUpAccountIDs = OSAllocatedUnfairLock(initialState: [String]())
+
+		let queue = AO3ImportMetadataQueue(
+			delayBetweenRequests: 0.01,
+			fetchHandler: { url in
+				let html = """
+				<html><head><title>DI Test Work - Author - Archive of Our Own</title></head>
+				<body>
+				<div id="workskin"><div class="preface group"><h2 class="title heading">DI Test Work</h2></div></div>
+				<dl class="work meta group"><dt class="stats">Stats:</dt><dd class="stats"><dl class="stats"><dt class="chapters">Chapters:</dt><dd class="chapters">1/1</dd><dt class="words">Words:</dt><dd class="words">500</dd></dl></dd></dl>
+				</body></html>
+				"""
+				let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!
+				return (html.data(using: .utf8), response)
+			},
+			accountLookup: { accountID in
+				lookedUpAccountIDs.withLock { $0.append(accountID) }
+				return nil
+			},
+			activityLogProvider: { isolatedLog }
+		)
+
+		await queue.enqueue(workIDs: ["990001"], accountID: "isolated-account-1", feedID: Account.importedLinksFeedURL)
+		while await queue.isDraining {
+			try await Task.sleep(nanoseconds: 20_000_000)
+		}
+
+		XCTAssertEqual(isolatedLog.completedActivities.count, 1)
+		XCTAssertEqual(lookedUpAccountIDs.withLock { $0 }, ["isolated-account-1"])
+	}
+
+	@MainActor
+	func testIsolatedAO3KudosManagerUsesInjectedAccountLookup() async {
+		let isolatedLog = ActivityLog()
+		let lookedUpAccountIDs = OSAllocatedUnfairLock(initialState: [String]())
+		let manager = AO3KudosManager(
+			accountLookup: { accountID in
+				lookedUpAccountIDs.withLock { $0.append(accountID) }
+				return nil
+			},
+			activityLogProvider: { isolatedLog }
+		)
+
+		let article = Self.makeArticle(contentHTML: "<p>Hi</p>", chapterCurrent: 1, ao3WorkID: "990002")
+		await manager.attempt(article: article, workID: "990002", csrfToken: "test-token")
+
+		XCTAssertEqual(lookedUpAccountIDs.withLock { $0 }, [article.accountID])
+		XCTAssertTrue(isolatedLog.completedActivities.isEmpty)
+		XCTAssertTrue(isolatedLog.runningActivities.isEmpty)
 	}
 
 	// MARK: - Fixtures

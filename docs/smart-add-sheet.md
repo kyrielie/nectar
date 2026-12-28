@@ -51,7 +51,7 @@ Resolution is foreground, opt-in ("Resolve Metadata" in the Works header), and s
 
 ## In-Reader AO3 Work and Series Link Import
 
-`WebViewController+AO3LinkImport.swift` and `AO3ArticleLinkImportPolicy.swift` handle AO3 work links (`/works/<id>`, `/collections/<name>/works/<id>`) and series links (`/series/<id>`) inside rendered works:
+`ReaderAO3LinkCoordinator.swift`, `AO3SeriesPreviewSheet.swift`, and `AO3ArticleLinkImportPolicy.swift` handle AO3 work links (`/works/<id>`, `/collections/<name>/works/<id>`) and series links (`/series/<id>`) inside rendered works:
 
 - **Guards:** Links to the currently open work (`AO3Link.workID(fromBookKey: article.bookKey)`) and links to a series the current work already belongs to (`article.series`) are excluded so chapter links and inline series navigation are unaffected.
 - **Single-tap behavior (`AppDefaults.shared.ao3WorkLinkTapBehavior`):** Defaults to `.openAddLinks` (presents `SmartAddSheetView` via `SceneCoordinator.presentSmartAddFromReader(...)` without clearing the active timeline). When `ao3WorkLinkTapBehavior` is `.openAddLinks` or `.importToShelf` and a tapped AO3 work already exists in the local database (`ao3-work:<id>` via `Account.fetchArticlesAsync(bookKeys:)`), Nectar skips the import flow and opens the existing work directly via `SceneCoordinator.selectArticleDirectly(_:account:)` (preferring downloaded copies and the current shelf). For new works or series, `.importToShelf` imports directly into the current manual shelf with a floating reader banner ("Imported to <Shelf>" / "Already in <Shelf>"), falling back to the Add Links sheet when the current timeline is not a manual shelf. `.openInBrowser` routes through `InAppLinkRouter`.

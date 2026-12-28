@@ -415,7 +415,7 @@ key=\(value, privacy: .public)")` convention (see `ArticlesDatabase.swift`,
 `Account.swift`). Filter Console.app on these categories, in the order a tap
 actually flows through them, to see the whole path from tap to opened work:
 
-1. **`WebViewController`** -- `handleNectarSeriesLink: tapped ...` (the tap
+1. **`ReaderAO3LinkCoordinator`** (invoked by `WebViewController`) -- `handleNectarSeriesLink: tapped ...` (the tap
    itself, with direction/ao3ID/workURL), then either `... ignored, already
    in flight ...` (double-tap guard) or `... starting openSeriesWork ...`,
    and finally `... openSeriesWork succeeded ...` or the pre-existing `...

@@ -28,7 +28,7 @@ mechanism referenced throughout the reading-progress section below.
 
 ## Reading-progress data flow
 
-1. `WebViewController.scrollViewDidScroll` samples the native scroll view
+1. `WebViewController.scrollViewDidScroll` forwards to `ReaderProgressCoordinator` (`iOS/Article/ReaderProgressCoordinator.swift`), which samples the native scroll view
    synchronously for live progress, reading-stat credit, completion marking,
    and the page counter. It ignores samples during restore/provisional content
    and rejects a shrinking document height. `windowScrollY` is updated from

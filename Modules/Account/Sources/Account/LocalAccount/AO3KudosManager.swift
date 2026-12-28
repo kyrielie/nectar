@@ -49,7 +49,23 @@ import ActivityLog
 import ErrorLog
 import os
 
-public enum AO3KudosManager {
+nonisolated public final class AO3KudosManager: Sendable {
+
+	public typealias AccountLookup = @MainActor @Sendable (String) -> Account?
+	public typealias ActivityLogProvider = @MainActor @Sendable () -> ActivityLog
+
+	public static let shared = AO3KudosManager()
+
+	private let accountLookup: AccountLookup
+	private let activityLogProvider: ActivityLogProvider
+
+	public init(
+		accountLookup: @escaping AccountLookup = { AccountManager.shared.existingAccount(accountID: $0) },
+		activityLogProvider: @escaping ActivityLogProvider = { ActivityLog.shared }
+	) {
+		self.accountLookup = accountLookup
+		self.activityLogProvider = activityLogProvider
+	}
 
 	// attemptWithFreshFetch below fires its own dedicated URLSession request
 	// rather than going through Downloader.shared, so it produced no console
@@ -66,12 +82,16 @@ public enum AO3KudosManager {
 	/// fetch; `nil` (the meta tag was missing) is a no-op, same as every
 	/// other ineligibility case here.
 	public static func attemptKudosIfNeeded(article: Article, workID: String, csrfToken: String?) {
+		shared.attemptKudosIfNeeded(article: article, workID: workID, csrfToken: csrfToken)
+	}
+
+	public func attemptKudosIfNeeded(article: Article, workID: String, csrfToken: String?) {
 		guard AO3KudosOnLikePreference.isEnabled else { return }
 		guard article.status.loved else { return }
 		guard let csrfToken else { return }
 
 		Task {
-			await attempt(article: article, workID: workID, csrfToken: csrfToken)
+			await self.attempt(article: article, workID: workID, csrfToken: csrfToken)
 		}
 	}
 
@@ -82,6 +102,10 @@ public enum AO3KudosManager {
 	/// filtering internally via the same eligibility checks
 	/// `attemptKudosIfNeeded` uses.
 	public static func attemptImmediateKudosIfNeeded(for articles: [Article]) {
+		shared.attemptImmediateKudosIfNeeded(for: articles)
+	}
+
+	public func attemptImmediateKudosIfNeeded(for articles: [Article]) {
 		guard AO3KudosOnLikePreference.isEnabled else { return }
 
 		var eligible = [(article: Article, workID: String)]()
@@ -108,7 +132,7 @@ public enum AO3KudosManager {
 				if index > 0 {
 					try? await Task.sleep(nanoseconds: UInt64(AO3ChapterFetcher.secondsBetweenAO3PagedRequests * 1_000_000_000))
 				}
-				await attemptWithFreshFetch(article: item.article, workID: item.workID)
+				await self.attemptWithFreshFetch(article: item.article, workID: item.workID)
 			}
 		}
 	}
@@ -116,7 +140,7 @@ public enum AO3KudosManager {
 
 // MARK: - Private
 
-private extension AO3KudosManager {
+extension AO3KudosManager {
 
 	/// List-view path's dedicated fetch -- gets a page load purely for its
 	/// CSRF token (see this file's header comment for why the piggyback
@@ -128,21 +152,21 @@ private extension AO3KudosManager {
 	/// authenticated is decided separately, in `attempt(...)`, from
 	/// AO3SessionStore.isSignedIn at attempt time -- not from how this
 	/// token happened to be fetched.
-	nonisolated static func attemptWithFreshFetch(article: Article, workID: String) async {
+	nonisolated private func attemptWithFreshFetch(article: Article, workID: String) async {
 		guard let url = AO3Link.workURL(id: workID) else { return }
 
 		// Short-circuit before any network fetch or HTML parse if this work
 		// already has a recorded kudos attempt that satisfies the re-attempt policy.
 		let shouldProceed: (proceed: Bool, isSignedIn: Bool) = await MainActor.run {
 			let signedIn = AO3SessionStore.isSignedIn
-			guard AccountManager.shared.existingAccount(accountID: article.accountID) != nil else {
+			guard self.accountLookup(article.accountID) != nil else {
 				return (false, signedIn)
 			}
 			return (true, signedIn)
 		}
 		guard shouldProceed.proceed else { return }
 
-		if let account = await MainActor.run(body: { AccountManager.shared.existingAccount(accountID: article.accountID) }),
+		if let account = await MainActor.run(body: { self.accountLookup(article.accountID) }),
 		   let existingAttempt = await account.kudosAttempt(bookKey: article.bookKey) {
 			guard !existingAttempt.authenticated, shouldProceed.isSignedIn else { return }
 		}
@@ -152,7 +176,7 @@ private extension AO3KudosManager {
 		// the scraped token matches AO3SessionStore.cookieHeaderValue instead of
 		// triggering HTTP 422 auth_error on the subsequent kudos POST.
 		let isSignedIn = shouldProceed.isSignedIn
-		logger.debug("Requesting AO3: GET \(url.absoluteString, privacy: .public) (list-view kudos CSRF fetch, authenticated=\(isSignedIn, privacy: .public), articleID=\(article.articleID, privacy: .public))")
+		Self.logger.debug("Requesting AO3: GET \(url.absoluteString, privacy: .public) (list-view kudos CSRF fetch, authenticated=\(isSignedIn, privacy: .public), articleID=\(article.articleID, privacy: .public))")
 
 		let html: String?
 		if isSignedIn {
@@ -190,9 +214,9 @@ private extension AO3KudosManager {
 	/// points funnel into. `csrfToken` is assumed already scraped from a
 	/// real page fetch by the caller -- this never invents one.
 	@MainActor
-	static func attempt(article: Article, workID: String, csrfToken: String) async {
+	func attempt(article: Article, workID: String, csrfToken: String) async {
 		let bookKey = article.bookKey
-		guard let account = AccountManager.shared.existingAccount(accountID: article.accountID) else { return }
+		guard let account = accountLookup(article.accountID) else { return }
 
 		if let existingAttempt = await account.kudosAttempt(bookKey: bookKey) {
 			// Re-attempt policy -- see this file's header comment.
@@ -202,7 +226,7 @@ private extension AO3KudosManager {
 		let cookieHeaderValue = AO3SessionStore.isSignedIn ? AO3SessionStore.cookieHeaderValue : nil
 		let authenticated = cookieHeaderValue != nil
 
-		let activityLog = ActivityLog.shared
+		let activityLog = activityLogProvider()
 		let kind = ActivityKind.leaveAO3Kudos(workID: workID)
 		activityLog.createActivity(owner: .ao3KudosManager, kind: kind, detail: nil)
 		activityLog.didStart(.ao3KudosManager, kind: kind)
@@ -224,7 +248,7 @@ private extension AO3KudosManager {
 				// fetch (or, for .rateLimited, simply trying again later)
 				// gets another chance rather than being permanently
 				// blocked by this one failure.
-				let failureMessage = message(for: outcome)
+				let failureMessage = Self.message(for: outcome)
 				fail(kind: kind, activityLog: activityLog, message: failureMessage)
 				NotificationCenter.default.post(name: .ao3KudosDidFail, object: nil, userInfo: [
 					AO3KudosUserInfoKey.articleID: article.articleID,
@@ -243,7 +267,7 @@ private extension AO3KudosManager {
 		}
 	}
 
-	static func message(for outcome: AO3KudosOutcome) -> String {
+	private static func message(for outcome: AO3KudosOutcome) -> String {
 		switch outcome {
 		case .success, .alreadyKudosed:
 			return ""
@@ -259,7 +283,7 @@ private extension AO3KudosManager {
 	}
 
 	@MainActor
-	static func fail(kind: ActivityKind, activityLog: ActivityLog, message: String, error: Error? = nil) {
+	private func fail(kind: ActivityKind, activityLog: ActivityLog, message: String, error: Error? = nil) {
 		let loggedError = error ?? NSError(domain: "Nectar", code: -1, userInfo: [NSLocalizedDescriptionKey: message])
 		activityLog.didFail(.ao3KudosManager, kind: kind, error: loggedError)
 		ErrorLogNotification.post(sourceName: "AO3", sourceID: .ao3, operation: "Leaving AO3 kudos", error: loggedError)
