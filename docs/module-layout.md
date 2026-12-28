@@ -67,7 +67,7 @@ SPM packages live under `Modules/`. All 21 local packages use `swift-tools-versi
   `ArticlesDatabase.importAmbrosiaSQLiteTransfer` handle the SQLite
   transfer import route via `ATTACH DATABASE` + `INSERT OR REPLACE ...
   SELECT`, computing `bookKey` per row with a SQL `CASE` expression that
-  mirrors `ParsedItem.bookKey`'s precedence.
+  mirrors `ParsedItem.bookKey`'s precedence. Nectar-owned secondary domains are exposed as scoped stores under `Sources/ArticlesDatabase/Stores/` (`WorkRevisionsStore` / `WorkRevisionsStoring`, `ActivityHistoryStore` / `ActivityHistoryStoring`, `AnnotationsStore` / `AnnotationsStoring`, `TagRulesStore` / `TagRulesStoring`) and surfaced as `account.workRevisions`, `account.activityHistory`, `account.annotations`, and `account.tagRules`.
 - **Modules/Account** — account management and sync services (Feedbin,
   Feedly, Reader API, NewsBlur, CloudKit, local/Ambrosia), built on top of
   `ArticlesDatabase`. Only the local/Ambrosia backend is reachable —

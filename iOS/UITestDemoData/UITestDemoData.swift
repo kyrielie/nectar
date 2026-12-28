@@ -215,6 +215,6 @@ enum UITestDemoData {
 			createdAt: now,
 			updatedAt: now
 		)
-		await account.saveAnnotation(annotation)
+		await account.annotations.saveAnnotation(annotation)
 	}
 }

@@ -397,7 +397,7 @@ extension SceneCoordinator {
 			}
 		}
 		if let annotationID, !annotationID.isEmpty {
-			let annotations = await account.fetchAnnotations(forArticleID: articleID)
+			let annotations = await account.annotations.fetchAnnotations(forArticleID: articleID)
 			if let annotation = annotations.first(where: { $0.annotationID == annotationID }) {
 				currentArticleViewController?.navigateToAnnotation(
 					annotation,

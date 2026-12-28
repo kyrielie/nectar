@@ -157,7 +157,7 @@ nonisolated public final class AmbrosiaContentFetcher: Sendable {
 			return .failure(.missingAccount)
 		}
 
-		let freshness = await account.fetchWorkFreshnessAsync(forArticleID: article.articleID)
+		let freshness = await account.workRevisions.fetchWorkFreshnessAsync(forArticleID: article.articleID)
 		guard Self.shouldFetchFromAmbrosia(
 			article: article,
 			activeContentHash: freshness?.activeContentHash,
@@ -207,7 +207,7 @@ nonisolated public final class AmbrosiaContentFetcher: Sendable {
 
 		let now = Date()
 		if httpResponse.statusCode == 304 {
-			await account.recordWorkCheckTimestamps(
+			await account.workRevisions.recordWorkCheckTimestamps(
 				forArticleID: article.articleID,
 				contentCheckedAt: now
 			)
@@ -242,7 +242,7 @@ nonisolated public final class AmbrosiaContentFetcher: Sendable {
 		let parsedItem = Self.rebuildParsedItem(from: article, contentHTML: extractedBody, contentHash: headerHash)
 		_ = await account.updateAsync(feedID: article.feedID, parsedItems: [parsedItem], deleteOlder: false)
 
-		await account.recordWorkCheckTimestamps(
+		await account.workRevisions.recordWorkCheckTimestamps(
 			forArticleID: article.articleID,
 			contentCheckedAt: now,
 			contentFetchedAt: now,

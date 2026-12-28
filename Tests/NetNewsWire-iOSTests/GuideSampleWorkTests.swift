@@ -63,15 +63,15 @@ import Articles
 			createdAt: Date(),
 			updatedAt: Date()
 		)
-		await account.saveAnnotation(annotation)
-		#expect(!(await account.fetchAnnotations(forBookKey: sample.article.bookKey)).isEmpty)
+		await account.annotations.saveAnnotation(annotation)
+		#expect(!(await account.annotations.fetchAnnotations(forBookKey: sample.article.bookKey)).isEmpty)
 
 		await GuideSampleWork.cleanupSampleWork(in: account)
 
 		#expect(account.existingFeed(withURL: GuideSampleWork.shelfURL) == nil)
 		let remainingArticles = await account.fetchArticlesAsync(.articleIDs([sample.article.articleID]))
 		#expect(remainingArticles.isEmpty)
-		let remainingAnnotations = await account.fetchAnnotations(forBookKey: sample.article.bookKey)
+		let remainingAnnotations = await account.annotations.fetchAnnotations(forBookKey: sample.article.bookKey)
 		#expect(remainingAnnotations.isEmpty)
 		#expect(account.existingFeed(withURL: realShelfURL) != nil)
 	}

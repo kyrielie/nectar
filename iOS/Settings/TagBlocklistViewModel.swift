@@ -59,9 +59,9 @@ final class TagBlocklistViewModel: ObservableObject {
 
 	func reload() async {
 		let account = accountProvider()
-		async let loadedRules = account.fetchTagIgnoreRulesAsync()
-		async let loadedAllowlist = account.fetchTagAllowlistRulesAsync()
-		async let loadedCount = account.hiddenArticleCountAsync()
+		async let loadedRules = account.tagRules.fetchTagIgnoreRulesAsync()
+		async let loadedAllowlist = account.tagRules.fetchTagAllowlistRulesAsync()
+		async let loadedCount = account.tagRules.hiddenArticleCountAsync()
 		rules = await loadedRules
 		allowlistRules = await loadedAllowlist
 		hiddenCount = await loadedCount
@@ -74,29 +74,29 @@ final class TagBlocklistViewModel: ObservableObject {
 	}
 
 	func addIgnoreRule(kind: ArticleTagCategory, value: String) async {
-		await accountProvider().addTagIgnoreRuleAsync(kind: kind, value: value)
+		await accountProvider().tagRules.addTagIgnoreRuleAsync(kind: kind, value: value)
 		await reload()
 	}
 
 	func removeIgnoreRule(_ rule: TagIgnoreRule) async {
-		await accountProvider().removeTagIgnoreRuleAsync(ruleID: rule.ruleID)
+		await accountProvider().tagRules.removeTagIgnoreRuleAsync(ruleID: rule.ruleID)
 		await reload()
 	}
 
 	func addAllowlistRule(kind: ArticleTagCategory, value: String) async {
-		await accountProvider().addTagAllowlistRuleAsync(kind: kind, value: value)
+		await accountProvider().tagRules.addTagAllowlistRuleAsync(kind: kind, value: value)
 		await reload()
 	}
 
 	func removeAllowlistRule(_ rule: TagIgnoreRule) async {
-		await accountProvider().removeTagAllowlistRuleAsync(ruleID: rule.ruleID)
+		await accountProvider().tagRules.removeTagAllowlistRuleAsync(ruleID: rule.ruleID)
 		await reload()
 	}
 
 	func clearAllRules() async {
 		let account = accountProvider()
-		await account.clearAllTagIgnoreRulesAsync()
-		await account.clearAllTagAllowlistRulesAsync()
+		await account.tagRules.clearAllTagIgnoreRulesAsync()
+		await account.tagRules.clearAllTagAllowlistRulesAsync()
 		await reload()
 	}
 }

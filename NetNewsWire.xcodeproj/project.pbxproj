@@ -246,6 +246,7 @@
 		8C28380B3660064273040340 /* ContextMenuPreviewViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = E374143FB4FA6BAC5F0D2DA9 /* ContextMenuPreviewViewController.swift */; };
 		8C6606D73014CFF179CE7E6E /* UnreadFeed.swift in Sources */ = {isa = PBXBuildFile; fileRef = FCF1C72C8F04830B0695D3CF /* UnreadFeed.swift */; };
 		8C73AD199CFC0884071279DA /* SurfacePaletteAware.swift in Sources */ = {isa = PBXBuildFile; fileRef = 473DF8E0A097A37599A298F6 /* SurfacePaletteAware.swift */; };
+		8CBA96470A401B02F8E6817E /* AppDefaults+ReadingAndLibrary.swift in Sources */ = {isa = PBXBuildFile; fileRef = 28FB59E5980B2C2DF0294543 /* AppDefaults+ReadingAndLibrary.swift */; };
 		8CC9518762F9C3DEAFA024A9 /* ReadingStatsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3709870629029D80A92F0623 /* ReadingStatsView.swift */; };
 		8DCC501AF66944FE7C3FA887 /* NotificationBannerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 926AA3AF555E28B9011C7C6C /* NotificationBannerTests.swift */; };
 		8E10A3A669A03B82E1271055 /* SettingsView+Sections.swift in Sources */ = {isa = PBXBuildFile; fileRef = D4309889E24C354997778128 /* SettingsView+Sections.swift */; };
@@ -309,6 +310,7 @@
 		B19882FA2DEDBA23B762043D /* TitleActivityItemSource.swift in Sources */ = {isa = PBXBuildFile; fileRef = B8B1B49AB8B30C88EC7F5F47 /* TitleActivityItemSource.swift */; };
 		B19A9BD7E2F3BBA5D06C13E8 /* ActivityLogView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10D3A0ED63089797C27146A /* ActivityLogView.swift */; };
 		B28FFA278D6809B4730207CB /* ShelfIconPickerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 94CB42C319ABBBBB4245A59F /* ShelfIconPickerView.swift */; };
+		B3AF6418C40D51ED352D2CB9 /* AppDefaults+Appearance.swift in Sources */ = {isa = PBXBuildFile; fileRef = F3962CB0364A53468886AB92 /* AppDefaults+Appearance.swift */; };
 		B3BDCB001C61D40E9DE8AD89 /* ArticleSorterCountTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1FA4BD9EA0D4C56F2106407A /* ArticleSorterCountTests.swift */; };
 		B408F7C6E910EF3F854803CE /* WidgetCanvasModifier.swift in Sources */ = {isa = PBXBuildFile; fileRef = 629B88CE260C7EF7BC3D3098 /* WidgetCanvasModifier.swift */; };
 		B427FD4E42AD8D196CE6CF6E /* DinosaursView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 582127E86C4807B8A27FAD41 /* DinosaursView.swift */; };
@@ -565,6 +567,7 @@
 		284D7F04184ACFBB99984BDC /* IconImageCache.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IconImageCache.swift; sourceTree = "<group>"; };
 		28A83DF957C40DAB5A5C9BE7 /* AO3SeriesTimelineViewModelTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AO3SeriesTimelineViewModelTests.swift; sourceTree = "<group>"; };
 		28B8C62B8D992405EA625769 /* Inspector.storyboard */ = {isa = PBXFileReference; lastKnownFileType = file.storyboard; path = Inspector.storyboard; sourceTree = "<group>"; };
+		28FB59E5980B2C2DF0294543 /* AppDefaults+ReadingAndLibrary.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AppDefaults+ReadingAndLibrary.swift"; sourceTree = "<group>"; };
 		2958B2416F45CCEE57580A8E /* NetNewsWire_project_debug.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = NetNewsWire_project_debug.xcconfig; sourceTree = "<group>"; };
 		2A2087D3EA2E094F342BF575 /* EPUB3GeneratorTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EPUB3GeneratorTests.swift; sourceTree = "<group>"; };
 		2A2CEA9E5E12154C49D84EF1 /* SidebarTreeControllerDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SidebarTreeControllerDelegate.swift; sourceTree = "<group>"; };
@@ -917,6 +920,7 @@
 		F192DF3541B29A2E517BF93D /* MainFeedCollectionViewController+Drop.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "MainFeedCollectionViewController+Drop.swift"; sourceTree = "<group>"; };
 		F2591430BCBC9D52AB249667 /* SavedSearchStoreTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SavedSearchStoreTests.swift; sourceTree = "<group>"; };
 		F36373D18081FC82D17328D3 /* ShareExtensionHandoffTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShareExtensionHandoffTests.swift; sourceTree = "<group>"; };
+		F3962CB0364A53468886AB92 /* AppDefaults+Appearance.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AppDefaults+Appearance.swift"; sourceTree = "<group>"; };
 		F490789A59F7C3C0744E56A3 /* RandomTagWidget.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RandomTagWidget.swift; sourceTree = "<group>"; };
 		F502449414B28CC8609B62FC /* ImageTransition.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ImageTransition.swift; sourceTree = "<group>"; };
 		F50CDE01CE4DEBC6423447C0 /* NetNewsWire_iOSapp_target.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = NetNewsWire_iOSapp_target.xcconfig; sourceTree = "<group>"; };
@@ -1320,8 +1324,10 @@
 			children = (
 				4B01F678B6AA138FBCDC1D0C /* AppDefaults.swift */,
 				0545486FCFDF9DFB73C19BC8 /* AppDefaults+Annotations.swift */,
+				F3962CB0364A53468886AB92 /* AppDefaults+Appearance.swift */,
 				DB9A1DC76923D1B75849C4FC /* AppDefaults+ArticleDisplay.swift */,
 				D81416A39A507647F03FCD60 /* AppDefaults+FolderIcons.swift */,
+				28FB59E5980B2C2DF0294543 /* AppDefaults+ReadingAndLibrary.swift */,
 				6ED26E5EBFAD827088C11837 /* AppDefaults+TextReplacement.swift */,
 				15892883119F090CEB78427C /* AppDefaults+Toolbars.swift */,
 				BF455879D9C563CB8D4340CE /* AppDelegate.swift */,
@@ -2167,8 +2173,10 @@
 				1A4C3E91FEAE61E0E1E62E3A /* AnnotationsListViewModel.swift in Sources */,
 				E3FA6FF49C4C408AF4316BFA /* AnnotationsSettingsView.swift in Sources */,
 				835A6D48768DD891ABFF2DC8 /* AppDefaults+Annotations.swift in Sources */,
+				B3AF6418C40D51ED352D2CB9 /* AppDefaults+Appearance.swift in Sources */,
 				218AC1C85EECFA4EC7BADE9C /* AppDefaults+ArticleDisplay.swift in Sources */,
 				20B6CDCD756C5F63E450608D /* AppDefaults+FolderIcons.swift in Sources */,
+				8CBA96470A401B02F8E6817E /* AppDefaults+ReadingAndLibrary.swift in Sources */,
 				DF43AF97D30C0CF9C2489A99 /* AppDefaults+ReadingStats.swift in Sources */,
 				F1E3CBBD011D15C8F66AFC09 /* AppDefaults+ReadingTime.swift in Sources */,
 				E223A61C4E9CB13FE18BCAAE /* AppDefaults+TextReplacement.swift in Sources */,

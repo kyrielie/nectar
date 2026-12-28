@@ -277,7 +277,7 @@ public struct StalledWorkInfo: Sendable, Equatable, Hashable {
 	// widen the public API surface outside the module.
 	let queue: DatabaseQueue
 	private let operationQueue = MainThreadOperationQueue()
-	private let accountID: String
+	let accountID: String
 
 	nonisolated static let logger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "com.kyrielie.nectar", category: "ArticlesDatabase")
 
@@ -704,129 +704,60 @@ public struct StalledWorkInfo: Sendable, Equatable, Hashable {
 	/// at write time, not trusted from the passed-in Annotation -- see
 	/// ArticlesTable.saveAnnotationAsync.
 	public func saveAnnotation(_ annotation: Annotation) async {
-		Self.logger.debug("ArticlesDatabase: \(#function, privacy: .public) \(self.accountID, privacy: .public)")
-		await withCheckedContinuation { continuation in
-			articlesTable.saveAnnotationAsync(annotation) {
-				continuation.resume()
-			}
-		}
+		await annotations.saveAnnotation(annotation)
 	}
 
 	public func deleteAnnotation(annotationID: String) async {
-		Self.logger.debug("ArticlesDatabase: \(#function, privacy: .public) \(self.accountID, privacy: .public)")
-		await withCheckedContinuation { continuation in
-			articlesTable.deleteAnnotationAsync(annotationID: annotationID) {
-				continuation.resume()
-			}
-		}
+		await annotations.deleteAnnotation(annotationID: annotationID)
 	}
 
 	public func updateAnnotationNote(annotationID: String, note: String?) async {
-		Self.logger.debug("ArticlesDatabase: \(#function, privacy: .public) \(self.accountID, privacy: .public)")
-		await withCheckedContinuation { continuation in
-			articlesTable.updateAnnotationNoteAsync(annotationID: annotationID, note: note) {
-				continuation.resume()
-			}
-		}
+		await annotations.updateAnnotationNote(annotationID: annotationID, note: note)
 	}
 
 	public func updateAnnotationColor(annotationID: String, color: Annotation.Color) async {
-		Self.logger.debug("ArticlesDatabase: \(#function, privacy: .public) \(self.accountID, privacy: .public)")
-		await withCheckedContinuation { continuation in
-			articlesTable.updateAnnotationColorAsync(annotationID: annotationID, color: color) {
-				continuation.resume()
-			}
-		}
+		await annotations.updateAnnotationColor(annotationID: annotationID, color: color)
 	}
 
-	/// Marks anchor resolution as having failed to relocate this
-	/// annotation's quote against current content -- see docs/annotations.md.
 	public func markAnnotationOrphaned(annotationID: String, at date: Date) async {
-		Self.logger.debug("ArticlesDatabase: \(#function, privacy: .public) \(self.accountID, privacy: .public)")
-		await withCheckedContinuation { continuation in
-			articlesTable.markAnnotationOrphanedAsync(annotationID: annotationID, at: date) {
-				continuation.resume()
-			}
-		}
+		await annotations.markAnnotationOrphaned(annotationID: annotationID, at: date)
 	}
 
-	/// Writes back corrected offsets/selector text after a successful
-	/// re-anchor pass, clearing any prior orphaned mark -- see
-	/// docs/annotations.md.
 	public func reanchorAnnotation(annotationID: String, startOffset: Int, endOffset: Int, quoteExact: String, quotePrefix: String, quoteSuffix: String, chapterTitle: String?) async {
-		Self.logger.debug("ArticlesDatabase: \(#function, privacy: .public) \(self.accountID, privacy: .public)")
-		await withCheckedContinuation { continuation in
-			articlesTable.reanchorAnnotationAsync(
-				annotationID: annotationID,
-				startOffset: startOffset,
-				endOffset: endOffset,
-				quoteExact: quoteExact,
-				quotePrefix: quotePrefix,
-				quoteSuffix: quoteSuffix,
-				chapterTitle: chapterTitle
-			) {
-				continuation.resume()
-			}
-		}
+		await annotations.reanchorAnnotation(
+			annotationID: annotationID,
+			startOffset: startOffset,
+			endOffset: endOffset,
+			quoteExact: quoteExact,
+			quotePrefix: quotePrefix,
+			quoteSuffix: quoteSuffix,
+			chapterTitle: chapterTitle
+		)
 	}
 
-	/// Batches multiple annotation re-anchor updates and orphan marks into one SQLite transaction.
 	public func reanchorAnnotations(_ updates: [AnnotationReanchorUpdate], orphanedIDs: [String] = [], orphanedAt: Date = Date()) async {
-		Self.logger.debug("ArticlesDatabase: \(#function, privacy: .public) \(self.accountID, privacy: .public)")
-		await withCheckedContinuation { continuation in
-			articlesTable.reanchorAnnotationsBatchAsync(updates, orphanedIDs: orphanedIDs, orphanedAt: orphanedAt) {
-				continuation.resume()
-			}
-		}
+		await annotations.reanchorAnnotations(updates, orphanedIDs: orphanedIDs, orphanedAt: orphanedAt)
 	}
 
-	/// Sets hasHighlight/originalText/replacementText directly -- see
-	/// docs/annotations.md's "Storage shape". Does not touch offsets/quote/
-	/// chapterTitle; a caller that also needs those changed (an edit that
-	/// shifts other rows' offsets) calls reanchorAnnotation separately.
 	public func setAnnotationEditFields(annotationID: String, hasHighlight: Bool, originalText: String?, replacementText: String?) async {
-		Self.logger.debug("ArticlesDatabase: \(#function, privacy: .public) \(self.accountID, privacy: .public)")
-		await withCheckedContinuation { continuation in
-			articlesTable.setAnnotationEditFieldsAsync(
-				annotationID: annotationID,
-				hasHighlight: hasHighlight,
-				originalText: originalText,
-				replacementText: replacementText
-			) {
-				continuation.resume()
-			}
-		}
+		await annotations.setAnnotationEditFields(
+			annotationID: annotationID,
+			hasHighlight: hasHighlight,
+			originalText: originalText,
+			replacementText: replacementText
+		)
 	}
 
 	public func fetchAnnotations(articleID: String) async -> [Annotation] {
-		Self.logger.debug("ArticlesDatabase: \(#function, privacy: .public) \(self.accountID, privacy: .public)")
-		return await withCheckedContinuation { continuation in
-			articlesTable.fetchAnnotationsAsync(articleID: articleID) { annotations in
-				continuation.resume(returning: annotations)
-			}
-		}
+		await annotations.fetchAnnotations(articleID: articleID)
 	}
 
-	/// Cross-chapter listing: every annotation for every article sharing this
-	/// bookKey, regardless of which feed/collection copy each was made on.
 	public func fetchAnnotations(bookKey: String) async -> [Annotation] {
-		Self.logger.debug("ArticlesDatabase: \(#function, privacy: .public) \(self.accountID, privacy: .public)")
-		return await withCheckedContinuation { continuation in
-			articlesTable.fetchAnnotationsAsync(bookKey: bookKey) { annotations in
-				continuation.resume(returning: annotations)
-			}
-		}
+		await annotations.fetchAnnotations(bookKey: bookKey)
 	}
 
-	/// Every annotation in this account's database, unscoped -- the
-	/// Settings "all my highlights" browse surface.
 	public func fetchAllAnnotations() async -> [Annotation] {
-		Self.logger.debug("ArticlesDatabase: \(#function, privacy: .public) \(self.accountID, privacy: .public)")
-		return await withCheckedContinuation { continuation in
-			articlesTable.fetchAllAnnotationsAsync { annotations in
-				continuation.resume(returning: annotations)
-			}
-		}
+		await annotations.fetchAllAnnotations()
 	}
 
 	public func fetchArticlesMatching(searchString: String, feedIDs: Set<String>) -> Set<Article> {
@@ -1072,161 +1003,59 @@ public struct StalledWorkInfo: Sendable, Equatable, Hashable {
 	}
 
 	public func fetchTagIgnoreRulesAsync() async -> [TagIgnoreRule] {
-		await withCheckedContinuation { continuation in
-			queue.runInDatabase { database in
-				let rules = TagIgnoreEvaluator.fetchIgnoreRules(in: database)
-				DispatchQueue.main.async {
-					continuation.resume(returning: rules)
-				}
-			}
-		}
+		await tagRules.fetchTagIgnoreRulesAsync()
 	}
 
 	public func addTagIgnoreRuleAsync(kind: ArticleTagCategory, value: String, label: String? = nil) async -> TagIgnoreRule? {
-		await withCheckedContinuation { continuation in
-			queue.runInTransaction { database in
-				let rule = TagIgnoreEvaluator.addIgnoreRule(kind: kind, value: value, label: label, in: database)
-				DispatchQueue.main.async {
-					continuation.resume(returning: rule)
-				}
-			}
-		}
+		await tagRules.addTagIgnoreRuleAsync(kind: kind, value: value, label: label)
 	}
 
 	public func removeTagIgnoreRuleAsync(ruleID: String) async {
-		await withCheckedContinuation { continuation in
-			queue.runInTransaction { database in
-				TagIgnoreEvaluator.removeIgnoreRule(ruleID: ruleID, in: database)
-				DispatchQueue.main.async {
-					continuation.resume()
-				}
-			}
-		}
+		await tagRules.removeTagIgnoreRuleAsync(ruleID: ruleID)
 	}
 
 	public func removeTagIgnoreRuleAsync(kind: ArticleTagCategory, value: String) async {
-		await withCheckedContinuation { continuation in
-			queue.runInTransaction { database in
-				TagIgnoreEvaluator.removeIgnoreRule(kind: kind, value: value, in: database)
-				DispatchQueue.main.async {
-					continuation.resume()
-				}
-			}
-		}
+		await tagRules.removeTagIgnoreRuleAsync(kind: kind, value: value)
 	}
 
 	public func clearAllTagIgnoreRulesAsync() async {
-		await withCheckedContinuation { continuation in
-			queue.runInTransaction { database in
-				TagIgnoreEvaluator.clearAllIgnoreRules(in: database)
-				DispatchQueue.main.async {
-					continuation.resume()
-				}
-			}
-		}
+		await tagRules.clearAllTagIgnoreRulesAsync()
 	}
 
 	public func hiddenArticleCountAsync() async -> Int {
-		await withCheckedContinuation { continuation in
-			queue.runInDatabase { database in
-				let count = TagIgnoreEvaluator.hiddenArticleCount(in: database)
-				DispatchQueue.main.async {
-					continuation.resume(returning: count)
-				}
-			}
-		}
+		await tagRules.hiddenArticleCountAsync()
 	}
 
 	public func tagIgnoreImpactAsync(kind: ArticleTagCategory, value: String) async -> TagIgnoreImpact {
-		await withCheckedContinuation { continuation in
-			queue.runInDatabase { database in
-				let impact = TagIgnoreEvaluator.impactOfRule(kind: kind, value: value, in: database)
-				DispatchQueue.main.async {
-					continuation.resume(returning: impact)
-				}
-			}
-		}
+		await tagRules.tagIgnoreImpactAsync(kind: kind, value: value)
 	}
 
 	public func hiddenArticleIDsAsync(among articleIDs: Set<String>) async -> Set<String> {
-		guard !articleIDs.isEmpty else {
-			return Set()
-		}
-		return await withCheckedContinuation { continuation in
-			queue.runInDatabase { database in
-				let hidden = TagIgnoreEvaluator.hiddenArticleIDs(among: articleIDs, in: database)
-				DispatchQueue.main.async {
-					continuation.resume(returning: hidden)
-				}
-			}
-		}
+		await tagRules.hiddenArticleIDsAsync(among: articleIDs)
 	}
 
 	public func fetchHiddenArticlesAsync() async -> Set<Article> {
-		await withCheckedContinuation { continuation in
-			queue.runInDatabase { database in
-				let whereClause = "works.workID IN (SELECT articleID FROM hiddenArticles) AND \(TagIgnoreEvaluator.effectiveUnprotectedPredicateSQL)"
-				let articles = self.articlesTable.fetchArticlesWithWhereClause(database, whereClause: whereClause, parameters: [], includeHidden: true)
-				DispatchQueue.main.async {
-					continuation.resume(returning: articles)
-				}
-			}
-		}
+		await tagRules.fetchHiddenArticlesAsync()
 	}
 
 	public func fetchTagAllowlistRulesAsync() async -> [TagIgnoreRule] {
-		await withCheckedContinuation { continuation in
-			queue.runInDatabase { database in
-				let rules = TagIgnoreEvaluator.fetchAllowlistRules(in: database)
-				DispatchQueue.main.async {
-					continuation.resume(returning: rules)
-				}
-			}
-		}
+		await tagRules.fetchTagAllowlistRulesAsync()
 	}
 
 	public func addTagAllowlistRuleAsync(kind: ArticleTagCategory, value: String, label: String? = nil) async -> TagIgnoreRule? {
-		await withCheckedContinuation { continuation in
-			queue.runInTransaction { database in
-				let rule = TagIgnoreEvaluator.addAllowlistRule(kind: kind, value: value, label: label, in: database)
-				DispatchQueue.main.async {
-					continuation.resume(returning: rule)
-				}
-			}
-		}
+		await tagRules.addTagAllowlistRuleAsync(kind: kind, value: value, label: label)
 	}
 
 	public func removeTagAllowlistRuleAsync(ruleID: String) async {
-		await withCheckedContinuation { continuation in
-			queue.runInTransaction { database in
-				TagIgnoreEvaluator.removeAllowlistRule(ruleID: ruleID, in: database)
-				DispatchQueue.main.async {
-					continuation.resume()
-				}
-			}
-		}
+		await tagRules.removeTagAllowlistRuleAsync(ruleID: ruleID)
 	}
 
 	public func removeTagAllowlistRuleAsync(kind: ArticleTagCategory, value: String) async {
-		await withCheckedContinuation { continuation in
-			queue.runInTransaction { database in
-				TagIgnoreEvaluator.removeAllowlistRule(kind: kind, value: value, in: database)
-				DispatchQueue.main.async {
-					continuation.resume()
-				}
-			}
-		}
+		await tagRules.removeTagAllowlistRuleAsync(kind: kind, value: value)
 	}
 
 	public func clearAllTagAllowlistRulesAsync() async {
-		await withCheckedContinuation { continuation in
-			queue.runInTransaction { database in
-				TagIgnoreEvaluator.clearAllAllowlistRules(in: database)
-				DispatchQueue.main.async {
-					continuation.resume()
-				}
-			}
-		}
+		await tagRules.clearAllTagAllowlistRulesAsync()
 	}
 
 	// MARK: - Unread Counts
@@ -1554,16 +1383,11 @@ public extension ArticlesDatabase {
 	// MARK: - Activity Events
 
 	func insertActivityEvent(_ event: ActivityEvent) {
-		queue.runInTransaction { database in
-			ActivityEventsTable.insertEvent(event, in: database)
-		}
+		activityHistory.insertActivityEvent(event)
 	}
 
 	func insertSearchEvent(_ event: ActivityEvent, keepingNewest limit: Int = 500) {
-		queue.runInTransaction { database in
-			ActivityEventsTable.insertEvent(event, in: database)
-			ActivityEventsTable.pruneSearchEvents(keepingNewest: limit, in: database)
-		}
+		activityHistory.insertSearchEvent(event, keepingNewest: limit)
 	}
 
 	func upsertOrCoalesceSessionEvent(
@@ -1578,21 +1402,18 @@ public extension ArticlesDatabase {
 		title: String?,
 		author: String?
 	) {
-		queue.runInTransaction { database in
-			ActivityEventsTable.upsertOrCoalesceSession(
-				workID: workID,
-				bookKey: bookKey,
-				occurredAt: occurredAt,
-				endedAt: endedAt,
-				percentStart: percentStart,
-				percentEnd: percentEnd,
-				wordsReadDelta: wordsReadDelta,
-				activeSecondsDelta: activeSecondsDelta,
-				title: title,
-				author: author,
-				in: database
-			)
-		}
+		activityHistory.upsertOrCoalesceSessionEvent(
+			workID: workID,
+			bookKey: bookKey,
+			occurredAt: occurredAt,
+			endedAt: endedAt,
+			percentStart: percentStart,
+			percentEnd: percentEnd,
+			wordsReadDelta: wordsReadDelta,
+			activeSecondsDelta: activeSecondsDelta,
+			title: title,
+			author: author
+		)
 	}
 
 	func fetchActivityEventsAsync(
@@ -1600,30 +1421,19 @@ public extension ArticlesDatabase {
 		beforeDate: Date? = nil,
 		limit: Int = 50
 	) async -> [ActivityEvent] {
-		await withCheckedContinuation { continuation in
-			queue.runInDatabase { database in
-				let events = ActivityEventsTable.fetchEvents(kind: kind, beforeDate: beforeDate, limit: limit, in: database)
-				continuation.resume(returning: events)
-			}
-		}
+		await activityHistory.fetchActivityEventsAsync(kind: kind, beforeDate: beforeDate, limit: limit)
 	}
 
 	func clearSearchHistory() {
-		queue.runInTransaction { database in
-			ActivityEventsTable.clearSearchHistory(in: database)
-		}
+		activityHistory.clearSearchHistory()
 	}
 
 	func clearActivityEventsOlderThan(_ date: Date) {
-		queue.runInTransaction { database in
-			ActivityEventsTable.clearEventsOlderThan(date, in: database)
-		}
+		activityHistory.clearActivityEventsOlderThan(date)
 	}
 
 	func clearAllActivityEvents() {
-		queue.runInTransaction { database in
-			ActivityEventsTable.clearAllEvents(in: database)
-		}
+		activityHistory.clearAllActivityEvents()
 	}
 }
 

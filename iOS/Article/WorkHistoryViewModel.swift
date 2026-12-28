@@ -62,9 +62,9 @@ final class WorkHistoryViewModel: ObservableObject {
 		defer { isLoading = false }
 
 		async let refreshedArticles = account.fetchArticlesAsync(articleIDs: [article.articleID], includeContent: false)
-		async let loadedFreshness = account.fetchWorkFreshnessAsync(forArticleID: article.articleID)
-		async let loadedRevisions = account.fetchWorkRevisionsAsync(forArticleID: article.articleID)
-		async let loadedMeta = account.fetchWorkMetadataRevisionsAsync(forArticleID: article.articleID)
+		async let loadedFreshness = account.workRevisions.fetchWorkFreshnessAsync(forArticleID: article.articleID)
+		async let loadedRevisions = account.workRevisions.fetchWorkRevisionsAsync(forArticleID: article.articleID)
+		async let loadedMeta = account.workRevisions.fetchWorkMetadataRevisionsAsync(forArticleID: article.articleID)
 
 		if let refreshed = await refreshedArticles.first {
 			article = refreshed
@@ -107,7 +107,7 @@ final class WorkHistoryViewModel: ObservableObject {
 			return "Previous active copy"
 		}()
 
-		let switched = await account.switchActiveRevision(
+		let switched = await account.workRevisions.switchActiveRevision(
 			forArticleID: article.articleID,
 			revisionID: revision.revisionID,
 			markAsUserSelected: !isMostComplete,
@@ -124,7 +124,7 @@ final class WorkHistoryViewModel: ObservableObject {
 
 	func deleteRevision(_ revision: WorkRevisionRecord) async {
 		guard let account = article.account else { return }
-		let deleted = await account.deleteWorkRevision(forArticleID: article.articleID, revisionID: revision.revisionID)
+		let deleted = await account.workRevisions.deleteWorkRevision(forArticleID: article.articleID, revisionID: revision.revisionID)
 		if deleted {
 			Haptics.notification(.success)
 			await load()

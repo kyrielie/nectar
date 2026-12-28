@@ -35,10 +35,10 @@ final class AO3WorkInfoViewModel: ObservableObject {
 
 	func loadSupplementaryState() async {
 		guard let account = article.account else { return }
-		async let annotations = account.fetchAnnotations(forBookKey: article.bookKey)
-		async let summary = account.fetchWorkHistorySummaryAsync(forArticleID: article.articleID)
-		async let ignoreRules = account.fetchTagIgnoreRulesAsync()
-		async let allowRules = account.fetchTagAllowlistRulesAsync()
+		async let annotations = account.annotations.fetchAnnotations(forBookKey: article.bookKey)
+		async let summary = account.workRevisions.fetchWorkHistorySummaryAsync(forArticleID: article.articleID)
+		async let ignoreRules = account.tagRules.fetchTagIgnoreRulesAsync()
+		async let allowRules = account.tagRules.fetchTagAllowlistRulesAsync()
 		annotationCount = (await annotations).count
 		historySummary = await summary
 		blocklistedKeys = Set((await ignoreRules).map { Self.ruleKey(category: $0.kind, value: $0.value) })
@@ -47,8 +47,8 @@ final class AO3WorkInfoViewModel: ObservableObject {
 
 	func reloadTagRules() async {
 		let account = article.account ?? AccountManager.shared.defaultAccount
-		async let ignoreRules = account.fetchTagIgnoreRulesAsync()
-		async let allowRules = account.fetchTagAllowlistRulesAsync()
+		async let ignoreRules = account.tagRules.fetchTagIgnoreRulesAsync()
+		async let allowRules = account.tagRules.fetchTagAllowlistRulesAsync()
 		blocklistedKeys = Set((await ignoreRules).map { Self.ruleKey(category: $0.kind, value: $0.value) })
 		allowlistedKeys = Set((await allowRules).map { Self.ruleKey(category: $0.kind, value: $0.value) })
 	}
@@ -78,16 +78,16 @@ final class AO3WorkInfoViewModel: ObservableObject {
 		let account = article.account ?? AccountManager.shared.defaultAccount
 		let key = Self.ruleKey(category: category, value: value)
 		if blocklistedKeys.contains(key) {
-			await account.removeTagIgnoreRuleAsync(kind: category, value: value)
+			await account.tagRules.removeTagIgnoreRuleAsync(kind: category, value: value)
 			blocklistedKeys.remove(key)
 			Haptics.impact(.light)
 			statusMessage = "Removed \"\(value)\" from blacklist."
 		} else {
 			if allowlistedKeys.contains(key) {
-				await account.removeTagAllowlistRuleAsync(kind: category, value: value)
+				await account.tagRules.removeTagAllowlistRuleAsync(kind: category, value: value)
 				allowlistedKeys.remove(key)
 			}
-			_ = await account.addTagIgnoreRuleAsync(kind: category, value: value, label: value)
+			_ = await account.tagRules.addTagIgnoreRuleAsync(kind: category, value: value, label: value)
 			blocklistedKeys.insert(key)
 			Haptics.notification(.success)
 			statusMessage = "Blacklisted \"\(value)\"."
@@ -99,16 +99,16 @@ final class AO3WorkInfoViewModel: ObservableObject {
 		let account = article.account ?? AccountManager.shared.defaultAccount
 		let key = Self.ruleKey(category: category, value: value)
 		if allowlistedKeys.contains(key) {
-			await account.removeTagAllowlistRuleAsync(kind: category, value: value)
+			await account.tagRules.removeTagAllowlistRuleAsync(kind: category, value: value)
 			allowlistedKeys.remove(key)
 			Haptics.impact(.light)
 			statusMessage = "Removed \"\(value)\" from allowlist."
 		} else {
 			if blocklistedKeys.contains(key) {
-				await account.removeTagIgnoreRuleAsync(kind: category, value: value)
+				await account.tagRules.removeTagIgnoreRuleAsync(kind: category, value: value)
 				blocklistedKeys.remove(key)
 			}
-			_ = await account.addTagAllowlistRuleAsync(kind: category, value: value, label: value)
+			_ = await account.tagRules.addTagAllowlistRuleAsync(kind: category, value: value, label: value)
 			allowlistedKeys.insert(key)
 			Haptics.notification(.success)
 			statusMessage = "Allowlisted \"\(value)\" for crossovers."
@@ -118,7 +118,7 @@ final class AO3WorkInfoViewModel: ObservableObject {
 	func ignoreThisWork() async {
 		guard let workID = AO3FetchPolicy.workID(fromBookKey: article.bookKey) else { return }
 		let account = article.account ?? AccountManager.shared.defaultAccount
-		_ = await account.addTagIgnoreRuleAsync(kind: .work, value: workID, label: article.title)
+		_ = await account.tagRules.addTagIgnoreRuleAsync(kind: .work, value: workID, label: article.title)
 		Haptics.notification(.success)
 		statusMessage = "This work is now hidden in your library."
 	}
@@ -168,7 +168,7 @@ final class AO3WorkInfoViewModel: ObservableObject {
 				if let account = self.article.account,
 				   let refreshed = await account.fetchArticlesAsync(articleIDs: [articleID], includeContent: false).first {
 					self.article = refreshed
-					self.historySummary = await account.fetchWorkHistorySummaryAsync(forArticleID: articleID)
+					self.historySummary = await account.workRevisions.fetchWorkHistorySummaryAsync(forArticleID: articleID)
 				}
 				self.statusMessage = AO3UpdateCheckMessaging.message(for: outcome)
 			}

@@ -654,7 +654,7 @@ public enum FetchType {
 			return []
 		}
 		let candidateIDs = Set(candidates.map(\.articleID))
-		let hiddenIDs = await hiddenArticleIDsAsync(among: candidateIDs)
+		let hiddenIDs = await tagRules.hiddenArticleIDsAsync(among: candidateIDs)
 		let visibleCandidates = candidates.filter { !hiddenIDs.contains($0.articleID) }
 		guard !visibleCandidates.isEmpty else {
 			return []
@@ -1046,50 +1046,6 @@ public enum FetchType {
 
 	// MARK: - Tag Ignore Rules
 
-	public func fetchTagIgnoreRulesAsync() async -> [TagIgnoreRule] {
-		await database.fetchTagIgnoreRulesAsync()
-	}
-
-	@discardableResult
-	public func addTagIgnoreRuleAsync(kind: ArticleTagCategory, value: String, label: String? = nil) async -> TagIgnoreRule? {
-		let rule = await database.addTagIgnoreRuleAsync(kind: kind, value: value, label: label)
-		if rule != nil {
-			notifyTagIgnoreRulesChanged()
-		}
-		return rule
-	}
-
-	public func removeTagIgnoreRuleAsync(ruleID: String) async {
-		await database.removeTagIgnoreRuleAsync(ruleID: ruleID)
-		notifyTagIgnoreRulesChanged()
-	}
-
-	public func removeTagIgnoreRuleAsync(kind: ArticleTagCategory, value: String) async {
-		await database.removeTagIgnoreRuleAsync(kind: kind, value: value)
-		notifyTagIgnoreRulesChanged()
-	}
-
-	public func clearAllTagIgnoreRulesAsync() async {
-		await database.clearAllTagIgnoreRulesAsync()
-		notifyTagIgnoreRulesChanged()
-	}
-
-	public func hiddenArticleCountAsync() async -> Int {
-		await database.hiddenArticleCountAsync()
-	}
-
-	public func tagIgnoreImpactAsync(kind: ArticleTagCategory, value: String) async -> TagIgnoreImpact {
-		await database.tagIgnoreImpactAsync(kind: kind, value: value)
-	}
-
-	public func hiddenArticleIDsAsync(among articleIDs: Set<String>) async -> Set<String> {
-		await database.hiddenArticleIDsAsync(among: articleIDs)
-	}
-
-	public func fetchHiddenArticlesAsync() async -> Set<Article> {
-		await database.fetchHiddenArticlesAsync()
-	}
-
 	public static var keepProtectedWorksVisible: Bool {
 		get { ArticlesDatabase.keepProtectedWorksVisible }
 		set {
@@ -1098,35 +1054,7 @@ public enum FetchType {
 		}
 	}
 
-	public func fetchTagAllowlistRulesAsync() async -> [TagIgnoreRule] {
-		await database.fetchTagAllowlistRulesAsync()
-	}
-
-	@discardableResult
-	public func addTagAllowlistRuleAsync(kind: ArticleTagCategory, value: String, label: String? = nil) async -> TagIgnoreRule? {
-		let rule = await database.addTagAllowlistRuleAsync(kind: kind, value: value, label: label)
-		if rule != nil {
-			notifyTagIgnoreRulesChanged()
-		}
-		return rule
-	}
-
-	public func removeTagAllowlistRuleAsync(ruleID: String) async {
-		await database.removeTagAllowlistRuleAsync(ruleID: ruleID)
-		notifyTagIgnoreRulesChanged()
-	}
-
-	public func removeTagAllowlistRuleAsync(kind: ArticleTagCategory, value: String) async {
-		await database.removeTagAllowlistRuleAsync(kind: kind, value: value)
-		notifyTagIgnoreRulesChanged()
-	}
-
-	public func clearAllTagAllowlistRulesAsync() async {
-		await database.clearAllTagAllowlistRulesAsync()
-		notifyTagIgnoreRulesChanged()
-	}
-
-	private func notifyTagIgnoreRulesChanged() {
+	func notifyTagIgnoreRulesChanged() {
 		_fetchAllUnreadCounts()
 		NotificationCenter.default.postOnMainThread(name: .TagIgnoreRulesDidChange, object: self, userInfo: nil)
 	}
@@ -1455,60 +1383,6 @@ public enum FetchType {
 
 	public func fetchScrollPosition(forArticleID articleID: String) async -> Double {
 		await database.fetchScrollPositionAsync(articleID: articleID)
-	}
-
-	// MARK: - Annotations (highlights + notes)
-
-	public func saveAnnotation(_ annotation: Annotation) async {
-		await database.saveAnnotation(annotation)
-		NotificationCenter.default.post(name: .AnnotationsDidChange, object: self)
-	}
-
-	public func deleteAnnotation(annotationID: String) async {
-		await database.deleteAnnotation(annotationID: annotationID)
-		NotificationCenter.default.post(name: .AnnotationsDidChange, object: self)
-	}
-
-	public func updateAnnotationNote(annotationID: String, note: String?) async {
-		await database.updateAnnotationNote(annotationID: annotationID, note: note)
-		NotificationCenter.default.post(name: .AnnotationsDidChange, object: self)
-	}
-
-	public func updateAnnotationColor(annotationID: String, color: Annotation.Color) async {
-		await database.updateAnnotationColor(annotationID: annotationID, color: color)
-		NotificationCenter.default.post(name: .AnnotationsDidChange, object: self)
-	}
-
-	public func markAnnotationOrphaned(annotationID: String, at date: Date) async {
-		await database.markAnnotationOrphaned(annotationID: annotationID, at: date)
-	}
-
-	public func reanchorAnnotation(annotationID: String, startOffset: Int, endOffset: Int, quoteExact: String, quotePrefix: String, quoteSuffix: String, chapterTitle: String?) async {
-		await database.reanchorAnnotation(annotationID: annotationID, startOffset: startOffset, endOffset: endOffset, quoteExact: quoteExact, quotePrefix: quotePrefix, quoteSuffix: quoteSuffix, chapterTitle: chapterTitle)
-	}
-
-	public func reanchorAnnotations(_ updates: [AnnotationReanchorUpdate], orphanedIDs: [String] = [], orphanedAt: Date = Date()) async {
-		await database.reanchorAnnotations(updates, orphanedIDs: orphanedIDs, orphanedAt: orphanedAt)
-	}
-
-	/// Sets hasHighlight/originalText/replacementText directly -- see
-	/// docs/annotations.md's "Storage shape".
-	public func setAnnotationEditFields(annotationID: String, hasHighlight: Bool, originalText: String?, replacementText: String?) async {
-		await database.setAnnotationEditFields(annotationID: annotationID, hasHighlight: hasHighlight, originalText: originalText, replacementText: replacementText)
-	}
-
-	public func fetchAnnotations(forArticleID articleID: String) async -> [Annotation] {
-		await database.fetchAnnotations(articleID: articleID)
-	}
-
-	/// Cross-chapter listing: every annotation for every article sharing this bookKey.
-	public func fetchAnnotations(forBookKey bookKey: String) async -> [Annotation] {
-		await database.fetchAnnotations(bookKey: bookKey)
-	}
-
-	/// Every annotation in this account, unscoped.
-	public func fetchAllAnnotations() async -> [Annotation] {
-		await database.fetchAllAnnotations()
 	}
 
 	// MARK: - Pending content update (Task 8: content archival & destructive-update protection)
@@ -1853,58 +1727,8 @@ public enum FetchType {
 // MARK: - Activity Events
 
 public extension Account {
-
-	func insertActivityEvent(_ event: ActivityEvent) {
-		database.insertActivityEvent(event)
-	}
-
-	func insertSearchEvent(_ event: ActivityEvent, keepingNewest limit: Int = 500) {
-		database.insertSearchEvent(event, keepingNewest: limit)
-	}
-
-	func upsertOrCoalesceSessionEvent(
-		workID: String,
-		bookKey: String?,
-		occurredAt: Date,
-		endedAt: Date,
-		percentStart: Double?,
-		percentEnd: Double?,
-		wordsReadDelta: Int,
-		activeSecondsDelta: Int,
-		title: String?,
-		author: String?
-	) {
-		database.upsertOrCoalesceSessionEvent(
-			workID: workID,
-			bookKey: bookKey,
-			occurredAt: occurredAt,
-			endedAt: endedAt,
-			percentStart: percentStart,
-			percentEnd: percentEnd,
-			wordsReadDelta: wordsReadDelta,
-			activeSecondsDelta: activeSecondsDelta,
-			title: title,
-			author: author
-		)
-	}
-
-	func fetchActivityEventsAsync(
-		kind: ActivityEventKind? = nil,
-		beforeDate: Date? = nil,
-		limit: Int = 50
-	) async -> [ActivityEvent] {
-		await database.fetchActivityEventsAsync(kind: kind, beforeDate: beforeDate, limit: limit)
-	}
-
-	func clearSearchHistory() {
-		database.clearSearchHistory()
-	}
-
-	func clearActivityEventsOlderThan(_ date: Date) {
-		database.clearActivityEventsOlderThan(date)
-	}
-
-	func clearAllActivityEvents() {
-		database.clearAllActivityEvents()
+	/// Scoped facade for per-account activity history persistence.
+	var activityHistory: ActivityHistoryStore {
+		database.activityHistory
 	}
 }

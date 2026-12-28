@@ -46,7 +46,7 @@ struct HistoryPrivacySettingsView: View {
 		.alert("Clear Search History?", isPresented: $showingClearSearchesAlert) {
 			Button("Cancel", role: .cancel) {}
 			Button("Clear", role: .destructive) {
-				AccountManager.shared.defaultAccount.clearSearchHistory()
+				AccountManager.shared.defaultAccount.activityHistory.clearSearchHistory()
 				onDidClear?()
 			}
 		}
@@ -54,14 +54,14 @@ struct HistoryPrivacySettingsView: View {
 			Button("Cancel", role: .cancel) {}
 			Button("Clear", role: .destructive) {
 				let cutoff = Calendar.current.date(byAdding: .day, value: -90, to: Date()) ?? Date()
-				AccountManager.shared.defaultAccount.clearActivityEventsOlderThan(cutoff)
+				AccountManager.shared.defaultAccount.activityHistory.clearActivityEventsOlderThan(cutoff)
 				onDidClear?()
 			}
 		}
 		.alert("Clear All Activity History?", isPresented: $showingClearAllAlert) {
 			Button("Cancel", role: .cancel) {}
 			Button("Clear All", role: .destructive) {
-				AccountManager.shared.defaultAccount.clearAllActivityEvents()
+				AccountManager.shared.defaultAccount.activityHistory.clearAllActivityEvents()
 				onDidClear?()
 			}
 		} message: {

@@ -104,9 +104,9 @@ import RSParser
 		let articles = await account.fetchArticlesAsync(.feed(feed))
 		for article in articles {
 			if !article.bookKey.isEmpty {
-				let annotations = await account.fetchAnnotations(forBookKey: article.bookKey)
+				let annotations = await account.annotations.fetchAnnotations(forBookKey: article.bookKey)
 				for annotation in annotations {
-					await account.deleteAnnotation(annotationID: annotation.annotationID)
+					await account.annotations.deleteAnnotation(annotationID: annotation.annotationID)
 				}
 			}
 		}

@@ -130,7 +130,7 @@ public final class EPUB3Generator {
 		}
 		var annotations: [Annotation] = []
 		if shouldIncludeAnnotations, let account {
-			let fetched = await account.fetchAnnotations(forBookKey: article.bookKey)
+			let fetched = await account.annotations.fetchAnnotations(forBookKey: article.bookKey)
 			annotations = Self.exportableAnnotations(from: fetched)
 		}
 

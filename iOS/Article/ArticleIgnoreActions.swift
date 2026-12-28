@@ -62,7 +62,7 @@ enum ArticleIgnoreActions {
 		let alert = UIAlertController(title: NSLocalizedString("Ignore This Work?", comment: "Ignore work confirmation title"), message: message, preferredStyle: .alert)
 		alert.addAction(UIAlertAction(title: NSLocalizedString("Ignore Work", comment: "Command"), style: .destructive) { _ in
 			Task {
-				await account.addTagIgnoreRuleAsync(kind: .work, value: id, label: title)
+				await account.tagRules.addTagIgnoreRuleAsync(kind: .work, value: id, label: title)
 			}
 		})
 		alert.addAction(UIAlertAction(title: NSLocalizedString("Cancel", comment: "Cancel button"), style: .cancel))
@@ -76,7 +76,7 @@ enum ArticleIgnoreActions {
 		let alert = UIAlertController(title: NSLocalizedString("Ignore This Author?", comment: "Ignore author confirmation title"), message: message, preferredStyle: .alert)
 		alert.addAction(UIAlertAction(title: NSLocalizedString("Ignore Author", comment: "Command"), style: .destructive) { _ in
 			Task {
-				await account.addTagIgnoreRuleAsync(kind: .author, value: name, label: name)
+				await account.tagRules.addTagIgnoreRuleAsync(kind: .author, value: name, label: name)
 			}
 		})
 		alert.addAction(UIAlertAction(title: NSLocalizedString("Cancel", comment: "Cancel button"), style: .cancel))

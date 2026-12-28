@@ -5,6 +5,10 @@ HTML articles/chapters rendered through `WebViewController` /
 `ArticleRenderer`. Every reading surface here is a `WKWebView` loaded with
 rendered `template.html` — no EPUB, no PDF.
 
+## Persistence Facade
+
+Annotation persistence is exposed through `ArticlesDatabase.annotations` (`AnnotationsStore` / `AnnotationsStoring` in `Modules/ArticlesDatabase/Sources/ArticlesDatabase/Stores/AnnotationsStore.swift`) and surfaced on `Account` via `account.annotations` (`AccountAnnotationsStore` in `Account+Annotations.swift`), which posts `.AnnotationsDidChange` on create/update/delete mutations.
+
 ## Anchor model
 
 Each `Annotation` stores a W3C Web Annotation Data Model–style selector: an

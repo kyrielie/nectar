@@ -158,36 +158,9 @@ import Testing
 	// way, which none of the individual tests above can catch on their own.
 
 	@Test func everyExcludedKeyAboveIsExhaustive() {
-		let excludedByThisFile: Set<String> = [
-			AppDefaults.Key.firstRunDate,
-			AppDefaults.Key.didMigrateOKLCHAppearance,
-			AppDefaults.Key.lastImageCacheFlushDate,
-			AppDefaults.Key.lastRefresh,
-			AppDefaults.Key.selectedArticle,
-			AppDefaults.Key.selectedSidebarItem,
-			AppDefaults.Key.lastOpenedSmartShelf,
-			AppDefaults.Key.lastOpenedArticleIDsByShelf,
-			AppDefaults.Key.hideReadFeeds,
-			AppDefaults.Key.expandedContainers,
-			AppDefaults.Key.smartFeedsHidingReadArticles,
-			AppDefaults.Key.feedsHidingReadArticles,
-			AppDefaults.Key.foldersShowingReadArticles,
-			AppDefaults.Key.splitViewPreferredDisplayMode,
-			AppDefaults.Key.readingTimeRecurringBreakEndDate,
-			AppDefaults.Key.readingTimeSecondsSinceLastBreak,
-			AppDefaults.Key.readingTimeLastResignDate,
-			AppDefaults.Key.lastImportManualShelfFeedID,
-			AppDefaults.Key.toolbarConfigurationMigratedV1,
-			AppDefaults.Key.toolbarTopUseOverflowMenu,
-			AppDefaults.Key.toolbarBottomUseOverflowMenu,
-			AppDefaults.Key.toolbarTopFunctionOrder,
-			AppDefaults.Key.toolbarBottomFunctionOrder
-		]
-
-		// No overlap: nothing named as excluded above should also appear
-		// in backupEligibleKeys.
-		let overlap = excludedByThisFile.intersection(AppDefaults.backupEligibleKeys)
-		#expect(overlap.isEmpty, "Keys both excluded by this test file and present in backupEligibleKeys: \(overlap)")
+		// No overlap: nothing in nonBackupKeys should also appear in backupEligibleKeys.
+		let overlap = AppDefaults.nonBackupKeys.intersection(AppDefaults.backupEligibleKeys)
+		#expect(overlap.isEmpty, "Keys present in both nonBackupKeys and backupEligibleKeys: \(overlap)")
 
 		// No duplicates within backupEligibleKeys itself.
 		#expect(AppDefaults.backupEligibleKeys.count == Set(AppDefaults.backupEligibleKeys).count)
@@ -212,23 +185,7 @@ import Testing
 			}
 		}
 
-		let excluded: Set<String> = [
-			AppDefaults.Key.firstRunDate, AppDefaults.Key.didMigrateOKLCHAppearance,
-			AppDefaults.Key.lastImageCacheFlushDate,
-			AppDefaults.Key.lastRefresh, AppDefaults.Key.selectedArticle,
-			AppDefaults.Key.selectedSidebarItem, AppDefaults.Key.lastOpenedSmartShelf,
-			AppDefaults.Key.lastOpenedArticleIDsByShelf, AppDefaults.Key.hideReadFeeds,
-			AppDefaults.Key.expandedContainers, AppDefaults.Key.smartFeedsHidingReadArticles,
-			AppDefaults.Key.feedsHidingReadArticles, AppDefaults.Key.foldersShowingReadArticles,
-			AppDefaults.Key.splitViewPreferredDisplayMode,
-			AppDefaults.Key.readingTimeRecurringBreakEndDate, AppDefaults.Key.readingTimeSecondsSinceLastBreak,
-			AppDefaults.Key.readingTimeLastResignDate,
-			AppDefaults.Key.lastImportManualShelfFeedID,
-			AppDefaults.Key.toolbarConfigurationMigratedV1,
-			AppDefaults.Key.toolbarTopUseOverflowMenu, AppDefaults.Key.toolbarBottomUseOverflowMenu,
-			AppDefaults.Key.toolbarTopFunctionOrder, AppDefaults.Key.toolbarBottomFunctionOrder
-		]
-		let accountedFor = excluded.union(AppDefaults.backupEligibleKeys)
+		let accountedFor = AppDefaults.nonBackupKeys.union(AppDefaults.backupEligibleKeys)
 		let activeDeclaredKeys = declaredKeys.filter { !$0.hasPrefix("toolbarFn") }
 		#expect(activeDeclaredKeys == accountedFor, "Every AppDefaults.Key must be explicitly included or excluded. Missing: \(activeDeclaredKeys.subtracting(accountedFor)); unexpected: \(accountedFor.subtracting(activeDeclaredKeys))")
 	}
@@ -374,7 +331,7 @@ import Testing
 		let sourceFeed = try #require(importResult.feed)
 		sourceFeed.editedName = "Custom Restored Shelf"
 		sourceFeed.customIcon = .emoji("📖")
-		_ = await sourceAccount.addTagIgnoreRuleAsync(kind: .fandom, value: "Excluded Fandom")
+		_ = await sourceAccount.tagRules.addTagIgnoreRuleAsync(kind: .fandom, value: "Excluded Fandom")
 		#expect(sourceAccount.unreadCount == 1)
 
 		let zipURL = try await BackupManager.exportBackup(includeSettings: true)
@@ -418,7 +375,7 @@ import Testing
 		#expect(restoredFeed.editedName == "Custom Restored Shelf")
 		#expect(restoredFeed.customIcon == .emoji("📖"))
 		#expect(destAccount.unreadCount == 1)
-		let restoredRules = await destAccount.fetchTagIgnoreRulesAsync()
+		let restoredRules = await destAccount.tagRules.fetchTagIgnoreRulesAsync()
 		#expect(restoredRules.contains(where: { $0.value == "Excluded Fandom" }))
 		#expect(statusesDidChange.count == 1)
 		#expect(membershipsDidChange.count == 1)

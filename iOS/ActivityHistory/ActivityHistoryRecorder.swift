@@ -26,7 +26,7 @@ enum ActivityHistoryRecorder {
 		guard !workID.contains(GuideSampleWork.uniqueID) else { return }
 		guard activeSecondsDelta > 0 || wordsReadDelta > 0 else { return }
 		let account = AccountManager.shared.defaultAccount
-		account.upsertOrCoalesceSessionEvent(
+		account.activityHistory.upsertOrCoalesceSessionEvent(
 			workID: workID,
 			bookKey: bookKey,
 			occurredAt: occurredAt,
@@ -58,7 +58,7 @@ enum ActivityHistoryRecorder {
 			bookKey: bookKey,
 			payload: .annotation(annotationID: annotationID, action: action, excerpt: excerpt, hasNote: hasNote, title: title)
 		)
-		account.insertActivityEvent(event)
+		account.activityHistory.insertActivityEvent(event)
 	}
 
 	static func recordSearch(query: String, filterSummary: String?, resultCount: Int) {
@@ -70,7 +70,7 @@ enum ActivityHistoryRecorder {
 			kind: .search,
 			payload: .search(query: trimmed, filterSummary: filterSummary, resultCount: resultCount)
 		)
-		account.insertSearchEvent(event, keepingNewest: 500)
+		account.activityHistory.insertSearchEvent(event, keepingNewest: 500)
 	}
 
 	static func recordImport(source: String, workID: String?, bookKey: String?, title: String?, author: String?) {
@@ -83,7 +83,7 @@ enum ActivityHistoryRecorder {
 			bookKey: bookKey,
 			payload: .import(source: source, title: title, author: author)
 		)
-		account.insertActivityEvent(event)
+		account.activityHistory.insertActivityEvent(event)
 	}
 }
 

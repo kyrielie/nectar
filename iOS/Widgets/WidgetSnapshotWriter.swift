@@ -606,7 +606,7 @@ final class WidgetSnapshotWriter {
 		var extraHighlightArticles: [Article] = []
 
 		for account in accounts {
-			let rules = await account.fetchTagIgnoreRulesAsync()
+			let rules = await account.tagRules.fetchTagIgnoreRulesAsync()
 			for rule in rules where rule.kind == .freeform {
 				ignoredFreeformTags.insert(rule.normalizedValue)
 			}
@@ -638,7 +638,7 @@ final class WidgetSnapshotWriter {
 			candidateIDs.formUnion(poolSet.map(\.articleID))
 
 			if WidgetPreferences.quoteField == .highlights {
-				let annotations = await account.fetchAllAnnotations()
+				let annotations = await account.annotations.fetchAllAnnotations()
 				allAnnotations.append(contentsOf: annotations)
 				let missingIDs = Set(annotations.map(\.articleID)).subtracting(candidateIDs)
 				if !missingIDs.isEmpty {
@@ -649,7 +649,7 @@ final class WidgetSnapshotWriter {
 			}
 
 			if !candidateIDs.isEmpty {
-				let hidden = await account.hiddenArticleIDsAsync(among: candidateIDs)
+				let hidden = await account.tagRules.hiddenArticleIDsAsync(among: candidateIDs)
 				hiddenArticleIDs.formUnion(hidden)
 			}
 		}

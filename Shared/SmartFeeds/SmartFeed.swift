@@ -217,7 +217,7 @@ struct HiddenArticlesFeedDelegate: SmartFeedDelegate {
 	func fetchArticlesAsync() async -> Set<Article> {
 		var result = Set<Article>()
 		for account in AccountManager.shared.activeAccounts {
-			let hidden = await account.fetchHiddenArticlesAsync()
+			let hidden = await account.tagRules.fetchHiddenArticlesAsync()
 			result.formUnion(hidden)
 		}
 		return result
@@ -228,6 +228,6 @@ struct HiddenArticlesFeedDelegate: SmartFeedDelegate {
 	}
 
 	func fetchUnreadCount(account: Account) async -> Int {
-		await account.hiddenArticleCountAsync()
+		await account.tagRules.hiddenArticleCountAsync()
 	}
 }

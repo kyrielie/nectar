@@ -421,7 +421,7 @@ final class SettingsHostingController: UIHostingController<AnyView> {}
 		let tempFile = FileManager.default.temporaryDirectory.appendingPathComponent(filename)
 
 		Task {
-			let annotations = await account.fetchAllAnnotations()
+			let annotations = await account.annotations.fetchAllAnnotations()
 			let articleIDs = Set(annotations.map(\.articleID))
 			let articles = await account.fetchArticlesAsync(articleIDs: articleIDs, includeContent: false)
 			let articlesByID = Dictionary(uniqueKeysWithValues: articles.map { ($0.articleID, $0) })

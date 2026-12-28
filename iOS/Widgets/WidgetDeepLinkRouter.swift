@@ -105,7 +105,7 @@ enum WidgetDeepLinkRouter {
 
 		for account in AccountManager.shared.activeAccounts {
 			let starred = await account.fetchArticlesAsync(.starred(100))
-			let hiddenIDs = await account.hiddenArticleIDsAsync(among: Set(starred.map(\.articleID)))
+			let hiddenIDs = await account.tagRules.hiddenArticleIDsAsync(among: Set(starred.map(\.articleID)))
 			for article in starred where !hiddenIDs.contains(article.articleID) && WidgetSnapshotWriter.allows(article: article, ceiling: ceiling) {
 				candidates.append((account, article))
 			}

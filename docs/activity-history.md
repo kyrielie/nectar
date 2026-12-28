@@ -14,7 +14,7 @@ Persistent per-account timeline of reading, status, annotation, shelf, search, a
 
 ## Recording (`ActivityHistoryRecorder`)
 
-`ActivityHistoryRecorder` (`iOS/ActivityHistory/ActivityHistoryRecorder.swift`) is `@MainActor` and routes writes to `AccountManager.shared.defaultAccount`:
+`ActivityHistoryRecorder` (`iOS/ActivityHistory/ActivityHistoryRecorder.swift`) is `@MainActor` and routes writes through `AccountManager.shared.defaultAccount.activityHistory` (`ActivityHistoryStore` / `ActivityHistoryStoring` in `ArticlesDatabase`):
 - `recordSession(...)` — called when reading sessions flush.
 - `recordAnnotation(...)` — records annotation create/edit/delete actions.
 - `recordSearch(query:filterSummary:resultCount:)` — records non-empty library searches.

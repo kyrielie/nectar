@@ -49,7 +49,7 @@ public extension Account {
 			workID: workID,
 			payload: .shelfChange(feedID: feedID, shelfName: shelfName, action: action, title: nil)
 		)
-		database.insertActivityEvent(event)
+		database.activityHistory.insertActivityEvent(event)
 	}
 
 	private func postShelfMembershipsDidChange(workID: String, affectedFeeds: Set<Feed>) {

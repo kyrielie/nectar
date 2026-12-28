@@ -170,7 +170,7 @@ struct ActivityHistoryView: View {
 		let kind = selectedKind
 		let limit = pageSize
 		Task {
-			let fetched = await account.fetchActivityEventsAsync(kind: kind, beforeDate: beforeDate, limit: limit)
+			let fetched = await account.activityHistory.fetchActivityEventsAsync(kind: kind, beforeDate: beforeDate, limit: limit)
 			events.append(contentsOf: fetched)
 			hasMore = fetched.count == limit
 			isLoading = false

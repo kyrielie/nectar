@@ -219,7 +219,7 @@ extension WebViewController {
 		guard let article, let account = article.account else { return }
 		let articleID = article.articleID
 
-		let annotations = await account.fetchAnnotations(forArticleID: articleID)
+		let annotations = await account.annotations.fetchAnnotations(forArticleID: articleID)
 		guard !annotations.isEmpty else { return }
 
 		// Discard if the person navigated to a different article during the fetch.
@@ -262,7 +262,7 @@ extension WebViewController {
 			)
 		}
 		Task {
-			await account.reanchorAnnotations(updates, orphanedIDs: report.orphanedIDs, orphanedAt: Date())
+			await account.annotations.reanchorAnnotations(updates, orphanedIDs: report.orphanedIDs, orphanedAt: Date())
 		}
 	}
 
@@ -440,7 +440,7 @@ extension WebViewController {
 			let workTitle = article.title
 			let bookKey = article.bookKey.isEmpty ? nil : article.bookKey
 			Task {
-				await account.saveAnnotation(annotation)
+				await account.annotations.saveAnnotation(annotation)
 				ActivityHistoryRecorder.recordAnnotation(
 					annotationID: annotation.annotationID,
 					workID: annotation.articleID,
@@ -463,7 +463,7 @@ extension WebViewController {
 		}
 
 		Task {
-			let annotations = await account.fetchAnnotations(forArticleID: article.articleID)
+			let annotations = await account.annotations.fetchAnnotations(forArticleID: article.articleID)
 			guard let annotation = annotations.first(where: { $0.annotationID == annotationID }) else { return }
 			self.openNoteEditor(for: annotation)
 		}
@@ -552,10 +552,10 @@ extension WebViewController {
 		}
 
 		if colorChanged {
-			await account.updateAnnotationColor(annotationID: annotation.annotationID, color: color)
+			await account.annotations.updateAnnotationColor(annotationID: annotation.annotationID, color: color)
 		}
 		if noteChanged {
-			await account.updateAnnotationNote(annotationID: annotation.annotationID, note: note)
+			await account.annotations.updateAnnotationNote(annotationID: annotation.annotationID, note: note)
 		}
 		if colorChanged || noteChanged {
 			ActivityHistoryRecorder.recordAnnotation(
@@ -596,7 +596,7 @@ extension WebViewController {
 		// originalText != nil. AnnotationEditorView only calls this for a real text
 		// change, so no extra guard is needed here.
 
-		let allAnnotations = await account.fetchAnnotations(forArticleID: articleID)
+		let allAnnotations = await account.annotations.fetchAnnotations(forArticleID: articleID)
 		guard isCurrentArticleStillLoaded(articleID: articleID, generation: targetGeneration) else { return }
 		let others = allAnnotations.filter { $0.annotationID != annotation.annotationID }
 
@@ -651,7 +651,7 @@ extension WebViewController {
 		}
 
 		// Write this row's edit fields first; its offsets don't change.
-		await account.setAnnotationEditFields(
+		await account.annotations.setAnnotationEditFields(
 			annotationID: annotation.annotationID,
 			hasHighlight: keepHighlight,
 			originalText: originalText,
@@ -672,7 +672,7 @@ extension WebViewController {
 					chapterTitle: shifted.chapterTitle
 				)
 			}
-		await account.reanchorAnnotations(shiftedUpdates)
+		await account.annotations.reanchorAnnotations(shiftedUpdates)
 
 		guard isCurrentArticleStillLoaded(articleID: articleID, generation: targetGeneration) else { return }
 		await self.loadAndRenderAnnotations()
@@ -687,7 +687,7 @@ extension WebViewController {
 	private func saveHasHighlightChange(annotation: Annotation, hasHighlight: Bool, account: Account) async {
 		let targetArticleID = annotation.articleID
 		let targetGeneration = loadWebViewGeneration
-		await account.setAnnotationEditFields(
+		await account.annotations.setAnnotationEditFields(
 			annotationID: annotation.annotationID,
 			hasHighlight: hasHighlight,
 			originalText: annotation.originalText,
@@ -714,7 +714,7 @@ extension WebViewController {
 		let bookKey = article?.bookKey.isEmpty == false ? article?.bookKey : annotation.bookKey
 		Task {
 			await revertOrUnwrapAnnotationDOM(annotation)
-			await account.deleteAnnotation(annotationID: annotation.annotationID)
+			await account.annotations.deleteAnnotation(annotationID: annotation.annotationID)
 			ActivityHistoryRecorder.recordAnnotation(
 				annotationID: annotation.annotationID,
 				workID: annotation.articleID,
@@ -766,7 +766,7 @@ extension WebViewController {
 		let articleID = annotation.articleID
 		let targetGeneration = loadWebViewGeneration
 
-		let others = await account.fetchAnnotations(forArticleID: articleID)
+		let others = await account.annotations.fetchAnnotations(forArticleID: articleID)
 			.filter { $0.annotationID != annotation.annotationID }
 		guard isCurrentArticleStillLoaded(articleID: articleID, generation: targetGeneration) else { return }
 		let otherPayload = others.map { [
@@ -829,7 +829,7 @@ extension WebViewController {
 					chapterTitle: shifted.chapterTitle
 				)
 			}
-		await account.reanchorAnnotations(shiftedUpdates)
+		await account.annotations.reanchorAnnotations(shiftedUpdates)
 	}
 
 }

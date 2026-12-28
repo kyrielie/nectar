@@ -333,7 +333,7 @@ final class AccountStatsScreenViewModel: ObservableObject {
 				case .orphaned:
 					_ = await account.clearContentForOrphanedWorks()
 				case .archivedRevisions:
-					_ = await account.pruneUnprotectedWorkRevisionsAsync()
+					_ = await account.workRevisions.pruneUnprotectedWorkRevisionsAsync()
 				}
 			}
 			isClearingBulk = false

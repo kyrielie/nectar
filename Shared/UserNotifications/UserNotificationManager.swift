@@ -45,7 +45,7 @@ import UserNotifications
 
 		let candidateIDs = Set(articles.map(\.articleID))
 		Task { @MainActor in
-			let hiddenIDs = await AccountManager.shared.defaultAccount.hiddenArticleIDsAsync(among: candidateIDs)
+			let hiddenIDs = await AccountManager.shared.defaultAccount.tagRules.hiddenArticleIDsAsync(among: candidateIDs)
 			for article in articles where !hiddenIDs.contains(article.articleID) {
 				if !article.status.read, let feed = article.feed, feed.newArticleNotificationsEnabled {
 					sendNotification(feed: feed, article: article)

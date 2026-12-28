@@ -592,7 +592,7 @@ private struct TagBlocklistPickerView: View {
 			return
 		}
 		Task {
-			let impact = await AccountManager.shared.defaultAccount.tagIgnoreImpactAsync(kind: category, value: value)
+			let impact = await AccountManager.shared.defaultAccount.tagRules.tagIgnoreImpactAsync(kind: category, value: value)
 			pendingImpact = impact
 			pendingAddValue = value
 		}

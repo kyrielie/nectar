@@ -676,7 +676,7 @@ nonisolated extension AO3ChapterFetcher {
 					now: now
 				)
 				_ = await account.updateAsync(feedID: article.feedID, parsedItems: [updatedItem], deleteOlder: false)
-				await account.recordWorkCheckTimestamps(
+				await account.workRevisions.recordWorkCheckTimestamps(
 					forArticleID: articleID,
 					metadataCheckedAt: now,
 					contentCheckedAt: now
@@ -831,7 +831,7 @@ nonisolated extension AO3ChapterFetcher {
 			return
 		}
 
-		let latestRecord = await account.fetchLatestWorkMetadataRevisionAsync(forArticleID: articleID)
+		let latestRecord = await account.workRevisions.fetchLatestWorkMetadataRevisionAsync(forArticleID: articleID)
 		var previousSnapshot = latestRecord.flatMap { AO3ArchivalMetadataSnapshot.decode(from: $0.metadataJSON) }
 
 		// Seed the pre-existing metadata row once before recording the first change so
@@ -843,7 +843,7 @@ nonisolated extension AO3ChapterFetcher {
 				let baselineDate = existingArticle.dateModified ?? existingArticle.datePublished ?? now
 				let baselineSource = existingArticle.isAmbrosiaItem ? "ambrosia" : "ao3"
 				let baselineSummary = AO3ArchivalMetadataSnapshot.changeSummary(from: nil, to: baselineSnapshot)
-				_ = await account.recordMetadataRevision(
+				_ = await account.workRevisions.recordMetadataRevision(
 					forArticleID: articleID,
 					source: baselineSource,
 					metadataHash: baselineHash,
@@ -856,7 +856,7 @@ nonisolated extension AO3ChapterFetcher {
 		}
 
 		let changeSummary = AO3ArchivalMetadataSnapshot.changeSummary(from: previousSnapshot, to: incomingSnapshot)
-		_ = await account.recordMetadataRevision(
+		_ = await account.workRevisions.recordMetadataRevision(
 			forArticleID: articleID,
 			source: source,
 			metadataHash: incomingHash,
@@ -951,7 +951,7 @@ nonisolated extension AO3ChapterFetcher {
 
 		let incomingChapterHashesJSON = AO3WorkFingerprinting.encodeChapterFingerprints(extraction.chapterFingerprints)
 		let incomingContentHash = extraction.contentHash ?? AO3WorkFingerprinting.sha256Hex(extraction.contentHTML)
-		let freshness = await account.fetchWorkFreshnessAsync(forArticleID: articleID)
+		let freshness = await account.workRevisions.fetchWorkFreshnessAsync(forArticleID: articleID)
 
 		var storedHash = freshness?.activeContentHash
 		var storedFingerprints = AO3WorkFingerprinting.decodeChapterFingerprints(freshness?.activeChapterHashesJSON) ?? []
@@ -979,7 +979,7 @@ nonisolated extension AO3ChapterFetcher {
 
 		switch plan {
 		case .saveRegressedRevision(let reason, let isAmbrosiaItem):
-			await account.saveWorkRevision(
+			await account.workRevisions.saveWorkRevision(
 				forArticleID: articleID,
 				source: "ao3",
 				status: "regressed",
@@ -993,7 +993,7 @@ nonisolated extension AO3ChapterFetcher {
 				chapterHashesJSON: incomingChapterHashesJSON,
 				contentHTML: extraction.contentHTML
 			)
-			await account.recordWorkCheckTimestamps(
+			await account.workRevisions.recordWorkCheckTimestamps(
 				forArticleID: articleID,
 				metadataCheckedAt: now,
 				contentCheckedAt: now,
@@ -1012,7 +1012,7 @@ nonisolated extension AO3ChapterFetcher {
 		case .updateUnchanged(let activeContentSource):
 			let parsedItem = AO3FetchPolicy.rebuildParsedItem(from: existingArticle, workID: workID, extraction: extraction, applyStatsUpdate: applyStatsUpdate)
 			_ = await account.updateAsync(feedID: feedID, parsedItems: [parsedItem], deleteOlder: false)
-			await account.recordWorkCheckTimestamps(
+			await account.workRevisions.recordWorkCheckTimestamps(
 				forArticleID: articleID,
 				metadataCheckedAt: now,
 				contentCheckedAt: now,
@@ -1024,7 +1024,7 @@ nonisolated extension AO3ChapterFetcher {
 
 		case .applyChapterAppend(let archiveAmbrosiaBaseline):
 			if archiveAmbrosiaBaseline {
-				await account.archiveCurrentContentAsRevision(
+				await account.workRevisions.archiveCurrentContentAsRevision(
 					forArticleID: articleID,
 					outgoingStatus: "archived",
 					outgoingChangeSummary: "Original Ambrosia import",
@@ -1042,7 +1042,7 @@ nonisolated extension AO3ChapterFetcher {
 			}
 			let parsedItem = AO3FetchPolicy.rebuildParsedItem(from: existingArticle, workID: workID, extraction: extraction, applyStatsUpdate: applyStatsUpdate)
 			_ = await account.updateAsync(feedID: feedID, parsedItems: [parsedItem], deleteOlder: false)
-			await account.recordWorkCheckTimestamps(
+			await account.workRevisions.recordWorkCheckTimestamps(
 				forArticleID: articleID,
 				metadataCheckedAt: now,
 				contentCheckedAt: now,
@@ -1054,7 +1054,7 @@ nonisolated extension AO3ChapterFetcher {
 			)
 
 		case .savePinnedEditRevision(let changeSummary):
-			await account.saveWorkRevision(
+			await account.workRevisions.saveWorkRevision(
 				forArticleID: articleID,
 				source: "ao3",
 				status: "archived",
@@ -1068,7 +1068,7 @@ nonisolated extension AO3ChapterFetcher {
 				chapterHashesJSON: incomingChapterHashesJSON,
 				contentHTML: extraction.contentHTML
 			)
-			await account.recordWorkCheckTimestamps(
+			await account.workRevisions.recordWorkCheckTimestamps(
 				forArticleID: articleID,
 				metadataCheckedAt: now,
 				contentCheckedAt: now,
@@ -1076,7 +1076,7 @@ nonisolated extension AO3ChapterFetcher {
 			)
 
 		case .archiveAndApplyEdit(let outgoingChangeSummary, let outgoingIsProtected):
-			await account.archiveCurrentContentAsRevision(
+			await account.workRevisions.archiveCurrentContentAsRevision(
 				forArticleID: articleID,
 				outgoingStatus: "archived",
 				outgoingChangeSummary: outgoingChangeSummary,
@@ -1093,7 +1093,7 @@ nonisolated extension AO3ChapterFetcher {
 			)
 			let parsedItem = AO3FetchPolicy.rebuildParsedItem(from: existingArticle, workID: workID, extraction: extraction, applyStatsUpdate: applyStatsUpdate)
 			_ = await account.updateAsync(feedID: feedID, parsedItems: [parsedItem], deleteOlder: false)
-			await account.recordWorkCheckTimestamps(
+			await account.workRevisions.recordWorkCheckTimestamps(
 				forArticleID: articleID,
 				metadataCheckedAt: now,
 				contentCheckedAt: now,
@@ -1107,7 +1107,7 @@ nonisolated extension AO3ChapterFetcher {
 		case .applyInitialFetch:
 			let parsedItem = AO3FetchPolicy.rebuildParsedItem(from: existingArticle, workID: workID, extraction: extraction, applyStatsUpdate: applyStatsUpdate)
 			_ = await account.updateAsync(feedID: feedID, parsedItems: [parsedItem], deleteOlder: false)
-			await account.recordWorkCheckTimestamps(
+			await account.workRevisions.recordWorkCheckTimestamps(
 				forArticleID: articleID,
 				metadataCheckedAt: now,
 				contentCheckedAt: now,

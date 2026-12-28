@@ -2,9 +2,8 @@
 //  Account+WorkRevisions.swift
 //  Account
 //
-//  Public forwarding seam exposing Schema v7 work revision history,
-//  dated metadata snapshots, freshness timestamps, and atomic version
-//  switching to the iOS app target.
+//  Scoped AccountWorkRevisionsStore facade for work freshness, content
+//  revisions, and metadata revisions.
 //
 
 import Foundation
@@ -12,29 +11,36 @@ import Articles
 import ArticlesDatabase
 import AO3Kit
 
-public extension Account {
+@MainActor
+public final class AccountWorkRevisionsStore {
 
-	func fetchWorkFreshnessAsync(forArticleID articleID: String) async -> WorkFreshnessInfo? {
-		await database.fetchWorkFreshnessAsync(workID: articleID)
+	private let database: ArticlesDatabase
+
+	init(database: ArticlesDatabase) {
+		self.database = database
 	}
 
-	func fetchWorkHistorySummaryAsync(forArticleID articleID: String) async -> WorkHistorySummary {
-		await database.fetchWorkHistorySummaryAsync(workID: articleID)
+	public func fetchWorkFreshnessAsync(forArticleID articleID: String) async -> WorkFreshnessInfo? {
+		await database.workRevisions.fetchWorkFreshnessAsync(workID: articleID)
 	}
 
-	func fetchWorkRevisionsAsync(forArticleID articleID: String) async -> [WorkRevisionRecord] {
-		await database.fetchWorkRevisionsAsync(workID: articleID)
+	public func fetchWorkHistorySummaryAsync(forArticleID articleID: String) async -> WorkHistorySummary {
+		await database.workRevisions.fetchWorkHistorySummaryAsync(workID: articleID)
 	}
 
-	func fetchWorkMetadataRevisionsAsync(forArticleID articleID: String) async -> [WorkMetadataRevisionRecord] {
-		await database.fetchWorkMetadataRevisionsAsync(workID: articleID)
+	public func fetchWorkRevisionsAsync(forArticleID articleID: String) async -> [WorkRevisionRecord] {
+		await database.workRevisions.fetchWorkRevisionsAsync(workID: articleID)
 	}
 
-	func fetchLatestWorkMetadataRevisionAsync(forArticleID articleID: String) async -> WorkMetadataRevisionRecord? {
-		await database.fetchLatestWorkMetadataRevisionAsync(workID: articleID)
+	public func fetchWorkMetadataRevisionsAsync(forArticleID articleID: String) async -> [WorkMetadataRevisionRecord] {
+		await database.workRevisions.fetchWorkMetadataRevisionsAsync(workID: articleID)
 	}
 
-	func recordWorkCheckTimestamps(
+	public func fetchLatestWorkMetadataRevisionAsync(forArticleID articleID: String) async -> WorkMetadataRevisionRecord? {
+		await database.workRevisions.fetchLatestWorkMetadataRevisionAsync(workID: articleID)
+	}
+
+	public func recordWorkCheckTimestamps(
 		forArticleID articleID: String,
 		metadataCheckedAt: Date? = nil,
 		contentCheckedAt: Date? = nil,
@@ -44,7 +50,7 @@ public extension Account {
 		activeContentSource: String? = nil,
 		chapterHashesJSON: String? = nil
 	) async {
-		await database.recordWorkCheckTimestamps(
+		await database.workRevisions.recordWorkCheckTimestamps(
 			workID: articleID,
 			metadataCheckedAt: metadataCheckedAt,
 			contentCheckedAt: contentCheckedAt,
@@ -56,7 +62,7 @@ public extension Account {
 		)
 	}
 
-	func saveWorkRevision(
+	public func saveWorkRevision(
 		forArticleID articleID: String,
 		source: String,
 		status: String,
@@ -70,7 +76,7 @@ public extension Account {
 		chapterHashesJSON: String?,
 		contentHTML: String
 	) async {
-		await database.saveWorkRevision(
+		await database.workRevisions.saveWorkRevision(
 			workID: articleID,
 			source: source,
 			status: status,
@@ -86,7 +92,7 @@ public extension Account {
 		)
 	}
 
-	func archiveCurrentContentAsRevision(
+	public func archiveCurrentContentAsRevision(
 		forArticleID articleID: String,
 		outgoingStatus: String = "archived",
 		outgoingChangeSummary: String?,
@@ -101,7 +107,7 @@ public extension Account {
 		incomingChapterCount: Int?,
 		now: Date = Date()
 	) async {
-		await database.archiveCurrentContentAsRevision(
+		await database.workRevisions.archiveCurrentContentAsRevision(
 			workID: articleID,
 			outgoingStatus: outgoingStatus,
 			outgoingChangeSummary: outgoingChangeSummary,
@@ -118,8 +124,7 @@ public extension Account {
 		)
 	}
 
-	@discardableResult
-	func recordMetadataRevision(
+	public func recordMetadataRevision(
 		forArticleID articleID: String,
 		source: String,
 		metadataHash: String,
@@ -127,7 +132,7 @@ public extension Account {
 		metadataJSON: String,
 		observedAt: Date = Date()
 	) async -> Bool {
-		await database.recordMetadataRevision(
+		await database.workRevisions.recordMetadataRevision(
 			workID: articleID,
 			source: source,
 			metadataHash: metadataHash,
@@ -137,41 +142,48 @@ public extension Account {
 		)
 	}
 
-	@discardableResult
-	func switchActiveRevision(
+	public func switchActiveRevision(
 		forArticleID articleID: String,
 		revisionID: String,
 		markAsUserSelected: Bool,
 		outgoingChangeSummary: String? = nil,
-		outgoingStatus: String = "archived"
+		outgoingStatus: String = "archived",
+		now: Date = Date()
 	) async -> Bool {
-		let switched = await database.switchActiveRevision(
+		let switched = await database.workRevisions.switchActiveRevision(
 			workID: articleID,
 			revisionID: revisionID,
 			markAsUserSelected: markAsUserSelected,
 			outgoingChangeSummary: outgoingChangeSummary,
-			outgoingStatus: outgoingStatus
+			outgoingStatus: outgoingStatus,
+			now: now
 		)
 		if switched {
 			NotificationCenter.default.postOnMainThread(
 				name: .ao3ChapterFetchDidComplete,
-				object: self,
+				object: nil,
 				userInfo: [AO3ChapterFetchUserInfoKey.articleID: articleID]
 			)
 		}
 		return switched
 	}
 
-	@discardableResult
-	func deleteWorkRevision(forArticleID articleID: String, revisionID: String) async -> Bool {
-		await database.deleteWorkRevision(workID: articleID, revisionID: revisionID)
+	public func deleteWorkRevision(forArticleID articleID: String, revisionID: String) async -> Bool {
+		await database.workRevisions.deleteWorkRevision(workID: articleID, revisionID: revisionID)
 	}
 
-	func pruneUnprotectedWorkRevisionsAsync() async -> (deletedCount: Int, freedBytes: Int64) {
-		await database.pruneUnprotectedWorkRevisionsAsync()
+	public func pruneUnprotectedWorkRevisionsAsync() async -> (deletedCount: Int, freedBytes: Int64) {
+		await database.workRevisions.pruneUnprotectedWorkRevisionsAsync()
 	}
 
-	func fetchRegressedWorkIDsAsync() async -> Set<String> {
-		await database.fetchRegressedWorkIDsAsync()
+	public func fetchRegressedWorkIDsAsync() async -> Set<String> {
+		await database.workRevisions.fetchRegressedWorkIDsAsync()
+	}
+}
+
+public extension Account {
+	/// Scoped facade for work freshness, content revisions, and metadata revisions.
+	var workRevisions: AccountWorkRevisionsStore {
+		AccountWorkRevisionsStore(database: database)
 	}
 }

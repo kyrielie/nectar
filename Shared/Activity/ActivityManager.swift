@@ -94,7 +94,7 @@ import Images
 		let articleID = article.articleID
 		pendingReadingArticleID = articleID
 		Task { @MainActor in
-			let hiddenIDs = await AccountManager.shared.defaultAccount.hiddenArticleIDsAsync(among: [articleID])
+			let hiddenIDs = await AccountManager.shared.defaultAccount.tagRules.hiddenArticleIDsAsync(among: [articleID])
 			guard self.pendingReadingArticleID == articleID, !hiddenIDs.contains(articleID) else {
 				return
 			}

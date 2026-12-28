@@ -47,7 +47,7 @@ struct WorkRevisionRoutingTests {
 		_ = await account.updateAsync(feedID: feed.feedID, parsedItems: [item], deleteOlder: false)
 		let articleID = WorkIdentity.workID(feedID: feed.feedID, uniqueID: "ao3-rev-routing-1", ao3WorkID: "12345")
 
-		let inserted = await account.recordMetadataRevision(
+		let inserted = await account.workRevisions.recordMetadataRevision(
 			forArticleID: articleID,
 			source: "ao3",
 			metadataHash: "meta-1",
@@ -56,7 +56,7 @@ struct WorkRevisionRoutingTests {
 		)
 		#expect(inserted == true)
 
-		let summary = await account.fetchWorkHistorySummaryAsync(forArticleID: articleID)
+		let summary = await account.workRevisions.fetchWorkHistorySummaryAsync(forArticleID: articleID)
 		#expect(summary.savedRevisionCount == 0)
 		#expect(summary.metadataRevisionCount == 1)
 		#expect(!summary.hasRegressedRevision)

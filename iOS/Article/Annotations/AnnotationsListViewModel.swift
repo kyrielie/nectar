@@ -152,11 +152,11 @@ final class AnnotationsListViewModel: ObservableObject {
 		let annotations: [Annotation]
 		switch selectedScope {
 		case .chapter(let articleID, _):
-			annotations = await account.fetchAnnotations(forArticleID: articleID)
+			annotations = await account.annotations.fetchAnnotations(forArticleID: articleID)
 		case .book(let bookKey):
-			annotations = await account.fetchAnnotations(forBookKey: bookKey)
+			annotations = await account.annotations.fetchAnnotations(forBookKey: bookKey)
 		case .everything:
-			annotations = await account.fetchAllAnnotations()
+			annotations = await account.annotations.fetchAllAnnotations()
 		}
 
 		guard !annotations.isEmpty else {
@@ -199,7 +199,7 @@ final class AnnotationsListViewModel: ObservableObject {
 		}
 		bookSections.removeAll { $0.chapterGroups.isEmpty }
 		Task {
-			await account.deleteAnnotation(annotationID: annotation.annotationID)
+			await account.annotations.deleteAnnotation(annotationID: annotation.annotationID)
 			ActivityHistoryRecorder.recordAnnotation(
 				annotationID: annotation.annotationID,
 				workID: annotation.articleID,
