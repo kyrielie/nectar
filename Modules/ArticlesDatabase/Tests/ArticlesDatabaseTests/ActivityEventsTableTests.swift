@@ -295,4 +295,33 @@ final class ActivityEventsTableTests: XCTestCase {
 			XCTAssertEqual(events.count, 2)
 		}
 	}
+
+	func testRecordingPreferenceToggleGatesStatusChangeLogging() {
+		let originalRecording = ActivityEventsTable.isRecordingEnabled
+		defer { ActivityEventsTable.isRecordingEnabled = originalRecording }
+
+		let now = Date()
+		queue.runInDatabaseSync { db in
+			db.executeUpdate(
+				"insert or replace into workState (workID, read, starred, dateArrived, updatedAt) values (?, 0, 0, ?, ?);",
+				withArgumentsIn: ["work-gate-1", now, now]
+			)
+		}
+
+		let table = StatusesTable(queue: queue)
+		ActivityEventsTable.isRecordingEnabled = false
+		queue.runInDatabaseSync { db in
+			_ = table.mark(Set(["work-gate-1"]), .starred, true, db)
+			let eventsWhileOff = ActivityEventsTable.fetchEvents(workID: "work-gate-1", bookKey: nil, in: db)
+			XCTAssertEqual(eventsWhileOff.count, 0)
+		}
+
+		ActivityEventsTable.isRecordingEnabled = true
+		queue.runInDatabaseSync { db in
+			_ = table.mark(Set(["work-gate-1"]), .starred, false, db)
+			let eventsWhileOn = ActivityEventsTable.fetchEvents(workID: "work-gate-1", bookKey: nil, in: db)
+			XCTAssertEqual(eventsWhileOn.count, 1)
+		}
+	}
+
 }

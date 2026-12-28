@@ -146,3 +146,4 @@ test-works/
 *.json.dump
 docs/mockups/scratch/
 lookup_snapshots/*.tsv.gz
+/fastlane/oldscreenshots

@@ -122,18 +122,20 @@ final class NectarUITests: XCTestCase {
 	/// Settings screens. Best effort per screen: a row that cannot be found is
 	/// logged and skipped rather than failing the run, so one renamed row does not
 	/// lose every other capture. Only getting into Settings is asserted.
-	/// (substring of the row title, snapshot name). Order is top to bottom of the
-	/// Settings list.
+	/// (substring of the row title, snapshot name). Titles come from
+	/// iOS/Settings/SettingsView+Sections.swift.
 	private static let settingsScreens: [(row: String, name: String)] = [
-		("Color Palette", "03ColorPalette"),
-		("Timeline Layout", "04TimelineLayout"),
-		("Reading Gestures", "05ReadingGesturesAndLayout"),
-		("Toolbars", "06Toolbars"),
-		("Highlights", "07HighlightsAndNotes"),
-		("Text Replacement", "08TextReplacement"),
-		("Reading Time", "09ReadingTime"),
-		("Reading Stats", "10ReadingStats"),
-		("Archive of Our Own", "11AO3Account")
+		("Appearance", "03Appearance"),
+		("Widgets", "04Widgets"),
+		("Timeline Layout", "05TimelineLayout"),
+		("Full Screen Reading", "06FullScreenReading"),
+		("Toolbars", "07Toolbars"),
+		("Highlights & Notes", "08HighlightsAndNotes"),
+		("Text Replacement", "09TextReplacement"),
+		("Reading Time", "10ReadingTime"),
+		("Reading Stats", "11ReadingStats"),
+		("Activity History", "12ActivityHistory"),
+		("Archive of Our Own Account", "13AO3Account")
 	]
 
 	func testTakeSettingsScreenshots() throws {
@@ -150,19 +152,20 @@ final class NectarUITests: XCTestCase {
 		XCTAssertTrue(settingsButton.waitForExistence(timeout: 5), "Settings button not found.")
 		settingsButton.tap()
 
-		XCTAssertTrue(waitForCell(labeledSubstring: "Color Palette", in: app, timeout: 10),
+		XCTAssertTrue(waitForSettingsRow(labeledSubstring: "Timeline Layout", in: app, timeout: 10),
 					  "Settings list never appeared.")
 		snapshot("01SettingsTop")
 
-		app.swipeUp()
+		let scrollContainer = settingsScrollContainer(in: app)
+		scrollContainer.swipeUp()
 		snapshot("02SettingsMore")
 
 		for screen in Self.settingsScreens {
-			guard revealRow(labeledSubstring: screen.row, in: app) else {
+			guard let row = revealSettingsRow(labeledSubstring: screen.row, in: app) else {
 				log("settings row \"\(screen.row)\" not found; skipping \(screen.name)")
 				continue
 			}
-			cell(labeledSubstring: screen.row, in: app).tap()
+			row.tap()
 			settle()
 			snapshot(screen.name)
 			popToSettingsList(in: app)
@@ -175,33 +178,72 @@ final class NectarUITests: XCTestCase {
 		Thread.sleep(forTimeInterval: 0.8)
 	}
 
-	/// Scrolls the Settings table until the row is on screen: first as-is, then
-	/// down the list, then back up (popping a pushed screen keeps the scroll
-	/// position, so the next row may be above or below).
-	private func revealRow(labeledSubstring substring: String, in app: XCUIApplication) -> Bool {
-		let row = cell(labeledSubstring: substring, in: app)
-		if row.exists && row.isHittable { return true }
-		let table = app.tables.firstMatch
-		for _ in 0..<10 {
-			table.swipeUp()
-			if row.exists && row.isHittable { return true }
+	/// SwiftUI's `List` is backed by a UICollectionView on iOS 16+; on iOS 26 the
+	/// row text is exposed on inner buttons/staticTexts rather than on the cell's
+	/// own accessibilityLabel (which is often empty "").
+	private func settingsRow(labeledSubstring substring: String, in app: XCUIApplication) -> XCUIElement? {
+		let predicate = NSPredicate(format: "label CONTAINS %@", substring)
+		let button = app.buttons.matching(predicate).firstMatch
+		if button.exists { return button }
+		let text = app.staticTexts.matching(predicate).firstMatch
+		if text.exists { return text }
+		let cellMatch = app.cells.matching(predicate).firstMatch
+		if cellMatch.exists { return cellMatch }
+		return nil
+	}
+
+	private func waitForSettingsRow(labeledSubstring substring: String, in app: XCUIApplication, timeout: TimeInterval) -> Bool {
+		let deadline = Date().addingTimeInterval(timeout)
+		while Date() < deadline {
+			if settingsRow(labeledSubstring: substring, in: app) != nil {
+				return true
+			}
+			Thread.sleep(forTimeInterval: 0.25)
 		}
-		for _ in 0..<20 {
-			table.swipeDown()
-			if row.exists && row.isHittable { return true }
-		}
+		requireAppRunning(app, during: "waitForSettingsRow(\"\(substring)\")")
+		log("waitForSettingsRow(\"\(substring)\") -> false; buttons=\(app.buttons.allElementsBoundByIndex.prefix(25).map(\.label))")
 		return false
 	}
 
-	/// Settings is a navigation stack; the leading navigation-bar button on a
-	/// pushed screen is Back. Positional, like navigateBackToSidebar, because
-	/// the Settings screens have no accessibility identifiers.
+	/// SwiftUI's `List` is backed by a UICollectionView on iOS 16+; fall back to
+	/// UITableView only if no collection view is present.
+	private func settingsScrollContainer(in app: XCUIApplication) -> XCUIElement {
+		let collectionViews = app.collectionViews.allElementsBoundByIndex
+		if collectionViews.count > 1 { return collectionViews.last! }
+		if let first = collectionViews.first, first.exists { return first }
+		return app.tables.firstMatch
+	}
+
+	/// Scrolls the Settings list until the row is on screen: first as-is, then
+	/// down the list, then back up (popping a pushed screen keeps the scroll
+	/// position, so the next row may be above or below).
+	private func revealSettingsRow(labeledSubstring substring: String, in app: XCUIApplication) -> XCUIElement? {
+		if let row = settingsRow(labeledSubstring: substring, in: app), row.isHittable { return row }
+		let scrollContainer = settingsScrollContainer(in: app)
+		for _ in 0..<5 {
+			scrollContainer.swipeUp()
+			if let row = settingsRow(labeledSubstring: substring, in: app), row.isHittable { return row }
+		}
+		for _ in 0..<8 {
+			scrollContainer.swipeDown()
+			if let row = settingsRow(labeledSubstring: substring, in: app), row.isHittable { return row }
+		}
+		return nil
+	}
+
+	/// Settings is a NavigationStack; prefer the explicit "Settings" back button
+	/// so we never accidentally tap the sheet's Done button.
 	private func popToSettingsList(in app: XCUIApplication) {
-		let back = app.navigationBars.buttons.element(boundBy: 0)
-		if back.exists && back.isHittable {
-			back.tap()
+		let settingsBack = app.navigationBars.buttons["Settings"].firstMatch
+		if settingsBack.exists && settingsBack.isHittable {
+			settingsBack.tap()
 		} else {
-			log("no hittable back button after settings screen")
+			let back = app.navigationBars.buttons.element(boundBy: 0)
+			if back.exists && back.isHittable {
+				back.tap()
+			} else {
+				log("no hittable back button after settings screen")
+			}
 		}
 		settle()
 	}

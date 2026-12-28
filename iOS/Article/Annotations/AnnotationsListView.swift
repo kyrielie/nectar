@@ -7,7 +7,7 @@
 //  chapter) and from Settings (unscoped, "everything I've ever
 //  highlighted"). Per the text-replacement feature's plan (Part 2, "the
 //  combined viewer... needs a chapter scope back"), this is one screen
-//  with a This Chapter/This Work tab switcher (see selectedScope/
+//  with a This Chapter/This Work tab switcher (see viewModel.selectedScope/
 //  showsTabSwitcher below) for the per-work surface, while the unscoped
 //  All Highlights surface lives as a top-level Settings row rather than
 //  happen to render similar content. Either of the two tabs is
@@ -105,7 +105,7 @@ struct AnnotationsListView: View {
 
 	let account: Account
 	/// The book this screen was opened for, when opened from the
-	/// in-context toolbar button -- kept independently of `selectedScope`
+	/// in-context toolbar button -- kept independently of `viewModel.selectedScope`
 	/// (below) so "Entire Book" stays available as a tab even after the
 	/// person switches to "This Chapter" and back, per Part 2: "either
 	/// tab reachable from either entry point once the screen is open."
@@ -117,7 +117,7 @@ struct AnnotationsListView: View {
 	/// The article this screen was opened for, when opened from the
 	/// in-context toolbar button -- nil when opened from Settings with no
 	/// article in context. Threaded through as its own stored property
-	/// (parallel to `bookKey`) rather than recovered from `selectedScope`,
+	/// (parallel to `bookKey`) rather than recovered from `viewModel.selectedScope`,
 	/// since the "This Chapter" Picker tag needs a concrete value up
 	/// front the same way the existing `.book` tag already hardcodes
 	/// `bookKey ?? ""`.
@@ -161,7 +161,7 @@ struct AnnotationsListView: View {
 	/// revertAnnotationDOMIfCurrentlyOpen's own doc comment).
 	var onDeleteAnnotation: ((Annotation) -> Void)?
 
-	/// scope's initial value seeds `selectedScope` (below) -- the tab the
+	/// scope's initial value seeds `viewModel.selectedScope` (below) -- the tab the
 	/// screen opens on. ArticleViewController.showAnnotationsList passes
 	/// `.chapter(articleID:bookKey:)` (opens on "This Chapter"); the
 	/// Settings entry point (TextReplacementSettingsView/
@@ -180,7 +180,7 @@ struct AnnotationsListView: View {
 		self.onNavigateToAnnotation = onNavigateToAnnotation
 		self.bookKey = Self.resolvedBookKey(for: scope)
 		self.articleID = Self.resolvedArticleID(for: scope)
-		_selectedScope = State(initialValue: scope)
+		_viewModel = StateObject(wrappedValue: AnnotationsListViewModel(account: account, scope: scope))
 	}
 
 	/// The article this screen was opened for, derived from the scope the
@@ -218,8 +218,8 @@ struct AnnotationsListView: View {
 	/// switching between "This Chapter" and "Entire Book" doesn't lose
 	/// which book "Entire Book" refers to, and pushing "All Highlights"
 	/// (a separate screen, not a tab on this one) doesn't affect this
-	/// screen's own selectedScope at all.
-	@State private var selectedScope: Scope
+	/// screen's own viewModel.selectedScope at all.
+	@StateObject private var viewModel: AnnotationsListViewModel
 	/// The tab switcher only makes sense when both tabs have somewhere to
 	/// point -- if this screen was opened from Settings with no book in
 	/// context (bookKey == nil), there is no "This Chapter"/"Entire Book"
@@ -241,8 +241,6 @@ struct AnnotationsListView: View {
 	/// the old flat `[AnnotationGroup]` per Part 11's two-tier
 	/// restructure; AnnotationGroup itself is unchanged conceptually and
 	/// now nests inside each BookSection as the inner (chapter) tier.
-	@State private var bookSections: [BookSection] = []
-	@State private var isLoading = true
 	/// Section headers are collapsible (see `list`/`sectionHeader(for:)`
 	/// below) -- a group's key present here means its rows are hidden.
 	/// Collapsing stays per-*chapter* (inner tier) even after Part 11's
@@ -252,11 +250,9 @@ struct AnnotationsListView: View {
 	/// position. Starts empty so every section opens expanded by
 	/// default; not persisted across screen presentations, same as the
 	/// rest of this view's transient @State.
-	@State private var collapsedGroupKeys: Set<GroupKey> = []
 	/// Backing state for `.searchable(text:)` on `list`. Filtering
 	/// (`filteredBookSections`) is purely client-side against the
 	/// already-loaded `bookSections` -- no new fetch.
-	@State private var searchText = ""
 	/// Which book-level ordering is active -- see SortOrder's own doc
 	/// comment. @AppStorage-backed, same persistence pattern as
 	/// highlightPaletteRawValue below (a raw Int rather than the enum
@@ -360,7 +356,7 @@ struct AnnotationsListView: View {
 	}
 
 	private var navigationTitleText: String {
-		switch selectedScope {
+		switch viewModel.selectedScope {
 		case .chapter, .book:
 			return NSLocalizedString("Highlights", comment: "Annotations list navigation title: current work")
 		case .everything:
@@ -376,7 +372,7 @@ struct AnnotationsListView: View {
 				// opened from Settings -> Reading Activity -> All Highlights.
 				// Hidden entirely when there's no book in context (see
 				// showsTabSwitcher).
-				Picker(selection: $selectedScope) {
+				Picker(selection: $viewModel.selectedScope) {
 					Text("This Chapter", comment: "Annotations list tab: current chapter/article only")
 						.tag(Scope.chapter(articleID: articleID ?? "", bookKey: bookKey))
 					Text("This Work", comment: "Annotations list tab: current book, every chapter")
@@ -390,10 +386,10 @@ struct AnnotationsListView: View {
 			}
 
 			Group {
-				if isLoading {
+				if viewModel.isLoading {
 					ProgressView()
 						.frame(maxWidth: .infinity, maxHeight: .infinity)
-				} else if bookSections.isEmpty {
+				} else if viewModel.bookSections.isEmpty {
 					emptyState
 				} else if filteredBookSections.isEmpty {
 					emptySearchState
@@ -409,7 +405,7 @@ struct AnnotationsListView: View {
 		// drawer so scrolling or switching tabs never collapses it into a
 		// phantom layout gap above the segmented scope picker.
 		.searchable(
-			text: $searchText,
+			text: $viewModel.searchText,
 			placement: .navigationBarDrawer(displayMode: .always),
 			prompt: Text("Search Highlights", comment: "Annotations list: search field prompt")
 		)
@@ -433,7 +429,7 @@ struct AnnotationsListView: View {
 				}
 			}
 		}
-		.task(id: selectedScope) {
+		.task(id: viewModel.selectedScope) {
 			await loadRows()
 		}
 		// Re-sorting doesn't need a new fetch -- resort(sections:by:) is a
@@ -443,7 +439,7 @@ struct AnnotationsListView: View {
 		// (and would flash the ProgressView for no reason) for what's
 		// purely a display-order preference change.
 		.onChange(of: sortOrderRawValue) { _ in
-			bookSections = Self.resort(sections: bookSections, by: sortOrder)
+			viewModel.resort(by: sortOrder)
 		}
 	}
 
@@ -483,7 +479,7 @@ struct AnnotationsListView: View {
 								// search is active: a collapsed group whose only
 								// remaining rows are the search match would
 								// otherwise stay hidden, and filtering would look
-								// broken. Leaving collapsedGroupKeys itself
+								// broken. Leaving viewModel.collapsedGroupKeys itself
 								// untouched means clearing the search goes
 								// straight back to whatever was collapsed before,
 								// with nothing to reconcile.
@@ -529,48 +525,33 @@ struct AnnotationsListView: View {
 	}
 
 	/// Two-way binding SwiftUI's DisclosureGroup needs, backed by
-	/// collapsedGroupKeys (inverted -- collapsedGroupKeys stores what's
+	/// viewModel.collapsedGroupKeys (inverted -- viewModel.collapsedGroupKeys stores what's
 	/// *hidden*, DisclosureGroup wants what's *expanded*). Kept as
-	/// collapsedGroupKeys, not rewritten to an "expanded" set, since
+	/// viewModel.collapsedGroupKeys, not rewritten to an "expanded" set, since
 	/// starting empty already gives the desired "every section open by
 	/// default" behavior for free (an "expanded" set would need
 	/// pre-seeding with every key on each load instead).
 	private func chapterExpandedBinding(for key: GroupKey) -> Binding<Bool> {
 		Binding(
-			get: { searchText.isEmpty ? !collapsedGroupKeys.contains(key) : true },
+			get: { viewModel.searchText.isEmpty ? !viewModel.collapsedGroupKeys.contains(key) : true },
 			set: { isExpanded in
 				if isExpanded {
-					collapsedGroupKeys.remove(key)
+					viewModel.collapsedGroupKeys.remove(key)
 				} else {
-					collapsedGroupKeys.insert(key)
+					viewModel.collapsedGroupKeys.insert(key)
 				}
 			}
 		)
 	}
 
-	/// `bookSections` filtered against `searchText`, matching a row's
+	/// `bookSections` filtered against `viewModel.searchText`, matching a row's
 	/// quote, note, or article title (case-insensitive). A chapter group
 	/// left with zero matching rows is dropped; a book section left with
 	/// zero remaining chapter groups is dropped entirely rather than
 	/// shown empty. Purely client-side against the already-loaded
 	/// `bookSections` -- no new fetch.
 	private var filteredBookSections: [BookSection] {
-		guard !searchText.isEmpty else { return bookSections }
-		return bookSections.compactMap { section -> BookSection? in
-			let chapterGroups = section.chapterGroups.compactMap { group -> AnnotationGroup? in
-				let rows = group.rows.filter { row in
-					row.annotation.quoteExact.localizedStandardContains(searchText)
-					|| (row.annotation.note?.localizedStandardContains(searchText) ?? false)
-					|| (row.annotation.replacementText?.localizedStandardContains(searchText) ?? false)
-					|| row.articleTitle.localizedStandardContains(searchText)
-					|| (row.articleAuthors?.localizedStandardContains(searchText) ?? false)
-				}
-				guard !rows.isEmpty else { return nil }
-				return AnnotationGroup(key: group.key, heading: group.heading, rows: rows)
-			}
-			guard !chapterGroups.isEmpty else { return nil }
-			return BookSection(bookOrArticleID: section.bookOrArticleID, title: section.title, authors: section.authors, chapterGroups: chapterGroups)
-		}
+		viewModel.filteredBookSections
 	}
 
 	/// The inner (chapter) tier's header label, used as a DisclosureGroup
@@ -611,147 +592,7 @@ struct AnnotationsListView: View {
 	}
 
 	private func loadRows() async {
-		isLoading = true
-
-		let annotations: [Annotation]
-		switch selectedScope {
-		case .chapter(let articleID, _):
-			annotations = await account.fetchAnnotations(forArticleID: articleID)
-		case .book(let bookKey):
-			annotations = await account.fetchAnnotations(forBookKey: bookKey)
-		case .everything:
-			annotations = await account.fetchAllAnnotations()
-		}
-
-		guard !annotations.isEmpty else {
-			bookSections = []
-			isLoading = false
-			return
-		}
-
-		// Titles are looked up once per unique articleID, not once per
-		// annotation -- a chapter with several highlights would otherwise
-		// fetch the same Article repeatedly.
-		let articleIDs = Set(annotations.map(\.articleID))
-		let articles = await account.fetchArticlesAsync(articleIDs: articleIDs, includeContent: false)
-		let existingArticleIDs = Set(articles.map(\.articleID))
-		let visibleAnnotations = Self.filterExistingArticles(annotations, existingArticleIDs: existingArticleIDs)
-		guard !visibleAnnotations.isEmpty else {
-			bookSections = []
-			isLoading = false
-			return
-		}
-		let titlesByArticleID = Dictionary(uniqueKeysWithValues: articles.map { ($0.articleID, $0.title ?? NSLocalizedString("Untitled", comment: "Fallback article title")) })
-		// Set<Author> iteration order isn't guaranteed stable between
-		// renders -- sort names before joining so a row's byline doesn't
-		// visually reorder itself across reloads.
-		let authorsByArticleID = Dictionary(uniqueKeysWithValues: articles.map { article -> (String, String?) in
-			let names = (article.authors ?? []).compactMap(\.name).sorted()
-			return (article.articleID, names.isEmpty ? nil : names.joined(separator: ", "))
-		})
-		// For the long-press "Copy Highlight" action below -- same shape
-		// as authorsByArticleID, one lookup per unique articleID.
-		let linksByArticleID = Dictionary(uniqueKeysWithValues: articles.map { ($0.articleID, $0.preferredLink) })
-
-		// Grouped by (bookKey ?? articleID, chapterTitle) -- see this file's
-		// header comment.
-		func normalizedChapterTitle(_ chapterTitle: String?) -> String? {
-			guard let trimmed = chapterTitle?.trimmingCharacters(in: .whitespacesAndNewlines), !trimmed.isEmpty else {
-				return nil
-			}
-			return trimmed
-		}
-
-		// Chapters *within* one book are always reading order, never
-		// recency and never affected by SortOrder (SortOrder governs only
-		// the outer/book tier -- see SortOrder's own doc comment).
-		// annotations table has no stored chapter-position column (see
-		// docs/annotations.md), so this falls back to the leading integer
-		// in chapterTitle itself ("Chapter 9" -> 9), which is what
-		// annotations.js's nearestChapterTitle actually captures for a
-		// Calibre-style TOC heading. A chapterTitle with no leading number
-		// sorts after every group that has one, rather than falling back
-		// to some other order; a nil chapterTitle (no heading before this
-		// annotation at all -- front matter, or the single-heading
-		// non-anthology case) sorts first, ahead of Chapter 1, matching
-		// where that content actually sits in the book.
-		func leadingInteger(in string: String) -> Int? {
-			var digits = ""
-			for character in string {
-				if character.isNumber {
-					digits.append(character)
-				} else if !digits.isEmpty {
-					break
-				}
-			}
-			return digits.isEmpty ? nil : Int(digits)
-		}
-
-		func chapterSortOrder(_ chapterTitle: String?) -> Int {
-			guard let chapterTitle else { return Int.min }
-			return leadingInteger(in: chapterTitle) ?? Int.max
-		}
-
-		let rowsByGroupKey = Dictionary(grouping: visibleAnnotations) { annotation in
-			GroupKey(
-				bookOrArticleID: annotation.bookKey ?? annotation.articleID,
-				chapterTitle: normalizedChapterTitle(annotation.chapterTitle)
-			)
-		}
-		let chapterGroups = rowsByGroupKey
-			.map { key, groupAnnotations -> AnnotationGroup in
-				let sortedAnnotations = groupAnnotations.sorted { $0.createdAt > $1.createdAt }
-				// Fallback heading when this group has no chapterTitle of
-				// its own: the owning article's title (the cross-book case
-				// in .everything, or a plain non-chaptered book). Any
-				// article's title in the group works here -- every
-				// annotation sharing a bookKey is understood to be the
-				// same book (see book-identity.md), so their titles should
-				// already agree.
-				let fallbackTitle = sortedAnnotations
-					.lazy
-					.compactMap { titlesByArticleID[$0.articleID] }
-					.first ?? NSLocalizedString("Untitled", comment: "Fallback article title")
-				let heading = key.chapterTitle ?? fallbackTitle
-				let rows = sortedAnnotations.map {
-					Row(
-						annotation: $0,
-						articleAuthors: authorsByArticleID[$0.articleID].flatMap { $0 },
-						articleTitle: titlesByArticleID[$0.articleID] ?? NSLocalizedString("Untitled", comment: "Fallback article title"),
-						articleLink: linksByArticleID[$0.articleID].flatMap { $0 }
-					)
-				}
-				return AnnotationGroup(key: key, heading: heading, rows: rows)
-			}
-
-		// Part 11's outer (book) tier: cluster the (already-built) inner
-		// chapter groups by bookOrArticleID, order each book's chapters
-		// by reading order (chapterSortOrder, never by sortOrder -- see
-		// above), and title/authors come from any chapter group's rows in
-		// that book (every annotation sharing a bookKey is the same book,
-		// same reasoning fallbackTitle above already relies on).
-		let chapterGroupsByBook = Dictionary(grouping: chapterGroups, by: \.key.bookOrArticleID)
-		let sections = chapterGroupsByBook.map { bookOrArticleID, groupsForBook -> BookSection in
-			let orderedGroups = groupsForBook.sorted { lhs, rhs in
-				let lhsOrder = chapterSortOrder(lhs.key.chapterTitle)
-				let rhsOrder = chapterSortOrder(rhs.key.chapterTitle)
-				if lhsOrder != rhsOrder {
-					return lhsOrder < rhsOrder
-				}
-				// Same (unparseable-or-absent) chapter order -- stable
-				// tiebreaker so groups don't reshuffle from one loadRows()
-				// call to the next.
-				return lhs.heading < rhs.heading
-			}
-			let anyRow = orderedGroups.lazy.flatMap(\.rows).first
-			let title = anyRow.map { titlesByArticleID[$0.annotation.articleID] ?? NSLocalizedString("Untitled", comment: "Fallback article title") }
-				?? NSLocalizedString("Untitled", comment: "Fallback article title")
-			let authors = anyRow.flatMap { authorsByArticleID[$0.annotation.articleID].flatMap { $0 } }
-			return BookSection(bookOrArticleID: bookOrArticleID, title: title, authors: authors, chapterGroups: orderedGroups)
-		}
-
-		bookSections = Self.resort(sections: sections, by: sortOrder)
-		isLoading = false
+		await viewModel.loadRows(sortOrder: sortOrder)
 	}
 
 	/// The outer (book) tier's ordering -- the one axis SortOrder
@@ -764,7 +605,7 @@ struct AnnotationsListView: View {
 	/// without constructing a view -- same reasoning
 	/// AnnotationsListViewScopeTests gives for testing other static
 	/// functions on this type directly.
-	static func resort(sections: [BookSection], by sortOrder: SortOrder) -> [BookSection] {
+	nonisolated static func resort(sections: [BookSection], by sortOrder: SortOrder) -> [BookSection] {
 		switch sortOrder {
 		case .dateCreated:
 			// Most-recently-created annotation per book first -- the max createdAt
@@ -831,40 +672,7 @@ struct AnnotationsListView: View {
 	/// onDeleteAnnotation are unaffected either way, since neither can have
 	/// a WebViewController open behind them.
 	private func delete(_ annotation: Annotation) {
-		onDeleteAnnotation?(annotation)
-		for sectionIndex in bookSections.indices {
-			let updatedChapterGroups = bookSections[sectionIndex].chapterGroups.map { group in
-				AnnotationGroup(
-					key: group.key,
-					heading: group.heading,
-					rows: group.rows.filter { $0.annotation.annotationID != annotation.annotationID }
-				)
-			}.filter { !$0.rows.isEmpty }
-			bookSections[sectionIndex] = BookSection(
-				bookOrArticleID: bookSections[sectionIndex].bookOrArticleID,
-				title: bookSections[sectionIndex].title,
-				authors: bookSections[sectionIndex].authors,
-				chapterGroups: updatedChapterGroups
-			)
-		}
-		bookSections.removeAll { $0.chapterGroups.isEmpty }
-		let workTitle = bookSections.first { section in
-			section.chapterGroups.contains { group in
-				group.rows.contains { $0.annotation.annotationID == annotation.annotationID }
-			}
-		}?.title
-		Task {
-			await account.deleteAnnotation(annotationID: annotation.annotationID)
-			ActivityHistoryRecorder.recordAnnotation(
-				annotationID: annotation.annotationID,
-				workID: annotation.articleID,
-				bookKey: annotation.bookKey,
-				action: "deleted",
-				excerpt: String(annotation.quoteExact.prefix(120)),
-				hasNote: annotation.note != nil,
-				title: workTitle
-			)
-		}
+		viewModel.delete(annotation, onDeleteAnnotation: onDeleteAnnotation)
 	}
 }
 

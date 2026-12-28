@@ -7,11 +7,10 @@
 //
 
 import Foundation
-import AO3Kit
 
-enum AO3UpdateCheckMessaging {
+public enum AO3UpdateCheckMessaging {
 
-	static func message(for outcome: AO3UpdateCheckOutcome) -> String {
+	public static func message(for outcome: AO3UpdateCheckOutcome) -> String {
 		switch outcome {
 		case .newChapters(let added):
 			if added == 1 {
@@ -34,7 +33,7 @@ enum AO3UpdateCheckMessaging {
 		}
 	}
 
-	static func message(for startFailure: AO3UpdateCheckStart) -> String? {
+	public static func message(for startFailure: AO3UpdateCheckStart) -> String? {
 		switch startFailure {
 		case .started:
 			return nil
@@ -53,7 +52,7 @@ enum AO3UpdateCheckMessaging {
 		}
 	}
 
-	static func isError(_ outcome: AO3UpdateCheckOutcome) -> Bool {
+	public static func isError(_ outcome: AO3UpdateCheckOutcome) -> Bool {
 		if case .failed = outcome {
 			return true
 		}

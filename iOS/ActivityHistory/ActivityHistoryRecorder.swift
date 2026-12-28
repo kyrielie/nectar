@@ -86,3 +86,21 @@ enum ActivityHistoryRecorder {
 		account.insertActivityEvent(event)
 	}
 }
+
+final class UserDefaultsActivityRecordingPreferencesStore: ActivityRecordingPreferencesStoring, @unchecked Sendable {
+	private let defaults: UserDefaults
+
+	init(defaults: UserDefaults = .standard) {
+		self.defaults = defaults
+	}
+
+	var isRecordingEnabled: Bool {
+		get { defaults.object(forKey: ActivityEventsTable.recordActivityKey) as? Bool ?? true }
+		set { defaults.set(newValue, forKey: ActivityEventsTable.recordActivityKey) }
+	}
+
+	var isSearchRecordingEnabled: Bool {
+		get { defaults.object(forKey: ActivityEventsTable.recordSearchKey) as? Bool ?? true }
+		set { defaults.set(newValue, forKey: ActivityEventsTable.recordSearchKey) }
+	}
+}

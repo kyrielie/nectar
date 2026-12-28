@@ -1,6 +1,6 @@
 # EPUB 3.3 Export (`EPUB3Generator`)
 
-Nectar exports individual works as EPUB 3.3 archives directly to the iOS Share Sheet (`UIActivityViewController`) via [ShareEPUBActivity.swift](file:///Users/ethanchan/Documents/Applications/nectar/iOS/Article/ShareEPUBActivity.swift) and [EPUB3Generator.swift](file:///Users/ethanchan/Documents/Applications/nectar/iOS/Article/EPUB3Generator.swift).
+Nectar exports individual works as EPUB 3.3 archives directly to the iOS Share Sheet (`UIActivityViewController`) via [ShareEPUBActivity.swift](file:///Users/ethanchan/Documents/Applications/nectar/iOS/Article/ShareEPUBActivity.swift) and [EPUB3Generator.swift](file:///Users/ethanchan/Documents/Applications/nectar/Shared/Exporters/EPUB3Generator.swift).
 
 For full-backup-to-EPUB conversion (`scripts/nectar_backup_to_epub.py`), see `backup-restore.md`.
 
@@ -35,12 +35,12 @@ For full-backup-to-EPUB conversion (`scripts/nectar_backup_to_epub.py`), see `ba
 ## Series Omnibus Export (`SeriesOmnibusEPUBGenerator`)
 
 - **Entry point:** `AO3WorkInfoSheet` adds an **Export Series Omnibus** button (`books.vertical`) next to each series entry, presenting `SeriesOmnibusExportSheet` (`SeriesOmnibusExportViewModel`).
-- **Packaging:** `SeriesOmnibusEPUBGenerator.generateOmnibusEPUB(seriesName:parts:account:onProgress:)` runs off `@MainActor`, orders selected downloaded parts by `partIndex`, and packages them into a single EPUB 3.3 archive without inserting placeholders for unselected or missing parts.
+- **Packaging:** `SeriesOmnibusEPUBGenerator.generateOmnibusEPUB(seriesName:parts:account:onProgress:)` runs off `@MainActor`, orders selected downloaded parts by `partIndex`, and sanitizes each part's HTML through `EPUB3Generator.sanitizedBodyXHTML(from:)`, and packages them into a single EPUB 3.3 archive without inserting placeholders for unselected or missing parts.
 
 ## File Layout
 
-- `iOS/Article/EPUB3Generator.swift`: Public export API, workskin/chapter parsing, HTML/XML helpers, and ZIP packaging.
-- `iOS/Article/EPUB3XMLBuilders.swift`: Preface, annotations, NAV, NCX, and OPF partition builders.
-- `iOS/Article/EPUB3Stylesheets.swift`: Embedded EPUB page, core, Standard Ebooks, and annotations CSS stylesheets.
-- `iOS/Article/SeriesOmnibusEPUBGenerator.swift`: Multi-part AO3 series EPUB 3.3 omnibus packager.
+- `Shared/Exporters/EPUB3Generator.swift`: Public export API, workskin/chapter parsing, HTML/XML helpers, and ZIP packaging.
+- `Shared/Exporters/EPUB3XMLBuilders.swift`: Preface, annotations, NAV, NCX, and OPF partition builders.
+- `Shared/Exporters/EPUB3Stylesheets.swift`: Embedded EPUB page, core, Standard Ebooks, and annotations CSS stylesheets.
+- `Shared/Exporters/SeriesOmnibusEPUBGenerator.swift`: Multi-part AO3 series EPUB 3.3 omnibus packager.
 - `iOS/Article/SeriesOmnibusExportSheet.swift`: Series omnibus part-selection, missing-part fetch, progress, and share sheet UI.

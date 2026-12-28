@@ -22,7 +22,7 @@ Nectar ships an iOS WidgetKit extension (`NectarWidgets`) ported from Ambrosia's
 
 ## Snapshot Writer & Privacy Filtering
 
-`WidgetSnapshotWriter` (`iOS/Widgets/WidgetSnapshotWriter.swift`) runs on `@MainActor` inside the host app:
+`WidgetSnapshotWriter` (`iOS/Widgets/WidgetSnapshotWriter.swift`) runs on `@MainActor` inside the host app and delegates deterministic in-memory filtering, rating-ceiling gating, sampling, author diversification, tag aggregation, and anniversary bucketing to `WidgetSnapshotBuilder.assemble(_:)` (`iOS/Widgets/WidgetSnapshotBuilder.swift`):
 
 - **Debouncing:** 8-second debounce for library data changes (`.AccountDidDownloadArticles`, `.TagIgnoreRulesDidChange`, `.StatusesDidChange`, `.ReadingProgressDidChange`, `.BookOpenedDidChange`, `.AnnotationsDidChange`, and `.NSCalendarDayChanged`), 300ms debounce for style-only changes (`.accentColorDidChange`, `.highlightPaletteDidChange`, `.badgeColorModeDidChange`), zero-SQLite stats-only refreshes (`flushTodayStatsOnly`, reusing the cached annual completed-works count) debounced at 8 seconds for `.readingStatsDidChange` / `.readingTimeUsageDidChange` and 500ms for `.readingGoalDidChange`, `.readingTimeSettingsDidChange`, `.readingTimeLimitReached`, and `.readingTimeEnforcementDidClear`, plus immediate flush on `.appDidGoToBackground` and day-rollover catch-up on foreground.
 - **Hash deduplication & diffed reloads:** Computes a SHA-256 hash of the canonical snapshot ignoring `generatedAt`, skips redundant disk writes, and uses `changedWidgetKinds(from:to:)` to reload only widget kinds whose slice actually changed. A monotonic `writeGeneration` counter drops stale async builds.

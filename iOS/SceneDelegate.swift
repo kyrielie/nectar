@@ -22,6 +22,24 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
 
 	func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options connectionOptions: UIScene.ConnectionOptions) {
 
+		let rootViewController = window!.rootViewController as! RootSplitViewController
+		rootViewController.presentsWithGesture = true
+		rootViewController.showsSecondaryOnlyButton = true
+		rootViewController.preferredDisplayMode = UISplitViewController.DisplayMode(rawValue: AppDefaults.shared.splitViewPreferredDisplayMode) ?? .oneBesideSecondary
+
+		// On first run on iPad, show all three columns so the sidebar is visible
+		if AppDefaults.shared.isFirstRun && UIDevice.current.userInterfaceIdiom == .pad {
+			rootViewController.preferredDisplayMode = .twoBesideSecondary
+		}
+
+		coordinator = SceneCoordinator(rootSplitViewController: rootViewController)
+		rootViewController.coordinator = coordinator
+		rootViewController.delegate = coordinator
+
+		// Apply overrideUserInterfaceStyle only after coordinator is wired up:
+		// changing the style can synchronously collapse UISplitViewController,
+		// triggering MainTimelineModernViewController.viewDidLoad() which asserts
+		// coordinator != nil.
 		updateUserInterfaceStyle()
 		window!.tintColor = Assets.Colors.primaryAccent
 
@@ -36,20 +54,6 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
 			guard window.traitCollection.userInterfaceStyle != previousTraitCollection.userInterfaceStyle else { return }
 			window.tintColor = Assets.Colors.primaryAccent
 		}
-
-		let rootViewController = window!.rootViewController as! RootSplitViewController
-		rootViewController.presentsWithGesture = true
-		rootViewController.showsSecondaryOnlyButton = true
-		rootViewController.preferredDisplayMode = UISplitViewController.DisplayMode(rawValue: AppDefaults.shared.splitViewPreferredDisplayMode) ?? .oneBesideSecondary
-
-		// On first run on iPad, show all three columns so the sidebar is visible
-		if AppDefaults.shared.isFirstRun && UIDevice.current.userInterfaceIdiom == .pad {
-			rootViewController.preferredDisplayMode = .twoBesideSecondary
-		}
-
-		coordinator = SceneCoordinator(rootSplitViewController: rootViewController)
-		rootViewController.coordinator = coordinator
-		rootViewController.delegate = coordinator
 		NotificationCenter.default.addObserver(self, selector: #selector(readingTimeLimitReached(_:)), name: .readingTimeLimitReached, object: nil)
 		NotificationCenter.default.addObserver(self, selector: #selector(readingTimeEnforcementDidClear(_:)), name: .readingTimeEnforcementDidClear, object: nil)
 		NotificationCenter.default.addObserver(self, selector: #selector(readingTimeBreakReached(_:)), name: .readingTimeBreakReached, object: nil)

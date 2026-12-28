@@ -491,4 +491,245 @@ import RSParser
 			status: status
 		)
 	}
+
+	@Test("compareContent classifies unchanged, append, edited, and regressed chapter fingerprints")
+	func compareContentClassifiesAllBranches() {
+		let ch1 = AO3ChapterFingerprint(id: "chapter-1", hash: "hash-1", wordCount: 1000)
+		let ch2 = AO3ChapterFingerprint(id: "chapter-2", hash: "hash-2", wordCount: 1200)
+		let ch1Edited = AO3ChapterFingerprint(id: "chapter-1", hash: "hash-1-v2", wordCount: 1050)
+		let ch3 = AO3ChapterFingerprint(id: "chapter-3", hash: "hash-3", wordCount: 900)
+
+		let sameIncoming = AO3ChapterExtractionResult(
+			contentHTML: "<p>same</p>",
+			chapters: [],
+			wordCount: 2200,
+			contentHash: "total-hash-1",
+			chapterFingerprints: [ch1, ch2]
+		)
+		let unchanged = AO3FetchPolicy.compareContent(
+			storedContentHash: "total-hash-1",
+			storedChapterFingerprints: [ch1, ch2],
+			storedWordCount: 2200,
+			incoming: sameIncoming
+		)
+		if case .unchanged = unchanged { } else { Issue.record("Expected .unchanged, got \(unchanged)") }
+
+		let appendedIncoming = AO3ChapterExtractionResult(
+			contentHTML: "<p>appended</p>",
+			chapters: [],
+			wordCount: 3100,
+			contentHash: "total-hash-2",
+			chapterFingerprints: [ch1, ch2, ch3]
+		)
+		let appended = AO3FetchPolicy.compareContent(
+			storedContentHash: "total-hash-1",
+			storedChapterFingerprints: [ch1, ch2],
+			storedWordCount: 2200,
+			incoming: appendedIncoming
+		)
+		if case .pureChapterAppend(let addedCount) = appended {
+			#expect(addedCount == 1)
+		} else {
+			Issue.record("Expected .pureChapterAppend, got \(appended)")
+		}
+
+		let editedIncoming = AO3ChapterExtractionResult(
+			contentHTML: "<p>edited</p>",
+			chapters: [],
+			wordCount: 2250,
+			contentHash: "total-hash-3",
+			chapterFingerprints: [ch1Edited, ch2]
+		)
+		let edited = AO3FetchPolicy.compareContent(
+			storedContentHash: "total-hash-1",
+			storedChapterFingerprints: [ch1, ch2],
+			storedWordCount: 2200,
+			incoming: editedIncoming
+		)
+		if case .existingChaptersEdited(let changed, let added, _) = edited {
+			#expect(changed == [1])
+			#expect(added == 0)
+		} else {
+			Issue.record("Expected .existingChaptersEdited, got \(edited)")
+		}
+
+		let regressedIncoming = AO3ChapterExtractionResult(
+			contentHTML: "<p>regressed</p>",
+			chapters: [],
+			wordCount: 1000,
+			contentHash: "total-hash-4",
+			chapterFingerprints: [ch1]
+		)
+		let regressed = AO3FetchPolicy.compareContent(
+			storedContentHash: "total-hash-1",
+			storedChapterFingerprints: [ch1, ch2],
+			storedWordCount: 2200,
+			incoming: regressedIncoming
+		)
+		if case .regressed = regressed { } else { Issue.record("Expected .regressed, got \(regressed)") }
+	}
+
+	// MARK: - planPersistence
+
+	@Test("planPersistence covers all 6 persistence plan branches")
+	func planPersistenceCoversAllBranches() {
+		let ch1 = AO3ChapterFingerprint(id: "chapter-1", hash: "hash-1", wordCount: 1000)
+		let ch2 = AO3ChapterFingerprint(id: "chapter-2", hash: "hash-2", wordCount: 1200)
+		let ch1Edited = AO3ChapterFingerprint(id: "chapter-1", hash: "hash-1-v2", wordCount: 1050)
+		let ch3 = AO3ChapterFingerprint(id: "chapter-3", hash: "hash-3", wordCount: 900)
+
+		let baseIncoming = AO3ChapterExtractionResult(
+			contentHTML: "<p>same</p>",
+			chapters: [],
+			wordCount: 2200,
+			contentHash: "total-hash-1",
+			chapterFingerprints: [ch1, ch2]
+		)
+
+		// 1. Initial fetch when no stored content or empty fingerprints
+		#expect(
+			AO3FetchPolicy.planPersistence(
+				existingHasContent: false,
+				isAmbrosiaItem: false,
+				activeContentSource: nil,
+				isRevisionPinned: false,
+				storedContentHash: nil,
+				storedChapterFingerprints: [],
+				storedWordCount: nil,
+				incoming: baseIncoming
+			) == .applyInitialFetch
+		)
+
+		// 2. Regression hold
+		let regressedIncoming = AO3ChapterExtractionResult(
+			contentHTML: "<p>regressed</p>",
+			chapters: [],
+			wordCount: 1000,
+			contentHash: "total-hash-reg",
+			chapterFingerprints: [ch1]
+		)
+		let regPlan = AO3FetchPolicy.planPersistence(
+			existingHasContent: true,
+			isAmbrosiaItem: true,
+			activeContentSource: "ambrosia",
+			isRevisionPinned: false,
+			storedContentHash: "total-hash-1",
+			storedChapterFingerprints: [ch1, ch2],
+			storedWordCount: 2200,
+			incoming: regressedIncoming
+		)
+		if case .saveRegressedRevision(let reason, let isAmbrosia) = regPlan {
+			#expect(!reason.isEmpty)
+			#expect(isAmbrosia == true)
+		} else {
+			Issue.record("Expected .saveRegressedRevision, got \(regPlan)")
+		}
+
+		// 3. Unchanged preserves activeContentSource or infers ambrosia/ao3
+		#expect(
+			AO3FetchPolicy.planPersistence(
+				existingHasContent: true,
+				isAmbrosiaItem: true,
+				activeContentSource: nil,
+				isRevisionPinned: false,
+				storedContentHash: "total-hash-1",
+				storedChapterFingerprints: [ch1, ch2],
+				storedWordCount: 2200,
+				incoming: baseIncoming
+			) == .updateUnchanged(activeContentSource: "ambrosia")
+		)
+
+		// 4. Pure chapter append archives Ambrosia baseline when appropriate
+		let appendedIncoming = AO3ChapterExtractionResult(
+			contentHTML: "<p>appended</p>",
+			chapters: [],
+			wordCount: 3100,
+			contentHash: "total-hash-2",
+			chapterFingerprints: [ch1, ch2, ch3]
+		)
+		#expect(
+			AO3FetchPolicy.planPersistence(
+				existingHasContent: true,
+				isAmbrosiaItem: true,
+				activeContentSource: "ambrosia",
+				isRevisionPinned: false,
+				storedContentHash: "total-hash-1",
+				storedChapterFingerprints: [ch1, ch2],
+				storedWordCount: 2200,
+				incoming: appendedIncoming
+			) == .applyChapterAppend(archiveAmbrosiaBaseline: true)
+		)
+		#expect(
+			AO3FetchPolicy.planPersistence(
+				existingHasContent: true,
+				isAmbrosiaItem: false,
+				activeContentSource: "ao3",
+				isRevisionPinned: false,
+				storedContentHash: "total-hash-1",
+				storedChapterFingerprints: [ch1, ch2],
+				storedWordCount: 2200,
+				incoming: appendedIncoming
+			) == .applyChapterAppend(archiveAmbrosiaBaseline: false)
+		)
+
+		// 5. Pinned edit saves incoming revision without overwriting active content
+		let editedIncoming = AO3ChapterExtractionResult(
+			contentHTML: "<p>edited</p>",
+			chapters: [],
+			wordCount: 2250,
+			contentHash: "total-hash-3",
+			chapterFingerprints: [ch1Edited, ch2]
+		)
+		let pinnedPlan = AO3FetchPolicy.planPersistence(
+			existingHasContent: true,
+			isAmbrosiaItem: false,
+			activeContentSource: "ao3",
+			isRevisionPinned: true,
+			storedContentHash: "total-hash-1",
+			storedChapterFingerprints: [ch1, ch2],
+			storedWordCount: 2200,
+			incoming: editedIncoming
+		)
+		if case .savePinnedEditRevision(let summary) = pinnedPlan {
+			#expect(summary.hasPrefix("Newer AO3 version:"))
+		} else {
+			Issue.record("Expected .savePinnedEditRevision, got \(pinnedPlan)")
+		}
+
+		// 6. Unpinned edit archives outgoing copy (protected when Ambrosia baseline)
+		let ambrosiaEditPlan = AO3FetchPolicy.planPersistence(
+			existingHasContent: true,
+			isAmbrosiaItem: true,
+			activeContentSource: "ambrosia",
+			isRevisionPinned: false,
+			storedContentHash: "total-hash-1",
+			storedChapterFingerprints: [ch1, ch2],
+			storedWordCount: 2200,
+			incoming: editedIncoming
+		)
+		#expect(
+			ambrosiaEditPlan == .archiveAndApplyEdit(
+				outgoingChangeSummary: "Original Ambrosia import",
+				outgoingIsProtected: true
+			)
+		)
+
+		let ao3EditPlan = AO3FetchPolicy.planPersistence(
+			existingHasContent: true,
+			isAmbrosiaItem: false,
+			activeContentSource: "ao3",
+			isRevisionPinned: false,
+			storedContentHash: "total-hash-1",
+			storedChapterFingerprints: [ch1, ch2],
+			storedWordCount: 2200,
+			incoming: editedIncoming
+		)
+		if case .archiveAndApplyEdit(let summary, let isProtected) = ao3EditPlan {
+			#expect(summary.hasPrefix("Before Ch. 1 edit"))
+			#expect(isProtected == false)
+		} else {
+			Issue.record("Expected .archiveAndApplyEdit, got \(ao3EditPlan)")
+		}
+	}
+
 }

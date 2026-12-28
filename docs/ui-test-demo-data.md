@@ -55,10 +55,8 @@ request with no registered canned response gets a harmless empty `200`, not a re
 `UITestDemoData.seedIfNeeded()` registers canned responses for four fake feed URLs (all on the
 `.invalid` TLD — RFC 2606, guaranteed non-resolving even if interception were ever bypassed), then calls
 `AccountManager.shared.defaultAccount.importOPML(_:completion:)` against a bundled `DemoFeeds.opml`. It
-also explicitly sets `AmbrosiaTransferFormatPreference.current = .json` before importing — that
-preference already defaults to `.json`, but pinning it here means a future change to that default can't
-silently route the Ambrosia feed below through `AmbrosiaSQLiteTransferFetcher`, which has its own
-dedicated `URLSession` and isn't wired to `TestingURLProtocol`.
+also sets `AmbrosiaFeedPreferences.lanAutoPrefetchEnabled = false` before importing so seeded runs never
+enqueue background Ambrosia content fetches against the offline test host.
 
 ## Content, and why it's two different feed shapes
 
@@ -153,7 +151,7 @@ Text size has two independent controls:
 test is best effort per screen (a missing row is logged and skipped) and asserts only that Settings
 opens. The gear button has the accessibility identifier `settingsButton` (set in
 `MainFeedCollectionViewController.configureCurrentActivityButton`); Settings rows are matched by label
-substring from `Settings.storyboard`. Reading Stats and Reading Time show their empty states, since no
+substring from `iOS/Settings/SettingsView+Sections.swift` (SwiftUI `List` backed by `UICollectionView`). Reading Stats and Reading Time show their empty states, since no
 usage data is seeded.
 
 ### App Store screenshots

@@ -4,6 +4,7 @@
 //
 
 import Foundation
+import os
 import RSDatabase
 import RSDatabaseObjC
 
@@ -169,19 +170,46 @@ public struct ActivityEvent: Identifiable, Sendable, Equatable {
 	}
 }
 
+public protocol ActivityRecordingPreferencesStoring: AnyObject, Sendable {
+	var isRecordingEnabled: Bool { get set }
+	var isSearchRecordingEnabled: Bool { get set }
+}
+
 public final class ActivityEventsTable: Sendable {
 	public static let sessionCoalesceWindow: TimeInterval = 120
 	public static let recordActivityKey = "recordActivityHistory"
 	public static let recordSearchKey = "recordSearchHistory"
 
+	private final class InMemoryPreferencesStore: ActivityRecordingPreferencesStoring, @unchecked Sendable {
+		private let lock = OSAllocatedUnfairLock(initialState: (recording: true, search: true))
+
+		var isRecordingEnabled: Bool {
+			get { lock.withLock { $0.recording } }
+			set { lock.withLock { $0.recording = newValue } }
+		}
+
+		var isSearchRecordingEnabled: Bool {
+			get { lock.withLock { $0.search } }
+			set { lock.withLock { $0.search = newValue } }
+		}
+	}
+
+	private static let preferencesStore = OSAllocatedUnfairLock<any ActivityRecordingPreferencesStoring>(
+		initialState: InMemoryPreferencesStore()
+	)
+
+	public static func configurePreferencesStore(_ store: any ActivityRecordingPreferencesStoring) {
+		preferencesStore.withLock { $0 = store }
+	}
+
 	public static var isRecordingEnabled: Bool {
-		get { UserDefaults.standard.object(forKey: recordActivityKey) as? Bool ?? true }
-		set { UserDefaults.standard.set(newValue, forKey: recordActivityKey) }
+		get { preferencesStore.withLock { $0.isRecordingEnabled } }
+		set { preferencesStore.withLock { $0.isRecordingEnabled = newValue } }
 	}
 
 	public static var isSearchRecordingEnabled: Bool {
-		get { UserDefaults.standard.object(forKey: recordSearchKey) as? Bool ?? true }
-		set { UserDefaults.standard.set(newValue, forKey: recordSearchKey) }
+		get { preferencesStore.withLock { $0.isSearchRecordingEnabled } }
+		set { preferencesStore.withLock { $0.isSearchRecordingEnabled = newValue } }
 	}
 
 	public init() {}

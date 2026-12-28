@@ -4,25 +4,7 @@
 //
 
 import Foundation
-
-enum AO3WorkLinkTapBehavior: String, CaseIterable, Identifiable, Sendable {
-	case openAddLinks
-	case importToShelf
-	case openInBrowser
-
-	var id: String { rawValue }
-
-	var localizedTitle: String {
-		switch self {
-		case .openAddLinks:
-			return NSLocalizedString("Open Add Links", comment: "AO3 work link tap behavior: open Add Links sheet")
-		case .importToShelf:
-			return NSLocalizedString("Import to Current Shelf", comment: "AO3 work link tap behavior: import directly into current manual shelf")
-		case .openInBrowser:
-			return NSLocalizedString("Open in Browser", comment: "AO3 work link tap behavior: open in browser")
-		}
-	}
-}
+import AO3Kit
 
 extension AppDefaults {
 

@@ -38,12 +38,12 @@ platform :ios do
   # SnapshotHelper splits the string back into tokens on the app side.
   # -UITestSeedDemoData is added by NectarUITests.setUp(), so it isn't listed here.
   variants = {
-    "01-light-default" => "-userInterfaceColorPalette 1 -accentColor 0 -currentThemeName Default",
-    "02-dark-default" => "-userInterfaceColorPalette 2 -accentColor 0 -currentThemeName Default",
-    "03-light-nectar" => "-userInterfaceColorPalette 1 -accentColor 6 -currentThemeName Nectar",
-    "04-dark-reversi" => "-userInterfaceColorPalette 2 -accentColor 8 -currentThemeName Reversi",
-    "05-dark-duskbloom" => "-userInterfaceColorPalette 2 -surfaceTint 4 -accentColor 5 -currentThemeName Duskbloom -UITestReadingProfile personal",
-    "06-light-duskbloom" => "-userInterfaceColorPalette 1 -surfaceTint 4 -accentColor 5 -currentThemeName Duskbloom -UITestReadingProfile personal"
+    "01-light-default" => "-userInterfaceColorPalette 1 -didMigrateOKLCHAppearance 1 -surfaceTintStrength 0 -accentMode 0 -accentHarmony 0 -currentThemeName Default",
+    "02-dark-default" => "-userInterfaceColorPalette 2 -didMigrateOKLCHAppearance 1 -surfaceTintStrength 0 -accentMode 0 -accentHarmony 0 -currentThemeName Default",
+    "03-light-nectar" => "-userInterfaceColorPalette 1 -didMigrateOKLCHAppearance 1 -surfaceSeedHue 78 -surfaceTintStrength 46 -accentMode 0 -accentHarmony 0 -currentThemeName Nectar",
+    "04-dark-reversi" => "-userInterfaceColorPalette 2 -didMigrateOKLCHAppearance 1 -surfaceSeedHue 235 -surfaceTintStrength 36 -accentMode 0 -accentHarmony 0 -currentThemeName Reversi",
+    "05-dark-duskbloom" => "-userInterfaceColorPalette 2 -didMigrateOKLCHAppearance 1 -surfaceSeedHue 348 -surfaceTintStrength 44 -accentMode 0 -accentHarmony 0 -badgeColorMode 7 -badgePillStyle 1 -currentThemeName Duskbloom -UITestReadingProfile personal",
+    "06-light-duskbloom" => "-userInterfaceColorPalette 1 -didMigrateOKLCHAppearance 1 -surfaceSeedHue 348 -surfaceTintStrength 44 -accentMode 0 -accentHarmony 0 -badgeColorMode 7 -badgePillStyle 1 -currentThemeName Duskbloom -UITestReadingProfile personal"
   }
 
   # The Settings screens only need a light and a dark capture.
@@ -77,6 +77,7 @@ platform :ios do
         launch_arguments: ["#{launch_arguments} #{size_arguments}"],
         output_directory: File.join(output_root, name),
         clear_previous_screenshots: true,
+        reinstall_app: true,
         override_status_bar: true,
         skip_open_summary: true
       )
@@ -100,6 +101,7 @@ platform :ios do
         launch_arguments: ["#{launch_arguments} #{size_arguments}"],
         output_directory: File.join(output_root, "settings-#{name}"),
         clear_previous_screenshots: true,
+        reinstall_app: true,
         override_status_bar: true,
         skip_open_summary: true
       )

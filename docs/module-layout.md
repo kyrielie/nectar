@@ -11,8 +11,11 @@ SPM packages live under `Modules/`. All 21 local packages use `swift-tools-versi
   or ArticlesDatabase (`ArticleChanges` lives in `Articles`, with a
   compatibility typealias in `ArticlesDatabase`).
   `AO3FetchPolicy` holds the pure fetch decisions (which articles may touch
-  the network, `isStale`, `detectRegression`, `rebuildParsedItem`, workID/
-  bookKey mapping); Account's `AO3ChapterFetcher` keeps the orchestration.
+  the network, `isStale`, `detectRegression`, `compareContent`,
+  `planPersistence` in `AO3ChapterPersistencePlan.swift`, `rebuildParsedItem`,
+  workID/bookKey mapping); Account's `AO3ChapterFetcher` keeps the orchestration.
+  `AO3ArticleLinkImportPolicy.swift` and `AO3UpdateCheckMessaging.swift` also
+  live in `AO3Kit`.
   Its tests are `AO3FetchPolicyTests` in AO3KitTests.
   `JSONFeedParser` reads the standard JSON Feed fields (`summary`,
   `content_html`/`content_text`) and separately reads the `_ambrosia`
@@ -137,7 +140,7 @@ SPM packages live under `Modules/`. All 21 local packages use `swift-tools-versi
 - **Shared/** — cross-platform (iOS/Mac target scaffolding, though only iOS
   is actually built — see below) formatting and rendering:
   `ArticleStringFormatter` (title/summary truncation and caching),
-  `ArticleRenderer` (HTML page assembly for the web view), `Assets.swift`
+  `ArticleRenderer` (HTML page assembly for the web view), `Exporters/` (`EPUB3Generator`, `EPUB3Stylesheets`, `EPUB3XMLBuilders`, `SeriesOmnibusEPUBGenerator` -- UIKit-free EPUB generation), `Assets.swift`
   (icon/color constants, including the fork's Loved/heart and Ambrosia
   additions), `ReadingProgress/ReadingProgressEvaluator` (the pure math
   behind per-scroll-sample reading progress and the shared completion

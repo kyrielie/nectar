@@ -3,6 +3,7 @@
 //  Nectar-iOSTests
 //
 
+import Articles
 import ReadingStats
 import XCTest
 @testable import Nectar
@@ -644,4 +645,180 @@ final class WidgetSnapshotTests: XCTestCase {
 		let clipped = WidgetSnapshotWriter.clipSentence(longText, maxChars: 110)
 		XCTAssertEqual(clipped, "The rain tapped softly against the tall library windows for hours on end.")
 	}
+
+	func testBuildFreeformTagsRespectsIgnoredTagsAndModes() {
+		let a1 = makeTestArticle(id: "t-1", title: "Work 1", additionalTags: ["Slow Burn", "Blocked Tag"])
+		let a2 = makeTestArticle(id: "t-2", title: "Work 2", additionalTags: ["Slow Burn", "Rare Tag"])
+		let a3 = makeTestArticle(id: "t-3", title: "Work 3", additionalTags: ["Slow Burn"])
+
+		let popular = WidgetSnapshotWriter.buildFreeformTags(
+			from: [a1, a2, a3],
+			mode: .popular,
+			maxWorks: 10,
+			ignoredFreeformTags: ["blocked tag"]
+		)
+		XCTAssertEqual(popular.map(\.tag), ["Slow Burn"])
+		XCTAssertEqual(popular.first?.workCount, 3)
+
+		let deepCuts = WidgetSnapshotWriter.buildFreeformTags(
+			from: [a1, a2, a3],
+			mode: .deepCuts,
+			maxWorks: 10,
+			ignoredFreeformTags: ["blocked tag"]
+		)
+		XCTAssertEqual(deepCuts.map(\.tag), ["Rare Tag"])
+	}
+
+	func testBuildAnniversaryWorksBucketsByMonthDayAndExcludesCurrentYear() {
+		var calendar = Calendar(identifier: .gregorian)
+		calendar.timeZone = TimeZone(secondsFromGMT: 0)!
+		let now = calendar.date(from: DateComponents(year: 2026, month: 6, day: 15))!
+		let twoYearsAgo = calendar.date(from: DateComponents(year: 2024, month: 6, day: 15))!
+		let thisYear = calendar.date(from: DateComponents(year: 2026, month: 6, day: 15))!
+
+		let oldWork = makeTestArticle(id: "anniv-1", title: "Old Classic", datePublished: twoYearsAgo)
+		let newWork = makeTestArticle(id: "anniv-2", title: "Brand New", datePublished: thisYear)
+
+		let grouped = WidgetSnapshotWriter.buildAnniversaryWorks(from: [oldWork, newWork], now: now, calendar: calendar)
+		XCTAssertEqual(grouped["06-15"]?.map(\.articleID), ["anniv-1"])
+		XCTAssertEqual(grouped["06-15"]?.first?.yearsAgo, 2)
+	}
+
+	private func makeTestArticle(
+		id: String,
+		title: String,
+		additionalTags: [String]? = nil,
+		datePublished: Date? = nil
+	) -> Article {
+		let status = ArticleStatus(articleID: id, read: false, starred: false, dateArrived: Date())
+		return Article(
+			accountID: "acct",
+			articleID: id,
+			feedID: "feed",
+			uniqueID: id,
+			title: title,
+			contentHTML: nil,
+			contentText: nil,
+			markdown: nil,
+			url: "https://archiveofourown.org/works/\(id)",
+			externalURL: nil,
+			summary: nil,
+			imageURL: nil,
+			datePublished: datePublished,
+			dateModified: nil,
+			authors: nil,
+			additionalTags: additionalTags,
+			bookKey: "ao3-work:\(id)",
+			status: status
+		)
+	}
+
+	func testWidgetSnapshotBuilderAssemblesFilteringDiversificationAndSeedDeterminism() {
+		var calendar = Calendar(identifier: .gregorian)
+		calendar.timeZone = TimeZone(secondsFromGMT: 0)!
+		let now = calendar.date(from: DateComponents(year: 2026, month: 6, day: 15))!
+		let twoYearsAgo = calendar.date(from: DateComponents(year: 2024, month: 6, day: 15))!
+
+		func makeArticle(
+			id: String,
+			uniqueID: String? = nil,
+			feedID: String = "feed",
+			authorName: String,
+			rating: String = "General Audiences",
+			progress: Double? = nil,
+			lastOpened: Date? = nil,
+			tags: [String]? = nil,
+			published: Date? = nil
+		) -> Article {
+			let status = ArticleStatus(
+				articleID: id,
+				read: false,
+				starred: false,
+				dateArrived: now,
+				readingProgress: progress,
+				loved: false,
+				lastOpenedAt: lastOpened
+			)
+			let authors = Author(authorID: authorName, name: authorName, url: nil, avatarURL: nil, emailAddress: nil).map { Set([$0]) }
+			return Article(
+				accountID: "acct",
+				articleID: id,
+				feedID: feedID,
+				uniqueID: uniqueID ?? id,
+				title: "Title \(id)",
+				contentHTML: nil,
+				contentText: nil,
+				markdown: nil,
+				url: "https://archiveofourown.org/works/\(id)",
+				externalURL: nil,
+				summary: nil,
+				imageURL: nil,
+				datePublished: published,
+				dateModified: nil,
+				authors: authors,
+				ratings: [rating],
+				additionalTags: tags,
+				bookKey: "ao3-work:\(id)",
+				status: status
+			)
+		}
+
+		let inProgress = makeArticle(id: "cr-1", authorName: "Author A", progress: 0.45, lastOpened: now)
+		let finished = makeArticle(id: "cr-done", authorName: "Author A", progress: 0.99, lastOpened: now)
+		let notStarted = makeArticle(id: "cr-zero", authorName: "Author A", progress: 0.0, lastOpened: now)
+		let sampleWork = makeArticle(id: "sample", uniqueID: "nectar-guide-sample-work", authorName: "Tour", progress: 0.5, lastOpened: now)
+		let hiddenWork = makeArticle(id: "hidden", authorName: "Author B", progress: 0.5, lastOpened: now)
+		let explicitWork = makeArticle(id: "explicit", authorName: "Author C", rating: "Explicit", progress: 0.5, lastOpened: now)
+
+		let pool1 = makeArticle(id: "p-1", authorName: "SameAuthor", tags: ["Cozy", "Blocked"], published: twoYearsAgo)
+		let pool2 = makeArticle(id: "p-2", authorName: "SameAuthor", tags: ["Cozy"])
+		let pool3 = makeArticle(id: "p-3", authorName: "SameAuthor", tags: ["Cozy"])
+		let pool4 = makeArticle(id: "p-4", authorName: "OtherAuthor", tags: ["Found Family"])
+
+		let baseInputs = WidgetSnapshotInputs(
+			lastOpenedArticles: [inProgress, finished, notStarted, sampleWork, hiddenWork, explicitWork],
+			poolArticles: [pool1, pool2, pool3, pool4, sampleWork, hiddenWork, explicitWork],
+			extraHighlightArticles: [],
+			hiddenArticleIDs: ["hidden"],
+			ignoredFreeformTags: ["blocked"],
+			excludedUniqueIDs: ["nectar-guide-sample-work"],
+			excludedFeedIDs: ["nectar-guide://sample-shelf"],
+			ratingCeiling: .teenAndUp,
+			rotationCadence: .daily,
+			manualRefreshNonce: 0,
+			tagMode: .any,
+			tagMaxWorkCount: 10,
+			onThisDayOnly: false,
+			now: now,
+			calendar: calendar
+		)
+
+		let resultOff = WidgetSnapshotBuilder.assemble(baseInputs)
+		XCTAssertEqual(resultOff.currentlyReading.map(\.articleID), ["cr-1"])
+		XCTAssertFalse(resultOff.readLaterPool.contains { $0.articleID == "sample" || $0.articleID == "hidden" || $0.articleID == "explicit" })
+		XCTAssertTrue(resultOff.anniversaryWorksByMonthDay.isEmpty)
+		XCTAssertFalse(resultOff.freeformTags.contains { $0.tag.lowercased() == "blocked" })
+
+		let onThisDayInputs = WidgetSnapshotInputs(
+			lastOpenedArticles: baseInputs.lastOpenedArticles,
+			poolArticles: baseInputs.poolArticles,
+			extraHighlightArticles: baseInputs.extraHighlightArticles,
+			hiddenArticleIDs: baseInputs.hiddenArticleIDs,
+			ignoredFreeformTags: baseInputs.ignoredFreeformTags,
+			excludedUniqueIDs: baseInputs.excludedUniqueIDs,
+			excludedFeedIDs: baseInputs.excludedFeedIDs,
+			ratingCeiling: baseInputs.ratingCeiling,
+			rotationCadence: baseInputs.rotationCadence,
+			manualRefreshNonce: 3,
+			tagMode: baseInputs.tagMode,
+			tagMaxWorkCount: baseInputs.tagMaxWorkCount,
+			onThisDayOnly: true,
+			now: now,
+			calendar: calendar
+		)
+		let resultOn = WidgetSnapshotBuilder.assemble(onThisDayInputs)
+		XCTAssertEqual(resultOn.anniversaryWorksByMonthDay["06-15"]?.map(\.articleID), ["p-1"])
+		XCTAssertNotEqual(resultOff.poolSeed, resultOn.poolSeed)
+	}
+
 }

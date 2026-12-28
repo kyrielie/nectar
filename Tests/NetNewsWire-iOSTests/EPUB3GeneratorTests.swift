@@ -375,4 +375,143 @@ import AO3Kit
 		let afterword = try #require(try EPUB3Generator.readEPUBEntryForTesting("EPUB/text/afterword.xhtml", from: epubURL))
 		#expect(afterword.contains("https://archiveofourown.org/works/12345#comments"))
 	}
+
+	@Test("SeriesOmnibusEPUBGenerator orders parts, skips empty bodies, and aggregates authors")
+	func seriesOmnibusGeneratesValidArchiveWithOrderedPartsAndAuthors() async throws {
+		let part2Status = ArticleStatus(articleID: "omni-2", read: false, starred: false, dateArrived: Date())
+		let part2 = Article(
+			accountID: "acct-1",
+			articleID: "omni-2",
+			feedID: "feed-1",
+			uniqueID: "2002",
+			title: "Second Part",
+			contentHTML: "<p>Body of the second part in the series.</p>",
+			contentText: nil,
+			markdown: nil,
+			url: "https://archiveofourown.org/works/2002",
+			externalURL: nil,
+			summary: nil,
+			imageURL: nil,
+			datePublished: nil,
+			dateModified: nil,
+			authors: Author(authorID: "a-b", name: "BetaAuthor", url: nil, avatarURL: nil, emailAddress: nil).map { [$0] },
+			bookKey: "ao3-work:2002",
+			status: part2Status
+		)
+		let part1Status = ArticleStatus(articleID: "omni-1", read: false, starred: false, dateArrived: Date())
+		let part1 = Article(
+			accountID: "acct-1",
+			articleID: "omni-1",
+			feedID: "feed-1",
+			uniqueID: "2001",
+			title: "First Part",
+			contentHTML: "<p>Body of the first part in the series.</p>",
+			contentText: nil,
+			markdown: nil,
+			url: "https://archiveofourown.org/works/2001",
+			externalURL: nil,
+			summary: nil,
+			imageURL: nil,
+			datePublished: nil,
+			dateModified: nil,
+			authors: Author(authorID: "a-a", name: "AlphaAuthor", url: nil, avatarURL: nil, emailAddress: nil).map { [$0] },
+			bookKey: "ao3-work:2001",
+			status: part1Status
+		)
+		let emptyStatus = ArticleStatus(articleID: "omni-3", read: false, starred: false, dateArrived: Date())
+		let emptyPart = Article(
+			accountID: "acct-1",
+			articleID: "omni-3",
+			feedID: "feed-1",
+			uniqueID: "2003",
+			title: "Empty Part",
+			contentHTML: nil,
+			contentText: nil,
+			markdown: nil,
+			url: "https://archiveofourown.org/works/2003",
+			externalURL: nil,
+			summary: nil,
+			imageURL: nil,
+			datePublished: nil,
+			dateModified: nil,
+			authors: nil,
+			bookKey: "ao3-work:2003",
+			status: emptyStatus
+		)
+
+		let epubURL = try await SeriesOmnibusEPUBGenerator.generateOmnibusEPUB(
+			seriesName: "Test Series",
+			parts: [
+				SeriesOmnibusEPUBGenerator.PartInput(partIndex: 2, article: part2),
+				SeriesOmnibusEPUBGenerator.PartInput(partIndex: 3, article: emptyPart),
+				SeriesOmnibusEPUBGenerator.PartInput(partIndex: 1, article: part1)
+			],
+			account: nil
+		)
+		defer { try? FileManager.default.removeItem(at: epubURL) }
+
+		let mimetype = try #require(try EPUB3Generator.readEPUBEntryForTesting("mimetype", from: epubURL))
+		#expect(mimetype == "application/epub+zip")
+
+		let opf = try #require(try EPUB3Generator.readEPUBEntryForTesting("OEBPS/content.opf", from: epubURL))
+		let part1Range = try #require(opf.range(of: "idref=\"part_001\""))
+		let part2Range = try #require(opf.range(of: "idref=\"part_002\""))
+		#expect(part1Range.lowerBound < part2Range.lowerBound)
+		#expect(!opf.contains("part_003"))
+		#expect(opf.contains("AlphaAuthor"))
+		#expect(opf.contains("BetaAuthor"))
+
+		let nav = try #require(try EPUB3Generator.readEPUBEntryForTesting("OEBPS/nav.xhtml", from: epubURL))
+		#expect(nav.contains("Part 1: First Part"))
+		#expect(nav.contains("Part 2: Second Part"))
+		#expect(!nav.contains("Empty Part"))
+	}
+
+	@Test("SeriesOmnibusEPUBGenerator sanitizes internal Nectar markup, active tags, and relative AO3 links")
+	func seriesOmnibusSanitizesInternalMarkupAndRelativeLinks() async throws {
+		let dirtyHTML = """
+		<span id="nectarState" data-starred="true"></span>
+		<div class="ao3StubNotice">Stub notice</div>
+		<p align="justify" onclick="alert(1)">Story text <a href="/works/777">linked work</a></p>
+		<script>evil()</script>
+		<a href="nectar-series:open">Series link</a>
+		"""
+		let status = ArticleStatus(articleID: "omni-dirty", read: false, starred: false, dateArrived: Date())
+		let article = Article(
+			accountID: "acct-1",
+			articleID: "omni-dirty",
+			feedID: "feed-1",
+			uniqueID: "7770",
+			title: "Dirty Part",
+			contentHTML: dirtyHTML,
+			contentText: nil,
+			markdown: nil,
+			url: "https://archiveofourown.org/works/7770",
+			externalURL: nil,
+			summary: nil,
+			imageURL: nil,
+			datePublished: nil,
+			dateModified: nil,
+			authors: nil,
+			bookKey: "ao3-work:7770",
+			status: status
+		)
+
+		let epubURL = try await SeriesOmnibusEPUBGenerator.generateOmnibusEPUB(
+			seriesName: "Sanitized Series",
+			parts: [SeriesOmnibusEPUBGenerator.PartInput(partIndex: 1, article: article)],
+			account: nil
+		)
+		defer { try? FileManager.default.removeItem(at: epubURL) }
+
+		let part1 = try #require(try EPUB3Generator.readEPUBEntryForTesting("OEBPS/text/part_001.xhtml", from: epubURL))
+		#expect(!part1.contains("nectarState"))
+		#expect(!part1.contains("ao3StubNotice"))
+		#expect(!part1.contains("<script"))
+		#expect(!part1.contains("onclick="))
+		#expect(!part1.contains("align=\"justify\""))
+		#expect(!part1.contains("nectar-series:"))
+		#expect(part1.contains("href=\"https://archiveofourown.org/works/777\""))
+		#expect(part1.contains("Story text"))
+	}
 }

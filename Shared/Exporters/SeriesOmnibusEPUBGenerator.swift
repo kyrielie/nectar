@@ -155,7 +155,7 @@ public enum SeriesOmnibusEPUBGenerator {
 			      <p class="byline">by \(escapeXML(byline))</p>
 			    </section>
 			    <section class="work-body" epub:type="bodymatter">
-			      \(EPUB3Generator.ensureXHTML(bodyHTML))
+			      \(EPUB3Generator.sanitizedBodyXHTML(from: bodyHTML))
 			    </section>
 			  </body>
 			</html>

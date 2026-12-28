@@ -6,6 +6,7 @@
 //
 
 import SwiftUI
+import AO3Kit
 import UIKit
 import Account
 import ActivityLog

@@ -15,6 +15,7 @@ import Account
 import AO3Kit
 import RSParser
 import Articles
+import ArticlesDatabase
 import ErrorLog
 import Images
 import ArticleTheming
@@ -136,6 +137,7 @@ import BackupRestore
 		// crash to flag it. See ArticleThemesManager.swift.
 		ArticleThemesManager.nameStorage = AppDefaults.shared
 		BackupManager.settingsStore = AppDefaults.shared
+		ActivityEventsTable.configurePreferencesStore(UserDefaultsActivityRecordingPreferencesStore())
 		// Also before start(): the theme gate and the stale-cache re-measure read it.
 		ArticleThemeColorStore.configure(.reader())
 		ArticleThemesManager.shared.start()

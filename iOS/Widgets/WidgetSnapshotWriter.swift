@@ -654,58 +654,34 @@ final class WidgetSnapshotWriter {
 			}
 		}
 
-		// Currently reading: in-progress works (0 < progress < 0.99), rating- and blocklist-filtered
-		let visibleLastOpened = lastOpenedArticles.filter { !hiddenArticleIDs.contains($0.articleID) && !GuideSampleWork.isSampleArticle($0) }
-		let currentlyReading = visibleLastOpened
-			.filter { article in
-				let progress = article.status.readingProgress ?? 0
-				return progress > 0.0 && progress < 0.99 && Self.allows(article: article, ceiling: ceiling)
-			}
-			.sorted { ($0.status.lastOpenedAt ?? .distantPast) > ($1.status.lastOpenedAt ?? .distantPast) }
-			.prefix(6)
-			.map { Self.makeWorkItem(from: $0) }
-
-		// Discovery / Read Later pool (rating- and blocklist-filtered, deterministically sampled & author-diversified)
-		let eligiblePool = poolArticles
-			.filter { !hiddenArticleIDs.contains($0.articleID) && !GuideSampleWork.isSampleArticle($0) && Self.allows(article: $0, ceiling: ceiling) }
-			.sorted { ($0.dateModified ?? $0.datePublished ?? .distantPast) > ($1.dateModified ?? $1.datePublished ?? .distantPast) }
-		let basePoolSeed = WidgetPreferences.rotationCadence == .manualOnly
-			? 0
-			: WidgetSelectionMath.dailySeed(for: now, calendar: calendar)
-		let poolSeed = basePoolSeed &+ (WidgetPreferences.manualRefreshNonce &* 7_919)
-		let sampledPool = WidgetSelectionMath.deterministicSample(
-			items: eligiblePool,
-			limit: 240,
-			seed: poolSeed
-		) { $0.articleID }
-		let candidateWorkItems = sampledPool.map { Self.makeWorkItem(from: $0) }
-		let readLaterPool = Self.diversifyByAuthor(candidateWorkItems, limit: 60, maxPerAuthor: 2) { $0.author }
-
-		let combinedArticles = Self.deduplicatedArticles(eligiblePool + visibleLastOpened)
-		let sentenceArticles = Self.deduplicatedArticles(combinedArticles + extraHighlightArticles.filter { !hiddenArticleIDs.contains($0.articleID) && !GuideSampleWork.isSampleArticle($0) })
+		let inputs = WidgetSnapshotInputs(
+			lastOpenedArticles: lastOpenedArticles,
+			poolArticles: poolArticles,
+			extraHighlightArticles: extraHighlightArticles,
+			hiddenArticleIDs: hiddenArticleIDs,
+			ignoredFreeformTags: ignoredFreeformTags,
+			excludedUniqueIDs: [GuideSampleWork.uniqueID],
+			excludedFeedIDs: [GuideSampleWork.shelfURL],
+			ratingCeiling: ceiling,
+			rotationCadence: WidgetPreferences.rotationCadence,
+			manualRefreshNonce: WidgetPreferences.manualRefreshNonce,
+			tagMode: WidgetPreferences.tagMode,
+			tagMaxWorkCount: WidgetPreferences.tagMaxWorkCount,
+			onThisDayOnly: WidgetPreferences.onThisDayOnly,
+			now: now,
+			calendar: calendar
+		)
+		let core = WidgetSnapshotBuilder.assemble(inputs)
 
 		// Sentences / quotes
 		let account = AccountManager.shared.defaultAccount
 		let sentences = await buildSentences(
 			annotations: allAnnotations,
-			articles: sentenceArticles,
+			articles: core.sentenceArticles,
 			ceiling: ceiling,
 			account: account,
-			poolSeed: poolSeed
+			poolSeed: core.poolSeed
 		)
-
-		// Freeform tags (excludes blacklisted freeform tags and hidden works)
-		let freeformTags = Self.buildFreeformTags(
-			from: combinedArticles,
-			mode: WidgetPreferences.tagMode,
-			maxWorks: WidgetPreferences.tagMaxWorkCount,
-			ignoredFreeformTags: ignoredFreeformTags
-		)
-
-		// Anniversaries ("On This Day" - only populated when toggle is enabled)
-		let anniversaries: [String: [WidgetWorkItem]] = WidgetPreferences.onThisDayOnly
-			? Self.buildAnniversaryWorks(from: eligiblePool, now: now, calendar: calendar)
-			: [:]
 
 		// Today stats & insights from ReadingStats
 		let currentYear = calendar.component(.year, from: now)
@@ -728,12 +704,12 @@ final class WidgetSnapshotWriter {
 			libraryName: "Nectar",
 			theme: theme,
 			today: todayStats,
-			currentlyReading: Array(currentlyReading),
+			currentlyReading: core.currentlyReading,
 			insights: insights,
 			sentences: sentences,
-			readLaterPool: readLaterPool,
-			freeformTags: freeformTags,
-			anniversaryWorksByMonthDay: anniversaries
+			readLaterPool: core.readLaterPool,
+			freeformTags: core.freeformTags,
+			anniversaryWorksByMonthDay: core.anniversaryWorksByMonthDay
 		)
 	}
 
@@ -1084,18 +1060,18 @@ final class WidgetSnapshotWriter {
 		)
 	}
 
-	static func deduplicatedArticles(_ articles: [Article]) -> [Article] {
+	nonisolated static func deduplicatedArticles(_ articles: [Article]) -> [Article] {
 		var seen = Set<String>()
 		seen.reserveCapacity(articles.count)
 		return articles.filter { seen.insert($0.articleID).inserted }
 	}
 
-	static func allows(article: Article, ceiling: WidgetRatingCeiling) -> Bool {
+	nonisolated static func allows(article: Article, ceiling: WidgetRatingCeiling) -> Bool {
 		guard let ratings = article.ratings, !ratings.isEmpty else { return true }
 		return ratings.allSatisfy { ceiling.allows(ratingRawValue: $0) }
 	}
 
-	static func makeWorkItem(from article: Article) -> WidgetWorkItem {
+	nonisolated static func makeWorkItem(from article: Article) -> WidgetWorkItem {
 		let author = article.authors?.compactMap(\.name).sorted().joined(separator: ", ") ?? ""
 		let primaryFandom = article.fandoms?.first ?? ""
 		let readPercent = Int(((article.status.readingProgress ?? 0) * 100.0).rounded())
@@ -1148,7 +1124,7 @@ final class WidgetSnapshotWriter {
 		)
 	}
 
-	static func shortRating(from raw: String?) -> String {
+	nonisolated static func shortRating(from raw: String?) -> String {
 		guard let raw = raw?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty else {
 			return "NR"
 		}
@@ -1249,7 +1225,7 @@ final class WidgetSnapshotWriter {
 		return prefix + "..."
 	}
 
-	static func buildFreeformTags(
+	nonisolated static func buildFreeformTags(
 		from articles: [Article],
 		mode: WidgetTagMode,
 		maxWorks: Int,
@@ -1289,7 +1265,7 @@ final class WidgetSnapshotWriter {
 			.map { WidgetTagItem(tag: $0.display, workCount: $0.count, sampleTitles: $0.titles) }
 	}
 
-	static func buildAnniversaryWorks(
+	nonisolated static func buildAnniversaryWorks(
 		from articles: [Article],
 		now: Date,
 		calendar: Calendar

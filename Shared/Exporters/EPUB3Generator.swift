@@ -7,7 +7,6 @@
 //
 
 import Foundation
-import UIKit
 import RSCore
 import Articles
 import Account
@@ -574,6 +573,19 @@ public final class EPUB3Generator {
 
 	public static func escapeXML(_ s: String) -> String {
 		s.escapingSpecialXMLCharacters
+	}
+
+	public static func sanitizedBodyXHTML(from rawHTML: String) -> String {
+		guard !rawHTML.isEmpty else { return rawHTML }
+		guard let doc = try? SwiftSoup.parseBodyFragment(rawHTML), let body = doc.body() else {
+			return ensureXHTML(rawHTML)
+		}
+		sanitizeEPUBDOM(body)
+		doc.outputSettings()
+			.syntax(syntax: .xml)
+			.escapeMode(.xhtml)
+			.prettyPrint(pretty: false)
+		return (try? body.html()) ?? ensureXHTML(rawHTML)
 	}
 
 	public static func ensureXHTML(_ html: String) -> String {
