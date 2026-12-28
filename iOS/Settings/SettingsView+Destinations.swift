@@ -98,10 +98,6 @@ extension SettingsView {
 			WidgetSettingsView()
 		case .errorLog:
 			ErrorLogView()
-		case .currentActivity:
-			CurrentActivityView()
-		case .activityLog:
-			ActivityLogView()
 		case .accountStats:
 			AccountStatsView(onOpenOrphanedWorksShelf: {
 				actions.openOrphanedWorksShelf()
@@ -122,21 +118,7 @@ extension SettingsView {
 		case .automaticBackups:
 			AutomaticBackupSettingsView()
 		case .historyPrivacy:
-			HistoryPrivacySettingsView(
-				onOpenWork: { workID in
-					actions.openArticleFromSettings(articleID: workID, accountID: AccountManager.shared.defaultAccount.accountID)
-				},
-				onOpenAnnotation: { workID, annotationID in
-					actions.openAnnotationFromSettings(
-						articleID: workID,
-						annotationID: annotationID,
-						accountID: AccountManager.shared.defaultAccount.accountID
-					)
-				},
-				onRunSearch: { query, filterSummary in
-					actions.runSearchFromSettings(query: query, filterSummary: filterSummary)
-				}
-			)
+			HistoryPrivacySettingsView()
 		case .about:
 			AboutView()
 		}

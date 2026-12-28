@@ -104,20 +104,6 @@ import Testing
 		#expect(AppDefaults.backupEligibleKeys.contains(AppDefaults.Key.articleFullscreenAvailable))
 	}
 
-	// MARK: - Ephemeral "Add Feed" sheet state
-
-	@Test func addFeedAccountIDIsExcluded() {
-		#expect(!AppDefaults.backupEligibleKeys.contains(AppDefaults.Key.addFeedAccountID))
-	}
-
-	@Test func addFeedFolderPathIsExcluded() {
-		#expect(!AppDefaults.backupEligibleKeys.contains(AppDefaults.Key.addFeedFolderPath))
-	}
-
-	@Test func addFolderAccountIDIsExcluded() {
-		#expect(!AppDefaults.backupEligibleKeys.contains(AppDefaults.Key.addFolderAccountID))
-	}
-
 	// MARK: - Smart Add state and legacy toolbar migration inputs
 	// The toolbar keys are read only by migrateLegacyToolbarConfigurationIfNeeded();
 	// their content lives in toolbarTop/BottomConfiguration, which are included.
@@ -187,9 +173,6 @@ import Testing
 			AppDefaults.Key.feedsHidingReadArticles,
 			AppDefaults.Key.foldersShowingReadArticles,
 			AppDefaults.Key.splitViewPreferredDisplayMode,
-			AppDefaults.Key.addFeedAccountID,
-			AppDefaults.Key.addFeedFolderPath,
-			AppDefaults.Key.addFolderAccountID,
 			AppDefaults.Key.readingTimeRecurringBreakEndDate,
 			AppDefaults.Key.readingTimeSecondsSinceLastBreak,
 			AppDefaults.Key.readingTimeLastResignDate,
@@ -238,8 +221,6 @@ import Testing
 			AppDefaults.Key.expandedContainers, AppDefaults.Key.smartFeedsHidingReadArticles,
 			AppDefaults.Key.feedsHidingReadArticles, AppDefaults.Key.foldersShowingReadArticles,
 			AppDefaults.Key.splitViewPreferredDisplayMode,
-			AppDefaults.Key.addFeedAccountID, AppDefaults.Key.addFeedFolderPath,
-			AppDefaults.Key.addFolderAccountID,
 			AppDefaults.Key.readingTimeRecurringBreakEndDate, AppDefaults.Key.readingTimeSecondsSinceLastBreak,
 			AppDefaults.Key.readingTimeLastResignDate,
 			AppDefaults.Key.lastImportManualShelfFeedID,
@@ -274,8 +255,6 @@ import Testing
 		#expect(store.object(forKey: "ambrosiaAO3StatsUpdatesEnabled") as? Bool == true)
 		AO3PrefaceRefetchPreference.current = .daily
 		#expect(store.object(forKey: "ao3PrefaceRefetchInterval") as? String == AO3PrefaceRefetchInterval.daily.rawValue)
-		AmbrosiaFeedPreferences.feedMode = .full
-		#expect(store.object(forKey: "ambrosiaFeedMode") as? String == AmbrosiaFeedMode.full.rawValue)
 		AmbrosiaFeedPreferences.lanAutoPrefetchEnabled = false
 		#expect(store.object(forKey: "ambrosiaLANAutoPrefetchEnabled") as? Bool == false)
 		FullTextSearchPreference.isEnabled = false

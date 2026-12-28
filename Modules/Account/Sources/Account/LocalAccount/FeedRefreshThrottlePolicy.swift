@@ -142,10 +142,9 @@ extension LocalAccountRefresher {
 		return (false, nil)
 	}
 
-	/// Resolves the URL actually fetched for `feed`. For recognized Ambrosia
+	/// Resolves the URL actually fetched for `feed`. For recognized Ambrosia v3
 	/// JSON routes (per `AmbrosiaFeedIdentity`) without an explicit `mode`
-	/// query parameter, appends `mode=summary` or `mode=full` according to
-	/// `AmbrosiaFeedPreferences.feedMode`.
+	/// query parameter, always appends `mode=summary`.
 	static func url(for feed: Feed) -> URL? {
 		guard let url = URL(string: feed.url) else {
 			return nil
@@ -157,7 +156,7 @@ extension LocalAccountRefresher {
 		}
 		var queryItems = components.queryItems ?? []
 		if !queryItems.contains(where: { $0.name == "mode" }) {
-			queryItems.append(URLQueryItem(name: "mode", value: AmbrosiaFeedPreferences.feedMode.rawValue))
+			queryItems.append(URLQueryItem(name: "mode", value: "summary"))
 			components.queryItems = queryItems
 		}
 		return components.url ?? url

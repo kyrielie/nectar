@@ -38,4 +38,11 @@ public enum AO3RateLimit {
 			.compactMap { Downloader.shared.cooldownResumeDate(forHost: $0) }
 			.max()
 	}
+
+	/// Clears any active rate-limit cooldown across all recognized AO3 hosts.
+	@MainActor public static func clearAllCooldowns() {
+		for host in AO3Link.recognizedHosts {
+			Downloader.shared.clearCooldown(forHost: host)
+		}
+	}
 }

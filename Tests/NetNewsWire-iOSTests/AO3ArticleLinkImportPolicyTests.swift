@@ -62,6 +62,27 @@ struct AO3ArticleLinkImportPolicyTests {
 		#expect(memberSeries == nil)
 	}
 
+	@Test("Context menu link classification preserves member series links for View Series")
+	func classifiesMemberAndNonMemberSeriesForContextMenu() {
+		let seriesURL = URL(string: "https://archiveofourown.org/series/4242")!
+		let entry = ArticleSeriesEntry(name: "Starlight Saga", index: 2, ao3ID: "4242")
+
+		let member = AO3ArticleLinkImportPolicy.contextMenuLink(
+			for: seriesURL,
+			currentArticleWorkID: "123456",
+			currentArticleSeries: [entry]
+		)
+		#expect(member == .memberSeries(entry: entry, url: seriesURL))
+		#expect(member?.canonicalURLString == "https://archiveofourown.org/series/4242")
+
+		let nonMember = AO3ArticleLinkImportPolicy.contextMenuLink(
+			for: seriesURL,
+			currentArticleWorkID: "123456",
+			currentArticleSeries: [ArticleSeriesEntry(name: "Other", index: 1, ao3ID: "1111")]
+		)
+		#expect(nonMember == .nonMemberSeries(id: "4242", url: seriesURL))
+	}
+
 	@Test("Ignores non-work AO3 URLs and non-AO3 URLs")
 	func ignoresNonImportableURLs() {
 		let ignoredURLs = [

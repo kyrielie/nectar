@@ -10,7 +10,22 @@ import SwiftUI
 
 enum SettingsSearchDialogAction: Equatable {
 	case importAO3LinksInWorks
-	case ambrosiaFeedMode
+}
+
+enum SettingsSearchInlineControl: Equatable {
+	case pickerSortBy
+	case pickerSortOrder
+	case toggleOpenLinksInNectar
+	case toggleDisableArticleLinks
+	case toggleShowShelfNameInReader
+	case toggleHaptics
+	case toggleAutoDownloadAmbrosiaBooks
+	case actionImportOPML
+	case actionExportOPML
+	case actionExportLibrary
+	case actionBackup
+	case actionRestoreBackup
+	case actionGuide
 }
 
 struct SettingsSearchItem: Identifiable {
@@ -22,6 +37,11 @@ struct SettingsSearchItem: Identifiable {
 	let badgeColor: Color
 	let destination: SettingsDestination?
 	let dialogAction: SettingsSearchDialogAction?
+	let inlineControl: SettingsSearchInlineControl?
+
+	var isInteractive: Bool {
+		destination != nil || dialogAction != nil || inlineControl != nil
+	}
 
 	init(
 		id: String,
@@ -31,7 +51,8 @@ struct SettingsSearchItem: Identifiable {
 		systemImage: String,
 		badgeColor: Color,
 		destination: SettingsDestination? = nil,
-		dialogAction: SettingsSearchDialogAction? = nil
+		dialogAction: SettingsSearchDialogAction? = nil,
+		inlineControl: SettingsSearchInlineControl? = nil
 	) {
 		self.id = id
 		self.title = title
@@ -41,6 +62,7 @@ struct SettingsSearchItem: Identifiable {
 		self.badgeColor = badgeColor
 		self.destination = destination
 		self.dialogAction = dialogAction
+		self.inlineControl = inlineControl
 	}
 
 	func matches(_ query: String) -> Bool {
@@ -76,6 +98,24 @@ enum SettingsSearchIndex {
 		),
 
 		// Timeline
+		SettingsSearchItem(
+			id: "timeline-sort-by",
+			title: NSLocalizedString("Sort By", comment: "Sort By"),
+			breadcrumb: ["Timeline"],
+			keywords: ["sort", "date", "title", "word count", "words", "author", "kudos", "hits", "bookmarks"],
+			systemImage: "arrow.up.arrow.down",
+			badgeColor: .blue,
+			inlineControl: .pickerSortBy
+		),
+		SettingsSearchItem(
+			id: "timeline-sort-order",
+			title: NSLocalizedString("Order", comment: "Order"),
+			breadcrumb: ["Timeline"],
+			keywords: ["sort", "direction", "ascending", "descending", "newest", "oldest"],
+			systemImage: "line.3.horizontal.decrease",
+			badgeColor: .cyan,
+			inlineControl: .pickerSortOrder
+		),
 		SettingsSearchItem(
 			id: "timeline-layout",
 			title: NSLocalizedString("Timeline Layout", comment: "Timeline Layout"),
@@ -133,6 +173,24 @@ enum SettingsSearchIndex {
 			destination: .textReplacement
 		),
 		SettingsSearchItem(
+			id: "reader-open-links-in-nectar",
+			title: NSLocalizedString("Open Links in Nectar", comment: "Open Links in Nectar"),
+			breadcrumb: ["Reader"],
+			keywords: ["safari", "browser", "external", "links", "in-app"],
+			systemImage: "safari.fill",
+			badgeColor: .blue,
+			inlineControl: .toggleOpenLinksInNectar
+		),
+		SettingsSearchItem(
+			id: "reader-disable-links",
+			title: NSLocalizedString("Disable Links in Works", comment: "Disable Links in Works"),
+			breadcrumb: ["Reader"],
+			keywords: ["links", "taps", "disable", "accidental"],
+			systemImage: "link.badge.plus",
+			badgeColor: .red,
+			inlineControl: .toggleDisableArticleLinks
+		),
+		SettingsSearchItem(
 			id: "works-import-ao3-links",
 			title: NSLocalizedString("Import AO3 Links in Works", comment: "Setting label for importing AO3 work or series links tapped inside a work"),
 			breadcrumb: ["Reader"],
@@ -140,6 +198,15 @@ enum SettingsSearchIndex {
 			systemImage: "square.and.arrow.down.fill",
 			badgeColor: .orange,
 			dialogAction: .importAO3LinksInWorks
+		),
+		SettingsSearchItem(
+			id: "reader-show-shelf-name",
+			title: NSLocalizedString("Show Shelf Name in Reader View", comment: "Show Shelf Name in Reader View"),
+			breadcrumb: ["Reader"],
+			keywords: ["shelf", "feed", "header", "reader"],
+			systemImage: "tag.fill",
+			badgeColor: .teal,
+			inlineControl: .toggleShowShelfNameInReader
 		),
 
 		// Reading Activity
@@ -183,7 +250,7 @@ enum SettingsSearchIndex {
 			id: "works-annotations",
 			title: NSLocalizedString("Highlights & Notes", comment: "Highlights & Notes"),
 			breadcrumb: ["Reading Activity"],
-			keywords: ["annotations", "highlight", "palette", "popup", "export", "csv"],
+			keywords: ["annotations", "highlight", "palette", "popup", "export", "csv", "epub", "export annotations", "include annotations"],
 			systemImage: "highlighter",
 			badgeColor: .orange,
 			destination: .annotations
@@ -214,7 +281,8 @@ enum SettingsSearchIndex {
 			breadcrumb: ["Appearance"],
 			keywords: ["haptics", "vibration", "taptic", "feedback"],
 			systemImage: "waveform",
-			badgeColor: .purple
+			badgeColor: .purple,
+			inlineControl: .toggleHaptics
 		),
 
 		// Troubleshooting
@@ -222,28 +290,10 @@ enum SettingsSearchIndex {
 			id: "troubleshooting-errors",
 			title: NSLocalizedString("Error Log", comment: "Error Log"),
 			breadcrumb: ["Troubleshooting"],
-			keywords: ["errors", "diagnostics", "copy"],
+			keywords: ["errors", "diagnostics", "copy", "clear", "activity log", "current activity", "sync", "refresh", "network", "rate limit", "429"],
 			systemImage: "exclamationmark.bubble.fill",
 			badgeColor: .red,
 			destination: .errorLog
-		),
-		SettingsSearchItem(
-			id: "troubleshooting-activity",
-			title: NSLocalizedString("Activity Log", comment: "Activity Log"),
-			breadcrumb: ["Troubleshooting"],
-			keywords: ["network", "refresh", "sync", "history"],
-			systemImage: "clock.arrow.circlepath",
-			badgeColor: .orange,
-			destination: .activityLog
-		),
-		SettingsSearchItem(
-			id: "troubleshooting-current-activity",
-			title: NSLocalizedString("Current Activity", comment: "Current Activity"),
-			breadcrumb: ["Troubleshooting"],
-			keywords: ["in progress", "refresh", "downloads", "network"],
-			systemImage: "arrow.triangle.2.circlepath",
-			badgeColor: .blue,
-			destination: .currentActivity
 		),
 		SettingsSearchItem(
 			id: "troubleshooting-stats",
@@ -275,6 +325,24 @@ enum SettingsSearchIndex {
 
 		// Storage & Backup
 		SettingsSearchItem(
+			id: "storage-backup",
+			title: NSLocalizedString("Backup", comment: "Backup"),
+			breadcrumb: ["Storage & Backup"],
+			keywords: ["backup", "export", "zip", "save", "archive"],
+			systemImage: "externaldrive.fill.badge.plus",
+			badgeColor: .blue,
+			inlineControl: .actionBackup
+		),
+		SettingsSearchItem(
+			id: "storage-restore-backup",
+			title: NSLocalizedString("Restore from Backup…", comment: "Restore from Backup…"),
+			breadcrumb: ["Storage & Backup"],
+			keywords: ["restore", "backup", "import", "zip", "recover"],
+			systemImage: "arrow.counterclockwise.circle.fill",
+			badgeColor: .orange,
+			inlineControl: .actionRestoreBackup
+		),
+		SettingsSearchItem(
 			id: "storage-automatic-backups",
 			title: NSLocalizedString("Automatic Backups", comment: "Automatic Backups"),
 			breadcrumb: ["Storage & Backup"],
@@ -286,11 +354,49 @@ enum SettingsSearchIndex {
 		SettingsSearchItem(
 			id: "storage-history-privacy",
 			title: NSLocalizedString("History & Privacy", comment: "History & Privacy"),
-			breadcrumb: ["Storage & Backup"],
+			breadcrumb: ["Reading Activity", "Activity History"],
 			keywords: ["history", "privacy", "activity", "search history", "retention", "clear", "delete"],
 			systemImage: "hand.raised.fill",
 			badgeColor: .purple,
 			destination: .historyPrivacy
+		),
+
+		// Import & Export
+		SettingsSearchItem(
+			id: "import-opml",
+			title: NSLocalizedString("Import OPML File", comment: "Import OPML File"),
+			breadcrumb: ["Import & Export"],
+			keywords: ["opml", "import", "feeds", "subscriptions"],
+			systemImage: "square.and.arrow.down.fill",
+			badgeColor: .blue,
+			inlineControl: .actionImportOPML
+		),
+		SettingsSearchItem(
+			id: "export-opml",
+			title: NSLocalizedString("Export OPML File", comment: "Export OPML File"),
+			breadcrumb: ["Import & Export"],
+			keywords: ["opml", "export", "feeds", "subscriptions"],
+			systemImage: "square.and.arrow.up.fill",
+			badgeColor: .teal,
+			inlineControl: .actionExportOPML
+		),
+		SettingsSearchItem(
+			id: "export-library",
+			title: NSLocalizedString("Export Library", comment: "Export Library"),
+			breadcrumb: ["Import & Export"],
+			keywords: ["export", "library", "csv", "sqlite", "works"],
+			systemImage: "tray.and.arrow.up.fill",
+			badgeColor: .indigo,
+			inlineControl: .actionExportLibrary
+		),
+		SettingsSearchItem(
+			id: "import-ambrosia-auto-download",
+			title: NSLocalizedString("Auto-Download Ambrosia Books", comment: "Ambrosia LAN auto-prefetch toggle"),
+			breadcrumb: ["Import & Export"],
+			keywords: ["ambrosia", "wifi", "wi-fi", "lan", "prefetch", "auto-download", "books", "sync"],
+			systemImage: "wifi",
+			badgeColor: .teal,
+			inlineControl: .toggleAutoDownloadAmbrosiaBooks
 		),
 
 		// Help
@@ -302,6 +408,15 @@ enum SettingsSearchIndex {
 			systemImage: "info.circle.fill",
 			badgeColor: .gray,
 			destination: .about
+		),
+		SettingsSearchItem(
+			id: "help-guide",
+			title: NSLocalizedString("Guide", comment: "Guide"),
+			breadcrumb: ["Help"],
+			keywords: ["guide", "tour", "help", "walkthrough", "tutorial"],
+			systemImage: "book.fill",
+			badgeColor: .blue,
+			inlineControl: .actionGuide
 		)
 	]
 

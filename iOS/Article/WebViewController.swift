@@ -990,27 +990,40 @@ extension WebViewController: WKUIDelegate {
 
 	func webView(_ webView: WKWebView, contextMenuConfigurationForElement elementInfo: WKContextMenuElementInfo, completionHandler: @escaping @MainActor @Sendable (UIContextMenuConfiguration?) -> Void) {
 		guard let url = elementInfo.linkURL,
-			  let importableLink = AO3ArticleLinkImportPolicy.importableLink(for: url, currentArticle: article) else {
+			  let menuLink = AO3ArticleLinkImportPolicy.contextMenuLink(for: url, currentArticle: article) else {
 			completionHandler(nil)
 			return
 		}
 
 		// Omit previewProvider so long-pressing an AO3 link does not trigger an
 		// unpaced background WebKit preview fetch against AO3.
-		if case .series = importableLink {
+		switch menuLink {
+		case .memberSeries(let entry, let originalURL):
+			let anchorArticle = article
 			let configuration = UIContextMenuConfiguration(identifier: nil, previewProvider: nil) { [weak self] _ in
-				self?.makeAO3LinkContextMenu(for: importableLink)
+				self?.makeAO3MemberSeriesContextMenu(for: entry, url: originalURL, anchorArticle: anchorArticle)
 			}
 			completionHandler(configuration)
-			return
-		}
 
-		Task { @MainActor [weak self] in
-			let existing = await self?.existingArticle(for: importableLink)
-			let configuration = UIContextMenuConfiguration(identifier: nil, previewProvider: nil) { [weak self] _ in
-				self?.makeAO3LinkContextMenu(for: importableLink, existingArticle: existing)
+		case .nonMemberSeries(let seriesID, let originalURL):
+			let importableLink = AO3ArticleImportableLink.series(id: seriesID, url: originalURL)
+			Task { @MainActor [weak self] in
+				let existingSeries = await self?.existingSeriesTarget(forSeriesID: seriesID)
+				let configuration = UIContextMenuConfiguration(identifier: nil, previewProvider: nil) { [weak self] _ in
+					self?.makeAO3LinkContextMenu(for: importableLink, existingSeriesTarget: existingSeries)
+				}
+				completionHandler(configuration)
 			}
-			completionHandler(configuration)
+
+		case .work(let workID, let originalURL):
+			let importableLink = AO3ArticleImportableLink.work(id: workID, url: originalURL)
+			Task { @MainActor [weak self] in
+				let existing = await self?.existingArticle(for: importableLink)
+				let configuration = UIContextMenuConfiguration(identifier: nil, previewProvider: nil) { [weak self] _ in
+					self?.makeAO3LinkContextMenu(for: importableLink, existingArticle: existing)
+				}
+				completionHandler(configuration)
+			}
 		}
 	}
 

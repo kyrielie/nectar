@@ -41,13 +41,98 @@ extension SettingsView {
 						switch dialogAction {
 						case .importAO3LinksInWorks:
 							actions.isAO3WorkLinkImportDialogPresented = true
-						case .ambrosiaFeedMode:
-							actions.isAmbrosiaFeedModeDialogPresented = true
 						}
 					} label: {
 						searchResultLabel(for: item)
 					}
+				} else if let inlineControl = item.inlineControl {
+					searchInlineControlRow(for: item, control: inlineControl)
 				}
+			}
+		}
+	}
+
+	@ViewBuilder
+	func searchInlineControlRow(for item: SettingsSearchItem, control: SettingsSearchInlineControl) -> some View {
+		switch control {
+		case .pickerSortBy:
+			Picker(selection: $model.timelineSortField) {
+				ForEach(ArticleSorter.SortField.allCases, id: \.self) { field in
+					Text(field.displayName).tag(field)
+				}
+			} label: {
+				searchResultLabel(for: item)
+			}
+		case .pickerSortOrder:
+			Picker(selection: $model.timelineSortDirection) {
+				ForEach(model.sortDirectionOptions, id: \.direction) { option in
+					Text(option.label).tag(option.direction)
+				}
+			} label: {
+				searchResultLabel(for: item)
+			}
+		case .toggleOpenLinksInNectar:
+			Toggle(isOn: $model.openLinksInNectar) {
+				searchResultLabel(for: item)
+			}
+		case .toggleDisableArticleLinks:
+			Toggle(isOn: $model.disableArticleLinks) {
+				searchResultLabel(for: item)
+			}
+		case .toggleShowShelfNameInReader:
+			Toggle(isOn: $model.showFeedNameInReaderView) {
+				searchResultLabel(for: item)
+			}
+		case .toggleHaptics:
+			Toggle(isOn: $model.hapticsEnabled) {
+				searchResultLabel(for: item)
+			}
+		case .toggleAutoDownloadAmbrosiaBooks:
+			Toggle(isOn: $model.ambrosiaLANAutoPrefetchEnabled) {
+				searchResultLabel(for: item)
+			}
+		case .actionImportOPML:
+			Button {
+				actions.importOPML()
+			} label: {
+				searchResultLabel(for: item)
+			}
+		case .actionExportOPML:
+			Button {
+				actions.beginExportOPML()
+			} label: {
+				searchResultLabel(for: item)
+			}
+		case .actionExportLibrary:
+			Button {
+				actions.beginExportArticles()
+			} label: {
+				searchResultLabel(for: item)
+			}
+		case .actionBackup:
+			Button {
+				actions.exportBackup()
+			} label: {
+				HStack {
+					searchResultLabel(for: item)
+					if actions.isExportingBackup {
+						Spacer()
+						ProgressView()
+					}
+				}
+			}
+			.disabled(actions.isExportingBackup)
+		case .actionRestoreBackup:
+			Button {
+				actions.restoreBackup()
+			} label: {
+				searchResultLabel(for: item)
+			}
+		case .actionGuide:
+			Button {
+				actions.presentGuide()
+			} label: {
+				searchResultLabel(for: item)
 			}
 		}
 	}
@@ -128,18 +213,9 @@ extension SettingsView {
 				}
 			}
 
-			SettingsDialogRow(
-				title: NSLocalizedString("Ambrosia Feed Mode", comment: "Ambrosia Feed Mode"),
-				value: model.ambrosiaFeedModeText,
-				systemImage: "arrow.left.arrow.right",
-				badgeColor: .purple
-			) {
-				actions.isAmbrosiaFeedModeDialogPresented = true
-			}
-
 			Toggle(isOn: $model.ambrosiaLANAutoPrefetchEnabled) {
 				Label {
-					Text("Auto-Fetch Book Text on Wi-Fi", comment: "Ambrosia LAN auto-prefetch toggle")
+					Text("Auto-Download Ambrosia Books", comment: "Ambrosia LAN auto-prefetch toggle")
 				} icon: {
 					SettingsIconBadge(systemImage: "wifi", color: .teal)
 				}
@@ -353,20 +429,6 @@ extension SettingsView {
 					SettingsIconBadge(systemImage: "exclamationmark.bubble.fill", color: .red)
 				}
 			}
-			NavigationLink(value: SettingsDestination.activityLog) {
-				Label {
-					Text("Activity Log", comment: "Activity Log")
-				} icon: {
-					SettingsIconBadge(systemImage: "clock.arrow.circlepath", color: .orange)
-				}
-			}
-			NavigationLink(value: SettingsDestination.currentActivity) {
-				Label {
-					Text("Current Activity", comment: "Current Activity")
-				} icon: {
-					SettingsIconBadge(systemImage: "arrow.triangle.2.circlepath", color: .blue)
-				}
-			}
 			NavigationLink(value: SettingsDestination.accountStats) {
 				Label {
 					Text("Library Stats & Storage", comment: "Library Stats & Storage")
@@ -451,13 +513,6 @@ extension SettingsView {
 					Text("Automatic Backups", comment: "Automatic Backups settings link")
 				} icon: {
 					SettingsIconBadge(systemImage: "clock.arrow.2.circlepath", color: .indigo)
-				}
-			}
-			NavigationLink(value: SettingsDestination.historyPrivacy) {
-				Label {
-					Text("History & Privacy", comment: "History and Privacy settings link")
-				} icon: {
-					SettingsIconBadge(systemImage: "clock.fill", color: .teal)
 				}
 			}
 		} header: {

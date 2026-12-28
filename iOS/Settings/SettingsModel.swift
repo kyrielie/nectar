@@ -16,13 +16,6 @@ import AO3Kit
 
 @MainActor final class SettingsModel: ObservableObject {
 
-	@Published var ambrosiaFeedMode: AmbrosiaFeedMode {
-		didSet {
-			guard oldValue != ambrosiaFeedMode else { return }
-			AmbrosiaFeedPreferences.feedMode = ambrosiaFeedMode
-		}
-	}
-
 	@Published var ambrosiaLANAutoPrefetchEnabled: Bool {
 		didSet {
 			guard oldValue != ambrosiaLANAutoPrefetchEnabled else { return }
@@ -91,7 +84,6 @@ import AO3Kit
 	private let observerBag: ObserverBag
 
 	init(notificationCenter: NotificationCenter = .default) {
-		self.ambrosiaFeedMode = AmbrosiaFeedPreferences.feedMode
 		self.ambrosiaLANAutoPrefetchEnabled = AmbrosiaFeedPreferences.lanAutoPrefetchEnabled
 		self.timelineSortField = AppDefaults.shared.timelineSortField
 		self.timelineSortDirection = AppDefaults.shared.timelineSortDirection
@@ -138,12 +130,6 @@ import AO3Kit
 			: NSLocalizedString("Not Signed In", comment: "AO3 status: not signed in")
 	}
 
-	var ambrosiaFeedModeText: String {
-		ambrosiaFeedMode == .full
-			? NSLocalizedString("Full Text", comment: "Ambrosia feed mode")
-			: NSLocalizedString("Summary (On-Demand)", comment: "Ambrosia feed mode")
-	}
-
 	var sortDirectionOptions: [(direction: ComparisonResult, label: String)] {
 		[
 			(.orderedDescending, timelineSortField.descendingLabel),
@@ -157,10 +143,6 @@ import AO3Kit
 
 	func refresh() {
 		let defaults = AppDefaults.shared
-		let latestFeedMode = AmbrosiaFeedPreferences.feedMode
-		if ambrosiaFeedMode != latestFeedMode {
-			ambrosiaFeedMode = latestFeedMode
-		}
 		let latestAutoPrefetch = AmbrosiaFeedPreferences.lanAutoPrefetchEnabled
 		if ambrosiaLANAutoPrefetchEnabled != latestAutoPrefetch {
 			ambrosiaLANAutoPrefetchEnabled = latestAutoPrefetch

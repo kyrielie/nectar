@@ -245,11 +245,8 @@ final class AppDefaults: Sendable {
 		/// scoped to category 3 (reader-insert names) only -- see that
 		/// type's own header comment.
 		static let textReplacementPerWorkOverride = "textReplacementPerWorkOverride"
-		// MARK: - Refresh, add-feed sheet, theme, and state restoration
+		// MARK: - Refresh, theme, and state restoration
 		static let lastRefresh = "lastRefresh"
-		static let addFeedAccountID = "addFeedAccountID"
-		static let addFeedFolderPath = "addFeedFolderPath"
-		static let addFolderAccountID = "addFolderAccountID"
 		static let useSystemBrowser = "useSystemBrowser"
 		static let currentThemeName = "currentThemeName"
 		static let hideReadFeeds = "hideReadFeeds"
@@ -296,9 +293,6 @@ final class AppDefaults: Sendable {
 	///   `feedsHidingReadArticles`, `foldersShowingReadArticles`,
 	///   `splitViewPreferredDisplayMode`: back `StateRestorationInfo`
 	///   (sidebar/timeline UI state), not a Settings-screen row.
-	/// - `addFeedAccountID`, `addFeedFolderPath`, `addFolderAccountID`:
-	///   ephemeral last-used-account/folder state for the "Add Feed"
-	///   sheet, not something a person thinks of as a setting to back up.
 	/// - `readingTimeRecurringBreakEndDate`, `readingTimeSecondsSinceLastBreak`,
 	///   `readingTimeLastResignDate`: live Take a Break runtime state
 	///   (an in-progress enforced break, a running counter, a last-resign
@@ -306,8 +300,8 @@ final class AppDefaults: Sendable {
 	///   end a lockout there for no reason the person chose. The Take a
 	///   Break settings themselves are included below.
 	/// - `lastImportManualShelfFeedID`: last-used shelf for the Smart Add
-	///   import sheet. Ephemeral, like `addFeedAccountID`, and a feedID
-	///   from another device points at nothing on this one.
+	///   import sheet. Ephemeral per-device state whose feedID points at
+	///   nothing on another device.
 	/// - `toolbarConfigurationMigratedV1`, `toolbarTopUseOverflowMenu`,
 	///   `toolbarBottomUseOverflowMenu`, `toolbarTopFunctionOrder`,
 	///   `toolbarBottomFunctionOrder`: legacy inputs read only by
@@ -460,34 +454,7 @@ final class AppDefaults: Sendable {
 		}
 	}
 
-	// MARK: - Add Feed / Add Folder sheet, browser, and image cache
-
-	var addFeedAccountID: String? {
-		get {
-			return AppDefaults.string(for: Key.addFeedAccountID)
-		}
-		set {
-			AppDefaults.setString(for: Key.addFeedAccountID, newValue)
-		}
-	}
-
-	var addFeedFolderPath: [String]? {
-		get {
-			return AppDefaults.store.array(forKey: Key.addFeedFolderPath) as? [String]
-		}
-		set {
-			AppDefaults.store.set(newValue, forKey: Key.addFeedFolderPath)
-		}
-	}
-
-	var addFolderAccountID: String? {
-		get {
-			return AppDefaults.string(for: Key.addFolderAccountID)
-		}
-		set {
-			AppDefaults.setString(for: Key.addFolderAccountID, newValue)
-		}
-	}
+	// MARK: - Browser and image cache
 
 	var useSystemBrowser: Bool {
 		get {

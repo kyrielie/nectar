@@ -76,15 +76,13 @@ Export, `.troubleshooting`, `.help`) plus `.searchable` (backed by
 - **`.appearance`** (`AppearanceRow`): color palette (pushes
   `ColorPaletteSettingsView` — see `app-chrome-palette.md`), accent
   color (pushes `AccentColorSettingsView`).
-- **`.troubleshooting`** (`TroubleshootingRow`): error log, current activity,
-  activity log,
-  account stats, **library cleanup** (`LibraryCleanupView` — same-shelf duplicate
-  removal, cross-shelf count, anthologies, unfetchable works; see `library-health.md`),
-  "dinosaurs" (`DinosaursView` — stale Shelves & Stalled Works modes; see `library-health.md`),
-  manage storage.
-  **Current Activity** shows in-progress requests and briefly lingers completed
-  items; **Activity Log** is the separate history view. Current Activity is
-  available from Settings rather than a refresh-progress toolbar indicator.
+- **`.troubleshooting`**: **Error Log** (`ErrorLogView`, no badge in Main Settings;
+  shows AO3 rate-limit banner when active, compact Sync Status with manual Refresh,
+  and a searchable, source-colored persisted error list with Copy and confirmed Clear),
+  **Library Stats & Storage** (`AccountStatsView`), **Library Cleanup**
+  (`LibraryCleanupView`, see `library-health.md`), and **Dinosaurs**
+  (`DinosaursView`, see `library-health.md`). Standalone **Activity Log** and
+  **Current Activity** rows have been removed from Main Settings.
 - **`.help`** (`HelpRow`): About, Guide. Guide is presented
   `.overFullScreen` (not pushed, unlike every other row here) so the
   real Settings screen stays visible-but-inert behind

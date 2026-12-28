@@ -30,8 +30,6 @@ enum SettingsDestination: Hashable {
 	case appearance
 	case widgets
 	case errorLog
-	case currentActivity
-	case activityLog
 	case accountStats
 	case libraryCleanup
 	case dinosaurs
@@ -54,7 +52,6 @@ final class SettingsHostingController: UIHostingController<AnyView> {}
 	weak var hostingController: UIViewController?
 	weak var presentingParentController: UIViewController?
 
-	@Published var isAmbrosiaFeedModeDialogPresented = false
 	@Published var isAO3WorkLinkImportDialogPresented = false
 	@Published var isExportArticlesFormatDialogPresented = false
 	@Published var isExportingBackup = false
@@ -563,21 +560,6 @@ struct SettingsView: View {
 			}
 			.navigationDestination(for: SettingsDestination.self) { destination in
 				destinationView(for: destination)
-			}
-			.confirmationDialog(
-				NSLocalizedString("Ambrosia Feed Mode", comment: "Ambrosia feed mode picker title"),
-				isPresented: $actions.isAmbrosiaFeedModeDialogPresented,
-				titleVisibility: .visible
-			) {
-				Button(NSLocalizedString("Summary (On-Demand)", comment: "Ambrosia feed mode")) {
-					model.ambrosiaFeedMode = .summary
-				}
-				Button(NSLocalizedString("Full Text", comment: "Ambrosia feed mode")) {
-					model.ambrosiaFeedMode = .full
-				}
-				Button(NSLocalizedString("Cancel", comment: "Cancel button"), role: .cancel) {}
-			} message: {
-				Text("Summary mode syncs catalog metadata quickly and fetches full book text from Ambrosia on demand or over Wi-Fi.", comment: "Ambrosia feed mode picker explanation")
 			}
 			.confirmationDialog(
 				NSLocalizedString("Import AO3 Links in Works", comment: "Setting dialog title for importing AO3 work or series links tapped inside a work"),

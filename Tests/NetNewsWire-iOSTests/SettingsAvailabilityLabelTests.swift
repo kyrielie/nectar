@@ -2,7 +2,7 @@
 //  SettingsAvailabilityLabelTests.swift
 //  NetNewsWire-iOSTests
 //
-//  Coverage for SettingsModel's Ambrosia feed mode preference synchronization.
+//  Coverage for SettingsModel's Ambrosia LAN auto-download preference synchronization.
 //
 
 import Testing
@@ -12,17 +12,18 @@ import Account
 @Suite struct SettingsAvailabilityLabelTests {
 
 	@MainActor
-	@Test func ambrosiaFeedModeTextReflectsCurrentPreference() {
-		defer { AmbrosiaFeedPreferences.feedMode = .summary }
+	@Test func ambrosiaLANAutoPrefetchReflectsCurrentPreference() {
+		let original = AmbrosiaFeedPreferences.lanAutoPrefetchEnabled
+		defer { AmbrosiaFeedPreferences.lanAutoPrefetchEnabled = original }
 
-		AmbrosiaFeedPreferences.feedMode = .full
+		AmbrosiaFeedPreferences.lanAutoPrefetchEnabled = false
 		let model = SettingsModel()
 
-		#expect(model.ambrosiaFeedModeText == "Full Text")
+		#expect(model.ambrosiaLANAutoPrefetchEnabled == false)
 
-		AmbrosiaFeedPreferences.feedMode = .summary
+		AmbrosiaFeedPreferences.lanAutoPrefetchEnabled = true
 		model.refresh()
 
-		#expect(model.ambrosiaFeedModeText == "Summary (On-Demand)")
+		#expect(model.ambrosiaLANAutoPrefetchEnabled == true)
 	}
 }

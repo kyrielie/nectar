@@ -22,7 +22,9 @@ Persistent per-account timeline of reading, status, annotation, shelf, search, a
 
 ## UI & Settings (`ActivityHistoryView` & `HistoryPrivacySettingsView`)
 
-- **`HistoryPrivacySettingsView`** (`iOS/Settings/HistoryPrivacySettingsView.swift`, reached via `SettingsRow.historyPrivacy` in `SettingsView.swift`) provides:
-  - Navigation to **`ActivityHistoryView`** (`iOS/ActivityHistory/ActivityHistoryView.swift`), which supports opening a recorded work, jumping to a recorded annotation, or re-running a recorded search.
+- **`ActivityHistoryView`** (`iOS/ActivityHistory/ActivityHistoryView.swift`, reached via Reading Activity in `SettingsView.swift`) provides:
+  - All 7 horizontal filter chips (**All**, **Reading**, **Status**, **Annotations**, **Shelves**, **Searches**, **Imports**) and tap actions to open a recorded work, jump to an annotation, or re-run a search.
+  - Trailing **Privacy** toolbar button pushing **`HistoryPrivacySettingsView`** (`iOS/Settings/HistoryPrivacySettingsView.swift`, also reachable via Settings Search).
+- **`HistoryPrivacySettingsView`** provides:
   - Toggles for **Record Activity History** and **Record Search History** (disabled when activity recording is off).
-  - Clear actions: **Clear Search History**, **Clear History Older Than 90 Days**, and **Clear All Activity History**.
+  - Confirmed clear actions: **Clear Search History**, **Clear History Older Than 90 Days**, and **Clear All Activity History**.

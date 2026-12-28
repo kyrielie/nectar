@@ -107,7 +107,7 @@ struct WebViewControllerAO3LinkImportTests {
 
 		let seriesMenu = controller.makeAO3LinkContextMenu(for: seriesLink)
 		let seriesTitles = actionTitles(in: seriesMenu)
-		#expect(seriesTitles == ["Import Series…", "Open on AO3", "Copy Link", "Share…"])
+		#expect(seriesTitles == ["View Series", "Import Series…", "Open on AO3", "Copy Link", "Share…"])
 	}
 
 	@MainActor
@@ -139,6 +139,45 @@ struct WebViewControllerAO3LinkImportTests {
 		let workMenu = controller.makeAO3LinkContextMenu(for: workLink, existingArticle: existing)
 		let workTitles = actionTitles(in: workMenu)
 		#expect(workTitles == ["Open in Nectar", "Import Work…", "Open on AO3", "Copy Link", "Share…"])
+	}
+
+	@MainActor
+	@Test("Builds View Series context menu actions for member and locally imported series links")
+	func buildsViewSeriesContextMenuActions() {
+		let controller = WebViewController()
+		let seriesURL = URL(string: "https://archiveofourown.org/series/888")!
+		let seriesLink = AO3ArticleImportableLink.series(id: "888", url: seriesURL)
+		let entry = ArticleSeriesEntry(name: "Starlight Saga", index: 1, ao3ID: "888")
+		let now = Date()
+		let anchor = Article(
+			accountID: "acc",
+			articleID: "series-anchor-1",
+			feedID: "shelf-1",
+			uniqueID: "901",
+			title: "Part One",
+			contentHTML: "<p>Story</p>",
+			contentText: nil,
+			markdown: nil,
+			url: "https://archiveofourown.org/works/901",
+			externalURL: nil,
+			summary: nil,
+			imageURL: nil,
+			datePublished: now,
+			dateModified: now,
+			authors: nil,
+			series: [entry],
+			bookKey: "ao3-work:901",
+			status: ArticleStatus(articleID: "series-anchor-1", read: false, dateArrived: now)
+		)
+
+		let nonMemberWithLocal = controller.makeAO3LinkContextMenu(
+			for: seriesLink,
+			existingSeriesTarget: WebViewController.ExistingAO3SeriesTarget(entry: entry, anchorArticle: anchor)
+		)
+		#expect(actionTitles(in: nonMemberWithLocal) == ["View Series", "Import Series…", "Open on AO3", "Copy Link", "Share…"])
+
+		let memberMenu = controller.makeAO3MemberSeriesContextMenu(for: entry, url: seriesURL, anchorArticle: anchor)
+		#expect(actionTitles(in: memberMenu) == ["View Series", "Open on AO3", "Copy Link", "Share…"])
 	}
 
 	@MainActor

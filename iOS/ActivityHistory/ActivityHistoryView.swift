@@ -88,6 +88,15 @@ struct ActivityHistoryView: View {
 		.surfacePaletteNavigationBar()
 		.navigationTitle("Activity History")
 		.navigationBarTitleDisplayMode(.inline)
+		.toolbar {
+			ToolbarItem(placement: .navigationBarTrailing) {
+				NavigationLink(NSLocalizedString("Privacy", comment: "Activity History toolbar button to open History & Privacy")) {
+					HistoryPrivacySettingsView(onDidClear: {
+						reload()
+					})
+				}
+			}
+		}
 		.task {
 			reload()
 		}

@@ -77,7 +77,6 @@ enum UITestDemoData {
 			return
 		}
 
-		AmbrosiaFeedPreferences.feedMode = .summary
 		AmbrosiaFeedPreferences.lanAutoPrefetchEnabled = false
 
 		applyReadingProfileIfRequested()

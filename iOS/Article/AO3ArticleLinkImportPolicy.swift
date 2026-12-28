@@ -32,6 +32,30 @@ enum AO3ArticleImportableLink: Equatable, Sendable {
 	}
 }
 
+enum AO3ArticleContextMenuLink: Equatable, Sendable {
+	case work(id: String, url: URL)
+	case nonMemberSeries(id: String, url: URL)
+	case memberSeries(entry: ArticleSeriesEntry, url: URL)
+
+	var canonicalURLString: String {
+		switch self {
+		case .work(let id, let url):
+			return AO3Link.workURL(id: id, fullWork: false, adultView: false)?.absoluteString ?? url.absoluteString
+		case .nonMemberSeries(let id, let url):
+			return AO3Link.seriesURL(id: id)?.absoluteString ?? url.absoluteString
+		case .memberSeries(let entry, let url):
+			return entry.ao3ID.flatMap { AO3Link.seriesURL(id: $0)?.absoluteString } ?? url.absoluteString
+		}
+	}
+
+	var originalURL: URL {
+		switch self {
+		case .work(_, let url), .nonMemberSeries(_, let url), .memberSeries(_, let url):
+			return url
+		}
+	}
+}
+
 enum AO3ArticleLinkResolution: Equatable, Sendable {
 	case openInBrowser
 	case openExistingWork(articleID: String)
@@ -73,6 +97,40 @@ enum AO3ArticleLinkImportPolicy {
 			for: url,
 			currentArticleWorkID: currentWorkID,
 			currentArticleSeriesIDs: currentSeriesIDs
+		)
+	}
+
+	/// Classifies `url` for the reader's long-press context menu. Unlike
+	/// `importableLink(for:currentArticle:)`, preserves series links that the
+	/// currently open work already belongs to as `.memberSeries` so long-pressing
+	/// them offers "View Series" without falling back to WebKit's default menu.
+	nonisolated static func contextMenuLink(
+		for url: URL,
+		currentArticleWorkID: String?,
+		currentArticleSeries: [ArticleSeriesEntry]
+	) -> AO3ArticleContextMenuLink? {
+		if let workID = AO3Link.workID(from: url) {
+			guard workID != currentArticleWorkID else {
+				return nil
+			}
+			return .work(id: workID, url: url)
+		}
+		if let seriesID = AO3Link.seriesID(from: url) {
+			if let memberEntry = currentArticleSeries.first(where: { $0.ao3ID == seriesID }) {
+				return .memberSeries(entry: memberEntry, url: url)
+			}
+			return .nonMemberSeries(id: seriesID, url: url)
+		}
+		return nil
+	}
+
+	/// Convenience helper extracting the current work ID and series entries from an `Article`.
+	nonisolated static func contextMenuLink(for url: URL, currentArticle: Article?) -> AO3ArticleContextMenuLink? {
+		let currentWorkID = currentArticle.flatMap { AO3Link.workID(fromBookKey: $0.bookKey) }
+		return contextMenuLink(
+			for: url,
+			currentArticleWorkID: currentWorkID,
+			currentArticleSeries: currentArticle?.series ?? []
 		)
 	}
 
