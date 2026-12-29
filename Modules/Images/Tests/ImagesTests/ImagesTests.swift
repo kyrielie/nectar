@@ -78,7 +78,7 @@ struct ImagesTests {
 	}
 
 	@Test("scaleImageData scales oversized PNG off the main actor")
-	func scaleImageDataDownscalesOversizedImage() async {
+	func scaleImageDataDownscalesOversizedImage() async throws {
 		let size = CGSize(width: 256, height: 256)
 		let renderer = UIGraphicsImageRenderer(size: size)
 		let pngData = renderer.pngData { ctx in
@@ -86,7 +86,7 @@ struct ImagesTests {
 			ctx.fill(CGRect(origin: .zero, size: size))
 		}
 
-		let scaledData = await ImageDownloader.scaleImageData(pngData, maxPixelSize: 64)
+		let scaledData = try #require(await ImageDownloader.scaleImageData(pngData, maxPixelSize: 64))
 		let scaledImage = UIImage(data: scaledData)
 		#expect(scaledImage != nil)
 		if let cgImage = scaledImage?.cgImage {

@@ -194,15 +194,17 @@ extension SceneCoordinator {
 					style: .revealDestinationUnderModal,
 					applyUnderModal: { [weak self] in
 						guard let self else { return }
-						self.rebuildBackingStores()
-						let savedItemID = SidebarItemIdentifier.smartFeed("\(LibrarySearchFeedDelegate.savedSearchPrefix)\(savedSearch.id.uuidString)")
-						if let node = self.nodeFor(sidebarItemID: savedItemID),
-						   let indexPath = self.indexPathFor(node) {
-							self.selectSidebarItem(indexPath: indexPath, columnPolicy: .withoutAnimation)
-						} else {
-							self.selectArticle(nil, columnPolicy: .deferred)
-							self.showColumn(.supplementary, policy: .withoutAnimation)
-							self.setTimelineFeed(SmartFeed(delegate: LibrarySearchFeedDelegate(savedSearch: savedSearch)), animated: false)
+						self.rebuildBackingStores { [weak self] in
+							guard let self else { return }
+							let savedItemID = SidebarItemIdentifier.smartFeed("\(LibrarySearchFeedDelegate.savedSearchPrefix)\(savedSearch.id.uuidString)")
+							if let node = self.nodeFor(sidebarItemID: savedItemID),
+							   let indexPath = self.indexPathFor(node) {
+								self.selectSidebarItem(indexPath: indexPath, columnPolicy: .withoutAnimation)
+							} else {
+								self.selectArticle(nil, columnPolicy: .deferred)
+								self.showColumn(.supplementary, policy: .withoutAnimation)
+								self.setTimelineFeed(SmartFeed(delegate: LibrarySearchFeedDelegate(savedSearch: savedSearch)), animated: false)
+							}
 						}
 					}
 				)

@@ -77,8 +77,11 @@ public enum SeriesOmnibusEPUBGenerator {
 		defer { try? fileManager.removeItem(at: tempDir) }
 
 		let safeSeriesName = sanitizeFilename(seriesName)
-		let outputURL = fileManager.temporaryDirectory.appendingPathComponent("\(safeSeriesName).epub")
-		try? fileManager.removeItem(at: outputURL)
+		let outputDir = fileManager.temporaryDirectory
+			.appendingPathComponent("NectarOmnibusExports", isDirectory: true)
+			.appendingPathComponent(UUID().uuidString, isDirectory: true)
+		try fileManager.createDirectory(at: outputDir, withIntermediateDirectories: true)
+		let outputURL = outputDir.appendingPathComponent("\(safeSeriesName).epub")
 
 		let archive: Archive
 		do {
@@ -141,8 +144,8 @@ public enum SeriesOmnibusEPUBGenerator {
 			allAuthors.formUnion(authors)
 			let byline = authors.isEmpty ? "Anonymous" : authors.sorted().joined(separator: ", ")
 
-			let itemID = String(format: "part_%03d", part.partIndex)
-			let filename = String(format: "text/part_%03d.xhtml", part.partIndex)
+			let itemID = String(format: "part_%03d", renderedPartCount)
+			let filename = String(format: "text/part_%03d.xhtml", renderedPartCount)
 
 			let partXHTML = """
 			<?xml version="1.0" encoding="UTF-8"?>

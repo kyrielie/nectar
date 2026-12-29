@@ -421,4 +421,11 @@ private func url(_ string: String) -> URL {
 		#expect(AO3Link.collectionURL(slug: "my_collection")?.absoluteString == "https://archiveofourown.org/collections/my_collection")
 		#expect(AO3Link.collectionURL(slug: "") == nil)
 	}
+
+	@Test func workAndSeriesIDsRejectNonASCIIDigits() {
+		let arabicWork = URL(string: "https://archiveofourown.org/works/%D9%A1%D9%A2%D9%A3")!
+		let arabicSeries = URL(string: "https://archiveofourown.org/series/%D9%A4%D9%A5")!
+		#expect(AO3Link.workID(from: arabicWork) == nil)
+		#expect(AO3Link.seriesID(from: arabicSeries) == nil)
+	}
 }

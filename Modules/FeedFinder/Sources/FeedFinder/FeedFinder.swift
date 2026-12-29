@@ -218,16 +218,31 @@ private extension FeedFinder {
 		return data.isProbablyHTML
 	}
 
+	private static let maxCandidateDownloads = 20
+	private static let maxConcurrentCandidateDownloads = 4
+
 	static func downloadFeedSpecifiers(_ downloadFeedSpecifiers: Set<FeedSpecifier>, feedSpecifiers: [String: FeedSpecifier]) async -> Set<FeedSpecifier> {
 
 		var resultFeedSpecifiers = feedSpecifiers
+		let boundedCandidates = downloadFeedSpecifiers
+			.sorted { $0.orderFound < $1.orderFound }
+			.prefix(Self.maxCandidateDownloads)
 
 		await withTaskGroup(of: FeedSpecifier?.self) { group in
-			for downloadFeedSpecifier in downloadFeedSpecifiers {
+			var inFlight = 0
+			for downloadFeedSpecifier in boundedCandidates {
 				guard let url = URL(string: downloadFeedSpecifier.urlString) else {
 					continue
 				}
 
+				if inFlight >= Self.maxConcurrentCandidateDownloads {
+					if let next = await group.next(), let feedSpecifier = next {
+						addFeedSpecifier(feedSpecifier, feedSpecifiers: &resultFeedSpecifiers)
+					}
+					inFlight -= 1
+				}
+
+				inFlight += 1
 				group.addTask {
 					do {
 						let downloadResponse = try await downloadAndLog(url)

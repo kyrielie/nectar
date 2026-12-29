@@ -234,7 +234,8 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
 			let urlString = context.url.absoluteString
 
 			// Handle the feed: and feeds: schemes
-			if urlString.starts(with: "feed:") || urlString.starts(with: "feeds:") {
+			let scheme = context.url.scheme?.lowercased()
+			if scheme == "feed" || scheme == "feeds" {
 				let normalizedURLString = urlString.normalizedURL
 				Task { @MainActor [weak self] in
 					guard let self else { return }
@@ -255,7 +256,7 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
 							let tempCopy = try await Self.copyOpenInFileToTemp(from: sourceURL)
 							self.coordinator.importTheme(url: tempCopy)
 						} catch {
-							self.coordinator.rootSplitViewController.presentError(error)
+							self.coordinator.rootSplitViewController.topmostPresentedViewController.presentError(error)
 						}
 					}
 				} else {
@@ -278,7 +279,7 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
 								OPMLImportCoordinator.begin(presentingController: presenter, fileURL: tempCopy)
 							}
 						} catch {
-							self.coordinator.rootSplitViewController.presentError(error)
+							self.coordinator.rootSplitViewController.topmostPresentedViewController.presentError(error)
 						}
 					}
 					return

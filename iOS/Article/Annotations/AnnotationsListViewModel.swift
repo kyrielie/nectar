@@ -20,6 +20,7 @@ final class AnnotationsListViewModel: ObservableObject {
 	@Published var selectedScope: AnnotationsListView.Scope
 	@Published var searchText = ""
 	@Published var collapsedGroupKeys: Set<AnnotationsListView.GroupKey> = []
+	private var loadGeneration: UInt64 = 0
 
 	init(account: Account, scope: AnnotationsListView.Scope) {
 		self.account = account
@@ -147,10 +148,13 @@ final class AnnotationsListViewModel: ObservableObject {
 	}
 
 	func loadRows(sortOrder: AnnotationsListView.SortOrder) async {
+		loadGeneration &+= 1
+		let generation = loadGeneration
+		let scope = selectedScope
 		isLoading = true
 
 		let annotations: [Annotation]
-		switch selectedScope {
+		switch scope {
 		case .chapter(let articleID, _):
 			annotations = await account.annotations.fetchAnnotations(forArticleID: articleID)
 		case .book(let bookKey):
@@ -158,6 +162,7 @@ final class AnnotationsListViewModel: ObservableObject {
 		case .everything:
 			annotations = await account.annotations.fetchAllAnnotations()
 		}
+		guard generation == loadGeneration, !Task.isCancelled else { return }
 
 		guard !annotations.isEmpty else {
 			bookSections = []
@@ -166,8 +171,24 @@ final class AnnotationsListViewModel: ObservableObject {
 		}
 
 		let articleIDs = Set(annotations.map(\.articleID))
-		let articles = await account.fetchArticlesAsync(articleIDs: articleIDs, includeContent: false)
-		bookSections = Self.buildBookSections(annotations: annotations, articles: Array(articles), sortOrder: sortOrder)
+		let hiddenIDs: Set<String>
+		if case .everything = scope {
+			hiddenIDs = await account.tagRules.hiddenArticleIDsAsync(among: articleIDs)
+			guard generation == loadGeneration, !Task.isCancelled else { return }
+		} else {
+			hiddenIDs = []
+		}
+		let visibleArticleIDs = articleIDs.subtracting(hiddenIDs)
+		let visibleAnnotations = hiddenIDs.isEmpty ? annotations : annotations.filter { !hiddenIDs.contains($0.articleID) }
+		guard !visibleAnnotations.isEmpty else {
+			bookSections = []
+			isLoading = false
+			return
+		}
+
+		let articles = await account.fetchArticlesAsync(articleIDs: visibleArticleIDs, includeContent: false)
+		guard generation == loadGeneration, !Task.isCancelled else { return }
+		bookSections = Self.buildBookSections(annotations: visibleAnnotations, articles: Array(articles), sortOrder: sortOrder)
 		isLoading = false
 	}
 

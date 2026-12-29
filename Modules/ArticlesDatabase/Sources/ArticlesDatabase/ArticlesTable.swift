@@ -278,7 +278,7 @@ final class ArticlesTable: DatabaseTable, Sendable {
 	}
 
 	func fetchArticleStorageInfo(limit: Int, _ database: FMDatabase) -> [ArticleStorageInfo] {
-		let query = "select w.workID as articleID, w.title, w.bookKey, (wc.contentBytes + wc.pendingUpdateBytes) as storedSize, wc.pendingUpdateBytes as pendingUpdateBytes from workContent wc inner join works w on w.workID = wc.workID where (wc.contentBytes > 0 or wc.pendingUpdateBytes > 0) order by storedSize desc limit ?;"
+		let query = "select works.workID as articleID, works.title, works.bookKey, (wc.contentBytes + wc.pendingUpdateBytes) as storedSize, wc.pendingUpdateBytes as pendingUpdateBytes from workContent wc inner join works on works.workID = wc.workID left join workState on workState.workID = works.workID where (wc.contentBytes > 0 or wc.pendingUpdateBytes > 0) and \(TagIgnoreEvaluator.visibleArticlePredicateSQL) order by storedSize desc limit ?;"
 		guard let resultSet = database.executeQuery(query, withArgumentsIn: [limit]) else {
 			return []
 		}
@@ -392,7 +392,9 @@ final class ArticlesTable: DatabaseTable, Sendable {
 		// 3. Anthology rows (ao3-series: / calibre-series:).
 		let anthologySQL = """
 		select works.workID as articleID, coalesce((select min(m.feedID) from shelfMemberships m where m.workID = works.workID), '') as feedID, works.bookKey, works.title from works
-		where works.bookKey like 'ao3-series:%' or works.bookKey like 'calibre-series:%'
+		left join workState on workState.workID = works.workID
+		where (works.bookKey like 'ao3-series:%' or works.bookKey like 'calibre-series:%')
+		  and \(TagIgnoreEvaluator.visibleArticlePredicateSQL)
 		limit ?;
 		"""
 		let anthologyRows = Self.fetchWorkItems(sql: anthologySQL, limit: limit, database: database)
@@ -400,7 +402,10 @@ final class ArticlesTable: DatabaseTable, Sendable {
 		// 4. Works with no fetchable AO3 id (excluding unfetched series placeholders).
 		let unfetchableSQL = """
 		select works.workID as articleID, coalesce((select min(m.feedID) from shelfMemberships m where m.workID = works.workID), '') as feedID, works.bookKey, works.title from works
-		where (works.workID not like 'series-placeholder-%') and (works.bookKey is null or works.bookKey = '' or (works.bookKey not like 'ao3-work:%' and works.bookKey not like 'ao3-series:%' and works.bookKey not like 'calibre-series:%'))
+		left join workState on workState.workID = works.workID
+		where (works.workID not like 'series-placeholder-%')
+		  and (works.bookKey is null or works.bookKey = '' or (works.bookKey not like 'ao3-work:%' and works.bookKey not like 'ao3-series:%' and works.bookKey not like 'calibre-series:%'))
+		  and \(TagIgnoreEvaluator.visibleArticlePredicateSQL)
 		limit ?;
 		"""
 		let unfetchableRows = Self.fetchWorkItems(sql: unfetchableSQL, limit: limit, database: database)
@@ -672,7 +677,7 @@ final class ArticlesTable: DatabaseTable, Sendable {
 				self.deleteWorkContent(forWorkIDs: clearedIDs, in: database)
 				if let idFilter = SQLiteIDList.clause(column: DatabaseKey.workID, strings: clearedIDs) {
 					database.executeUpdate(
-						"update works set contentText = null, pendingUpdateDetectedAt = null, wordCountRegressionFlaggedAt = null, ao3ConfirmedMissingAt = null where \(idFilter.sql);",
+						"update works set contentText = null, pendingUpdateDetectedAt = null, wordCountRegressionFlaggedAt = null, ao3ConfirmedMissingAt = null, activeContentHash = null, activeContentSource = null where \(idFilter.sql);",
 						withArgumentsIn: [idFilter.parameter]
 					)
 				}

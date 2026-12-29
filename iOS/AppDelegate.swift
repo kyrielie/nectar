@@ -505,10 +505,13 @@ private extension AppDelegate {
 			return
 		}
 
-		try? await account.markArticles(articleIDs: [articleID], statusKey: statusKey, flag: true)
+		do {
+			try await account.markArticles(articleIDs: [articleID], statusKey: statusKey, flag: true)
+		} catch {
+			Self.logger.error("Failed to mark article \(articleID) from status notification: \(error.localizedDescription)")
+		}
 		if UIApplication.shared.applicationState == .background {
 			prepareAccountsForBackground()
-			suspendApplication()
 		}
 	}
 }

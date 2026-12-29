@@ -118,4 +118,16 @@ import ReadingStats
 		#expect(entry.worksByFandom.isEmpty)
 		#expect(entry.worksByTag.isEmpty)
 	}
+
+	@Test func totalsNormalizesMidDayRangeBounds() {
+		var entry = ReadingStatsDailyEntry()
+		entry.wordsRead = 500
+		entry.secondsActive = 120
+		let history = ["2026-06-10": entry]
+		let startMidDay = calendar.date(from: DateComponents(year: 2026, month: 6, day: 10, hour: 15, minute: 30))!
+		let endMidDay = calendar.date(from: DateComponents(year: 2026, month: 6, day: 10, hour: 18, minute: 0))!
+		let totals = ReadingStatsCalendar.totals(history: history, range: startMidDay...endMidDay, calendar: calendar)
+		#expect(totals.wordsRead == 500)
+		#expect(totals.secondsActive == 120)
+	}
 }

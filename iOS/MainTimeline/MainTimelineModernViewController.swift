@@ -635,13 +635,15 @@ final class MainTimelineModernViewController: UIViewController, UndoableCommandR
 			)
 			SavedSearchStore.shared.save(saved)
 			coordinator.markExpanded(SavedSearchesController.shared)
-			coordinator.rebuildBackingStores()
-			let savedItemID = SidebarItemIdentifier.smartFeed("\(LibrarySearchFeedDelegate.savedSearchPrefix)\(saved.id.uuidString)")
-			if let node = coordinator.nodeFor(sidebarItemID: savedItemID),
-			   let indexPath = coordinator.indexPathFor(node) {
-				coordinator.selectSidebarItem(indexPath: indexPath)
-			} else {
-				coordinator.setTimelineFeed(SmartFeed(delegate: LibrarySearchFeedDelegate(savedSearch: saved)), animated: true)
+			coordinator.rebuildBackingStores { [weak coordinator] in
+				guard let coordinator else { return }
+				let savedItemID = SidebarItemIdentifier.smartFeed("\(LibrarySearchFeedDelegate.savedSearchPrefix)\(saved.id.uuidString)")
+				if let node = coordinator.nodeFor(sidebarItemID: savedItemID),
+				   let indexPath = coordinator.indexPathFor(node) {
+					coordinator.selectSidebarItem(indexPath: indexPath)
+				} else {
+					coordinator.setTimelineFeed(SmartFeed(delegate: LibrarySearchFeedDelegate(savedSearch: saved)), animated: true)
+				}
 			}
 		})
 		present(alert, animated: true)
@@ -1415,7 +1417,7 @@ extension MainTimelineModernViewController {
 			if let dataSource {
 				let snapshot = dataSource.snapshot()
 				if snapshot.sectionIdentifiers.count > 0 && snapshot.itemIdentifiers(inSection: 0).count > 0 {
-					// collectionView.selectItem(at: IndexPath(item: 0, section: 0), animated: false, scrollPosition: .top)
+					collectionView?.scrollToItem(at: IndexPath(item: 0, section: 0), at: .top, animated: false)
 				}
 			}
 		}

@@ -294,7 +294,9 @@ extension AO3SearchResultsFetcher {
 			// Never fall back to an anonymous request: it would hit the same
 			// host and the same limit.
 			return .rateLimited
-		case .cancelled(let message), .failed(let message):
+		case .cancelled:
+			throw CancellationError()
+		case .failed(let message):
 			// Network-level failure on the authenticated attempt -- not a login
 			// problem, so the stored session is left alone; fall back to the
 			// anonymous path rather than throwing outright.

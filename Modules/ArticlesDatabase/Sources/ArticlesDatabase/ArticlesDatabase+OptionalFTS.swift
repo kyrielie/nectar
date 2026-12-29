@@ -111,6 +111,7 @@ public extension ArticlesDatabase {
 		await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
 			queue.runInTransaction { database in
 				database.executeStatements(ArticlesDatabase.searchTableDropStatements)
+				database.executeUpdate("UPDATE works SET searchRowID = NULL WHERE searchRowID IS NOT NULL;", withArgumentsIn: [])
 				continuation.resume()
 			}
 		}

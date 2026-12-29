@@ -177,7 +177,7 @@ final class BookStateTable: DatabaseTable, Sendable {
 		let workIDs = workIDs(forBookKeys: [bookKey], database)
 		let targetIDs = workIDs.isEmpty ? [bookKey] : workIDs
 		for workID in targetIDs {
-			database.executeUpdate(
+			let ok = database.executeUpdate(
 				"""
 				INSERT INTO \(name) (\(DatabaseKey.workID), \(DatabaseKey.kudosAttemptedAt), \(DatabaseKey.kudosAttemptedAuthenticated), \(DatabaseKey.updatedAt))
 				VALUES (?, ?, ?, ?)
@@ -188,6 +188,9 @@ final class BookStateTable: DatabaseTable, Sendable {
 				""",
 				withArgumentsIn: [workID, date, authenticated, now]
 			)
+			if !ok {
+				assertionFailure("BookStateTable.setKudosAttempted failed: \(database.lastErrorMessage())")
+			}
 		}
 	}
 
@@ -214,10 +217,13 @@ final class BookStateTable: DatabaseTable, Sendable {
 		let resolvedIDs = workIDs(forBookKeys: bookKeys, database)
 		let targetIDs = resolvedIDs.isEmpty ? Array(bookKeys) : resolvedIDs
 		for workID in targetIDs {
-			database.executeUpdate(
+			let ok = database.executeUpdate(
 				"INSERT INTO \(name) (\(DatabaseKey.workID), \(column), \(DatabaseKey.updatedAt)) VALUES (?, ?, ?) ON CONFLICT(\(DatabaseKey.workID)) DO UPDATE SET \(column) = excluded.\(column), \(DatabaseKey.updatedAt) = excluded.\(DatabaseKey.updatedAt)",
 				withArgumentsIn: [workID, value, now]
 			)
+			if !ok {
+				assertionFailure("BookStateTable.upsert(\(column)) failed: \(database.lastErrorMessage())")
+			}
 		}
 	}
 }

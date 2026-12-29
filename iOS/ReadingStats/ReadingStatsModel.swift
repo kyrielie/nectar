@@ -26,6 +26,8 @@ import ReadingStats
 	@Published private(set) var dailyWords: [String: Int]
 	@Published private(set) var allTimeWords: Int
 	@Published private(set) var currentYearWorksCompleted: Int = 0
+	@Published private(set) var ignoredFandoms: Set<String> = []
+	@Published private(set) var ignoredTags: Set<String> = []
 	@Published var goalTargetWorks: Int {
 		didSet { AppDefaults.shared.readingGoalTargetWorks = max(0, goalTargetWorks) }
 	}
@@ -63,7 +65,8 @@ import ReadingStats
 
 	var fandomSlices: [(name: String, value: Int)] {
 		let source = statsMetric == .works ? totals.worksByFandom : totals.byFandom
-		let sorted = source.sorted { $0.value > $1.value }
+		let filtered = ignoredFandoms.isEmpty ? source : source.filter { !ignoredFandoms.contains($0.key.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()) }
+		let sorted = filtered.sorted { $0.value > $1.value }
 		guard sorted.count > 4 else { return sorted.map { ($0.key, $0.value) } }
 		let top = sorted.prefix(4).map { ($0.key, $0.value) }
 		let other = sorted.dropFirst(4).reduce(0) { $0 + $1.value }
@@ -72,7 +75,8 @@ import ReadingStats
 
 	var topTags: [(name: String, value: Int)] {
 		let source = statsMetric == .works ? totals.worksByTag : totals.byTag
-		let sorted = source.sorted { $0.value != $1.value ? $0.value > $1.value : $0.key < $1.key }
+		let filtered = ignoredTags.isEmpty ? source : source.filter { !ignoredTags.contains($0.key.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()) }
+		let sorted = filtered.sorted { $0.value != $1.value ? $0.value > $1.value : $0.key < $1.key }
 		return Array(sorted.prefix(5).map { ($0.key, $0.value) })
 	}
 
@@ -93,7 +97,24 @@ import ReadingStats
 				since: startOfYear,
 				excludingUniqueIDs: [GuideSampleWork.uniqueID]
 			)
+			let rules = await account.tagRules.fetchTagIgnoreRulesAsync()
+			var fandoms = Set<String>()
+			var tags = Set<String>()
+			for rule in rules {
+				let normalized = rule.normalizedValue.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+				guard !normalized.isEmpty else { continue }
+				switch rule.kind {
+				case .fandom:
+					fandoms.insert(normalized)
+				case .freeform:
+					tags.insert(normalized)
+				default:
+					break
+				}
+			}
 			self?.currentYearWorksCompleted = count
+			self?.ignoredFandoms = fandoms
+			self?.ignoredTags = tags
 		}
 	}
 

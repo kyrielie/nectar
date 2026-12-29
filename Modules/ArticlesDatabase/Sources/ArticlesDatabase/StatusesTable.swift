@@ -413,9 +413,10 @@ private extension StatusesTable {
 		parameters.append(filter.parameter)
 		parameters.append(flag)
 		var changedWorkIDs: [String] = []
-		if ActivityEventsTable.isRecordingEnabled {
-			let selectChangedSQL = "select workID from workState where \(filter.sql) and \(statusKey.rawValue)!=?;"
-			if let rs = database.executeQuery(selectChangedSQL, withArgumentsIn: [filter.parameter, flag]) {
+		if ActivityEventsTable.isRecordingEnabled,
+		   let visibleFilter = SQLiteIDList.clause(column: "workState.\(DatabaseKey.workID)", strings: articleIDs) {
+			let selectChangedSQL = "select workState.workID from workState left join works on works.workID = workState.workID where \(visibleFilter.sql) and workState.\(statusKey.rawValue)!=? and (works.workID is null or \(TagIgnoreEvaluator.visibleArticlePredicateSQL));"
+			if let rs = database.executeQuery(selectChangedSQL, withArgumentsIn: [visibleFilter.parameter, flag]) {
 				while rs.next() {
 					if let workID = rs.string(forColumn: "workID") {
 						changedWorkIDs.append(workID)
@@ -476,7 +477,22 @@ private extension StatusesTable {
 	func saveStatusFlags(_ statuses: Set<ArticleStatus>, _ database: FMDatabase) {
 		let now = Date()
 		for status in statuses {
-			database.executeUpdate("update workState set read=?, starred=?, loved=?, updatedAt=? where workID=?;", withArgumentsIn: [status.read, status.starred, status.loved, now, status.articleID])
+			database.executeUpdate(
+				"""
+				update workState set
+					readAt = case when read != ? then (case when ? then ? else null end) else readAt end,
+					starredAt = case when starred != ? then (case when ? then ? else null end) else starredAt end,
+					lovedAt = case when loved != ? then (case when ? then ? else null end) else lovedAt end,
+					read=?, starred=?, loved=?, updatedAt=?
+				where workID=?;
+				""",
+				withArgumentsIn: [
+					status.read, status.read, now,
+					status.starred, status.starred, now,
+					status.loved, status.loved, now,
+					status.read, status.starred, status.loved, now, status.articleID
+				]
+			)
 		}
 	}
 }

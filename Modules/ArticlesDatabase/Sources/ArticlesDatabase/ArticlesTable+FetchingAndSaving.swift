@@ -512,7 +512,7 @@ nonisolated extension ArticlesTable {
 			.replacingOccurrences(of: "%", with: "\\%")
 			.replacingOccurrences(of: "_", with: "\\_")
 		let pattern = "%\"ao3ID\":\"\(escaped)\"%"
-		let candidates = fetchArticlesWithWhereClause(database, whereClause: "\(DatabaseKey.series) LIKE ? ESCAPE '\\'", parameters: [pattern as AnyObject], includeHidden: true, includeContent: includeContent)
+		let candidates = fetchArticlesWithWhereClause(database, whereClause: "\(DatabaseKey.series) LIKE ? ESCAPE '\\'", parameters: [pattern as AnyObject], includeHidden: false, includeContent: includeContent)
 		return candidates.filter { article in
 			article.series?.contains(where: { $0.ao3ID == trimmed }) == true
 		}
@@ -660,7 +660,7 @@ nonisolated extension ArticlesTable {
 	}
 
 	func fetchLastUpdateDates(_ database: FMDatabase) -> [String: Date] {
-		guard let resultSet = database.executeQuery("SELECT shelfMemberships.feedID, MAX(\(Self.logicalDatePublishedSQL)) as latestDate FROM shelfMemberships INNER JOIN works ON works.workID = shelfMemberships.workID INNER JOIN workState ON workState.workID = works.workID GROUP BY shelfMemberships.feedID;", withArgumentsIn: []) else {
+		guard let resultSet = database.executeQuery("SELECT shelfMemberships.feedID, MAX(\(Self.logicalDatePublishedSQL)) as latestDate FROM shelfMemberships INNER JOIN works ON works.workID = shelfMemberships.workID INNER JOIN workState ON workState.workID = works.workID WHERE \(TagIgnoreEvaluator.visibleArticlePredicateSQL) GROUP BY shelfMemberships.feedID;", withArgumentsIn: []) else {
 			return [:]
 		}
 		defer {

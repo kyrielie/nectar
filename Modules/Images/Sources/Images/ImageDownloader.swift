@@ -170,10 +170,13 @@ private extension ImageDownloader {
 			throw ImageDownloadError(statusCode: nil, decodingFailed: false, isTransient: true)
 		}
 
-		if let data = downloadResponse.data, !data.isEmpty, let response = downloadResponse.response, response.statusIsOK {
-			let scaledData = await Self.scaleImageData(data, maxPixelSize: RSImage.maxIconPixelSize)
-			saveToDisk(url, scaledData)
-			return (scaledData, downloadResponse)
+		if let data = downloadResponse.data, !data.isEmpty, data.count <= Self.maxImageDownloadBytes, let response = downloadResponse.response, response.statusIsOK {
+			if let scaledData = await Self.scaleImageData(data, maxPixelSize: RSImage.maxIconPixelSize) {
+				saveToDisk(url, scaledData)
+				return (scaledData, downloadResponse)
+			}
+			let statusCode = (response as? HTTPURLResponse)?.statusCode
+			throw ImageDownloadError(statusCode: statusCode, decodingFailed: true, isTransient: false)
 		}
 
 		let statusCode = (downloadResponse.response as? HTTPURLResponse)?.statusCode
@@ -203,9 +206,13 @@ private extension ImageDownloader {
 
 extension ImageDownloader {
 
+	static let maxImageDownloadBytes = 20 * 1024 * 1024
+
 	/// Scales image data off the main actor before caching to disk.
+	/// Returns `nil` when `data` is not a decodable image so non-image HTTP 200
+	/// payloads (such as HTML error pages) are never cached to disk.
 	@concurrent
-	static func scaleImageData(_ data: Data, maxPixelSize: Int) async -> Data {
-		RSImage.scaledImageData(data, maxPixelSize: maxPixelSize) ?? data
+	static func scaleImageData(_ data: Data, maxPixelSize: Int) async -> Data? {
+		RSImage.scaledImageData(data, maxPixelSize: maxPixelSize)
 	}
 }

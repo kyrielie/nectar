@@ -364,7 +364,7 @@ public enum AO3Link {
 
 		if path.hasPrefix("/series/") {
 			let digits = path.dropFirst("/series/".count)
-			return !digits.isEmpty && digits.allSatisfy(\.isNumber)
+			return !digits.isEmpty && digits.allSatisfy { $0.isASCII && $0.isNumber }
 		}
 
 		return false
@@ -437,7 +437,7 @@ public enum AO3Link {
 			return nil
 		}
 		let digits = String(path.dropFirst("/series/".count))
-		guard !digits.isEmpty, digits.allSatisfy(\.isNumber) else {
+		guard !digits.isEmpty, digits.allSatisfy({ $0.isASCII && $0.isNumber }) else {
 			return nil
 		}
 		return digits

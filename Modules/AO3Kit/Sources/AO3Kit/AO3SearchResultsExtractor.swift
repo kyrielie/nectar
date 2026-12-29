@@ -493,7 +493,7 @@ extension AO3SearchResultsExtractor {
 		guard let dd = firstDescendant(of: li, where: { $0.tag == "dd" && classTokens(of: $0).contains(classToken) }) else {
 			return nil
 		}
-		let digitsOnly = flattenedText(dd).filter(\.isNumber)
+		let digitsOnly = flattenedText(dd).filter { $0.isASCII && $0.isNumber }
 		return digitsOnly.isEmpty ? nil : Int(digitsOnly)
 	}
 

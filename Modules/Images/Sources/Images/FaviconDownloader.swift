@@ -29,7 +29,7 @@ extension Notification.Name {
 	private let diskCache: BinaryDiskCache
 	private var singleFaviconDownloaderCache = [String: SingleFaviconDownloader]() // faviconURL: SingleFaviconDownloader
 	private var remainingFaviconURLs = [String: ArraySlice<String>]() // homePageURL: array of faviconURLs that haven't been checked yet
-	private var currentHomePageHasOnlyFaviconICO = false
+	private var homePageHasOnlyFaviconICO = [String: Bool]()
 
 	private let queue: DispatchQueue
 	private var cache = [String: IconImage]() // feedID: IconImage
@@ -156,7 +156,7 @@ extension Notification.Name {
 
 		if let faviconURLs = findFaviconURLs(with: url) {
 			// If the site explicitly specifies favicon.ico, it will appear twice.
-			self.currentHomePageHasOnlyFaviconICO = faviconURLs.count == 1
+			self.homePageHasOnlyFaviconICO[url] = (faviconURLs.count == 1)
 
 			if let firstIconURL = faviconURLs.first {
 				_ = self.favicon(with: firstIconURL, homePageURL: url)
@@ -192,8 +192,9 @@ extension Notification.Name {
 					remainingFaviconURLs[homePageURL] = faviconURLs.dropFirst()
 				} else {
 					remainingFaviconURLs[homePageURL] = nil
+					let hadOnlyFaviconICO = homePageHasOnlyFaviconICO.removeValue(forKey: homePageURL) ?? false
 
-					if currentHomePageHasOnlyFaviconICO {
+					if hadOnlyFaviconICO {
 						ImageMetadataDatabase.shared.saveHomePageFavicon(homePageURL: homePageURL, faviconURL: nil)
 					}
 				}

@@ -60,8 +60,14 @@ enum TagIgnoreEvaluator {
 		}
 	}
 
+	private nonisolated static let defaultsLock = NSLock()
+	private nonisolated(unsafe) static var _defaults: UserDefaults = .standard
+
 	/// Injectable store for test isolation; defaults to `.standard`.
-	nonisolated(unsafe) static var defaults: UserDefaults = .standard
+	nonisolated static var defaults: UserDefaults {
+		get { defaultsLock.withLock { _defaults } }
+		set { defaultsLock.withLock { _defaults = newValue } }
+	}
 
 	/// When `false` (default), blacklisting hides all matching works regardless
 	/// of star, love, reading progress, or annotations. When `true`, those
@@ -141,6 +147,7 @@ enum TagIgnoreEvaluator {
 			FROM works
 			INNER JOIN ignoreRules r
 				ON r.kind = 'title'
+			   AND length(r.normalizedValue) > 0
 			   AND works.title IS NOT NULL
 			   AND instr(nectar_normalize_tag(works.title), r.normalizedValue) > 0
 			WHERE \(titleFilter.sql)
@@ -182,6 +189,7 @@ enum TagIgnoreEvaluator {
 		FROM works
 		INNER JOIN ignoreRules r
 			ON r.kind = 'title'
+		   AND length(r.normalizedValue) > 0
 		   AND works.title IS NOT NULL
 		   AND instr(nectar_normalize_tag(works.title), r.normalizedValue) > 0
 		GROUP BY works.workID;
@@ -246,9 +254,10 @@ enum TagIgnoreEvaluator {
 			SELECT DISTINCT works.workID, ?
 			FROM works
 			WHERE works.title IS NOT NULL
+			  AND length(?) > 0
 			  AND instr(nectar_normalize_tag(works.title), ?) > 0;
 			"""
-			database.executeUpdate(insertTitleSQL, withArgumentsIn: [ruleID, normalized])
+			database.executeUpdate(insertTitleSQL, withArgumentsIn: [ruleID, normalized, normalized])
 			removeAllowlistedFromHiddenArticles(forArticleIDs: nil, in: database)
 		} else {
 			let insertHiddenSQL = """

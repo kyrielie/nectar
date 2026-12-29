@@ -47,6 +47,8 @@ struct ActivityHistoryView: View {
 	@State private var selectedKind: ActivityEventKind?
 	@State private var hasMore = true
 	@State private var isLoading = false
+	@State private var loadTask: Task<Void, Never>?
+	@State private var reloadGeneration: UInt64 = 0
 
 	private let pageSize = 50
 
@@ -157,6 +159,10 @@ struct ActivityHistoryView: View {
 	}
 
 	private func reload() {
+		loadTask?.cancel()
+		loadTask = nil
+		reloadGeneration &+= 1
+		isLoading = false
 		events = []
 		hasMore = true
 		loadMore()
@@ -169,8 +175,10 @@ struct ActivityHistoryView: View {
 		let beforeDate = events.last?.occurredAt
 		let kind = selectedKind
 		let limit = pageSize
-		Task {
+		let generation = reloadGeneration
+		loadTask = Task { @MainActor in
 			let fetched = await account.activityHistory.fetchActivityEventsAsync(kind: kind, beforeDate: beforeDate, limit: limit)
+			guard generation == reloadGeneration, !Task.isCancelled else { return }
 			events.append(contentsOf: fetched)
 			hasMore = fetched.count == limit
 			isLoading = false

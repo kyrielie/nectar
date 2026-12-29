@@ -177,6 +177,10 @@ extension DownloadSession: @preconcurrency URLSessionTaskDelegate {
 
 	public func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
 		MainActor.assumeIsolated {
+			guard let redirectURL = request.url, redirectURL.isHTTPOrHTTPSURL() else {
+				completionHandler(nil)
+				return
+			}
 			if Self.redirectStatusCodes.contains(response.statusCode) {
 				if let oldURL = task.originalRequest?.url, let newURL = request.url {
 					cacheRedirect(oldURL, newURL)

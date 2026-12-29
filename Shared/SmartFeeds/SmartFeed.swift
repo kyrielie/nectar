@@ -70,6 +70,7 @@ import Images
 
 	private let delegate: SmartFeedDelegate
 	private var unreadCounts = [String: Int]()
+	private var unreadCountGenerations = [String: UInt64]()
 	let bookKeyIndex = SmartFeedBookKeyIndex()
 
 	init(delegate: SmartFeedDelegate) {
@@ -178,10 +179,15 @@ private extension SmartFeed {
 	}
 
 	func fetchUnreadCount(account: Account) {
-		Task { @MainActor in
-			let unreadCount = await delegate.fetchUnreadCount(account: account)
-			unreadCounts[account.accountID] = unreadCount
-			updateUnreadCount()
+		let accountID = account.accountID
+		let generation = (unreadCountGenerations[accountID] ?? 0) &+ 1
+		unreadCountGenerations[accountID] = generation
+		Task { @MainActor [weak self] in
+			guard let self else { return }
+			let unreadCount = await self.delegate.fetchUnreadCount(account: account)
+			guard self.unreadCountGenerations[accountID] == generation else { return }
+			self.unreadCounts[accountID] = unreadCount
+			self.updateUnreadCount()
 		}
 	}
 

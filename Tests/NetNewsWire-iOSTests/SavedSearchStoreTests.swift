@@ -53,4 +53,22 @@ final class SavedSearchStoreTests: XCTestCase {
 			NSLocalizedString("Filtered Library", comment: "Filtered library search title")
 		)
 	}
+
+	func testCorruptDataIsBackedUpAndNotOverwrittenOnSave() {
+		let suiteName = "SavedSearchStoreCorruptTests.\(UUID().uuidString)"
+		let defaults = UserDefaults(suiteName: suiteName)!
+		defer { defaults.removePersistentDomain(forName: suiteName) }
+
+		let corruptBytes = Data("{not valid json".utf8)
+		defaults.set(corruptBytes, forKey: "savedLibrarySearches")
+
+		let store = SavedSearchStore(defaults: defaults)
+		XCTAssertTrue(store.didFailDecode)
+		XCTAssertTrue(store.savedSearches.isEmpty)
+		XCTAssertEqual(defaults.data(forKey: "savedLibrarySearches_corruptBackup"), corruptBytes)
+
+		let newSearch = SavedSearch(name: "Attempted Save", state: LibrarySearchState())
+		store.save(newSearch)
+		XCTAssertEqual(defaults.data(forKey: "savedLibrarySearches"), corruptBytes)
+	}
 }

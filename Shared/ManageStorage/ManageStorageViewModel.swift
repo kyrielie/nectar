@@ -48,7 +48,7 @@ struct ManageStorageRowData {
 				allRows.append(ManageStorageRowData(
 					accountID: account.accountID,
 					articleID: item.articleID,
-					title: item.title?.isEmpty == false ? item.title! : NSLocalizedString("Untitled", comment: "Article title"),
+					title: (item.title.flatMap { $0.isEmpty ? nil : $0 }) ?? NSLocalizedString("Untitled", comment: "Article title"),
 					bookKey: item.bookKey,
 					storedContentHTMLSize: item.storedContentHTMLSize,
 					pendingUpdateBytes: item.pendingUpdateBytes
@@ -80,6 +80,6 @@ struct ManageStorageRowData {
 		await account.clearContent(articleIDs: [row.articleID])
 
 		rows.removeAll { $0.articleID == row.articleID && $0.accountID == row.accountID }
-		totalStoredContentHTMLSize -= row.storedContentHTMLSize
+		totalStoredContentHTMLSize = max(0, totalStoredContentHTMLSize - row.storedContentHTMLSize)
 	}
 }

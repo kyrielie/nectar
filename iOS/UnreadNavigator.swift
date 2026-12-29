@@ -181,6 +181,7 @@ extension SceneCoordinator {
 		let snapshot = mainFeedCollectionViewController.currentSidebarSnapshot
 		let numberOfSections = snapshot.numberOfSections
 		guard numberOfSections > 0, indexPath.section >= 0, indexPath.section < numberOfSections else {
+			completion()
 			return
 		}
 		let nextIndexPath: IndexPath = {

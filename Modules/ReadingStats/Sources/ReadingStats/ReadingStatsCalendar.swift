@@ -169,11 +169,11 @@ public struct ReadingHeatmapData: Hashable, Sendable {
 	/// `HeatmapData.getDaysAndStartDate()`.
 	public static func daysAndStartDate(asOf: Date, calendar: Calendar) -> (totalDays: Int, startDate: Date) {
 		let today = calendar.startOfDay(for: asOf)
-		let initialStartDate = calendar.date(byAdding: .day, value: -364, to: today)!
+		let initialStartDate = calendar.date(byAdding: .day, value: -364, to: today) ?? today
 		let weekday = calendar.component(.weekday, from: initialStartDate)
 		let firstWeekday = calendar.firstWeekday
 		let daysToSubtract = (weekday - firstWeekday + 7) % 7
-		let alignedStartDate = calendar.date(byAdding: .day, value: -daysToSubtract, to: initialStartDate)!
+		let alignedStartDate = calendar.date(byAdding: .day, value: -daysToSubtract, to: initialStartDate) ?? initialStartDate
 		let totalDays = 365 + daysToSubtract
 		return (totalDays, alignedStartDate)
 	}
@@ -212,8 +212,9 @@ extension ReadingStatsCalendar {
 			}
 		}
 
+		guard let latestDay = days.last else { return (0, 0) }
 		let today = calendar.startOfDay(for: asOf)
-		let lastDay = calendar.startOfDay(for: days.last!)
+		let lastDay = calendar.startOfDay(for: latestDay)
 		let diff = calendar.dateComponents([.day], from: lastDay, to: today).day ?? 0
 		let isCurrent = (diff == 0 || diff == 1) && longest >= 2
 
@@ -227,7 +228,7 @@ extension ReadingStatsCalendar {
 		let (totalDays, startDate) = ReadingHeatmapData.daysAndStartDate(asOf: asOf, calendar: calendar)
 		let formatter = keyFormatter(calendar)
 		let values = (0..<totalDays).map { offset -> Int in
-			let date = calendar.date(byAdding: .day, value: offset, to: startDate)!
+			guard let date = calendar.date(byAdding: .day, value: offset, to: startDate) else { return 0 }
 			return dailyWords[formatter.string(from: date)] ?? 0
 		}
 		return ReadingHeatmapData(startDate: startDate, values: values)
@@ -270,6 +271,9 @@ extension ReadingStatsCalendar {
 public enum ReadingStatsCalendar {
 	public static func totals(history: [String: ReadingStatsDailyEntry], range: ClosedRange<Date>, calendar: Calendar = .current) -> ReadingStatsTotals {
 		let formatter = keyFormatter(calendar)
+		let normalizedLower = calendar.startOfDay(for: range.lowerBound)
+		let normalizedUpper = calendar.startOfDay(for: range.upperBound)
+		let normalizedRange = min(normalizedLower, normalizedUpper)...max(normalizedLower, normalizedUpper)
 		var words = 0
 		var seconds = 0
 		var works = Set<String>()
@@ -280,7 +284,7 @@ public enum ReadingStatsCalendar {
 		var worksByTagSets = [String: Set<String>]()
 		var worksByRelationshipSets = [String: Set<String>]()
 		for (key, entry) in history {
-			guard let date = formatter.date(from: key), range.contains(date) else { continue }
+			guard let date = formatter.date(from: key), normalizedRange.contains(date) else { continue }
 			words += entry.wordsRead
 			seconds += entry.secondsActive
 			works.formUnion(entry.completedBookKeys)

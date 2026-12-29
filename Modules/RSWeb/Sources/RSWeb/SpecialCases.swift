@@ -137,9 +137,10 @@ nonisolated extension UserAgent {
 		let version = stringFromInfoPlist("CFBundleShortVersionString") ?? "Unknown"
 		let build = stringFromInfoPlist("CFBundleVersion") ?? "Unknown"
 
-		let template = Bundle.main.object(forInfoDictionaryKey: "UserAgentExtended") as? String
+		let template = (Bundle.main.object(forInfoDictionaryKey: "UserAgentExtended") as? String)
+			.flatMap { $0.isEmpty ? nil : $0 } ?? "Nectar/[version] (\(platform); build [build])"
 
-		var userAgent = template!.replacingOccurrences(of: "[platform]", with: platform)
+		var userAgent = template.replacingOccurrences(of: "[platform]", with: platform)
 		userAgent = userAgent.replacingOccurrences(of: "[version]", with: version)
 		userAgent = userAgent.replacingOccurrences(of: "[build]", with: build)
 

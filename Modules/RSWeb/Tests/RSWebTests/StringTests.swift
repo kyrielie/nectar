@@ -15,4 +15,9 @@ final class StringTests: XCTestCase {
 		let s = #"<foo>"bar"&'baz'"#.escapedHTML
 		XCTAssertEqual(s, "&lt;foo&gt;&quot;bar&quot;&amp;&apos;baz&apos;")
     }
+
+	func testAbsoluteStringWithHTTPOrHTTPSPrefixRemoved() {
+		XCTAssertEqual(URL(string: "https://example.com/path")?.absoluteStringWithHTTPOrHTTPSPrefixRemoved(), "example.com/path")
+		XCTAssertEqual(URL(string: "HTTP://Example.com/foo")?.absoluteStringWithHTTPOrHTTPSPrefixRemoved(), "Example.com/foo")
+	}
 }

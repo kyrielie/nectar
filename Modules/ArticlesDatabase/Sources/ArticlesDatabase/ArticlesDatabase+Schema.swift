@@ -196,7 +196,9 @@ extension ArticlesDatabase {
 
 		for row in pendingRows {
 			let hash = ArticlesDatabase.contentHash(forStoredBlob: row.blob)
-			database.executeUpdate(
+			let savepoint = "promote_pending_update"
+			let startedSavepoint = database.executeStatements("SAVEPOINT \(savepoint);")
+			let inserted = database.executeUpdate(
 				"""
 				INSERT OR IGNORE INTO workRevisions (
 					revisionID, workID, source, status, contentHash,
@@ -206,18 +208,31 @@ extension ArticlesDatabase {
 				""",
 				withArgumentsIn: [UUID().uuidString, row.workID, hash, row.detectedAt, row.detectedAt, row.bytes, row.blob]
 			)
-			database.executeUpdate(
+			guard inserted else {
+				if startedSavepoint {
+					database.executeStatements("ROLLBACK TO SAVEPOINT \(savepoint); RELEASE SAVEPOINT \(savepoint);")
+				}
+				continue
+			}
+			let clearedContent = database.executeUpdate(
 				"UPDATE workContent SET pendingUpdateContentHTML = NULL, pendingUpdateBytes = 0 WHERE workID = ?;",
 				withArgumentsIn: [row.workID]
 			)
-			database.executeUpdate(
+			let prunedEmpty = clearedContent && database.executeUpdate(
 				"DELETE FROM workContent WHERE workID = ? AND contentHTML IS NULL AND pendingUpdateContentHTML IS NULL;",
 				withArgumentsIn: [row.workID]
 			)
-			database.executeUpdate(
+			let clearedDetected = prunedEmpty && database.executeUpdate(
 				"UPDATE works SET pendingUpdateDetectedAt = NULL WHERE workID = ?;",
 				withArgumentsIn: [row.workID]
 			)
+			if startedSavepoint {
+				if clearedDetected {
+					database.executeStatements("RELEASE SAVEPOINT \(savepoint);")
+				} else {
+					database.executeStatements("ROLLBACK TO SAVEPOINT \(savepoint); RELEASE SAVEPOINT \(savepoint);")
+				}
+			}
 		}
 	}
 

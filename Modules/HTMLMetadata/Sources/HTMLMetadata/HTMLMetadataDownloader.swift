@@ -85,7 +85,7 @@ nonisolated private extension HTMLMetadataDownloader {
 				return
 			}
 
-			downloadMetadataIfNeeded(url)
+			await downloadMetadataIfNeeded(url)
 		}
 	}
 
@@ -93,7 +93,7 @@ nonisolated private extension HTMLMetadataDownloader {
 		cache.withLock { $0[record.url] = record }
 	}
 
-	func downloadMetadataIfNeeded(_ url: String) {
+	func downloadMetadataIfNeeded(_ url: String) async {
 		let shouldDownload = attemptDates.withLock { dates in
 			let currentDate = Date()
 			if let attemptDate = dates[url], attemptDate > currentDate.bySubtracting(hours: Self.hoursBetweenAttempts) {
@@ -104,16 +104,17 @@ nonisolated private extension HTMLMetadataDownloader {
 		}
 
 		if shouldDownload {
-			downloadMetadata(url)
+			await downloadMetadata(url)
 		}
 	}
 
-	func downloadMetadata(_ url: String) {
+	@MainActor
+	func downloadMetadata(_ url: String) async {
 		guard let actualURL = URL(string: url) else {
 			return
 		}
 
-		Task { @MainActor in
+		do {
 			let activityLog = ActivityLog.shared
 			let kind = ActivityKind.downloadHTMLMetadata(urlString: url)
 

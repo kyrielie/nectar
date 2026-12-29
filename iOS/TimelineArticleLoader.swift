@@ -163,6 +163,34 @@ extension SceneCoordinator {
 		}
 	}
 
+	static func filteringHiddenArticles(_ articles: ArticleArray) async -> ArticleArray {
+		var idsByAccount: [String: (account: Account, ids: Set<String>)] = [:]
+		for article in articles {
+			guard let account = article.account else { continue }
+			var entry = idsByAccount[account.accountID] ?? (account, Set<String>())
+			entry.ids.insert(article.articleID)
+			idsByAccount[account.accountID] = entry
+		}
+		guard !idsByAccount.isEmpty else { return articles }
+
+		var hiddenByAccount: [String: Set<String>] = [:]
+		for (accountID, entry) in idsByAccount {
+			let hidden = await entry.account.tagRules.hiddenArticleIDsAsync(among: entry.ids)
+			if !hidden.isEmpty {
+				hiddenByAccount[accountID] = hidden
+			}
+		}
+		guard !hiddenByAccount.isEmpty else { return articles }
+
+		return articles.filter { article in
+			guard let accountID = article.account?.accountID,
+			      let hidden = hiddenByAccount[accountID] else {
+				return true
+			}
+			return !hidden.contains(article.articleID)
+		}
+	}
+
 	func fetchAndMergeArticlesAsync(animated: Bool = true, completion: (() -> Void)? = nil) {
 
 		// completion is never called if timelineFeed is nil -- callers that need
@@ -177,18 +205,32 @@ extension SceneCoordinator {
 				return
 			}
 			let unsortedArticleIDs = unsortedArticles.articleIDs()
-			var updatedArticles = unsortedArticles
-			for article in strongSelf.articles {
-				if !unsortedArticleIDs.contains(article.articleID) {
-					updatedArticles.insert(article)
-				}
+			let candidateRetained = strongSelf.articles.filter { article in
+				guard !unsortedArticleIDs.contains(article.articleID) else { return false }
 				if !article.feedID.isEmpty, article.account?.existingFeed(withFeedID: article.feedID) == nil {
-					updatedArticles.remove(article)
+					return false
 				}
+				return true
 			}
 
-			strongSelf.replaceArticles(with: updatedArticles, animated: animated)
-			completion?()
+			if candidateRetained.isEmpty {
+				strongSelf.replaceArticles(with: unsortedArticles, animated: animated)
+				completion?()
+				return
+			}
+
+			let capturedSerial = strongSelf.fetchSerialNumber
+			Task { @MainActor [weak strongSelf] in
+				guard let strongSelf else { return }
+				let visibleRetained = await Self.filteringHiddenArticles(candidateRetained)
+				guard strongSelf.fetchSerialNumber == capturedSerial else { return }
+				var updatedArticles = unsortedArticles
+				for article in visibleRetained {
+					updatedArticles.insert(article)
+				}
+				strongSelf.replaceArticles(with: updatedArticles, animated: animated)
+				completion?()
+			}
 		}
 
 	}

@@ -177,6 +177,8 @@ private final class HTMLLiteTreeBuilder: HTMLScannerDelegate {
 	// tag exists in the source), which silently swallows every subsequent
 	// sibling as a descendant of the still-open element instead of at its
 	// intended level.
+	private static let maxNestingDepth = 256
+
 	private static let voidElements: Set<String> = [
 		"area", "base", "br", "col", "embed", "hr", "img", "input",
 		"link", "meta", "param", "source", "track", "wbr"
@@ -195,20 +197,21 @@ private final class HTMLLiteTreeBuilder: HTMLScannerDelegate {
 
 		stack[stack.count - 1].children.append(.element(element))
 
-		if !effectiveSelfClosing {
+		if !effectiveSelfClosing && stack.count < Self.maxNestingDepth {
 			stack.append(element)
 		}
 	}
 
 	func htmlScanner(_ scanner: HTMLScanner, didEndTag name: ArraySlice<UInt8>) {
-		// Never pop the synthetic root -- an unmatched close tag (or a
-		// void element close tag we correctly never pushed) is otherwise
-		// liberally ignored, consistent with HTMLScanner's own stated
-		// leniency elsewhere.
+		// Never pop the synthetic root, and only unwind to a matching open tag
+		// so misnested author markup cannot prematurely close ancestor elements.
 		guard stack.count > 1 else {
 			return
 		}
-		stack.removeLast()
+		let tagName = String(decoding: name, as: UTF8.self).lowercased()
+		if let matchIndex = stack.lastIndex(where: { $0.tag == tagName }), matchIndex > 0 {
+			stack.removeSubrange(matchIndex..<stack.count)
+		}
 	}
 
 	func htmlScanner(_ scanner: HTMLScanner, didFindCharacters bytes: ArraySlice<UInt8>) {

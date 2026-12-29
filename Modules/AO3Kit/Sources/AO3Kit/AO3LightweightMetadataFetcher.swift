@@ -7,6 +7,7 @@
 //
 
 import Foundation
+import RSWeb
 
 public enum AO3LightweightMetadataFetcher {
 
@@ -22,8 +23,12 @@ public enum AO3LightweightMetadataFetcher {
 		}
 
 		switch await AO3HTMLTransport.fetchAuthenticatedIfSignedIn(url: url) {
-		case .notSignedIn, .failed:
+		case .notSignedIn:
 			break
+		case .failed(let message):
+			if !NetworkMonitor.shared.isConnected {
+				return .failure(.network(message))
+			}
 		case .rateLimited(let until):
 			return .failure(.rateLimited(until: until))
 		case .cancelled(let message):

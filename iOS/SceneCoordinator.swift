@@ -866,8 +866,9 @@ struct SidebarItemNode: Hashable, Sendable {
 				self.queueRebuildBackingStores()
 			}
 		} else {
-			queueRebuildBackingStores()
-			clearTimelineIfNoLongerAvailable()
+			rebuildBackingStores { [weak self] in
+				self?.clearTimelineIfNoLongerAvailable()
+			}
 		}
 	}
 
@@ -1275,8 +1276,9 @@ struct SidebarItemNode: Hashable, Sendable {
 	func collapse(_ containerID: ContainerIdentifier) {
 		Self.logger.debug("SceneCoordinator: collapse")
 		unmarkExpanded(containerID)
-		rebuildBackingStores()
-		clearTimelineIfNoLongerAvailable()
+		rebuildBackingStores { [weak self] in
+			self?.clearTimelineIfNoLongerAvailable()
+		}
 		saveExpandedContainers()
 	}
 
@@ -1295,8 +1297,9 @@ struct SidebarItemNode: Hashable, Sendable {
 		for sectionNode in treeController.rootNode.childNodes {
 			setFoldersExpanded(in: sectionNode.childNodes, expanded: false)
 		}
-		rebuildBackingStores()
-		clearTimelineIfNoLongerAvailable()
+		rebuildBackingStores { [weak self] in
+			self?.clearTimelineIfNoLongerAvailable()
+		}
 		saveExpandedContainers()
 	}
 
@@ -1506,6 +1509,9 @@ struct SidebarItemNode: Hashable, Sendable {
 	}
 
 	func beginSearching() {
+		guard !isSearching else {
+			return
+		}
 		isSearching = true
 		preSearchTimelineFeed = timelineFeed
 		savedSearchArticles = articles
@@ -1520,7 +1526,14 @@ struct SidebarItemNode: Hashable, Sendable {
 			timelineFeed = oldTimelineFeed
 			mainTimelineViewController?.reinitializeArticles(resetScroll: true)
 			if let savedSearchArticles {
-				replaceArticles(with: savedSearchArticles, animated: true)
+				let candidateArticles = savedSearchArticles
+				let expectedFeedID = oldTimelineFeed.sidebarItemID
+				Task { @MainActor [weak self] in
+					guard let self else { return }
+					let filtered = await Self.filteringHiddenArticles(candidateArticles)
+					guard !self.isSearching, self.timelineFeed?.sidebarItemID == expectedFeedID else { return }
+					self.replaceArticles(with: filtered, animated: true)
+				}
 			}
 		} else {
 			setTimelineFeed(nil, animated: true)
@@ -1560,19 +1573,24 @@ struct SidebarItemNode: Hashable, Sendable {
 		}
 
 		if searchString != lastSearchString || searchScope != lastSearchScope {
-
-			switch searchScope {
-			case .global:
-				setTimelineFeed(SmartFeed(delegate: SearchFeedDelegate(searchString: searchString)), animated: true)
-			case .timeline:
-				guard let savedSearchArticleIDs else { return }
-				setTimelineFeed(SmartFeed(delegate: SearchFeedDelegate(searchString: searchString, articleIDs: savedSearchArticleIDs)), animated: true)
+			let scopeLabel = searchScope == .global ? "All Works" : "Current Shelf"
+			let recordCompletion: () -> Void = { [weak self] in
+				guard let self, self.isSearching, self.lastSearchString == searchString, self.lastSearchScope == searchScope else {
+					return
+				}
+				ActivityHistoryRecorder.recordSearch(query: searchString, filterSummary: scopeLabel, resultCount: self.articles.count)
 			}
 
 			lastSearchString = searchString
 			lastSearchScope = searchScope
-			let scopeLabel = searchScope == .global ? "All Works" : "Current Shelf"
-			ActivityHistoryRecorder.recordSearch(query: searchString, filterSummary: scopeLabel, resultCount: articles.count)
+
+			switch searchScope {
+			case .global:
+				setTimelineFeed(SmartFeed(delegate: SearchFeedDelegate(searchString: searchString)), animated: true, completion: recordCompletion)
+			case .timeline:
+				guard let savedSearchArticleIDs else { return }
+				setTimelineFeed(SmartFeed(delegate: SearchFeedDelegate(searchString: searchString, articleIDs: savedSearchArticleIDs)), animated: true, completion: recordCompletion)
+			}
 		}
 
 	}
@@ -1830,6 +1848,10 @@ struct SidebarItemNode: Hashable, Sendable {
 
 		return timelineFeed == feed
 	}
+
+}
+
+extension SceneCoordinator {
 
 	func discloseFeed(
 		_ feed: Feed,

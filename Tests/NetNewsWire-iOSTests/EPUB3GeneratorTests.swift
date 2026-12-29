@@ -633,5 +633,11 @@ import SwiftSoup
 		let strippedCSS = EPUB3Generator.stripCSSImportRules(from: css)
 		#expect(!strippedCSS.lowercased().contains("@import"))
 		#expect(strippedCSS.contains("body { color: black; }"))
+
+		let obfuscatedCSS = "@/*bypass*/import /*x*/ url('https://evil.example/track.css');\np { margin: 0; }"
+		let strippedObfuscated = EPUB3Generator.stripCSSImportRules(from: obfuscatedCSS)
+		#expect(!strippedObfuscated.lowercased().contains("@import"))
+		#expect(!strippedObfuscated.contains("evil.example"))
+		#expect(strippedObfuscated.contains("p { margin: 0; }"))
 	}
 }

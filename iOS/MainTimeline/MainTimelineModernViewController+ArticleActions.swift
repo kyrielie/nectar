@@ -39,9 +39,7 @@ extension MainTimelineModernViewController {
 				NSLocalizedString("Marked as Read", comment: "Accessibility announcement")
 			UIAccessibility.post(notification: .announcement, argument: announcement)
 
-			DispatchQueue.main.asyncAfter(wallDeadline: .now() + 1.0) {
-				self?.toggleRead(article)
-			}
+			self?.toggleRead(article)
 		}
 
 		return action
@@ -67,9 +65,7 @@ extension MainTimelineModernViewController {
 				NSLocalizedString("Added to Read Later", comment: "Read Later")
 			UIAccessibility.post(notification: .announcement, argument: announcement)
 
-			DispatchQueue.main.asyncAfter(wallDeadline: .now() + 1.0) {
-				self?.toggleStar(article)
-			}
+			self?.toggleStar(article)
 		}
 
 		return action
@@ -381,14 +377,19 @@ extension MainTimelineModernViewController {
 	func shareEPUBAction(_ article: Article, indexPath: IndexPath) -> UIAction? {
 		let title = NSLocalizedString("Export as EPUB", comment: "Export as EPUB")
 		let action = UIAction(title: title, image: UIImage(systemName: "book.pages")) { [weak self] _ in
-			guard let self else { return }
-			Task { @MainActor in
+			guard self != nil else { return }
+			Task { @MainActor [weak self] in
 				do {
 					let account = article.account
 					let epubURL = try await EPUB3Generator.generateEPUB(for: article, account: account)
+					let exportDirectory = epubURL.deletingLastPathComponent()
+					guard let self, self.viewIfLoaded?.window != nil, self.presentedViewController == nil else {
+						try? FileManager.default.removeItem(at: exportDirectory)
+						return
+					}
 					let activityVC = UIActivityViewController(activityItems: [epubURL], applicationActivities: nil)
 					activityVC.completionWithItemsHandler = { _, _, _, _ in
-						try? FileManager.default.removeItem(at: epubURL)
+						try? FileManager.default.removeItem(at: exportDirectory)
 					}
 					if let collectionView = self.collectionView,
 					   let cell = collectionView.cellForItem(at: indexPath) {
@@ -400,6 +401,7 @@ extension MainTimelineModernViewController {
 					}
 					self.present(activityVC, animated: true)
 				} catch {
+					guard let self, self.viewIfLoaded?.window != nil, self.presentedViewController == nil else { return }
 					let alert = UIAlertController(
 						title: NSLocalizedString("EPUB Export Failed", comment: "Alert title"),
 						message: error.localizedDescription,

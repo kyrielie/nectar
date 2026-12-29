@@ -155,9 +155,8 @@ private extension SingleFaviconDownloader {
 		}
 
 		if let data = downloadResponse.data, !data.isEmpty, let response = downloadResponse.response, response.statusIsOK {
-			let scaledData = await ImageDownloader.scaleImageData(data, maxPixelSize: RSImage.maxIconPixelSize)
-			let image = await RSImage.image(data: scaledData)
-			guard let image else {
+			guard let scaledData = await ImageDownloader.scaleImageData(data, maxPixelSize: RSImage.maxIconPixelSize),
+				  let image = await RSImage.image(data: scaledData) else {
 				let responseStatusCode = (response as? HTTPURLResponse)?.statusCode
 				let error = ImageDownloadError(statusCode: responseStatusCode, decodingFailed: true, isTransient: false)
 				activityLog.didFail(.faviconDownloader, kind: kind, error: error)

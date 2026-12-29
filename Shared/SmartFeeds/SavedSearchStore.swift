@@ -23,23 +23,37 @@ extension Notification.Name {
 
 	private let defaults: UserDefaults
 	private let storageKey = "savedLibrarySearches"
+	private let backupStorageKey = "savedLibrarySearches_corruptBackup"
 	private(set) var savedSearches: [SavedSearch]
+	private(set) var didFailDecode = false
 
 	init(defaults: UserDefaults = .standard) {
 		self.defaults = defaults
-		if let data = defaults.data(forKey: storageKey),
-		   let decoded = try? JSONDecoder().decode([SavedSearch].self, from: data) {
-			self.savedSearches = decoded
+		if let data = defaults.data(forKey: storageKey) {
+			if let decoded = try? JSONDecoder().decode([SavedSearch].self, from: data) {
+				self.savedSearches = decoded
+			} else {
+				defaults.set(data, forKey: backupStorageKey)
+				self.didFailDecode = true
+				self.savedSearches = []
+			}
 		} else {
 			self.savedSearches = []
 		}
 	}
 
 	func reload() {
-		if let data = defaults.data(forKey: storageKey),
-		   let decoded = try? JSONDecoder().decode([SavedSearch].self, from: data) {
-			savedSearches = decoded
+		if let data = defaults.data(forKey: storageKey) {
+			if let decoded = try? JSONDecoder().decode([SavedSearch].self, from: data) {
+				didFailDecode = false
+				savedSearches = decoded
+			} else {
+				defaults.set(data, forKey: backupStorageKey)
+				didFailDecode = true
+				savedSearches = []
+			}
 		} else {
+			didFailDecode = false
 			savedSearches = []
 		}
 		NotificationCenter.default.post(name: .SavedSearchesDidChange, object: self)
@@ -79,7 +93,9 @@ extension Notification.Name {
 	}
 
 	private func persistAndNotify() {
-		if let data = try? JSONEncoder().encode(savedSearches) {
+		// Never clobber unreadable stored bytes after a decode failure; keep the
+		// backup intact until a clean reload succeeds.
+		if !didFailDecode, let data = try? JSONEncoder().encode(savedSearches) {
 			defaults.set(data, forKey: storageKey)
 		}
 		NotificationCenter.default.post(name: .SavedSearchesDidChange, object: self)

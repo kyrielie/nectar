@@ -320,10 +320,11 @@ public final class EPUB3Generator {
 		let safeTitle = sanitizeFilename(workTitle)
 		let finalFileName = "\(safeAuthor) — \(safeTitle).epub"
 
-		let exportsDir = FileManager.default.temporaryDirectory.appendingPathComponent("NectarExports", isDirectory: true)
+		let exportsDir = FileManager.default.temporaryDirectory
+			.appendingPathComponent("NectarExports", isDirectory: true)
+			.appendingPathComponent(UUID().uuidString, isDirectory: true)
 		try FileManager.default.createDirectory(at: exportsDir, withIntermediateDirectories: true)
 		let finalEPUBURL = exportsDir.appendingPathComponent(finalFileName)
-		try? FileManager.default.removeItem(at: finalEPUBURL)
 
 		try packageEPUB(from: epubPayloadDir, to: finalEPUBURL)
 		return finalEPUBURL
@@ -419,7 +420,12 @@ public final class EPUB3Generator {
 	/// - Resolves root-relative AO3 links (`/tags/...`, `/series/...`, `/works/...`, etc.) to `https://archiveofourown.org/...`
 	/// - Removes empty `.chapter.preface.group` wrappers left after stripping chapter headings
 	static func stripCSSImportRules(from css: String) -> String {
-		css.replacingOccurrences(
+		let withoutComments = css.replacingOccurrences(
+			of: #"/\*[\s\S]*?\*/"#,
+			with: "",
+			options: .regularExpression
+		)
+		return withoutComments.replacingOccurrences(
 			of: #"(?im)@import\s+(?:url\([^)]*\)|"[^"]*"|'[^']*')[^;]*;?"#,
 			with: "",
 			options: .regularExpression

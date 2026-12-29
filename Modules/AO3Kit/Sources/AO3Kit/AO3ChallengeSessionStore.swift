@@ -62,8 +62,13 @@ public enum AO3ChallengeSessionStore {
 		}
 		deleteKeychainItem(account: cookieAccount)
 		deleteKeychainItem(account: capturedAtAccount)
-		writeKeychainData(cookieData, account: cookieAccount)
-		writeKeychainData(dateData, account: capturedAtAccount)
+		let cookieStatus = writeKeychainData(cookieData, account: cookieAccount)
+		let dateStatus = writeKeychainData(dateData, account: capturedAtAccount)
+		if cookieStatus != errSecSuccess || dateStatus != errSecSuccess {
+			// Avoid leaving a half-written clearance entry without its timestamp.
+			deleteKeychainItem(account: cookieAccount)
+			deleteKeychainItem(account: capturedAtAccount)
+		}
 	}
 
 	/// Clears the stored clearance cookie. Called both when
@@ -131,7 +136,8 @@ public enum AO3ChallengeSessionStore {
 		return result as? Data
 	}
 
-	private static func writeKeychainData(_ data: Data, account: String) {
+	@discardableResult
+	private static func writeKeychainData(_ data: Data, account: String) -> OSStatus {
 		let query: [String: Any] = [
 			kSecClass as String: kSecClassGenericPassword,
 			kSecAttrService as String: service,
@@ -142,7 +148,7 @@ public enum AO3ChallengeSessionStore {
 			// the device is locked, and clearance cookies stay bound to this device.
 			kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
 		]
-		SecItemAdd(query as CFDictionary, nil)
+		return SecItemAdd(query as CFDictionary, nil)
 	}
 
 	private static func deleteKeychainItem(account: String) {

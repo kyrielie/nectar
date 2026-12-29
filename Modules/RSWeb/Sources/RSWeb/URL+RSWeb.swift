@@ -97,6 +97,6 @@ private extension String {
 		}
 
 		let index = self.index(self.startIndex, offsetBy: prefix.count)
-		return String(self[..<index])
+		return String(self[index...])
 	}
 }

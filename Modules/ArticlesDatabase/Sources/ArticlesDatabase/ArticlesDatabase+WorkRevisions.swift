@@ -476,6 +476,8 @@ public extension ArticlesDatabase {
 					ON CONFLICT(workID) DO UPDATE SET
 						contentHTML = excluded.contentHTML,
 						contentBytes = excluded.contentBytes,
+						pendingUpdateBytes = 0,
+						pendingUpdateContentHTML = NULL,
 						chapterHashesJSON = excluded.chapterHashesJSON;
 					"""
 					allUpdatesSucceeded = database.executeUpdate(upsertContentSQL, withArgumentsIn: [
@@ -711,6 +713,8 @@ public extension ArticlesDatabase {
 					ON CONFLICT(workID) DO UPDATE SET
 						contentHTML = excluded.contentHTML,
 						contentBytes = excluded.contentBytes,
+						pendingUpdateBytes = 0,
+						pendingUpdateContentHTML = NULL,
 						chapterHashesJSON = excluded.chapterHashesJSON;
 					"""
 					allUpdatesSucceeded = database.executeUpdate(upsertContentSQL, withArgumentsIn: [
@@ -799,7 +803,11 @@ public extension ArticlesDatabase {
 					rs.close()
 				}
 				if count > 0 {
-					database.executeUpdate("DELETE FROM workRevisions WHERE isProtected = 0;", withArgumentsIn: [])
+					let deleted = database.executeUpdate("DELETE FROM workRevisions WHERE isProtected = 0;", withArgumentsIn: [])
+					if !deleted {
+						count = 0
+						bytes = 0
+					}
 				}
 				continuation.resume(returning: (count, bytes))
 			}

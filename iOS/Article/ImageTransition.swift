@@ -38,8 +38,7 @@ final class ImageTransition: NSObject, UIViewControllerAnimatedTransitioning {
 		let imageView = UIImageView(image: originImage)
 		imageView.frame = originFrame
 
-		let fromView = transitionContext.view(forKey: .from)!
-		fromView.removeFromSuperview()
+		transitionContext.view(forKey: .from)?.removeFromSuperview()
 
 		transitionContext.containerView.backgroundColor = Assets.Colors.fullScreenBackground(for: transitionContext.containerView.traitCollection)
 		transitionContext.containerView.addSubview(imageView)

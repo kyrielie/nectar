@@ -116,7 +116,8 @@ extension MainTimelineModernViewController {
 			self.isAO3LoadMoreInFlight = true
 			self.ao3LoadMoreState = .loading
 			self.ao3LoadMoreFooterView?.state = .loading
-			Task { @MainActor in
+			Task { @MainActor [weak self] in
+				guard let self else { return }
 				let coordinator = AO3SearchResultsFetchCoordinator()
 				let nextPage = AO3SearchResultsPaginator.nextPageToFetch(fetchedPages: feed.ao3SearchFetchedPages ?? [])
 				let outcome = await coordinator.presentSolverAndRetry(challengedURL: challengedURL, feedURL: feed.url, feed: feed, account: account, advancePageTo: nextPage, updatesFeedName: false, presentingViewController: self)
