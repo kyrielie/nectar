@@ -697,11 +697,15 @@ final class WebViewController: UIViewController {
 				let fetchGeneration = nextInitialScrollFetchGeneration
 				activeInitialScrollFetchGeneration = fetchGeneration
 				Task {
-					let scrollPosition = await account.fetchScrollPosition(forArticleID: articleID)
+					let scrollPosition: Double
 					let hydratedArticle: Article
-					if !article.isBodyLoaded, let full = await account.fetchArticlesAsync(.articleIDs([articleID])).first {
-						hydratedArticle = full
+					if !article.isBodyLoaded {
+						async let scrollTask = account.fetchScrollPosition(forArticleID: articleID)
+						async let articleTask = account.fetchArticlesAsync(.articleIDs([articleID]))
+						scrollPosition = await scrollTask
+						hydratedArticle = await articleTask.first ?? article
 					} else {
+						scrollPosition = await account.fetchScrollPosition(forArticleID: articleID)
 						hydratedArticle = article
 					}
 					Self.logger.debug("setArticle: fetched scrollPosition=\(scrollPosition, privacy: .public) for articleID=\(articleID, privacy: .public)")
@@ -1834,6 +1838,10 @@ extension WebViewController: ReaderAO3LinkPresentationDelegate {
 
 	func selectArticleDirectly(_ articleID: String, account: Account) async {
 		await coordinator?.selectArticleDirectly(articleID, account: account)
+	}
+
+	func selectPreloadedArticle(_ article: Article, account: Account) async {
+		await coordinator?.selectArticleDirectly(article.articleID, account: account, preloadedArticle: article)
 	}
 
 	func openAO3SeriesTimeline(for entry: ArticleSeriesEntry, article: Article) async {

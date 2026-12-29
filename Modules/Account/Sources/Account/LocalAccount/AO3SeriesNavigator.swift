@@ -179,6 +179,16 @@ public enum AO3SeriesNavigator {
 	/// already-present work and to resolve the real `articleID` a target
 	/// should be refetched under, rather than always computing a fresh
 	/// one from a bare `workID`.
+	public struct NavigationTarget: Sendable {
+		public let articleID: String
+		public let preloadedArticle: Article?
+
+		public init(articleID: String, preloadedArticle: Article? = nil) {
+			self.articleID = articleID
+			self.preloadedArticle = preloadedArticle
+		}
+	}
+
 	public static func openSeriesWork(
 		ao3SeriesID: String,
 		direction: Direction,
@@ -187,6 +197,25 @@ public enum AO3SeriesNavigator {
 		existingArticle: Article,
 		account: Account
 	) async -> Result<String, AO3SeriesNavigationError> {
+		let result = await openSeriesWorkArticle(
+			ao3SeriesID: ao3SeriesID,
+			direction: direction,
+			targetWorkURL: targetWorkURL,
+			targetIndex: targetIndex,
+			existingArticle: existingArticle,
+			account: account
+		)
+		return result.map(\.articleID)
+	}
+
+	public static func openSeriesWorkArticle(
+		ao3SeriesID: String,
+		direction: Direction,
+		targetWorkURL: String?,
+		targetIndex: Int?,
+		existingArticle: Article,
+		account: Account
+	) async -> Result<NavigationTarget, AO3SeriesNavigationError> {
 
 		ao3SeriesNavigatorLogger.debug("AO3SeriesNavigator: openSeriesWork ao3SeriesID=\(ao3SeriesID, privacy: .public) direction=\(String(describing: direction), privacy: .public) targetWorkURL=\(targetWorkURL ?? "nil", privacy: .public) targetIndex=\(targetIndex.map(String.init) ?? "nil", privacy: .public) existingArticleID=\(existingArticle.articleID, privacy: .public)")
 
@@ -199,6 +228,20 @@ public enum AO3SeriesNavigator {
 				return .failure(.noAdjacentWork)
 			}
 			knownTargetWorkID = workID
+		}
+
+		// Fast path for .previous/.next: check the targeted bookKey with content
+		// before scanning the entire feed. If the target already exists in this
+		// feed (and either has content or we are offline), return it immediately
+		// with preloadedArticle so selection skips a second SQLite round-trip.
+		var prefetchedBookKeyMatches: Set<Article>?
+		if let knownTargetWorkID, let workBookKey = AO3Link.workBookKey(forWorkID: knownTargetWorkID) {
+			let matches = await account.fetchArticlesAsync(bookKeys: [workBookKey], includeContent: true)
+			prefetchedBookKeyMatches = matches
+			if let sameFeed = matches.first(where: { $0.feedID == existingArticle.feedID && ($0.hasContent || !NetworkMonitor.shared.isConnected) }) {
+				ao3SeriesNavigatorLogger.debug("AO3SeriesNavigator: openSeriesWork fast-path cache hit, workID=\(knownTargetWorkID, privacy: .public) articleID=\(sameFeed.articleID, privacy: .public)")
+				return .success(NavigationTarget(articleID: sameFeed.articleID, preloadedArticle: sameFeed.isBodyLoaded ? sameFeed : nil))
+			}
 		}
 
 		// Fetched once, reused by the cache check below, target
@@ -221,15 +264,15 @@ public enum AO3SeriesNavigator {
 			   article.series?.contains(where: { $0.ao3ID == ao3SeriesID && $0.index == 1 }) ?? false
 		   }) {
 			if firstEntry.hasContent || !NetworkMonitor.shared.isConnected {
-				return .success(firstEntry.articleID)
+				return .success(NavigationTarget(articleID: firstEntry.articleID, preloadedArticle: firstEntry.isBodyLoaded ? firstEntry : nil))
 			}
 			ao3SeriesNavigatorLogger.debug("AO3SeriesNavigator: openSeriesWork .first satisfied from local library, workID=\(firstEntry.bookKey, privacy: .public)")
 			let workID = AO3FetchPolicy.workID(fromBookKey: firstEntry.bookKey) ?? firstEntry.uniqueID
 			let downloadResult = await downloadAndAwait(workID: workID, existingArticleID: firstEntry.articleID, feedID: existingArticle.feedID, account: account)
 			if case .failure = downloadResult {
-				return .success(firstEntry.articleID)
+				return .success(NavigationTarget(articleID: firstEntry.articleID))
 			}
-			return downloadResult
+			return downloadResult.map { NavigationTarget(articleID: $0) }
 		}
 
 		// Step 1: cache check -- skipped entirely for .first, whose
@@ -247,15 +290,17 @@ public enum AO3SeriesNavigator {
 		if let knownTargetWorkID, let existing = existingByWorkID[knownTargetWorkID] {
 			if existing.hasContent || !NetworkMonitor.shared.isConnected {
 				ao3SeriesNavigatorLogger.debug("AO3SeriesNavigator: openSeriesWork cache hit (content or offline stub), workID=\(knownTargetWorkID, privacy: .public) articleID=\(existing.articleID, privacy: .public)")
-				return .success(existing.articleID)
+				let preloaded = prefetchedBookKeyMatches?.first(where: { $0.articleID == existing.articleID && $0.isBodyLoaded })
+					?? (existing.isBodyLoaded ? existing : nil)
+				return .success(NavigationTarget(articleID: existing.articleID, preloadedArticle: preloaded))
 			}
 			if isWalkRecent(feedID: existingArticle.feedID, ao3SeriesID: ao3SeriesID) {
 				ao3SeriesNavigatorLogger.debug("AO3SeriesNavigator: openSeriesWork cache hit as stub with recent walk, workID=\(knownTargetWorkID, privacy: .public) articleID=\(existing.articleID, privacy: .public), fetching directly")
 				let downloadResult = await downloadAndAwait(workID: knownTargetWorkID, existingArticleID: existing.articleID, feedID: existingArticle.feedID, account: account)
 				if case .failure = downloadResult {
-					return .success(existing.articleID)
+					return .success(NavigationTarget(articleID: existing.articleID))
 				}
-				return downloadResult
+				return downloadResult.map { NavigationTarget(articleID: $0) }
 			}
 
 			ao3SeriesNavigatorLogger.debug("AO3SeriesNavigator: openSeriesWork cache hit as stub without recent walk, attempting page-1 backfill, workID=\(knownTargetWorkID, privacy: .public) articleID=\(existing.articleID, privacy: .public)")
@@ -272,9 +317,9 @@ public enum AO3SeriesNavigator {
 			}
 			let downloadResult = await downloadAndAwait(workID: knownTargetWorkID, existingArticleID: existing.articleID, feedID: existingArticle.feedID, account: account)
 			if case .failure = downloadResult {
-				return .success(existing.articleID)
+				return .success(NavigationTarget(articleID: existing.articleID))
 			}
-			return downloadResult
+			return downloadResult.map { NavigationTarget(articleID: $0) }
 		}
 
 		// Step 1b (Bug 3b): cross-feed reuse. Same idea as Step 1, but
@@ -294,13 +339,18 @@ public enum AO3SeriesNavigator {
 		// feed is this series in" model assumes that) rather than
 		// navigating the reader to the other feed directly.
 		if let knownTargetWorkID, existingByWorkID[knownTargetWorkID] == nil, let workBookKey = AO3Link.workBookKey(forWorkID: knownTargetWorkID) {
-			let crossFeedMatches = await account.fetchArticlesAsync(bookKeys: [workBookKey], includeContent: false)
+			let crossFeedMatches: Set<Article>
+			if let prefetchedBookKeyMatches {
+				crossFeedMatches = prefetchedBookKeyMatches
+			} else {
+				crossFeedMatches = await account.fetchArticlesAsync(bookKeys: [workBookKey], includeContent: false)
+			}
 			// Reuse the existing canonical work row via Schema v7 workMemberships
 			// instead of decompressing and cloning contentHTML into a duplicate row.
 			if let sourceArticle = crossFeedMatches.first(where: { $0.hasContent }) {
 				ao3SeriesNavigatorLogger.debug("AO3SeriesNavigator: openSeriesWork cross-feed cache hit, workID=\(knownTargetWorkID, privacy: .public) sourceArticleID=\(sourceArticle.articleID, privacy: .public), linking membership into feedID=\(existingArticle.feedID, privacy: .public)")
 				await account.addMembership(workID: sourceArticle.articleID, toFeedID: existingArticle.feedID)
-				return .success(sourceArticle.articleID)
+				return .success(NavigationTarget(articleID: sourceArticle.articleID, preloadedArticle: sourceArticle.isBodyLoaded ? sourceArticle : nil))
 			}
 		}
 
@@ -325,7 +375,7 @@ public enum AO3SeriesNavigator {
 			let cachedTargetPage = Int((Double(targetIndex) / Double(cachedPagination.pageSize)).rounded(.up))
 			if cachedTargetPage > 1, let cachedTotalPages = cachedPagination.totalPages, cachedTargetPage <= cachedTotalPages {
 				ao3SeriesNavigatorLogger.debug("AO3SeriesNavigator: openSeriesWork skipping page-1 fetch via cached pagination, going straight to page \(cachedTargetPage, privacy: .public), workID=\(knownTargetWorkID, privacy: .public) targetIndex=\(targetIndex, privacy: .public) cachedPageSize=\(cachedPagination.pageSize, privacy: .public)")
-				return await fetchTargetOnComputedPage(cachedTargetPage, targetWorkID: knownTargetWorkID, ao3SeriesID: ao3SeriesID, existingByWorkID: existingByWorkID, existingArticle: existingArticle, account: account)
+				return await fetchTargetOnComputedPage(cachedTargetPage, targetWorkID: knownTargetWorkID, ao3SeriesID: ao3SeriesID, existingByWorkID: existingByWorkID, existingArticle: existingArticle, account: account).map { NavigationTarget(articleID: $0) }
 			}
 		}
 
@@ -374,7 +424,7 @@ public enum AO3SeriesNavigator {
 			// overwrite the listing-derived title stubImport just wrote
 			// with its own generic "AO3 Work %@" placeholder.
 			let targetArticleID = existingByWorkID[targetWorkID]?.articleID ?? WorkIdentity.workID(feedID: existingArticle.feedID, uniqueID: targetWorkID, ao3WorkID: targetWorkID)
-			return await downloadAndAwait(workID: targetWorkID, existingArticleID: targetArticleID, feedID: existingArticle.feedID, account: account)
+			return await downloadAndAwait(workID: targetWorkID, existingArticleID: targetArticleID, feedID: existingArticle.feedID, account: account).map { NavigationTarget(articleID: $0) }
 		}
 
 		// .first's target is always page1Works[0], so it can never reach
@@ -401,7 +451,7 @@ public enum AO3SeriesNavigator {
 		}
 
 		ao3SeriesNavigatorLogger.debug("AO3SeriesNavigator: openSeriesWork fetching computed page \(targetPage, privacy: .public) for workID=\(targetWorkID, privacy: .public) targetIndex=\(targetIndex, privacy: .public) pageSize=\(pageSize, privacy: .public)")
-		return await fetchTargetOnComputedPage(targetPage, targetWorkID: targetWorkID, ao3SeriesID: ao3SeriesID, existingByWorkID: existingByWorkID, existingArticle: existingArticle, account: account)
+		return await fetchTargetOnComputedPage(targetPage, targetWorkID: targetWorkID, ao3SeriesID: ao3SeriesID, existingByWorkID: existingByWorkID, existingArticle: existingArticle, account: account).map { NavigationTarget(articleID: $0) }
 	}
 }
 

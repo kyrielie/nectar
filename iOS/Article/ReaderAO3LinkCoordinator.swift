@@ -20,11 +20,18 @@ protocol ReaderAO3LinkPresentationDelegate: AnyObject {
 	var currentTimelineFeed: Feed? { get }
 	func openExternalLink(_ url: URL)
 	func selectArticleDirectly(_ articleID: String, account: Account) async
+	func selectPreloadedArticle(_ article: Article, account: Account) async
 	func openAO3SeriesTimeline(for entry: ArticleSeriesEntry, article: Article) async
 	func presentSmartAdd(initialText: String, preferredManualShelf: Feed?)
 	func presentViewController(_ viewController: UIViewController, animated: Bool)
 	func presentShareSheet(for url: URL)
 	func showBanner(message: String, style: NotificationBannerStyle, systemImage: String?)
+}
+
+extension ReaderAO3LinkPresentationDelegate {
+	func selectPreloadedArticle(_ article: Article, account: Account) async {
+		await selectArticleDirectly(article.articleID, account: account)
+	}
 }
 
 @MainActor
@@ -181,7 +188,7 @@ final class ReaderAO3LinkCoordinator {
 		}
 
 		Task { @MainActor [weak self] in
-			let result = await AO3SeriesNavigator.openSeriesWork(
+			let result = await AO3SeriesNavigator.openSeriesWorkArticle(
 				ao3SeriesID: parsed.ao3SeriesID,
 				direction: parsed.direction,
 				targetWorkURL: parsed.workURL,
@@ -193,10 +200,14 @@ final class ReaderAO3LinkCoordinator {
 			guard let self, self.currentArticle()?.articleID == article.articleID else { return }
 
 			switch result {
-			case .success(let newArticleID):
-				Self.logger.debug("handleNectarSeriesLink: openSeriesWork succeeded, newArticleID=\(newArticleID, privacy: .public)")
+			case .success(let target):
+				Self.logger.debug("handleNectarSeriesLink: openSeriesWork succeeded, newArticleID=\(target.articleID, privacy: .public)")
 				self.completeSeriesNav(for: key)
-				await self.presentationDelegate?.selectArticleDirectly(newArticleID, account: account)
+				if let preloaded = target.preloadedArticle, preloaded.articleID == target.articleID {
+					await self.presentationDelegate?.selectPreloadedArticle(preloaded, account: account)
+				} else {
+					await self.presentationDelegate?.selectArticleDirectly(target.articleID, account: account)
+				}
 			case .failure(let error):
 				self.completeSeriesNav(for: key, errorMessage: error.displayMessage)
 				self.presentationDelegate?.showBanner(message: error.displayMessage, style: .error, systemImage: nil)
@@ -239,7 +250,7 @@ final class ReaderAO3LinkCoordinator {
 			  let account = activeAccountForLinkImport else {
 			return nil
 		}
-		let matches = await account.fetchArticlesAsync(bookKeys: [bookKey])
+		let matches = await account.fetchArticlesAsync(bookKeys: [bookKey], includeContent: true)
 		let preferredFeedID = presentationDelegate?.currentTimelineFeed?.feedID ?? currentArticle()?.feedID
 		return AO3ArticleLinkImportPolicy.preferredExistingArticle(from: matches, preferredFeedID: preferredFeedID)
 	}
@@ -295,7 +306,7 @@ final class ReaderAO3LinkCoordinator {
 				isCurrentTimelineManualShelf: manualShelf != nil,
 				existingWorkArticleID: existing?.articleID
 			)
-			self.applyTapResolution(resolution, originalURL: url, manualShelf: manualShelf, account: existing?.account ?? account)
+			self.applyTapResolution(resolution, originalURL: url, manualShelf: manualShelf, account: existing?.account ?? account, existingArticle: existing)
 		}
 	}
 
@@ -303,13 +314,14 @@ final class ReaderAO3LinkCoordinator {
 		_ resolution: AO3ArticleLinkResolution,
 		originalURL: URL,
 		manualShelf: Feed?,
-		account: Account?
+		account: Account?,
+		existingArticle: Article? = nil
 	) {
 		switch resolution {
 		case .openInBrowser:
 			presentationDelegate?.openExternalLink(originalURL)
 		case .openExistingWork(let articleID):
-			openExistingWorkInNectar(articleID: articleID, account: account)
+			openExistingWorkInNectar(articleID: articleID, account: account, preloadedArticle: existingArticle)
 		case .openAddLinks(let link):
 			openSmartAddSheet(for: link)
 		case .importToCurrentManualShelf(let link):
@@ -321,12 +333,16 @@ final class ReaderAO3LinkCoordinator {
 		}
 	}
 
-	func openExistingWorkInNectar(articleID: String, account: Account?) {
+	func openExistingWorkInNectar(articleID: String, account: Account?, preloadedArticle: Article? = nil) {
 		guard let targetAccount = account ?? activeAccountForLinkImport else {
 			return
 		}
 		Task { @MainActor [weak self] in
-			await self?.presentationDelegate?.selectArticleDirectly(articleID, account: targetAccount)
+			if let preloadedArticle, preloadedArticle.articleID == articleID, preloadedArticle.isBodyLoaded {
+				await self?.presentationDelegate?.selectPreloadedArticle(preloadedArticle, account: targetAccount)
+			} else {
+				await self?.presentationDelegate?.selectArticleDirectly(articleID, account: targetAccount)
+			}
 		}
 	}
 
