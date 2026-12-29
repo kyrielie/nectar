@@ -37,6 +37,10 @@ Or using the unified suite release helper:
 5. **GitHub Release:** Tags the commit (if not already tagged) and creates the GitHub Release with `gh release create`, attaching the IPA and SHA256 checksum.
 6. **AltStore `source.json` Publish:** Refreshes `origin/gh-pages` before computing the next `buildVersion` suffix, clones the `gh-pages` branch, runs `scripts/update_source.py` with `appstore/source.template.json`, syncs `icon.png` and screenshots, and pushes the updated `source.json` to `origin/gh-pages` (exiting non-zero if all 3 push attempts fail).
 
+### Bundled targets
+
+The release `.ipa` embeds the main app (`Nectar-iOS`) and `NectarWidgets`. `NectarShareExtension` is intentionally NOT bundled in `project.yml` to avoid consuming an extra App ID under free Apple ID sideloading limits (AltStore/SideStore). The `nectar://smart-add?text=...` deep link remains active in the main app for Apple Shortcuts and external callers (see `module-layout.md` and `sideloading-guide.md`).
+
 ---
 
 ## 2. GitHub Actions Release (Secondary / Backup)

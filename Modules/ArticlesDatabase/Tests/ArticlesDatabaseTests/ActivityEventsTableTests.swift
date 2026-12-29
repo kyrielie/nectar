@@ -361,4 +361,42 @@ final class ActivityEventsTableTests: XCTestCase {
 		}
 	}
 
+	func testCompositeCursorPaginationPreservesEqualTimestampEvents() {
+		let sameTimestamp = Date(timeIntervalSince1970: 1_750_000_000)
+
+		queue.runInDatabaseSync { db in
+			for id in ["evt-1", "evt-2", "evt-3", "evt-4"] {
+				ActivityEventsTable.insertEvent(
+					ActivityEvent(
+						eventID: id,
+						kind: .import,
+						workID: nil,
+						occurredAt: sameTimestamp,
+						payload: .import(source: "ao3", title: id, author: nil)
+					),
+					in: db
+				)
+			}
+
+			let page1 = ActivityEventsTable.fetchEvents(limit: 2, in: db)
+			XCTAssertEqual(page1.map(\.eventID), ["evt-4", "evt-3"])
+
+			let page2 = ActivityEventsTable.fetchEvents(
+				beforeDate: page1.last?.occurredAt,
+				beforeEventID: page1.last?.eventID,
+				limit: 2,
+				in: db
+			)
+			XCTAssertEqual(page2.map(\.eventID), ["evt-2", "evt-1"])
+
+			let page3 = ActivityEventsTable.fetchEvents(
+				beforeDate: page2.last?.occurredAt,
+				beforeEventID: page2.last?.eventID,
+				limit: 2,
+				in: db
+			)
+			XCTAssertTrue(page3.isEmpty)
+		}
+	}
+
 }

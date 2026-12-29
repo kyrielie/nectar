@@ -2,10 +2,10 @@
 //  ShareExtensionHandoff.swift
 //  Nectar
 //
-//  Shared URL handoff codec and link extractor used by both the iOS Share
-//  Extension (`NectarShareExtension`) and the containing app (`Nectar-iOS`).
-//  Passes shared links via `nectar://smart-add?text=...` so sideloaded builds
-//  work without requiring an App Group entitlement.
+//  Shared URL handoff codec and link extractor. Compiled into the main app
+//  (`Nectar-iOS`) for `nectar://smart-add?text=...` deep links (e.g. Apple
+//  Shortcuts); `NectarShareExtension` is intentionally not bundled in
+//  `project.yml` to avoid consuming an extra App ID for sideloaded builds.
 //
 
 import Foundation

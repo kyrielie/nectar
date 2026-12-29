@@ -640,4 +640,63 @@ import SwiftSoup
 		#expect(!strippedObfuscated.contains("evil.example"))
 		#expect(strippedObfuscated.contains("p { margin: 0; }"))
 	}
+
+	@Test func removeEmptyChapterPrefacesPrunesOnlyEmptyWrappers() throws {
+		let raw = """
+		<div class="chapter" id="chapter-1">
+			<div class="chapter preface group">   </div>
+			<div class="chapter preface group"><p>Author note</p></div>
+			<div class="userstuff"><p>Body</p></div>
+		</div>
+		"""
+		let doc = try SwiftSoup.parseBodyFragment(raw)
+		let body = try #require(doc.body())
+		EPUB3Generator.removeEmptyChapterPrefaces(body)
+		let remaining = try body.select("div.chapter.preface.group")
+		#expect(remaining.size() == 1)
+		#expect(try remaining.first()?.text() == "Author note")
+	}
+
+	@Test func omnibusGeneratorRemovesOutputDirectoryOnNoContentFailure() async throws {
+		let omnibusRoot = FileManager.default.temporaryDirectory
+			.appendingPathComponent("NectarOmnibusExports", isDirectory: true)
+		let before = Set((try? FileManager.default.contentsOfDirectory(atPath: omnibusRoot.path)) ?? [])
+
+		let status = ArticleStatus(articleID: "empty-art", read: false, starred: false, dateArrived: Date())
+		let emptyArticle = Article(
+			accountID: "acct-1",
+			articleID: "empty-art",
+			feedID: "feed-1",
+			uniqueID: "99999",
+			title: "Undownloaded Part",
+			contentHTML: nil,
+			contentText: nil,
+			markdown: nil,
+			url: "https://archiveofourown.org/works/99999",
+			externalURL: nil,
+			summary: nil,
+			imageURL: nil,
+			datePublished: nil,
+			dateModified: nil,
+			authors: nil,
+			status: status
+		)
+		let part = SeriesOmnibusEPUBGenerator.PartInput(partIndex: 1, article: emptyArticle)
+
+		var didThrow = false
+		do {
+			_ = try await SeriesOmnibusEPUBGenerator.generateOmnibusEPUB(
+				seriesName: "Empty Series",
+				parts: [part],
+				account: nil,
+				onProgress: nil
+			)
+		} catch {
+			didThrow = true
+		}
+
+		#expect(didThrow)
+		let after = Set((try? FileManager.default.contentsOfDirectory(atPath: omnibusRoot.path)) ?? [])
+		#expect(after.subtracting(before).isEmpty)
+	}
 }

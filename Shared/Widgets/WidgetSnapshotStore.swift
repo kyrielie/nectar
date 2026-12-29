@@ -69,6 +69,39 @@ public enum WidgetSnapshotStore {
 		}
 	}
 
+	/// Saves `snapshot` while re-reading `actionsURL` inside the coordinated snapshot write
+	/// so an action enqueued concurrently by the widget extension is not visually reverted.
+	public static func saveResolvingPendingActions(
+		_ snapshot: WidgetSnapshot,
+		to url: URL? = WidgetAppGroup.snapshotURL,
+		actionsURL: URL? = WidgetAppGroup.pendingActionsURL,
+		applyPending: (WidgetSnapshot, [WidgetPendingAction]) -> WidgetSnapshot
+	) throws -> WidgetSnapshot {
+		guard let url else {
+			throw NSError(
+				domain: "com.kyrielie.nectar.widgets",
+				code: 1,
+				userInfo: [
+					NSLocalizedDescriptionKey: "Widget App Group container is unavailable for \(WidgetAppGroup.resolvedGroupIdentifier)."
+				]
+			)
+		}
+		actionLock.lock()
+		defer { actionLock.unlock() }
+		try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+		var writtenSnapshot = snapshot
+		try coordinateWrite(at: url) { coordinatedURL in
+			let pending = actionsURL.map { decodePendingActions(from: $0) } ?? []
+			let effective = applyPending(snapshot, pending)
+			let encoder = JSONEncoder()
+			encoder.dateEncodingStrategy = .iso8601
+			let data = try encoder.encode(effective)
+			try data.write(to: coordinatedURL, options: [.atomic])
+			writtenSnapshot = effective
+		}
+		return writtenSnapshot
+	}
+
 	/// Appends a widget-extension diagnostic record to the shared App Group container
 	/// so the host app can relay it into ErrorLog on next foreground.
 	public static func recordError(
@@ -167,28 +200,41 @@ public enum WidgetSnapshotStore {
 		defer { actionLock.unlock() }
 
 		if let actionsURL {
-			try? FileManager.default.createDirectory(at: actionsURL.deletingLastPathComponent(), withIntermediateDirectories: true)
-			try? coordinateWrite(at: actionsURL) { coordinatedURL in
-				var existing = decodePendingActions(from: coordinatedURL)
-				existing.append(action)
-				let encoder = JSONEncoder()
-				encoder.dateEncodingStrategy = .iso8601
-				let data = try encoder.encode(existing)
-				try data.write(to: coordinatedURL, options: [.atomic])
+			do {
+				try FileManager.default.createDirectory(at: actionsURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+				try coordinateWrite(at: actionsURL) { coordinatedURL in
+					var existing = decodePendingActions(from: coordinatedURL)
+					existing.append(action)
+					let encoder = JSONEncoder()
+					encoder.dateEncodingStrategy = .iso8601
+					let data = try encoder.encode(existing)
+					try data.write(to: coordinatedURL, options: [.atomic])
+				}
+			} catch {
+				let message = String(describing: error)
+				logger.error("Failed to enqueue pending widget action: \(message, privacy: .public)")
+				recordError(operation: "Enqueueing widget action", message: message)
+				return false
 			}
 		}
 
 		if let snapshotURL {
-			try? coordinateWrite(at: snapshotURL) { coordinatedURL in
-				guard let data = try? Data(contentsOf: coordinatedURL) else { return }
-				let decoder = JSONDecoder()
-				decoder.dateDecodingStrategy = .iso8601
-				guard let snapshot = try? decoder.decode(WidgetSnapshot.self, from: data) else { return }
-				let patched = applyOptimistic(action: action, to: snapshot)
-				let encoder = JSONEncoder()
-				encoder.dateEncodingStrategy = .iso8601
-				let encoded = try encoder.encode(patched)
-				try encoded.write(to: coordinatedURL, options: [.atomic])
+			do {
+				try coordinateWrite(at: snapshotURL) { coordinatedURL in
+					guard let data = try? Data(contentsOf: coordinatedURL) else { return }
+					let decoder = JSONDecoder()
+					decoder.dateDecodingStrategy = .iso8601
+					guard let snapshot = try? decoder.decode(WidgetSnapshot.self, from: data) else { return }
+					let patched = applyOptimistic(action: action, to: snapshot)
+					let encoder = JSONEncoder()
+					encoder.dateEncodingStrategy = .iso8601
+					let encoded = try encoder.encode(patched)
+					try encoded.write(to: coordinatedURL, options: [.atomic])
+				}
+			} catch {
+				let message = String(describing: error)
+				logger.error("Failed to optimistically patch widget_snapshot.json: \(message, privacy: .public)")
+				recordError(operation: "Patching widget snapshot", message: message)
 			}
 		}
 		return true
@@ -276,9 +322,9 @@ public enum WidgetSnapshotStore {
 				guard item.articleID == action.articleID else { return item }
 				switch action.action {
 				case .toggleLike:
-					return item.toggling(isLiked: !item.isLiked)
+					return item.toggling(isLiked: action.desiredState ?? !item.isLiked)
 				case .toggleReadLater:
-					return item.toggling(isInReadLater: !item.isInReadLater)
+					return item.toggling(isInReadLater: action.desiredState ?? !item.isInReadLater)
 				}
 			}
 		}

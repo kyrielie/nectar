@@ -539,25 +539,32 @@ final class ReaderAnnotationCoordinator {
 		_ = try? await jsBridge.evaluateAsync("Annotations.revertEphemeralReplacements()")
 		guard isCurrentArticleStillLoaded(articleID: articleID, generation: targetGeneration) else { return }
 
-		let plan: TextEditPlan
+		let plan: TextEditPlan?
 		do {
 			let result = try await jsBridge.evaluateAsync("Annotations.computeTextEditPlanEncoded(\"\(encodedArgs)\")")
-			guard let b64 = result as? String, let data = Data(base64Encoded: b64) else {
+			if let b64 = result as? String, let data = Data(base64Encoded: b64) {
+				if let decoded = try? JSONDecoder().decode(TextEditPlan.self, from: data) {
+					plan = decoded
+				} else {
+					Self.logger.error("saveTextEdit: failed to decode TextEditPlan from computeTextEditPlanEncoded() result")
+					plan = nil
+				}
+			} else {
 				Self.logger.error("saveTextEdit: computeTextEditPlanEncoded() returned an unexpected result type or invalid base64")
-				return
+				plan = nil
 			}
-			guard let decoded = try? JSONDecoder().decode(TextEditPlan.self, from: data) else {
-				Self.logger.error("saveTextEdit: failed to decode TextEditPlan from computeTextEditPlanEncoded() result")
-				return
-			}
-			plan = decoded
 		} catch {
 			Self.logger.error("saveTextEdit: computeTextEditPlanEncoded() JS call failed: \(error.localizedDescription, privacy: .public)")
 			ErrorLogNotification.post(sourceName: "Annotations", sourceID: .annotations, operation: "Applying text edit", error: error)
-			return
+			plan = nil
 		}
 
 		guard isCurrentArticleStillLoaded(articleID: articleID, generation: targetGeneration) else { return }
+
+		guard let plan else {
+			await applyTextReplacementRulesIfNeeded()
+			return
+		}
 
 		if plan.status == "overlap" {
 			await applyTextReplacementRulesIfNeeded()
@@ -607,21 +614,26 @@ final class ReaderAnnotationCoordinator {
 		await applyTextReplacementRulesIfNeeded()
 	}
 
+	static func deletedAnnotationMetadata(for annotation: Annotation, currentArticle: Article?) -> (title: String?, bookKey: String?) {
+		let matchingArticle = currentArticle?.articleID == annotation.articleID ? currentArticle : nil
+		let workTitle = matchingArticle?.title
+		let bookKey = matchingArticle?.bookKey.isEmpty == false ? matchingArticle?.bookKey : annotation.bookKey
+		return (workTitle, bookKey)
+	}
+
 	func deleteAnnotation(_ annotation: Annotation, account: Account) {
-		let article = currentArticle()
-		let workTitle = article?.title
-		let bookKey = article?.bookKey.isEmpty == false ? article?.bookKey : annotation.bookKey
+		let metadata = Self.deletedAnnotationMetadata(for: annotation, currentArticle: currentArticle())
 		Task {
 			await revertOrUnwrapAnnotationDOM(annotation)
 			await account.annotations.deleteAnnotation(annotationID: annotation.annotationID)
 			ActivityHistoryRecorder.recordAnnotation(
 				annotationID: annotation.annotationID,
 				workID: annotation.articleID,
-				bookKey: bookKey,
+				bookKey: metadata.bookKey,
 				action: "deleted",
 				excerpt: String(annotation.quoteExact.prefix(120)),
 				hasNote: annotation.note != nil,
-				title: workTitle
+				title: metadata.title
 			)
 		}
 	}

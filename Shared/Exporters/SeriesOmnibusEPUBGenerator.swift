@@ -81,6 +81,12 @@ public enum SeriesOmnibusEPUBGenerator {
 			.appendingPathComponent("NectarOmnibusExports", isDirectory: true)
 			.appendingPathComponent(UUID().uuidString, isDirectory: true)
 		try fileManager.createDirectory(at: outputDir, withIntermediateDirectories: true)
+		var didSucceed = false
+		defer {
+			if !didSucceed {
+				try? fileManager.removeItem(at: outputDir)
+			}
+		}
 		let outputURL = outputDir.appendingPathComponent("\(safeSeriesName).epub")
 
 		let archive: Archive
@@ -246,6 +252,7 @@ public enum SeriesOmnibusEPUBGenerator {
 		try addStringEntry(archive: archive, path: "OEBPS/content.opf", content: contentOPF, compressed: true)
 
 		onProgress?(1.0)
+		didSucceed = true
 		return outputURL
 	}
 

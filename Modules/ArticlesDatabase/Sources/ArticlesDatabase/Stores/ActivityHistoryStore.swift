@@ -29,6 +29,7 @@ public protocol ActivityHistoryStoring: Sendable {
 	func fetchActivityEventsAsync(
 		kind: ActivityEventKind?,
 		beforeDate: Date?,
+		beforeEventID: String?,
 		limit: Int
 	) async -> [ActivityEvent]
 	func clearSearchHistory()
@@ -45,9 +46,10 @@ public extension ActivityHistoryStoring {
 	func fetchActivityEventsAsync(
 		kind: ActivityEventKind? = nil,
 		beforeDate: Date? = nil,
+		beforeEventID: String? = nil,
 		limit: Int = 50
 	) async -> [ActivityEvent] {
-		await fetchActivityEventsAsync(kind: kind, beforeDate: beforeDate, limit: limit)
+		await fetchActivityEventsAsync(kind: kind, beforeDate: beforeDate, beforeEventID: beforeEventID, limit: limit)
 	}
 }
 
@@ -105,11 +107,18 @@ public final class ActivityHistoryStore: ActivityHistoryStoring {
 	public func fetchActivityEventsAsync(
 		kind: ActivityEventKind? = nil,
 		beforeDate: Date? = nil,
+		beforeEventID: String? = nil,
 		limit: Int = 50
 	) async -> [ActivityEvent] {
 		await withCheckedContinuation { continuation in
 			queue.runInDatabase { database in
-				let events = ActivityEventsTable.fetchEvents(kind: kind, beforeDate: beforeDate, limit: limit, in: database)
+				let events = ActivityEventsTable.fetchEvents(
+					kind: kind,
+					beforeDate: beforeDate,
+					beforeEventID: beforeEventID,
+					limit: limit,
+					in: database
+				)
 				continuation.resume(returning: events)
 			}
 		}

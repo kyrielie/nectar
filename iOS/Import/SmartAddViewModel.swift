@@ -189,6 +189,7 @@ final class SmartAddViewModel: ObservableObject {
 		if let initialText, !initialText.isEmpty {
 			self.rawText = initialText
 			self.hasCheckedClipboardOnAppear = true
+			reparse()
 		}
 
 		observerBag.observe(name: .ao3SessionDidChange, object: nil, queue: .main) { [weak self] _ in
@@ -752,6 +753,11 @@ final class SmartAddViewModel: ObservableObject {
 				resolution = .paused(completed: resolutionCompleted, total: resolutionTotal)
 				showToast(NSLocalizedString("Paused while offline.", comment: "SmartAdd offline pause toast"))
 				return false
+			case .registrationRequired, .sessionEnded, .signInRequired:
+				resolvedItems[item.id] = .requiresSignIn
+				popResolvedHead(matching: item.id)
+				resolutionCompleted += 1
+				return true
 			default:
 				break
 			}

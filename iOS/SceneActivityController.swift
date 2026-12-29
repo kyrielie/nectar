@@ -215,11 +215,7 @@ extension SceneCoordinator {
 	}
 
 	func importTheme(url: URL) {
-		do {
-			try ArticleThemeImporter.importTheme(controller: rootSplitViewController, url: url)
-		} catch {
-			NotificationCenter.default.post(name: .didFailToImportThemeWithError, object: nil, userInfo: ["error": error])
-		}
+		ArticleThemeImporter.importTheme(controller: rootSplitViewController, url: url)
 	}
 
 	/// This will dismiss the foremost view controller if the user

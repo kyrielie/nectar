@@ -947,4 +947,42 @@ final class WidgetSnapshotTests: XCTestCase {
 			XCTAssertNotEqual(diffFromUnpatched, [])
 		}
 	}
+
+	func testISODateKeyUsesGregorianCalendarForNonGregorianLocales() {
+		let fixedDate = Date(timeIntervalSince1970: 1_735_473_600) // 2024-12-29T12:00:00Z
+		var buddhist = Calendar(identifier: .buddhist)
+		buddhist.timeZone = TimeZone(secondsFromGMT: 0)!
+		XCTAssertEqual(WidgetReadingStatsBuilder.isoDateKey(for: fixedDate, calendar: buddhist), "2024-12-29")
+	}
+
+	func testApplyOptimisticRespectsExplicitDesiredState() {
+		let base = WidgetSnapshot.placeholder
+		let setLikedTrue = WidgetPendingAction(action: .toggleLike, articleID: "sample-1", desiredState: true)
+		let once = WidgetSnapshotStore.applyOptimistic(action: setLikedTrue, to: base)
+		let twice = WidgetSnapshotStore.applyOptimistic(action: setLikedTrue, to: once)
+		XCTAssertEqual(once.currentlyReading.first?.isLiked, true)
+		XCTAssertEqual(twice.currentlyReading.first?.isLiked, true)
+
+		let setLikedFalse = WidgetPendingAction(action: .toggleLike, articleID: "sample-1", desiredState: false)
+		let unliked = WidgetSnapshotStore.applyOptimistic(action: setLikedFalse, to: twice)
+		XCTAssertEqual(unliked.currentlyReading.first?.isLiked, false)
+	}
+
+	func testEnqueuePendingActionReturnsFalseOnUnwritablePath() throws {
+		let tempDir = FileManager.default.temporaryDirectory
+			.appendingPathComponent("WidgetUnwritableTests-\(UUID().uuidString)", isDirectory: true)
+		try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+		defer { try? FileManager.default.removeItem(at: tempDir) }
+
+		let blockingFile = tempDir.appendingPathComponent("blocker")
+		try Data("x".utf8).write(to: blockingFile)
+		let impossibleActionsURL = blockingFile.appendingPathComponent("widget_pending_actions.json")
+
+		let ok = WidgetSnapshotStore.enqueuePendingAction(
+			WidgetPendingAction(action: .toggleLike, articleID: "sample-1", desiredState: true),
+			actionsURL: impossibleActionsURL,
+			snapshotURL: nil
+		)
+		XCTAssertFalse(ok)
+	}
 }

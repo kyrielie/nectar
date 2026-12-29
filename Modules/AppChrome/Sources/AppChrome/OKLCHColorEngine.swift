@@ -169,12 +169,14 @@ public enum OKLCHColorEngine {
 	// MARK: Normalization & Polar Wheel Helpers
 
 	public static func normalizeHue(_ degrees: Double) -> Double {
+		guard degrees.isFinite else { return 0.0 }
 		let remainder = degrees.truncatingRemainder(dividingBy: 360.0)
 		return remainder < 0 ? remainder + 360.0 : remainder
 	}
 
 	public static func clampTintStrength(_ tintStrength: Double) -> Double {
-		min(max(tintStrength, 0.0), 100.0)
+		guard tintStrength.isFinite else { return 0.0 }
+		return min(max(tintStrength, 0.0), 100.0)
 	}
 
 	public static func polarToWheel(dx: Double, dy: Double, radius: Double) -> (hue: Double, tintStrength: Double) {
@@ -239,6 +241,9 @@ public enum OKLCHColorEngine {
 	}
 
 	public static func oklchToHex(lightness: Double, chroma: Double, hueDegrees: Double) -> String {
+		guard lightness.isFinite, chroma.isFinite, hueDegrees.isFinite else {
+			return "#000000"
+		}
 		let clampedL = min(max(lightness, 0.0), 1.0)
 		let targetC = max(chroma, 0.0)
 		var rgb = linearSRGB(lightness: clampedL, chroma: targetC, hueDegrees: hueDegrees)

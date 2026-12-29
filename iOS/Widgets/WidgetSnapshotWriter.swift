@@ -500,8 +500,11 @@ final class WidgetSnapshotWriter {
 				return (effectiveSnapshot, hash, true, nil)
 			}
 			do {
-				try WidgetSnapshotStore.save(effectiveSnapshot)
-				return (effectiveSnapshot, hash, true, nil)
+				let saved = try WidgetSnapshotStore.saveResolvingPendingActions(snapshot) { base, pending in
+					Self.resolveEffectiveSnapshot(base, pendingActions: pending)
+				}
+				let savedHash = Self.contentHash(for: saved)
+				return (saved, savedHash, true, nil)
 			} catch {
 				return (effectiveSnapshot, hash, true, error)
 			}

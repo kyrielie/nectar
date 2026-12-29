@@ -865,4 +865,28 @@ extension SmartAddAndInspectorTests {
 		#expect(ShelfInspectorViewModel.formatFetchedPages([], totalPages: nil) == "None fetched yet")
 		#expect(ShelfInspectorViewModel.formatFetchedPages([1, 2, 3, 5], totalPages: 4280) == "Pages 1-3, 5 of 4,280")
 	}
+
+	@Test("SmartAddViewModel.init parses initialText immediately and maps series auth failures to requiresSignIn")
+	func smartAddInitParsesInitialTextAndSeriesAuthFailureMapsToRequiresSignIn() async throws {
+		let account = try makeTestAccount()
+		let vm = SmartAddViewModel(
+			account: account,
+			initialText: "https://archiveofourown.org/series/99999",
+			seriesFetcher: { _ in .failure(.registrationRequired) },
+			isConnected: { true }
+		)
+
+		#expect(vm.triageResult.oneTimeItems.count == 1)
+		#expect(vm.selectedOneTimeIDs.count == 1)
+
+		let seriesItem = try #require(vm.triageResult.oneTimeItems.first)
+		vm.startResolution()
+		await vm.awaitResolutionForTesting()
+
+		if case .requiresSignIn = vm.resolvedItems[seriesItem.id] {
+			// expected
+		} else {
+			Issue.record("Expected .requiresSignIn for restricted series, got \(String(describing: vm.resolvedItems[seriesItem.id]))")
+		}
+	}
 }

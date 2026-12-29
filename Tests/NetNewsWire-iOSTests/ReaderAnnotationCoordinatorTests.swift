@@ -169,4 +169,69 @@ struct ReaderAnnotationCoordinatorTests {
 		activeArticleID = "art-2"
 		#expect(!bridge.isCurrent(articleID: "art-1", generation: 2))
 	}
+
+	@Test("deletedAnnotationMetadata ignores mismatched currentArticle and falls back to annotation bookKey")
+	func deletedAnnotationMetadataMatchesArticleID() {
+		let now = Date()
+		let annotation = Annotation(
+			annotationID: "ann-1",
+			articleID: "art-original",
+			bookKey: "ao3-work:100",
+			quoteExact: "selected quote",
+			quotePrefix: "",
+			quoteSuffix: "",
+			startOffset: 0,
+			endOffset: 14,
+			color: .yellow,
+			note: nil,
+			createdAt: now,
+			updatedAt: now
+		)
+
+		let mismatchedArticle = Article(
+			accountID: "acct-1",
+			articleID: "art-other",
+			feedID: "feed-1",
+			uniqueID: "200",
+			title: "Other Work",
+			contentHTML: nil,
+			contentText: nil,
+			markdown: nil,
+			url: nil,
+			externalURL: nil,
+			summary: nil,
+			imageURL: nil,
+			datePublished: nil,
+			dateModified: nil,
+			authors: nil,
+			bookKey: "ao3-work:200",
+			status: ArticleStatus(articleID: "art-other", read: false, starred: false, dateArrived: now)
+		)
+		let mismatchedMeta = ReaderAnnotationCoordinator.deletedAnnotationMetadata(for: annotation, currentArticle: mismatchedArticle)
+		#expect(mismatchedMeta.title == nil)
+		#expect(mismatchedMeta.bookKey == "ao3-work:100")
+
+		let matchingArticle = Article(
+			accountID: "acct-1",
+			articleID: "art-original",
+			feedID: "feed-1",
+			uniqueID: "100",
+			title: "Original Work",
+			contentHTML: nil,
+			contentText: nil,
+			markdown: nil,
+			url: nil,
+			externalURL: nil,
+			summary: nil,
+			imageURL: nil,
+			datePublished: nil,
+			dateModified: nil,
+			authors: nil,
+			bookKey: "ao3-work:100-updated",
+			status: ArticleStatus(articleID: "art-original", read: false, starred: false, dateArrived: now)
+		)
+		let matchingMeta = ReaderAnnotationCoordinator.deletedAnnotationMetadata(for: annotation, currentArticle: matchingArticle)
+		#expect(matchingMeta.title == "Original Work")
+		#expect(matchingMeta.bookKey == "ao3-work:100-updated")
+	}
 }

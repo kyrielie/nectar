@@ -130,4 +130,18 @@ import ReadingStats
 		#expect(totals.wordsRead == 500)
 		#expect(totals.secondsActive == 120)
 	}
+
+	@Test func nonGregorianCalendarStillMatchesGregorianStorageKeys() {
+		var buddhist = Calendar(identifier: .buddhist)
+		buddhist.timeZone = calendar.timeZone
+		let day = calendar.date(from: DateComponents(year: 2026, month: 6, day: 10, hour: 12))!
+		var entry = ReadingStatsDailyEntry()
+		entry.wordsRead = 750
+		entry.secondsActive = 180
+		let history = ["2026-06-10": entry]
+
+		let totals = ReadingStatsCalendar.totals(history: history, range: day...day, calendar: buddhist)
+		#expect(totals.wordsRead == 750)
+		#expect(totals.secondsActive == 180)
+	}
 }

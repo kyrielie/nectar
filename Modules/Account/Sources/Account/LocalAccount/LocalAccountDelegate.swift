@@ -418,7 +418,7 @@ private extension LocalAccountDelegate {
 		// entirely for these and use the pasted URL verbatim -- see
 		// AO3Link.isListingFeed(_:), which this reuses
 		// so create-time detection and refresh-time routing stay in sync.
-		let isAO3ListingURL = AO3Link.isListingFeed(url)
+		let isAO3ListingURL = AO3Link.isListingFeed(url) && !AO3Link.isNativeRSSOrAtomFeed(url)
 
 		let feedURLString: String
 		if isAO3ListingURL {

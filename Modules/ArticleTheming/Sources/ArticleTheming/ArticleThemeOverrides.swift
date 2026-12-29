@@ -434,7 +434,11 @@ public struct ArticleThemeOverrides: Codable, Equatable, Sendable {
 			darkCSS += "body, .articleBody {\n\t\(darkDeclarations.joined(separator: "\n\t"))\n}\n"
 		}
 		if let dark = linkColorDarkHex ?? linkColorHex {
-			darkCSS += "\(Self.proseLinkSelectors) {\n\tcolor: \(dark) !important;\n}\n"
+			if linkColorHex == nil {
+				darkCSS += "\(Self.proseLinkSelectors) {\n\tcolor: \(dark) !important;\n\tbackground: none !important;\n\tborder: 0 !important;\n\tbox-shadow: none !important;\n\ttext-shadow: none !important;\n\ttext-decoration: underline !important;\n}\n"
+			} else {
+				darkCSS += "\(Self.proseLinkSelectors) {\n\tcolor: \(dark) !important;\n}\n"
+			}
 		}
 		if !darkCSS.isEmpty {
 			css += "@media (prefers-color-scheme: dark) {\n\(darkCSS)}\n"

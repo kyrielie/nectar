@@ -93,26 +93,35 @@ private extension CSSImportExtractor {
 
 		while current < css.endIndex {
 			let character = css[current]
-			defer {
-				previousWasBackslash = character == "\\" && !previousWasBackslash
-				current = css.index(after: current)
-			}
 
 			if let activeQuote = quote {
 				if character == activeQuote && !previousWasBackslash {
 					quote = nil
 				}
+				previousWasBackslash = character == "\\" && !previousWasBackslash
+				current = css.index(after: current)
+				continue
+			}
+
+			if let commentEnd = scanComment(in: css, from: current) {
+				previousWasBackslash = false
+				current = commentEnd
 				continue
 			}
 
 			if character == "\"" || character == "'" {
 				quote = character
+				previousWasBackslash = false
+				current = css.index(after: current)
 				continue
 			}
 
 			if character == ";" {
 				return css.index(after: current)
 			}
+
+			previousWasBackslash = character == "\\" && !previousWasBackslash
+			current = css.index(after: current)
 		}
 
 		return nil

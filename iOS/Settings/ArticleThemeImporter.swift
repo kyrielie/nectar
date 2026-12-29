@@ -61,9 +61,15 @@ import ArticleTheming
 		}
 	}
 
-	static func importTheme(controller: UIViewController, url: URL) throws {
-		let metadata = try loadValidatedThemeMetadataSync(from: url)
-		presentImportConfirmation(controller: controller, url: url, metadata: metadata)
+	static func importTheme(controller: UIViewController, url: URL) {
+		Task { @MainActor in
+			do {
+				let metadata = try await loadValidatedThemeMetadata(from: url)
+				presentImportConfirmation(controller: controller, url: url, metadata: metadata)
+			} catch {
+				NotificationCenter.default.post(name: .didFailToImportThemeWithError, object: nil, userInfo: ["error": error])
+			}
+		}
 	}
 
 	private static func presentImportConfirmation(controller: UIViewController, url: URL, metadata: ValidatedThemeMetadata) {
@@ -90,19 +96,21 @@ import ArticleTheming
 		}
 
 		func importTheme() {
-
-			let hasAccess = url.startAccessingSecurityScopedResource()
-			defer {
-				if hasAccess {
-					url.stopAccessingSecurityScopedResource()
+			Task { @MainActor in
+				do {
+					try await Task.detached(priority: .userInitiated) {
+						let hasAccess = url.startAccessingSecurityScopedResource()
+						defer {
+							if hasAccess {
+								url.stopAccessingSecurityScopedResource()
+							}
+						}
+						try ArticleThemesManager.shared.importTheme(filename: url.path)
+					}.value
+					confirmImportSuccess(controller: controller, themeName: metadata.name)
+				} catch {
+					controller.presentError(error)
 				}
-			}
-
-			do {
-				try ArticleThemesManager.shared.importTheme(filename: url.path)
-				confirmImportSuccess(controller: controller, themeName: metadata.name)
-			} catch {
-				controller.presentError(error)
 			}
 		}
 

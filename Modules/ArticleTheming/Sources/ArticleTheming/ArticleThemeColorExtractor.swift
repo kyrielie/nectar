@@ -395,10 +395,12 @@ private extension UIColor {
 		}
 
 		if trimmed.lowercased().hasPrefix("rgb") {
-			guard let openParen = trimmed.firstIndex(of: "("), let closeParen = trimmed.lastIndex(of: ")") else { return nil }
+			guard let openParen = trimmed.firstIndex(of: "("),
+			      let closeParen = trimmed.lastIndex(of: ")"),
+			      openParen < closeParen else { return nil }
 			let inner = trimmed[trimmed.index(after: openParen)..<closeParen]
 			let components = inner.split(separator: ",").compactMap { Double($0.trimmingCharacters(in: .whitespaces)) }
-			guard components.count >= 3 else { return nil }
+			guard components.count >= 3, components.allSatisfy(\.isFinite) else { return nil }
 			self.init(red: components[0] / 255.0, green: components[1] / 255.0, blue: components[2] / 255.0, alpha: components.count > 3 ? components[3] : 1.0)
 			return
 		}

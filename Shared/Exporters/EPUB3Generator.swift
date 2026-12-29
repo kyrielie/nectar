@@ -488,6 +488,10 @@ public final class EPUB3Generator {
 			}
 		}
 
+		removeEmptyChapterPrefaces(root)
+	}
+
+	static func removeEmptyChapterPrefaces(_ root: Element) {
 		if let emptyPrefaces = try? root.select("div.chapter.preface.group") {
 			for wrapper in emptyPrefaces.array() {
 				let text = ((try? wrapper.text()) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
@@ -614,7 +618,7 @@ public final class EPUB3Generator {
 				}
 
 				// Re-run empty-preface cleanup now that the chapter title heading was removed
-				sanitizeEPUBDOM(chapterEl)
+				removeEmptyChapterPrefaces(chapterEl)
 
 				let chBody = ((try? chapterEl.html()) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
 				chapters.append(Chapter(title: chTitle, bodyHTML: chBody, chapterID: chapterID, commentURL: chCommentURL))

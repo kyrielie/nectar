@@ -253,4 +253,13 @@ struct ArticleThemeOverridesTests {
 		#expect(legacyDecoded.fontSize == 18)
 		#expect(legacyDecoded.hideAuthorStyle == nil)
 	}
+
+	@Test func darkOnlyLinkOverrideEmitsChipResetRules() {
+		let overrides = ArticleThemeOverrides(linkColorDarkHex: "#88CCFF")
+		let css = overrides.cssOverrideBlock(themeCSS: nil)
+		#expect(css.contains("@media (prefers-color-scheme: dark)"))
+		#expect(css.contains("color: #88CCFF !important;"))
+		#expect(css.contains("background: none !important;"))
+		#expect(css.contains("text-decoration: underline !important;"))
+	}
 }

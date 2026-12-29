@@ -168,19 +168,26 @@ struct ToggleWorkLikeIntent: AppIntent {
 	@Parameter(title: "Article ID", default: "")
 	var articleID: String
 
+	@Parameter(title: "Desired State")
+	var desiredState: Bool?
+
 	init() {
 		self.articleID = ""
+		self.desiredState = nil
 	}
 
-	init(articleID: String) {
+	init(articleID: String, desiredState: Bool? = nil) {
 		self.articleID = articleID
+		self.desiredState = desiredState
 	}
 
 	func perform() async throws -> some IntentResult {
 		guard !articleID.isEmpty else { return .result() }
-		WidgetSnapshotStore.enqueuePendingAction(
-			WidgetPendingAction(action: .toggleLike, articleID: articleID)
-		)
+		guard WidgetSnapshotStore.enqueuePendingAction(
+			WidgetPendingAction(action: .toggleLike, articleID: articleID, desiredState: desiredState)
+		) else {
+			return .result()
+		}
 		reloadWorkWidgets()
 		return .result()
 	}
@@ -194,19 +201,26 @@ struct ToggleWorkReadLaterIntent: AppIntent {
 	@Parameter(title: "Article ID", default: "")
 	var articleID: String
 
+	@Parameter(title: "Desired State")
+	var desiredState: Bool?
+
 	init() {
 		self.articleID = ""
+		self.desiredState = nil
 	}
 
-	init(articleID: String) {
+	init(articleID: String, desiredState: Bool? = nil) {
 		self.articleID = articleID
+		self.desiredState = desiredState
 	}
 
 	func perform() async throws -> some IntentResult {
 		guard !articleID.isEmpty else { return .result() }
-		WidgetSnapshotStore.enqueuePendingAction(
-			WidgetPendingAction(action: .toggleReadLater, articleID: articleID)
-		)
+		guard WidgetSnapshotStore.enqueuePendingAction(
+			WidgetPendingAction(action: .toggleReadLater, articleID: articleID, desiredState: desiredState)
+		) else {
+			return .result()
+		}
 		reloadWorkWidgets()
 		return .result()
 	}

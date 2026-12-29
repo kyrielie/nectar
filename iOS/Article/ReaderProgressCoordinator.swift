@@ -169,14 +169,15 @@ final class ReaderProgressCoordinator: NSObject {
 			Self.logger.debug("scrollPositionDidChange: discarding sample, article changed during JS evaluation")
 			return
 		}
-		let javascriptScrollY = result["scrollY"] as? Int ?? 0
-		guard javascriptScrollY != 33554432 else {
+		let rawScrollY = (result["scrollY"] as? NSNumber)?.doubleValue ?? 0
+		let roundedScrollY = Int(rawScrollY.rounded())
+		guard roundedScrollY != 33554432 else {
 			Self.logger.debug("scrollPositionDidChange: discarding known-bad sentinel scrollY value")
 			return
 		}
 		let snapshot = stateSnapshot()
 		guard !snapshot.isRestoringScrollPosition, snapshot.hasCommittedCurrentArticleLoad else {
-			Self.logger.debug("scrollPositionDidChange: discarding sample during restore settling or uncommitted load (scrollY=\(javascriptScrollY, privacy: .public))")
+			Self.logger.debug("scrollPositionDidChange: discarding sample during restore settling or uncommitted load (scrollY=\(rawScrollY, privacy: .public))")
 			return
 		}
 		var newMaxHeight = snapshot.maxObservedScrollHeight
@@ -188,14 +189,14 @@ final class ReaderProgressCoordinator: NSObject {
 			newMaxHeight = max(snapshot.maxObservedScrollHeight, scrollHeight)
 		}
 		guard !snapshot.isContentProvisional else {
-			Self.logger.debug("scrollPositionDidChange: discarding sample, content is provisional (scrollY=\(javascriptScrollY, privacy: .public))")
+			Self.logger.debug("scrollPositionDidChange: discarding sample, content is provisional (scrollY=\(rawScrollY, privacy: .public))")
 			return
 		}
-		updateObservedScroll(javascriptScrollY, newMaxHeight)
+		updateObservedScroll(roundedScrollY, newMaxHeight)
 
 		if let scrollHeight = result["scrollHeight"] as? Double,
 		   let innerHeight = result["innerHeight"] as? Double,
-		   let sample = ReadingProgressEvaluator.sample(scrollY: Double(javascriptScrollY), scrollHeight: scrollHeight, viewportHeight: innerHeight) {
+		   let sample = ReadingProgressEvaluator.sample(scrollY: rawScrollY, scrollHeight: scrollHeight, viewportHeight: innerHeight) {
 			lastScrollStatsSampleDate = now
 			recordStatsProgress(sample.rawFraction)
 			if sample.isComplete && !didMarkReadFromScroll {
@@ -210,14 +211,14 @@ final class ReaderProgressCoordinator: NSObject {
 				lastKnownReadingProgress = readingProgress
 				let persist = saveScrollState
 				Task {
-					await persist(Double(javascriptScrollY), readingProgress, articleID, account)
+					await persist(rawScrollY, readingProgress, articleID, account)
 				}
 			}
 		} else if let article = currentArticle(), let account = article.account {
 			let articleID = article.articleID
 			let persist = saveScrollState
 			Task {
-				await persist(Double(javascriptScrollY), nil, articleID, account)
+				await persist(rawScrollY, nil, articleID, account)
 			}
 		}
 	}

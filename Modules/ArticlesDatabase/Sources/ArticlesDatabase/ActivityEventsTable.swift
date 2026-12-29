@@ -335,21 +335,39 @@ public final class ActivityEventsTable: Sendable {
 	public static func fetchEvents(
 		kind: ActivityEventKind? = nil,
 		beforeDate: Date? = nil,
+		beforeEventID: String? = nil,
 		limit: Int = 50,
 		in database: FMDatabase
 	) -> [ActivityEvent] {
-		let cutoff = (beforeDate ?? Date.distantFuture).timeIntervalSince1970
-		let sql = """
-		SELECT eventID, kind, workID, bookKey, occurredAt, endedAt, payloadJSON
-		FROM activityEvents
-		WHERE (? IS NULL OR kind = ?)
-		  AND occurredAt < ?
-		  AND \(visibleEventPredicateSQL)
-		ORDER BY occurredAt DESC
-		LIMIT ?;
-		"""
 		let kindArg: Any = kind?.rawValue ?? NSNull()
-		guard let rs = database.executeQuery(sql, withArgumentsIn: [kindArg, kindArg, cutoff, limit]) else {
+		let sql: String
+		let arguments: [Any]
+		if let beforeDate, let beforeEventID {
+			let cutoff = beforeDate.timeIntervalSince1970
+			sql = """
+			SELECT eventID, kind, workID, bookKey, occurredAt, endedAt, payloadJSON
+			FROM activityEvents
+			WHERE (? IS NULL OR kind = ?)
+			  AND (occurredAt < ? OR (occurredAt = ? AND eventID < ?))
+			  AND \(visibleEventPredicateSQL)
+			ORDER BY occurredAt DESC, eventID DESC
+			LIMIT ?;
+			"""
+			arguments = [kindArg, kindArg, cutoff, cutoff, beforeEventID, limit]
+		} else {
+			let cutoff = (beforeDate ?? Date.distantFuture).timeIntervalSince1970
+			sql = """
+			SELECT eventID, kind, workID, bookKey, occurredAt, endedAt, payloadJSON
+			FROM activityEvents
+			WHERE (? IS NULL OR kind = ?)
+			  AND occurredAt < ?
+			  AND \(visibleEventPredicateSQL)
+			ORDER BY occurredAt DESC, eventID DESC
+			LIMIT ?;
+			"""
+			arguments = [kindArg, kindArg, cutoff, limit]
+		}
+		guard let rs = database.executeQuery(sql, withArgumentsIn: arguments) else {
 			return []
 		}
 		defer { rs.close() }

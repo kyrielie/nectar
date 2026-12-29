@@ -406,14 +406,14 @@ private struct RandomBookWidgetView: View {
             Spacer(minLength: 2)
             if family != .systemSmall {
                 WidgetActionIconButton(
-                    intent: ToggleWorkLikeIntent(articleID: item.articleID),
+                    intent: ToggleWorkLikeIntent(articleID: item.articleID, desiredState: !item.isLiked),
                     systemImage: item.isLiked ? "heart.fill" : "heart",
                     palette: palette,
                     tintHex: item.isLiked ? "#E11D48" : palette.secondaryTextHex,
                     accessibilityLabel: item.isLiked ? "Unlike Work" : "Like Work"
                 )
                 WidgetActionIconButton(
-                    intent: ToggleWorkReadLaterIntent(articleID: item.articleID),
+                    intent: ToggleWorkReadLaterIntent(articleID: item.articleID, desiredState: !item.isInReadLater),
                     systemImage: item.isInReadLater ? "bookmark.fill" : "bookmark",
                     palette: palette,
                     tintHex: item.isInReadLater ? palette.accentHex : palette.secondaryTextHex,

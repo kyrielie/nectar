@@ -372,7 +372,9 @@ final class ThemeColorStoreCore: Sendable {
 		}
 		if s.persistedProbeVersion == nil || s.persistedCoreCSSHash == nil {
 			s.persistedProbeVersion = ArticleThemeColorProbe.version
-			s.persistedCoreCSSHash = s.environment?.coreCSSHash ?? ""
+			if let configuredHash = s.environment?.coreCSSHash {
+				s.persistedCoreCSSHash = configuredHash
+			}
 		}
 		let envelope = ThemeColorCacheEnvelope(probeVersion: s.persistedProbeVersion ?? ArticleThemeColorProbe.version,
 											   coreCSSHash: s.persistedCoreCSSHash ?? "",

@@ -36,6 +36,7 @@ final class BackupRestoreCoordinator: NSObject {
 	private var temporaryZipURL: URL?
 
 	static func begin(presentingController: UIViewController, barButtonItem: UIBarButtonItem? = nil, sourceView: UIView? = nil, sourceRect: CGRect = .zero) {
+		guard current == nil else { return }
 		let coordinator = BackupRestoreCoordinator()
 		coordinator.presentingController = presentingController
 		coordinator.barButtonItem = barButtonItem
@@ -46,6 +47,7 @@ final class BackupRestoreCoordinator: NSObject {
 	}
 
 	static func begin(presentingController: UIViewController, zipURL: URL) {
+		guard current == nil else { return }
 		let coordinator = BackupRestoreCoordinator()
 		coordinator.presentingController = presentingController
 		if zipURL.startAccessingSecurityScopedResource() {
@@ -60,6 +62,12 @@ final class BackupRestoreCoordinator: NSObject {
 		coordinator.presentMergeOptions(for: zipURL)
 	}
 
+	private func clearIfCurrent() {
+		if Self.current === self {
+			Self.current = nil
+		}
+	}
+
 	private func stopSecurityScopedAccess() {
 		securityScopedZipURL?.stopAccessingSecurityScopedResource()
 		securityScopedZipURL = nil
@@ -70,7 +78,7 @@ final class BackupRestoreCoordinator: NSObject {
 	}
 
 	private func presentDocumentPicker() {
-		guard let presentingController else { Self.current = nil; return }
+		guard let presentingController else { clearIfCurrent(); return }
 
 		// .zip is a system-registered UTType (unlike .opml, which
 		// OPMLImportCoordinator has to look up by filename extension because
@@ -110,12 +118,12 @@ final class BackupRestoreCoordinator: NSObject {
 						controller.presentError(title: title, message: message)
 					}
 				}
-				Self.current = nil
+				clearIfCurrent()
 				return
 			}
 			guard let presentingController else {
 				stopSecurityScopedAccess()
-				Self.current = nil
+				clearIfCurrent()
 				return
 			}
 
@@ -140,7 +148,7 @@ final class BackupRestoreCoordinator: NSObject {
 			let cancelTitle = NSLocalizedString("Cancel", comment: "Cancel button")
 			alert.addAction(UIAlertAction(title: cancelTitle, style: .cancel) { [weak self] _ in
 				self?.stopSecurityScopedAccess()
-				Self.current = nil
+				self?.clearIfCurrent()
 			})
 
 			Self.whenReadyToPresent(on: presentingController) {
@@ -208,7 +216,7 @@ final class BackupRestoreCoordinator: NSObject {
 				}
 			}
 			stopSecurityScopedAccess()
-			Self.current = nil
+			clearIfCurrent()
 		}
 	}
 
@@ -256,7 +264,7 @@ extension BackupRestoreCoordinator: UIDocumentPickerDelegate {
 
 	func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
 		guard let zipURL = urls.first else {
-			Self.current = nil
+			clearIfCurrent()
 			return
 		}
 		temporaryZipURL = zipURL
@@ -264,6 +272,6 @@ extension BackupRestoreCoordinator: UIDocumentPickerDelegate {
 	}
 
 	func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
-		Self.current = nil
+		clearIfCurrent()
 	}
 }

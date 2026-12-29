@@ -174,11 +174,12 @@ private struct ReadingTimeWeeklySummarySection: View {
 		let isToday: Bool
 	}
 
-	private static var sundayCalendar: Calendar = {
+	private static var sundayCalendar: Calendar {
 		var calendar = Calendar(identifier: .gregorian)
+		calendar.timeZone = .autoupdatingCurrent
 		calendar.firstWeekday = 1
 		return calendar
-	}()
+	}
 
 	private static let maxWeeksBack = 4
 
@@ -281,31 +282,37 @@ private struct ReadingTimeWeeklySummarySection: View {
 		}
 	}
 
-	private static let dateKeyFormatter: DateFormatter = {
+	private static var dateKeyFormatter: DateFormatter {
 		let formatter = DateFormatter()
+		formatter.calendar = sundayCalendar
+		formatter.timeZone = .autoupdatingCurrent
 		formatter.locale = Locale(identifier: "en_US_POSIX")
 		formatter.dateFormat = "yyyy-MM-dd"
 		return formatter
-	}()
+	}
 
-	private static let dayLetterFormatter: DateFormatter = {
+	private static var dayLetterFormatter: DateFormatter {
 		let formatter = DateFormatter()
+		formatter.calendar = sundayCalendar
+		formatter.timeZone = .autoupdatingCurrent
 		formatter.locale = Locale(identifier: "en_US_POSIX")
 		formatter.dateFormat = "EEEEE"
 		return formatter
-	}()
+	}
 
-	private static let monthDayFormatter: DateFormatter = {
+	private static var monthDayFormatter: DateFormatter {
 		let formatter = DateFormatter()
+		formatter.timeZone = .autoupdatingCurrent
 		formatter.dateFormat = "MMM d"
 		return formatter
-	}()
+	}
 
-	private static let dayOnlyFormatter: DateFormatter = {
+	private static var dayOnlyFormatter: DateFormatter {
 		let formatter = DateFormatter()
+		formatter.timeZone = .autoupdatingCurrent
 		formatter.dateFormat = "d"
 		return formatter
-	}()
+	}
 }
 
 /// "Xh Ym" duration formatting shared between the daily-limits row labels

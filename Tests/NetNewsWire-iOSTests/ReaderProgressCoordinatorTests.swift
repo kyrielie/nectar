@@ -168,4 +168,18 @@ struct ReaderProgressCoordinatorTests {
 		coordinator.scrollBack()
 		#expect(coordinator.isScrollBackAvailable == false)
 	}
+
+	@Test("processScrollPositionPayload preserves fractional Retina scrollY instead of collapsing to zero")
+	func fractionalScrollYIsPreserved() {
+		var observedScrollY: Int?
+		let coordinator = makeCoordinator(
+			onObserved: { scrollY, _ in observedScrollY = scrollY }
+		)
+
+		coordinator.processScrollPositionPayload(
+			["scrollY": 1234.5, "scrollHeight": 4000.0, "innerHeight": 800.0],
+			targetArticleID: nil
+		)
+		#expect(observedScrollY == 1235)
+	}
 }

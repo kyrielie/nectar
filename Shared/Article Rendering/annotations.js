@@ -1288,7 +1288,9 @@
 						applied += 1;
 						index = buildTextIndex(root);
 					}
-					// Cross-boundary overlap: skip rather than stripping <mark>.
+					// Cross-boundary overlap: normalize any splitText nodes and refresh index before skipping.
+					if (root.normalize) root.normalize();
+					index = buildTextIndex(root);
 					return;
 				}
 
@@ -1298,6 +1300,8 @@
 					var wrappers = ancestor.querySelectorAll("[data-annotation-id]");
 					for (var i = 0; i < wrappers.length; i += 1) {
 						if (range.intersectsNode && range.intersectsNode(wrappers[i])) {
+							if (root.normalize) root.normalize();
+							index = buildTextIndex(root);
 							return;
 						}
 					}

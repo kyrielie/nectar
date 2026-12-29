@@ -1421,9 +1421,10 @@ public extension ArticlesDatabase {
 	func fetchActivityEventsAsync(
 		kind: ActivityEventKind? = nil,
 		beforeDate: Date? = nil,
+		beforeEventID: String? = nil,
 		limit: Int = 50
 	) async -> [ActivityEvent] {
-		await activityHistory.fetchActivityEventsAsync(kind: kind, beforeDate: beforeDate, limit: limit)
+		await activityHistory.fetchActivityEventsAsync(kind: kind, beforeDate: beforeDate, beforeEventID: beforeEventID, limit: limit)
 	}
 
 	func clearSearchHistory() {

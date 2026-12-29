@@ -105,4 +105,14 @@ import Testing
 		#expect(outline.backgroundHex == nil)
 		#expect(outline.borderHex != nil && outline.borderAlpha > 0)
 	}
+
+	@Test func nonFiniteInputsDoNotTrap() {
+		#expect(OKLCHColorEngine.normalizeHue(.nan) == 0.0)
+		#expect(OKLCHColorEngine.normalizeHue(.infinity) == 0.0)
+		#expect(OKLCHColorEngine.clampTintStrength(.nan) == 0.0)
+		#expect(OKLCHColorEngine.clampTintStrength(.infinity) == 0.0)
+		#expect(OKLCHColorEngine.oklchToHex(lightness: .nan, chroma: 0.1, hueDegrees: 120) == "#000000")
+		#expect(OKLCHColorEngine.oklchToHex(lightness: 0.5, chroma: .infinity, hueDegrees: 120) == "#000000")
+		#expect(OKLCHColorEngine.oklchToHex(lightness: 0.5, chroma: 0.1, hueDegrees: .nan) == "#000000")
+	}
 }

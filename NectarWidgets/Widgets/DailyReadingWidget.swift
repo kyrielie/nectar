@@ -333,7 +333,7 @@ private struct DailyReadingWidgetView: View {
         guard today.readingTimeEnabled, today.readingTimeLockout != .none else { return nil }
         let warningColor: Color = palette.style == .vibrant ? Color(widgetHex: "#FDE047") : .orange
         let dangerColor: Color = palette.style == .vibrant ? Color(widgetHex: "#FCA5A5") : .red
-        let resumeTime = today.bedtimeEndMinutesFromMidnight.map(Self.formattedTimeFromMidnight)
+        let resumeTime = today.bedtimeEndMinutesFromMidnight.map { Self.formattedTimeFromMidnight($0, referenceDate: entry.date) }
 
         switch today.readingTimeLockout {
         case .none:
@@ -381,16 +381,11 @@ private struct DailyReadingWidgetView: View {
         return mins == 0 ? "\(hours)h" : "\(hours)h \(mins)m"
     }
 
-    private static let shortTimeFormatter: DateFormatter = {
-        let formatter = DateFormatter()
-        formatter.timeStyle = .short
-        return formatter
-    }()
-
-    private static func formattedTimeFromMidnight(_ minutesFromMidnight: Int) -> String {
+    private static func formattedTimeFromMidnight(_ minutesFromMidnight: Int, referenceDate: Date) -> String {
         let normalized = ((minutesFromMidnight % 1_440) + 1_440) % 1_440
-        let comps = DateComponents(hour: normalized / 60, minute: normalized % 60)
-        let date = Calendar.current.date(from: comps) ?? Date()
-        return shortTimeFormatter.string(from: date)
+        let calendar = Calendar.autoupdatingCurrent
+        let startOfDay = calendar.startOfDay(for: referenceDate)
+        let date = calendar.date(byAdding: .minute, value: normalized, to: startOfDay) ?? startOfDay
+        return date.formatted(date: .omitted, time: .shortened)
     }
 }

@@ -307,8 +307,11 @@ public enum ReadingStatsCalendar {
 	}
 
 	private static func keyFormatter(_ calendar: Calendar) -> DateFormatter {
+		// Match ReadingStatsEngine.dateKey(_:), which always stores Gregorian yyyy-MM-dd keys.
+		var gregorian = Calendar(identifier: .gregorian)
+		gregorian.timeZone = calendar.timeZone
 		let formatter = DateFormatter()
-		formatter.calendar = calendar
+		formatter.calendar = gregorian
 		formatter.timeZone = calendar.timeZone
 		formatter.locale = Locale(identifier: "en_US_POSIX")
 		formatter.dateFormat = "yyyy-MM-dd"

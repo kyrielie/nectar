@@ -173,11 +173,17 @@ struct ActivityHistoryView: View {
 		let account = AccountManager.shared.defaultAccount
 		isLoading = true
 		let beforeDate = events.last?.occurredAt
+		let beforeEventID = events.last?.eventID
 		let kind = selectedKind
 		let limit = pageSize
 		let generation = reloadGeneration
 		loadTask = Task { @MainActor in
-			let fetched = await account.activityHistory.fetchActivityEventsAsync(kind: kind, beforeDate: beforeDate, limit: limit)
+			let fetched = await account.activityHistory.fetchActivityEventsAsync(
+				kind: kind,
+				beforeDate: beforeDate,
+				beforeEventID: beforeEventID,
+				limit: limit
+			)
 			guard generation == reloadGeneration, !Task.isCancelled else { return }
 			events.append(contentsOf: fetched)
 			hasMore = fetched.count == limit

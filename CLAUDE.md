@@ -111,6 +111,14 @@ Automated test runs on push/PR in GitHub Actions are disabled; `.github/workflow
   removed while keeping per-account database folders on disk for
   `TestAccountManager` and backup-zip compatibility. New features do not
   need multi-account fan-out or sync-backend branching.
+- **Unbundled Share Extension (`NectarShareExtension`).** `NectarShareExtension`
+  is intentionally NOT embedded in `project.yml` (free Apple ID sideloading via
+  AltStore/SideStore is capped at 10 App IDs per 7 days, and the app +
+  `NectarWidgets` already consume App IDs). The `nectar://smart-add?text=...`
+  deep link and `ShareExtensionHandoff` remain supported in the main app for
+  Apple Shortcuts and external handoffs; do not re-embed the Share Extension
+  target without explicit approval (see `module-layout.md`,
+  `sideloading-guide.md`, and `smart-add-sheet.md`).
 - **Hot-path persistence, main-actor parsing, and cache-bounds invariant.**
   Zero SQLite writes or full-JSON `UserDefaults` encoding inside scroll
   callbacks (`scrollViewDidScroll`) or 1 Hz timer ticks; zero HTML, zip, or

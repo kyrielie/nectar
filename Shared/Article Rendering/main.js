@@ -292,7 +292,7 @@ function removeFeedNameLink() {
 		if (!href || href.trim() === "") {
 			continue;
 		}
-		if (link.textContent.trim() !== "") {
+		if (link.textContent.trim() !== "" || link.children.length > 0) {
 			continue;
 		}
 
@@ -527,8 +527,8 @@ function runStep(name, fn) {
 }
 
 function processPage() {
-	removeArticleIconAvatar();
-	removeFeedNameLink();
+	runStep("removeArticleIconAvatar", removeArticleIconAvatar);
+	runStep("removeFeedNameLink", removeFeedNameLink);
 	runStep("removeInstapaperIgnore", removeInstapaperIgnore);
 	runStep("unwrapOptimoleIframes", unwrapOptimoleIframes);
 	runStep("wrapFrames", wrapFrames);

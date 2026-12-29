@@ -44,6 +44,7 @@ enum WidgetReadingStatsBuilder {
 		let streaks = ReadingStatsCalendar.streakLengths(dailyWords: dailyWords, asOf: now, calendar: calendar)
 		let yearly = ReadingStatsCalendar.yearlyMonthData(dailyWords: dailyWords, calendar: calendar)
 		let currentYear = calendar.component(.year, from: now)
+		let gregorianYear = gregorianCalendar(matching: calendar).component(.year, from: now)
 		let currentYearData = yearly.first(where: { $0.year == currentYear })?.data
 
 		let resolvedGoal = resolveReadingGoal(
@@ -51,7 +52,7 @@ enum WidgetReadingStatsBuilder {
 			targetWords: defaults.readingGoalTargetWords,
 			history: history,
 			currentYearWords: currentYearData?.total ?? 0,
-			currentYear: currentYear,
+			currentYear: gregorianYear,
 			currentYearCompletedWorks: currentYearCompletedWorks
 		)
 
@@ -263,8 +264,16 @@ enum WidgetReadingStatsBuilder {
 		}
 	}
 
+	static func gregorianCalendar(matching calendar: Calendar) -> Calendar {
+		var gregorian = Calendar(identifier: .gregorian)
+		gregorian.timeZone = calendar.timeZone
+		gregorian.locale = Locale(identifier: "en_US_POSIX")
+		return gregorian
+	}
+
 	static func isoDateKey(for date: Date, calendar: Calendar = .current) -> String {
-		let comps = calendar.dateComponents([.year, .month, .day], from: date)
+		let gregorian = gregorianCalendar(matching: calendar)
+		let comps = gregorian.dateComponents([.year, .month, .day], from: date)
 		return String(format: "%04d-%02d-%02d", comps.year ?? 1970, comps.month ?? 1, comps.day ?? 1)
 	}
 }

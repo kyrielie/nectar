@@ -80,6 +80,8 @@ import ReadingStats
 		return Array(sorted.prefix(5).map { ($0.key, $0.value) })
 	}
 
+	private var worksCompletedRefreshGeneration: UInt64 = 0
+
 	func reload() {
 		dailyHistory = AppDefaults.shared.readingStatsDailyHistory
 		dailyWords = AppDefaults.shared.readingStatsDailyWordCounts
@@ -88,6 +90,8 @@ import ReadingStats
 	}
 
 	private func refreshCurrentYearWorksCompleted() {
+		worksCompletedRefreshGeneration &+= 1
+		let generation = worksCompletedRefreshGeneration
 		let account = AccountManager.shared.defaultAccount
 		let calendar = Calendar.current
 		let now = Date()
@@ -98,6 +102,9 @@ import ReadingStats
 				excludingUniqueIDs: [GuideSampleWork.uniqueID]
 			)
 			let rules = await account.tagRules.fetchTagIgnoreRulesAsync()
+			guard let self, generation == self.worksCompletedRefreshGeneration, !Task.isCancelled else {
+				return
+			}
 			var fandoms = Set<String>()
 			var tags = Set<String>()
 			for rule in rules {
@@ -112,9 +119,9 @@ import ReadingStats
 					break
 				}
 			}
-			self?.currentYearWorksCompleted = count
-			self?.ignoredFandoms = fandoms
-			self?.ignoredTags = tags
+			self.currentYearWorksCompleted = count
+			self.ignoredFandoms = fandoms
+			self.ignoredTags = tags
 		}
 	}
 

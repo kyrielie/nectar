@@ -29,6 +29,8 @@ final class OPMLImportCoordinator: NSObject {
 	private var barButtonItem: UIBarButtonItem?
 	private var sourceView: UIView?
 	private var sourceRect: CGRect = .zero
+	private var securityScopedFileURL: URL?
+	private var temporaryFileURL: URL?
 
 	/// `barButtonItem`, when the trigger is a `UIBarButtonItem` (matches the existing
 	/// `popoverPresentationController?.barButtonItem = sender` pattern already used by
@@ -36,6 +38,7 @@ final class OPMLImportCoordinator: NSObject {
 	/// over `sourceView`/`sourceRect` when both are available, since it tracks the
 	/// button's actual frame automatically.
 	static func begin(presentingController: UIViewController, barButtonItem: UIBarButtonItem? = nil, sourceView: UIView? = nil, sourceRect: CGRect = .zero) {
+		guard current == nil else { return }
 		let coordinator = OPMLImportCoordinator()
 		coordinator.presentingController = presentingController
 		coordinator.barButtonItem = barButtonItem
@@ -46,18 +49,43 @@ final class OPMLImportCoordinator: NSObject {
 	}
 
 	static func begin(presentingController: UIViewController, fileURL: URL) {
+		guard current == nil else { return }
 		let coordinator = OPMLImportCoordinator()
 		coordinator.presentingController = presentingController
 		coordinator.pendingFileURL = fileURL
+		if fileURL.startAccessingSecurityScopedResource() {
+			coordinator.securityScopedFileURL = fileURL
+		}
+		let tempDir = FileManager.default.temporaryDirectory.standardizedFileURL
+		if fileURL.deletingLastPathComponent().standardizedFileURL == tempDir,
+		   fileURL.lastPathComponent.hasPrefix("OpenIn-") {
+			coordinator.temporaryFileURL = fileURL
+		}
 		current = coordinator
 		coordinator.start()
+	}
+
+	private func clearIfCurrent() {
+		if Self.current === self {
+			Self.current = nil
+		}
+	}
+
+	private func stopSecurityScopedAccess() {
+		securityScopedFileURL?.stopAccessingSecurityScopedResource()
+		securityScopedFileURL = nil
+		if let temporaryFileURL {
+			try? FileManager.default.removeItem(at: temporaryFileURL)
+			self.temporaryFileURL = nil
+		}
 	}
 
 	private func start() {
 		switch AccountManager.shared.activeAccounts.count {
 		case 0:
+			stopSecurityScopedAccess()
 			presentingController?.presentError(title: "Error", message: NSLocalizedString("You must have at least one active account.", comment: "Missing active account"))
-			Self.current = nil
+			clearIfCurrent()
 		case 1:
 			account = AccountManager.shared.activeAccounts.first
 			if let pendingFileURL {
@@ -71,7 +99,11 @@ final class OPMLImportCoordinator: NSObject {
 	}
 
 	private func presentAccountPicker() {
-		guard let presentingController else { Self.current = nil; return }
+		guard let presentingController else {
+			stopSecurityScopedAccess()
+			clearIfCurrent()
+			return
+		}
 
 		let title = NSLocalizedString("Choose an account to receive the imported shelves and folders", comment: "Import Account")
 		let alert = UIAlertController(title: title, message: nil, preferredStyle: .actionSheet)
@@ -94,8 +126,9 @@ final class OPMLImportCoordinator: NSObject {
 		}
 
 		let cancelTitle = NSLocalizedString("Cancel", comment: "Cancel button")
-		alert.addAction(UIAlertAction(title: cancelTitle, style: .cancel) { _ in
-			Self.current = nil
+		alert.addAction(UIAlertAction(title: cancelTitle, style: .cancel) { [weak self] _ in
+			self?.stopSecurityScopedAccess()
+			self?.clearIfCurrent()
 		})
 
 		presentingController.present(alert, animated: true)
@@ -106,7 +139,11 @@ final class OPMLImportCoordinator: NSObject {
 			importOPMLFile(pendingFileURL)
 			return
 		}
-		guard let presentingController else { Self.current = nil; return }
+		guard let presentingController else {
+			stopSecurityScopedAccess()
+			clearIfCurrent()
+			return
+		}
 
 		var contentTypes: [UTType] = []
 
@@ -131,10 +168,15 @@ final class OPMLImportCoordinator: NSObject {
 extension OPMLImportCoordinator: UIDocumentPickerDelegate {
 
 	private func importOPMLFile(_ url: URL) {
+		guard let account else {
+			stopSecurityScopedAccess()
+			clearIfCurrent()
+			return
+		}
 		let presentingController = self.presentingController
 		let activityID = ActivityLog.shared.createActivity(owner: .app, kind: .importOPML, detail: url.lastPathComponent)
 		ActivityLog.shared.didStart(id: activityID)
-		account?.importOPML(url) { result in
+		account.importOPML(url) { result in
 			switch result {
 			case .success:
 				ActivityLog.shared.didComplete(id: activityID)
@@ -147,8 +189,9 @@ extension OPMLImportCoordinator: UIDocumentPickerDelegate {
 					presentingController?.presentError(title: title, message: message)
 				}
 			}
+			self.stopSecurityScopedAccess()
+			self.clearIfCurrent()
 		}
-		Self.current = nil
 	}
 
 	func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
@@ -172,10 +215,11 @@ extension OPMLImportCoordinator: UIDocumentPickerDelegate {
 				}
 			}
 		}
-		Self.current = nil
+		clearIfCurrent()
 	}
 
 	func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
-		Self.current = nil
+		stopSecurityScopedAccess()
+		clearIfCurrent()
 	}
 }

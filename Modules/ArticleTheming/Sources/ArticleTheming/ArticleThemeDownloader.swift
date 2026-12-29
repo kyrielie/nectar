@@ -24,7 +24,7 @@ public final class ArticleThemeDownloader: Sendable {
 			case .noThemeFile:
 				return "There is no NetNewsWire theme available."
 			case .unsupportedURLScheme:
-				return "Themes can only be downloaded from http or https addresses."
+				return "Themes can only be downloaded from public https addresses."
 			case .tooLarge:
 				return "The theme is too large to install."
 			case .invalidArchive(let reason):
@@ -35,11 +35,52 @@ public final class ArticleThemeDownloader: Sendable {
 		}
 	}
 
-	/// Throws unless `url` uses the `http` or `https` scheme.
+	/// Throws unless `url` uses `https` and targets a non-local, non-private host.
 	public static func validateDownloadURL(_ url: URL) throws {
-		guard let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https" else {
+		guard let scheme = url.scheme?.lowercased(), scheme == "https" else {
 			throw ArticleThemeDownloaderError.unsupportedURLScheme
 		}
+		guard let host = url.host?.lowercased(), !host.isEmpty else {
+			throw ArticleThemeDownloaderError.unsupportedURLScheme
+		}
+		if isDisallowedDownloadHost(host) {
+			throw ArticleThemeDownloaderError.unsupportedURLScheme
+		}
+	}
+
+	private static func isDisallowedDownloadHost(_ rawHost: String) -> Bool {
+		let host = rawHost.trimmingCharacters(in: CharacterSet(charactersIn: "[]"))
+		if host == "localhost" || host.hasSuffix(".localhost") || host.hasSuffix(".local") {
+			return true
+		}
+		let ipv4Parts = host.split(separator: ".").compactMap { Int($0) }
+		if ipv4Parts.count == 4, ipv4Parts.allSatisfy({ (0...255).contains($0) }) {
+			let a = ipv4Parts[0], b = ipv4Parts[1]
+			if a == 0 || a == 10 || a == 127 { return true }
+			if a == 169 && b == 254 { return true }
+			if a == 172 && (16...31).contains(b) { return true }
+			if a == 192 && b == 168 { return true }
+		}
+		if host == "::1" || host == "::" || host.hasPrefix("fe80:") || host.hasPrefix("fc") || host.hasPrefix("fd") {
+			return true
+		}
+		return false
+	}
+
+	/// Downloads a theme archive with streaming size enforcement and redirect URL validation,
+	/// calling `completion` with the moved `.zip` URL on success.
+	public func downloadValidatedTheme(from url: URL, completion: @escaping @Sendable (Result<URL, Error>) -> Void) {
+		do {
+			try Self.validateDownloadURL(url)
+		} catch {
+			completion(.failure(error))
+			return
+		}
+		let delegate = ValidatedThemeDownloadDelegate(downloader: self, completion: completion)
+		let session = URLSession(configuration: .ephemeral, delegate: delegate, delegateQueue: nil)
+		delegate.session = session
+		let task = session.downloadTask(with: URLRequest(url: url))
+		task.resume()
 	}
 
 	/// Throws unless `response` is an `HTTPURLResponse` with a 2xx status.
@@ -217,19 +258,100 @@ public final class ArticleThemeDownloader: Sendable {
 		FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!.appendingPathComponent("NetNewsWire/Downloads", isDirectory: true)
 	}
 
-	/// Removes downloaded themes, where themes == folders, from `Application Support/NetNewsWire/Downloads`.
+	/// Removes downloaded theme folders and orphaned archive files from `Application Support/NetNewsWire/Downloads`.
 	public func cleanUp() {
-		guard let filenames = try? FileManager.default.contentsOfDirectory(atPath: downloadDirectory().path) else {
+		let directory = downloadDirectory()
+		guard let filenames = try? FileManager.default.contentsOfDirectory(atPath: directory.path) else {
 			return
 		}
-		for path in filenames {
+		for name in filenames {
+			let itemURL = directory.appendingPathComponent(name)
+			let ext = itemURL.pathExtension.lowercased()
 			do {
-				if FileManager.default.isFolder(atPath: downloadDirectory().appendingPathComponent(path).path) {
-					try FileManager.default.removeItem(atPath: downloadDirectory().appendingPathComponent(path).path)
+				if FileManager.default.isFolder(atPath: itemURL.path) || ext == "zip" || ext == "tmp" {
+					try FileManager.default.removeItem(at: itemURL)
 				}
 			} catch {
 				print(error)
 			}
 		}
+	}
+}
+
+private final class ValidatedThemeDownloadDelegate: NSObject, URLSessionDownloadDelegate, @unchecked Sendable {
+	private let downloader: ArticleThemeDownloader
+	private let completion: @Sendable (Result<URL, Error>) -> Void
+	private let lock = NSLock()
+	private var didFinish = false
+	private var terminalError: Error?
+	weak var session: URLSession?
+
+	init(downloader: ArticleThemeDownloader, completion: @escaping @Sendable (Result<URL, Error>) -> Void) {
+		self.downloader = downloader
+		self.completion = completion
+	}
+
+	private func finish(_ result: Result<URL, Error>) {
+		lock.lock()
+		guard !didFinish else {
+			lock.unlock()
+			return
+		}
+		didFinish = true
+		let currentSession = session
+		session = nil
+		lock.unlock()
+		currentSession?.invalidateAndCancel()
+		completion(result)
+	}
+
+	private func recordTerminalErrorAndCancel(_ error: Error, task: URLSessionTask) {
+		lock.lock()
+		if terminalError == nil {
+			terminalError = error
+		}
+		lock.unlock()
+		task.cancel()
+	}
+
+	func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
+		guard let nextURL = request.url else {
+			recordTerminalErrorAndCancel(ArticleThemeDownloader.ArticleThemeDownloaderError.unsupportedURLScheme, task: task)
+			completionHandler(nil)
+			return
+		}
+		do {
+			try ArticleThemeDownloader.validateDownloadURL(nextURL)
+			completionHandler(request)
+		} catch {
+			recordTerminalErrorAndCancel(error, task: task)
+			completionHandler(nil)
+		}
+	}
+
+	func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didWriteData bytesWritten: Int64, totalBytesWritten: Int64, totalBytesExpectedToWrite: Int64) {
+		let limit = ArticleThemeArchiveValidator.maxCompressedSize
+		if (totalBytesExpectedToWrite > 0 && UInt64(totalBytesExpectedToWrite) > limit)
+			|| (totalBytesWritten > 0 && UInt64(totalBytesWritten) > limit) {
+			recordTerminalErrorAndCancel(ArticleThemeDownloader.ArticleThemeDownloaderError.tooLarge, task: downloadTask)
+		}
+	}
+
+	func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didFinishDownloadingTo location: URL) {
+		do {
+			try ArticleThemeDownloader.validateDownloadResponse(downloadTask.response)
+			let movedURL = try downloader.moveDownloadedTheme(from: location)
+			finish(.success(movedURL))
+		} catch {
+			finish(.failure(error))
+		}
+	}
+
+	func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+		guard let error else { return }
+		lock.lock()
+		let mapped = terminalError ?? error
+		lock.unlock()
+		finish(.failure(mapped))
 	}
 }

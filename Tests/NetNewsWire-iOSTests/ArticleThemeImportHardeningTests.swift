@@ -413,8 +413,16 @@ import Foundation
 
 	@Test func downloadURLSchemeMustBeHTTPOrHTTPS() throws {
 		try ArticleThemeDownloader.validateDownloadURL(URL(string: "https://example.com/t.zip")!)
-		try ArticleThemeDownloader.validateDownloadURL(URL(string: "http://example.com/t.zip")!)
-		for bad in ["ftp://example.com/t.zip", "file:///etc/passwd", "data:text/plain,hi"] {
+		for bad in [
+			"http://example.com/t.zip",
+			"ftp://example.com/t.zip",
+			"file:///etc/passwd",
+			"data:text/plain,hi",
+			"https://localhost/t.zip",
+			"https://127.0.0.1/t.zip",
+			"https://192.168.1.1/t.zip",
+			"https://[::1]/t.zip"
+		] {
 			#expect(throws: DownloaderError.unsupportedURLScheme) {
 				try ArticleThemeDownloader.validateDownloadURL(URL(string: bad)!)
 			}
