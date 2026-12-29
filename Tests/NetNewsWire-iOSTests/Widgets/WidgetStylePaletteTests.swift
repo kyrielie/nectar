@@ -47,4 +47,46 @@ final class WidgetStylePaletteTests: XCTestCase {
 			XCTAssertEqual(WidgetStylePalette.vibrantGradient(for: key, isDark: true).count, 3)
 		}
 	}
+
+	func testWidgetStylePaletteUsesDarkBadgesInDarkMode() {
+		let lightBadges = ["fandom": "#111111", "relationship": "#222222", "character": "#333333", "freeform": "#444444"]
+		let darkBadges = ["fandom": "#AAAAAA", "relationship": "#BBBBBB", "character": "#CCCCCC", "freeform": "#DDDDDD"]
+		let base = WidgetThemeSnapshot.defaultTheme
+		let theme = WidgetThemeSnapshot(
+			surfaceLightHex: base.surfaceLightHex,
+			surfaceDarkHex: base.surfaceDarkHex,
+			accentPrimaryHex: base.accentPrimaryHex,
+			accentSecondaryHex: base.accentSecondaryHex,
+			romanticBarHex: base.romanticBarHex,
+			platonicBarHex: base.platonicBarHex,
+			readerBgLightHex: base.readerBgLightHex,
+			readerBgDarkHex: base.readerBgDarkHex,
+			readerFgLightHex: base.readerFgLightHex,
+			readerFgDarkHex: base.readerFgDarkHex,
+			readerFontFamily: base.readerFontFamily,
+			readerTextAlignment: base.readerTextAlignment,
+			highlightColors: base.highlightColors,
+			highlightColorsDark: base.highlightColorsDark,
+			defaultWidgetStyle: base.defaultWidgetStyle,
+			vibrantPaletteKey: base.vibrantPaletteKey,
+			badgeRoleHexes: lightBadges,
+			badgeRoleHexesDark: darkBadges
+		)
+
+		for style in WidgetStyle.allCases {
+			let lightPalette = WidgetStylePalette.resolve(style: style, colorScheme: .light, renderMode: .fullColor, theme: theme)
+			let darkPalette = WidgetStylePalette.resolve(style: style, colorScheme: .dark, renderMode: .fullColor, theme: theme)
+			XCTAssertEqual(lightPalette.badgeRoleHexes, lightBadges)
+			XCTAssertEqual(darkPalette.badgeRoleHexes, darkBadges)
+		}
+	}
+
+	func testWidgetThemeSnapshotDecodesLegacyJSONWithoutDarkBadges() throws {
+		let encoded = try JSONEncoder().encode(WidgetThemeSnapshot.defaultTheme)
+		var dict = try XCTUnwrap(JSONSerialization.jsonObject(with: encoded) as? [String: Any])
+		dict.removeValue(forKey: "badgeRoleHexesDark")
+		let legacyData = try JSONSerialization.data(withJSONObject: dict)
+		let decoded = try JSONDecoder().decode(WidgetThemeSnapshot.self, from: legacyData)
+		XCTAssertEqual(decoded.badgeRoleHexesDark, decoded.badgeRoleHexes)
+	}
 }

@@ -514,6 +514,7 @@ public struct WidgetThemeSnapshot: Codable, Equatable, Sendable {
 	public let defaultWidgetStyle: WidgetStyle
 	public let vibrantPaletteKey: String
 	public let badgeRoleHexes: [String: String]
+	public let badgeRoleHexesDark: [String: String]
 	public let badgeStyleIsTinted: Bool
 	public let tagPillStyle: WidgetTagPillStyle
 	public let rotationCadence: WidgetRotationCadence
@@ -548,6 +549,7 @@ public struct WidgetThemeSnapshot: Codable, Equatable, Sendable {
 		defaultWidgetStyle: WidgetStyle = .modern,
 		vibrantPaletteKey: String = "default",
 		badgeRoleHexes: [String: String] = WidgetThemeSnapshot.defaultBadgeRoleHexes,
+		badgeRoleHexesDark: [String: String]? = nil,
 		badgeStyleIsTinted: Bool = false,
 		tagPillStyle: WidgetTagPillStyle = .nectarSolid,
 		rotationCadence: WidgetRotationCadence = .daily,
@@ -574,6 +576,7 @@ public struct WidgetThemeSnapshot: Codable, Equatable, Sendable {
 		self.defaultWidgetStyle = defaultWidgetStyle
 		self.vibrantPaletteKey = vibrantPaletteKey
 		self.badgeRoleHexes = badgeRoleHexes
+		self.badgeRoleHexesDark = badgeRoleHexesDark ?? badgeRoleHexes
 		self.badgeStyleIsTinted = badgeStyleIsTinted
 		self.tagPillStyle = tagPillStyle
 		self.rotationCadence = rotationCadence
@@ -589,7 +592,7 @@ public struct WidgetThemeSnapshot: Codable, Equatable, Sendable {
 		case romanticBarHex, platonicBarHex
 		case readerBgLightHex, readerBgDarkHex, readerFgLightHex, readerFgDarkHex
 		case readerFontFamily, readerTextAlignment, highlightColors, highlightColorsDark
-		case defaultWidgetStyle, vibrantPaletteKey, badgeRoleHexes, badgeStyleIsTinted, tagPillStyle
+		case defaultWidgetStyle, vibrantPaletteKey, badgeRoleHexes, badgeRoleHexesDark, badgeStyleIsTinted, tagPillStyle
 		case rotationCadence, sentencePaperStyle, sentenceFontStyle, sentenceAlignment, sentenceTextSize, refreshNonce
 	}
 
@@ -612,6 +615,7 @@ public struct WidgetThemeSnapshot: Codable, Equatable, Sendable {
 		defaultWidgetStyle = try container.decodeIfPresent(WidgetStyle.self, forKey: .defaultWidgetStyle) ?? .modern
 		vibrantPaletteKey = try container.decodeIfPresent(String.self, forKey: .vibrantPaletteKey) ?? "default"
 		badgeRoleHexes = try container.decodeIfPresent([String: String].self, forKey: .badgeRoleHexes) ?? Self.defaultBadgeRoleHexes
+		badgeRoleHexesDark = try container.decodeIfPresent([String: String].self, forKey: .badgeRoleHexesDark) ?? badgeRoleHexes
 		badgeStyleIsTinted = try container.decodeIfPresent(Bool.self, forKey: .badgeStyleIsTinted) ?? false
 		tagPillStyle = try container.decodeIfPresent(WidgetTagPillStyle.self, forKey: .tagPillStyle) ?? .nectarSolid
 		rotationCadence = try container.decodeIfPresent(WidgetRotationCadence.self, forKey: .rotationCadence) ?? .daily

@@ -316,7 +316,7 @@ public final class ActivityEventsTable: Sendable {
 			  AND eventID NOT IN (
 			    SELECT eventID FROM activityEvents
 			    WHERE kind = 'search'
-			    ORDER BY occurredAt DESC
+			    ORDER BY occurredAt DESC, eventID DESC
 			    LIMIT ?
 			  );
 			""",
@@ -385,7 +385,7 @@ public final class ActivityEventsTable: Sendable {
 		FROM activityEvents
 		WHERE (workID = ? OR (? IS NOT NULL AND bookKey = ?))
 		  AND \(visibleEventPredicateSQL)
-		ORDER BY occurredAt DESC
+		ORDER BY occurredAt DESC, eventID DESC
 		LIMIT ?;
 		"""
 		let bookKeyArg: Any = bookKey ?? NSNull()

@@ -128,6 +128,16 @@ public enum SeriesOmnibusEPUBGenerator {
 		var navEntries: [String] = []
 		var ncxPoints: [String] = []
 		var allAuthors = Set<String>()
+		let omnibusLanguage: String = {
+			for part in orderedParts {
+				if let rawLang = part.article.language?.trimmingCharacters(in: .whitespacesAndNewlines),
+				   !rawLang.isEmpty {
+					return EPUB3Generator.normalizeLanguage(rawLang)
+				}
+			}
+			return "en"
+		}()
+
 		var renderedPartCount = 0
 
 		for (idx, part) in orderedParts.enumerated() {
@@ -152,10 +162,16 @@ public enum SeriesOmnibusEPUBGenerator {
 
 			let itemID = String(format: "part_%03d", renderedPartCount)
 			let filename = String(format: "text/part_%03d.xhtml", renderedPartCount)
+			let partLanguage: String = {
+				if let rawLang = article.language?.trimmingCharacters(in: .whitespacesAndNewlines), !rawLang.isEmpty {
+					return EPUB3Generator.normalizeLanguage(rawLang)
+				}
+				return omnibusLanguage
+			}()
 
 			let partXHTML = """
 			<?xml version="1.0" encoding="UTF-8"?>
-			<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops" lang="en" xml:lang="en">
+			<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops" lang="\(partLanguage)" xml:lang="\(partLanguage)">
 			  <head>
 			    <title>\(escapeXML(workTitle))</title>
 			    <link rel="stylesheet" type="text/css" href="../css/omnibus.css"/>
@@ -192,7 +208,7 @@ public enum SeriesOmnibusEPUBGenerator {
 
 		let navXHTML = """
 		<?xml version="1.0" encoding="UTF-8"?>
-		<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops" lang="en" xml:lang="en">
+		<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops" lang="\(omnibusLanguage)" xml:lang="\(omnibusLanguage)">
 		  <head>
 		    <title>\(escapeXML(seriesName)) - Table of Contents</title>
 		    <link rel="stylesheet" type="text/css" href="css/omnibus.css"/>
@@ -238,7 +254,7 @@ public enum SeriesOmnibusEPUBGenerator {
 		    <dc:identifier id="pub-id">urn:uuid:\(uuid)</dc:identifier>
 		    <dc:title>\(escapeXML(seriesName))</dc:title>
 		    \(creatorXML)
-		    <dc:language>en</dc:language>
+		    <dc:language>\(omnibusLanguage)</dc:language>
 		    <meta property="dcterms:modified">\(isoDate)</meta>
 		  </metadata>
 		  <manifest>

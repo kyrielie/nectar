@@ -45,7 +45,17 @@ enum WidgetThemeBuilder {
 				for: defaults.badgeColorMode,
 				accent: accent,
 				seedHue: defaults.surfaceSeedHue,
-				badgeHarmony: defaults.badgeHarmony
+				badgeHarmony: defaults.badgeHarmony,
+				cardHex: lightSurface.card,
+				isDark: false
+			),
+			badgeRoleHexesDark: badgeRoleHexes(
+				for: defaults.badgeColorMode,
+				accent: accent,
+				seedHue: defaults.surfaceSeedHue,
+				badgeHarmony: defaults.badgeHarmony,
+				cardHex: darkSurface.card,
+				isDark: true
 			),
 			badgeStyleIsTinted: badgeIsTinted,
 			tagPillStyle: WidgetPreferences.tagPillStyle,
@@ -62,43 +72,46 @@ enum WidgetThemeBuilder {
 		for mode: BadgeColorPalette,
 		accent: AccentColor,
 		seedHue: Double,
-		badgeHarmony: AccentHarmony
+		badgeHarmony: AccentHarmony,
+		cardHex: String = "#FFFFFF",
+		isDark: Bool = false
 	) -> [String: String] {
 		switch mode {
 		case .monochrome:
+			let neutral = isDark ? "#AEAEB2" : "#8E8E93"
 			return [
-				"fandom": "#8E8E93",
-				"relationship": "#8E8E93",
-				"character": "#8E8E93",
-				"freeform": "#8E8E93"
+				"fandom": neutral,
+				"relationship": neutral,
+				"character": neutral,
+				"freeform": neutral
 			]
 		case .default:
 			return [
-				"fandom": "#8E8E93",
+				"fandom": isDark ? "#AEAEB2" : "#8E8E93",
 				"relationship": "#eb6f92",
-				"character": "#3e8fb0",
+				"character": isDark ? "#64B5D6" : "#3e8fb0",
 				"freeform": "#9ccfd8"
 			]
 		case .semantic, .transparent:
 			return [
-				"fandom": "#6d8ba7",
-				"relationship": "#a8618f",
-				"character": "#4d8f8b",
-				"freeform": "#8E8E93"
+				"fandom": isDark ? "#8FB0CE" : "#6d8ba7",
+				"relationship": isDark ? "#D088B6" : "#a8618f",
+				"character": isDark ? "#72B8B4" : "#4d8f8b",
+				"freeform": isDark ? "#AEAEB2" : "#8E8E93"
 			]
 		case .editorial:
 			return [
-				"fandom": "#6F5F90",
-				"relationship": "#9E4747",
-				"character": "#8B5E3C",
-				"freeform": "#54708F"
+				"fandom": isDark ? "#A998CC" : "#6F5F90",
+				"relationship": isDark ? "#D67B7B" : "#9E4747",
+				"character": isDark ? "#C4956E" : "#8B5E3C",
+				"freeform": isDark ? "#87A6C7" : "#54708F"
 			]
 		case .harmony:
 			let triple = OKLCHColorEngine.computeHarmonyBadgeHexes(
 				seedHue: seedHue,
 				harmony: badgeHarmony,
-				cardHex: "#FFFFFF",
-				isDark: false
+				cardHex: cardHex,
+				isDark: isDark
 			)
 			return [
 				"fandom": triple.fandom,

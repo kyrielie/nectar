@@ -502,7 +502,12 @@ enum BackupSQLiteImportTable {
 		let hasLovedAt = snapshotWorkStateColumns.contains("lovedAt")
 
 		let insertColumns = workStateColumns
-		let selectExpressions = baseWorkStateColumns.map { "b.\($0)" } + [
+		let selectExpressions = baseWorkStateColumns.map { col -> String in
+			if col == "scrollPosition" {
+				return "COALESCE(b.scrollPosition, 0)"
+			}
+			return "b.\(col)"
+		} + [
 			hasReadAt ? "b.readAt" : "CASE WHEN b.read = 1 AND b.updatedAt > 0 THEN b.updatedAt ELSE NULL END",
 			hasStarredAt ? "b.starredAt" : "CASE WHEN b.starred = 1 AND b.updatedAt > 0 THEN b.updatedAt ELSE NULL END",
 			hasLovedAt ? "b.lovedAt" : "CASE WHEN b.loved = 1 AND b.updatedAt > 0 THEN b.updatedAt ELSE NULL END"
@@ -535,9 +540,9 @@ enum BackupSQLiteImportTable {
 		  starred = workState.starred OR b.starred,
 		  loved = workState.loved OR b.loved,
 		  scrollPosition = CASE
-		    WHEN b.updatedAt > workState.updatedAt AND b.scrollPosition > 0 THEN b.scrollPosition
+		    WHEN b.updatedAt > workState.updatedAt AND COALESCE(b.scrollPosition, 0) > 0 THEN COALESCE(b.scrollPosition, 0)
 		    WHEN workState.scrollPosition > 0 THEN workState.scrollPosition
-		    ELSE b.scrollPosition
+		    ELSE COALESCE(b.scrollPosition, workState.scrollPosition, 0)
 		  END,
 		  readingProgress = CASE
 		    WHEN b.updatedAt > workState.updatedAt AND b.readingProgress IS NOT NULL THEN b.readingProgress
@@ -626,7 +631,15 @@ enum BackupSQLiteImportTable {
 		}
 		let availableColumns = annotationColumns.filter { snapshotAnnotationColumns.isEmpty || snapshotAnnotationColumns.contains($0) }
 		let columnList = availableColumns.joined(separator: ", ")
-		let selectList = availableColumns.map { "b.\($0)" }.joined(separator: ", ")
+		func annotationSelectExpr(_ col: String) -> String {
+			switch col {
+			case "quotePrefix": return "COALESCE(b.quotePrefix, '')"
+			case "quoteSuffix": return "COALESCE(b.quoteSuffix, '')"
+			case "color": return "COALESCE(b.color, 'yellow')"
+			default: return "b.\(col)"
+			}
+		}
+		let selectList = availableColumns.map(annotationSelectExpr).joined(separator: ", ")
 		let insertNewSQL = """
 		INSERT OR IGNORE INTO annotations (\(columnList))
 		SELECT \(selectList)
@@ -639,7 +652,7 @@ enum BackupSQLiteImportTable {
 		let updateAssignments = availableColumns
 			.filter { $0 != "annotationID" && $0 != "createdAt" }
 			.map { col in
-				"\(col) = (SELECT b.\(col) FROM \(attachedSchemaName).annotations AS b WHERE b.annotationID = annotations.annotationID)"
+				"\(col) = (SELECT \(annotationSelectExpr(col)) FROM \(attachedSchemaName).annotations AS b WHERE b.annotationID = annotations.annotationID)"
 			}
 			.joined(separator: ",\n\t\t  ")
 
