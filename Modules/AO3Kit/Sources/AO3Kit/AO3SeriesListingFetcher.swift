@@ -38,6 +38,10 @@ public enum AO3SeriesListingFetcher {
 		case .failed(let message):
 			ao3SeriesListingFetcherLogger.info("AO3SeriesListingFetcher: authenticated attempt failed (\(message, privacy: .public)) for \(url.absoluteString, privacy: .public) -- retrying anonymously")
 		case .response(let data, let statusCode):
+			if statusCode == 403, !data.isEmpty, let html = String(data: data, encoding: .utf8), AO3CloudflareChallenge.isChallengePage(html) {
+				ao3SeriesListingFetcherLogger.info("AO3SeriesListingFetcher: authenticated attempt hit an HTTP 403 Cloudflare challenge for \(url.absoluteString, privacy: .public)")
+				return .failure(.challenge)
+			}
 			if (200...299).contains(statusCode), !data.isEmpty, let html = String(data: data, encoding: .utf8) {
 				if AO3CloudflareChallenge.isChallengePage(html) {
 					ao3SeriesListingFetcherLogger.info("AO3SeriesListingFetcher: authenticated attempt hit a Cloudflare challenge for \(url.absoluteString, privacy: .public)")
@@ -56,6 +60,10 @@ public enum AO3SeriesListingFetcher {
 		case .networkError(let message):
 			return .failure(.network(message))
 		case .response(let data, let statusCode):
+			if statusCode == 403, let data, !data.isEmpty, let html = String(data: data, encoding: .utf8), AO3CloudflareChallenge.isChallengePage(html) {
+				ao3SeriesListingFetcherLogger.info("AO3SeriesListingFetcher: anonymous attempt hit an HTTP 403 Cloudflare challenge for \(url.absoluteString, privacy: .public)")
+				return .failure(.challenge)
+			}
 			guard let data, !data.isEmpty,
 			      let statusCode, (200...299).contains(statusCode),
 			      let html = String(data: data, encoding: .utf8) else {

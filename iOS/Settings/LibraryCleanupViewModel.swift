@@ -47,6 +47,7 @@ final class LibraryCleanupViewModel: ObservableObject {
 	}
 
 	private let fetchSnapshots: @Sendable () async -> [AccountCleanupSnapshot]
+	private var reloadGeneration: UInt64 = 0
 
 	init(
 		fetchSnapshots: @escaping @Sendable () async -> [AccountCleanupSnapshot] = {
@@ -57,10 +58,17 @@ final class LibraryCleanupViewModel: ObservableObject {
 	}
 
 	func reload() async {
+		reloadGeneration &+= 1
+		let generation = reloadGeneration
 		isLoading = true
-		defer { isLoading = false }
+		defer {
+			if generation == reloadGeneration {
+				isLoading = false
+			}
+		}
 
 		let snapshots = await fetchSnapshots()
+		guard generation == reloadGeneration, !Task.isCancelled else { return }
 
 		var orphanCount = 0
 		var orphanBytes = 0

@@ -185,4 +185,61 @@ import RSWeb
 			return
 		}
 	}
+
+	func testHTTP403CloudflareChallengeReturnsChallenge() async throws {
+		TestingURLProtocol.responses["/works?work_search"] = TestingURLProtocol.Response(
+			statusCode: 403,
+			data: Data(Self.challengeHTML.utf8)
+		)
+
+		let outcome = try await AO3SearchResultsFetcher.fetch(url: Self.searchURL, feedURL: Self.searchFeedURL)
+
+		guard case .cloudflareChallenge(let challengedURL) = outcome else {
+			XCTFail("Expected .cloudflareChallenge on HTTP 403 challenge, got \(outcome)")
+			return
+		}
+		XCTAssertEqual(challengedURL, Self.searchURL)
+	}
+
+	func testHTTP403NonChallengeThrowsExhaustedRetries() async {
+		TestingURLProtocol.responses["/works?work_search"] = TestingURLProtocol.Response(
+			statusCode: 403,
+			data: Data("<html><body>Forbidden</body></html>".utf8)
+		)
+
+		do {
+			_ = try await AO3SearchResultsFetcher.fetch(url: Self.searchURL, feedURL: Self.searchFeedURL)
+			XCTFail("Expected exhaustedRetries for non-challenge HTTP 403")
+		} catch let error as AO3SearchResultsFetchError {
+			XCTAssertEqual(error, .exhaustedRetries)
+		} catch {
+			XCTFail("Unexpected error: \(error)")
+		}
+	}
+
+	func testSignedInHTTP403CloudflareChallengeReturnsChallengeWithoutAnonymousFallback() async throws {
+		AO3SessionStore.saveSession(cookieHeaderValue: "_otwarchive_session=test")
+		try XCTSkipUnless(AO3SessionStore.isSignedIn, "Keychain unavailable in this test environment")
+
+		let challengeData = Data(Self.challengeHTML.utf8)
+		TestingURLProtocol.requestHandler = { request in
+			if request.value(forHTTPHeaderField: "Cookie") != nil {
+				return TestingURLProtocol.Response(statusCode: 403, data: challengeData)
+			}
+			return TestingURLProtocol.Response(statusCode: 200, data: Data("<html><body>Should not fall back</body></html>".utf8))
+		}
+
+		let outcome = try await AO3SearchResultsFetcher.fetchRequiringSignIn(
+			url: Self.searchURL,
+			feedURL: Self.searchFeedURL,
+			isAlwaysAuthenticatedListing: false
+		)
+
+		guard case .cloudflareChallenge(let challengedURL) = outcome else {
+			XCTFail("Expected .cloudflareChallenge on signed-in HTTP 403 challenge, got \(outcome)")
+			return
+		}
+		XCTAssertEqual(challengedURL, Self.searchURL)
+		XCTAssertEqual(TestingURLProtocol.requestedURLs.count, 1)
+	}
 }

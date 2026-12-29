@@ -182,12 +182,18 @@ private extension DatabaseQueue {
 		}
 
 		autoreleasepool {
-			if useTransaction && !database.beginTransaction() {
-				Self.logger.error("DatabaseQueue: beginTransaction failed: \(self.database.lastErrorMessage() ?? "unknown error", privacy: .public)")
+			if useTransaction {
+				guard database.beginTransaction() else {
+					Self.logger.error("DatabaseQueue: beginTransaction failed: \(self.database.lastErrorMessage() ?? "unknown error", privacy: .public)")
+					return
+				}
 			}
 			databaseBlock(database)
 			if useTransaction && !database.commit() {
 				Self.logger.error("DatabaseQueue: commit failed: \(self.database.lastErrorMessage() ?? "unknown error", privacy: .public)")
+				if !database.rollback() {
+					Self.logger.error("DatabaseQueue: rollback after commit failure failed: \(self.database.lastErrorMessage() ?? "unknown error", privacy: .public)")
+				}
 			}
 		}
 	}

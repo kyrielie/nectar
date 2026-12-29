@@ -372,6 +372,37 @@ private actor TestProgressTracker {
 		XCTAssertEqual(completed, 0)
 		XCTAssertTrue(paused)
 	}
+
+	func testRepeated429WithoutActiveCooldownCapsRetriesAndExitsCleanly() async throws {
+		let queue = AO3ImportMetadataQueue(delayBetweenRequests: 0.01)
+		let tracker = TestRequestTracker()
+
+		await queue.setCustomFetchHandlerForTesting { url in
+			_ = await tracker.record()
+			// Retry-After: 1 keeps the cooldown short (HTTPRetryAfter ignores 0 and falls back to 600s).
+			let response = HTTPURLResponse(
+				url: url,
+				statusCode: 429,
+				httpVersion: nil,
+				headerFields: ["Retry-After": "1"]
+			)!
+			return (nil, response)
+		}
+
+		await queue.enqueue(workIDs: ["77701"], accountID: account.accountID, feedID: Account.importedLinksFeedURL)
+
+		let deadline = Date().addingTimeInterval(8.0)
+		while await queue.isDraining && Date() < deadline {
+			try await Task.sleep(nanoseconds: 20_000_000)
+		}
+
+		let isStillDraining = await queue.isDraining
+		let attempts = await tracker.count
+		let pendingCount = await queue.pendingCountForTesting()
+		XCTAssertFalse(isStillDraining, "Queue should terminate after hitting maxRateLimitRetriesPerItem")
+		XCTAssertEqual(attempts, AO3ImportMetadataQueue.maxRateLimitRetriesPerItem + 1)
+		XCTAssertEqual(pendingCount, 0)
+	}
 }
 
 private enum AO3RateLimitTestBridge {

@@ -377,9 +377,12 @@ final class ArticlesTable: DatabaseTable, Sendable {
 		var crossFeedCount = 0
 		let crossSQL = """
 		select count(*) from (
-			select workID from shelfMemberships
-			group by workID
-			having count(distinct feedID) > 1
+			select m.workID from shelfMemberships m
+			inner join works on works.workID = m.workID
+			left join workState on workState.workID = works.workID
+			where \(TagIgnoreEvaluator.visibleArticlePredicateSQL)
+			group by m.workID
+			having count(distinct m.feedID) > 1
 		);
 		"""
 		if let crossRS = database.executeQuery(crossSQL, withArgumentsIn: []) {
@@ -417,7 +420,9 @@ final class ArticlesTable: DatabaseTable, Sendable {
 		select count(*), coalesce(sum(coalesce(wc.contentBytes, 0) + coalesce(wc.pendingUpdateBytes, 0)), 0)
 		from works
 		left join workContent wc on wc.workID = works.workID
-		where not exists (select 1 from shelfMemberships m where m.workID = works.workID);
+		left join workState on workState.workID = works.workID
+		where not exists (select 1 from shelfMemberships m where m.workID = works.workID)
+		  and \(TagIgnoreEvaluator.visibleArticlePredicateSQL);
 		"""
 		if let orphanRS = database.executeQuery(orphanSQL, withArgumentsIn: []) {
 			if orphanRS.next() {
@@ -530,7 +535,8 @@ final class ArticlesTable: DatabaseTable, Sendable {
 	func fetchTotalContentHTMLSize(_ database: FMDatabase) -> Int {
 		// Same LENGTH() the per-row query above reads -- the compressed,
 		// base64-encoded size actually stored, not a decompressed estimate.
-		guard let resultSet = database.executeQuery("select coalesce(sum(contentBytes + pendingUpdateBytes), 0) as totalSize from workContent;", withArgumentsIn: []) else {
+		let sql = "select coalesce(sum(wc.contentBytes + wc.pendingUpdateBytes), 0) as totalSize from workContent wc inner join works on works.workID = wc.workID left join workState on workState.workID = works.workID where \(TagIgnoreEvaluator.visibleArticlePredicateSQL);"
+		guard let resultSet = database.executeQuery(sql, withArgumentsIn: []) else {
 			return 0
 		}
 		defer {
@@ -1913,8 +1919,11 @@ final class ArticlesTable: DatabaseTable, Sendable {
 			}
 		}
 	}
+}
 
-	private func articleIDsWithAnnotations(_ articleIDs: [String], _ database: FMDatabase) -> Set<String> {
+private extension ArticlesTable {
+
+	func articleIDsWithAnnotations(_ articleIDs: [String], _ database: FMDatabase) -> Set<String> {
 		guard let filter = SQLiteIDList.clause(column: DatabaseKey.articleID, strings: articleIDs) else {
 			return []
 		}
@@ -1924,9 +1933,6 @@ final class ArticlesTable: DatabaseTable, Sendable {
 		}
 		return resultSet.mapToSet { $0.swiftString(forColumn: DatabaseKey.articleID) }
 	}
-}
-
-private extension ArticlesTable {
 
 	func archiveRegressedRevisions(forWorkIDs workIDs: Set<String>, in database: FMDatabase) {
 		guard !workIDs.isEmpty, let revFilter = SQLiteIDList.clause(column: DatabaseKey.workID, strings: workIDs) else {

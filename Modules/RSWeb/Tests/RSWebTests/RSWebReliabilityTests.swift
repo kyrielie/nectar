@@ -84,4 +84,21 @@ struct RSWebReliabilityTests {
 		#expect(Downloader.shared.cooldownResumeDate(forHost: lowerHost) != nil)
 		#expect(Downloader.shared.cooldownResumeDate(forHost: upperHost) != nil)
 	}
+
+	@MainActor
+	@Test func downloaderPreservesLonger429CooldownAgainstShorterOverwrite() throws {
+		let host = "monotonic-\(UUID().uuidString.lowercased()).example.test"
+		let url = try #require(URL(string: "https://\(host)/page"))
+		let longResponse = try #require(HTTPURLResponse(url: url, statusCode: 429, httpVersion: nil, headerFields: ["Retry-After": "3600"]))
+		let shortResponse = try #require(HTTPURLResponse(url: url, statusCode: 429, httpVersion: nil, headerFields: ["Retry-After": "60"]))
+
+		Downloader.shared.recordRateLimit(url: url, response: longResponse)
+		defer { Downloader.shared.clearCooldown(forHost: host) }
+
+		let longResumeDate = try #require(Downloader.shared.cooldownResumeDate(forHost: host))
+		Downloader.shared.recordRateLimit(url: url, response: shortResponse)
+		let afterShortResumeDate = try #require(Downloader.shared.cooldownResumeDate(forHost: host))
+
+		#expect(afterShortResumeDate == longResumeDate)
+	}
 }

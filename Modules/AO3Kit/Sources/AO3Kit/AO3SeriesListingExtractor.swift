@@ -132,6 +132,8 @@ public enum AO3SeriesListingExtractor {
 			let isComplete = AO3SearchResultsExtractor.completionState(fromLI: li, chapterCurrent: chapterCurrent, chapterTotal: chapterTotal)
 			let dateModified = AO3SearchResultsExtractor.datetime(fromLI: li)
 			let partIndex = partIndex(in: li)
+			let warningTags = AO3SearchResultsExtractor.tagTexts(in: li, tag: "li", classToken: "warnings")
+			let warnings = warningTags.isEmpty ? AO3SearchResultsExtractor.symbolTexts(in: li, classToken: "warnings") : warningTags
 			return WorkListingEntry(
 				workID: workID,
 				permalink: permalink,
@@ -142,7 +144,7 @@ public enum AO3SeriesListingExtractor {
 				relationships: AO3SearchResultsExtractor.tagTexts(in: li, tag: "li", classToken: "relationships"),
 				characters: AO3SearchResultsExtractor.tagTexts(in: li, tag: "li", classToken: "characters"),
 				freeformTags: AO3SearchResultsExtractor.tagTexts(in: li, tag: "li", classToken: "freeforms"),
-				warnings: AO3SearchResultsExtractor.symbolTexts(in: li, classToken: "warnings"),
+				warnings: warnings,
 				ratings: AO3SearchResultsExtractor.symbolTexts(in: li, classToken: "rating"),
 				categories: AO3SearchResultsExtractor.symbolTexts(in: li, classToken: "category"),
 				wordCount: AO3SearchResultsExtractor.intValue(fromDD: li, classToken: "words"),

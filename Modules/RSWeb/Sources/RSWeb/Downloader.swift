@@ -154,6 +154,10 @@ public typealias DownloadCallback = @MainActor (DownloadResponse, Error?) -> Swi
 	}
 
 	private func store(_ response429: HTTPResponse429) {
+		if let existing = retryAfterMessages[response429.host], existing.resumeDate >= response429.resumeDate {
+			Self.logger.info("Downloader: keeping longer 429 cooldown for \(response429.host) until \(existing.resumeDate) (ignoring \(response429.resumeDate))")
+			return
+		}
 		Self.logger.info("Downloader: recording 429 for \(response429.host), retrying no earlier than \(response429.resumeDate)")
 		retryAfterMessages[response429.host] = response429
 		postRateLimitDidChange(host: response429.host, resumeDate: response429.resumeDate)

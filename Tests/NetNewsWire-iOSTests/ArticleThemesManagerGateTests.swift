@@ -235,4 +235,26 @@ import UIKit
 			#expect(notifications.value == 2)
 		})
 	}
+
+	// MARK: Importer
+
+	@Test func importerLoadsNonSecurityScopedLocalThemeBundle() async throws {
+		let fixture = try Self.fixtureURL("LightDark")
+		let metadata = try await ArticleThemeImporter.loadValidatedThemeMetadata(from: fixture)
+		#expect(metadata.name == "LightDark")
+	}
+
+	@Test func importerRejectsThemeNamedAfterBuiltInDefault() async throws {
+		let fixture = try Self.fixtureURL("LightDark")
+		let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent("ImporterTest-\(UUID().uuidString)", isDirectory: true)
+		try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+		defer { try? FileManager.default.removeItem(at: tempDir) }
+
+		let reservedURL = tempDir.appendingPathComponent("Default.nnwtheme", isDirectory: true)
+		try FileManager.default.copyItem(at: fixture, to: reservedURL)
+
+		await #expect(throws: ArticleThemesManagerError.nameReservedByBuiltInTheme("Default")) {
+			_ = try await ArticleThemeImporter.loadValidatedThemeMetadata(from: reservedURL)
+		}
+	}
 }

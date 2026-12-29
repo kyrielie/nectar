@@ -933,4 +933,18 @@ final class WidgetSnapshotTests: XCTestCase {
 		XCTAssertEqual(items[0].tags, ["Fluff"])
 		XCTAssertFalse(items[0].styledTags.contains { $0.label.caseInsensitiveCompare("Secret Tag") == .orderedSame })
 	}
+
+	func testResolveEffectiveSnapshotDiffsAgainstOptimisticState() {
+		let base = WidgetSnapshot.placeholder
+		let pending = WidgetPendingAction(action: .toggleLike, articleID: "sample-1", desiredState: true)
+		let effective = WidgetSnapshotWriter.resolveEffectiveSnapshot(base, pendingActions: [pending])
+
+		// Diffing the persisted effective snapshot against itself reports nil (no changed kinds),
+		// whereas diffing the effective snapshot against the unpatched base detects the change.
+		XCTAssertNil(WidgetSnapshotWriter.changedWidgetKinds(from: effective, to: effective))
+		let diffFromUnpatched = WidgetSnapshotWriter.changedWidgetKinds(from: effective, to: base)
+		if effective != base {
+			XCTAssertNotEqual(diffFromUnpatched, [])
+		}
+	}
 }

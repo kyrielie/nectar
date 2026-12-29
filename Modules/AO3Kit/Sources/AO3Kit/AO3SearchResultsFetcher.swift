@@ -146,6 +146,18 @@ public enum AO3SearchResultsFetcher {
 					continue
 				}
 
+				if statusCode == 403,
+				   let data = downloadResponse.data,
+				   !data.isEmpty,
+				   let html = String(data: data, encoding: .utf8),
+				   isCloudflareChallenge(html) {
+					if clearanceCookieHeaderValue != nil {
+						logger.info("AO3SearchResultsFetcher: stored clearance cookie didn't satisfy Cloudflare (HTTP 403) for \(url.absoluteString, privacy: .public) -- clearing it")
+						AO3ChallengeSessionStore.clearSession()
+					}
+					return .cloudflareChallenge(challengedURL: url)
+				}
+
 				guard let data = downloadResponse.data, !data.isEmpty, response.statusIsOK else {
 					throw AO3SearchResultsFetchError.exhaustedRetries
 				}
@@ -302,6 +314,12 @@ extension AO3SearchResultsFetcher {
 			// anonymous path rather than throwing outright.
 			await logFallback(message)
 		case .response(let data, let statusCode):
+			if statusCode == 403,
+			   !data.isEmpty,
+			   let html = String(data: data, encoding: .utf8),
+			   isCloudflareChallenge(html) {
+				return .cloudflareChallenge(challengedURL: url)
+			}
 			guard (200...299).contains(statusCode), !data.isEmpty,
 				  let parsed = await parseResponse(data: data, feedURL: feedURL) else {
 				await logFallback("HTTP \(statusCode)")

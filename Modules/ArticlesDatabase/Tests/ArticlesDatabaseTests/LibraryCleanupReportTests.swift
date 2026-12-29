@@ -140,4 +140,64 @@ struct LibraryCleanupReportTests {
 		#expect(stalled.first?.chapterCurrent == 3)
 		#expect(stalled.first?.chapterTotal == 10)
 	}
+
+	@Test("fetchLibraryCleanupReport and fetchTotalContentHTMLSize exclude tag-ignored hidden works")
+	func cleanupMetricsExcludeHiddenWorks() async {
+		let db = TestFixtures.makeDatabase()
+		let visibleHTML = "<p>" + String(repeating: "Visible content. ", count: 20) + "</p>"
+		let hiddenHTML = "<p>" + String(repeating: "Hidden content. ", count: 40) + "</p>"
+
+		// Visible cross-shelf work
+		let visible1 = TestFixtures.makeParsedItem(
+			uniqueID: "vis-cross-1",
+			feedURL: "https://example.com/f1",
+			title: "Visible Cross",
+			contentHTML: visibleHTML,
+			ao3WorkID: "7001",
+			tags: ["Fluff"]
+		)
+		let visible2 = TestFixtures.makeParsedItem(
+			uniqueID: "vis-cross-2",
+			feedURL: "https://example.com/f2",
+			title: "Visible Cross",
+			contentHTML: visibleHTML,
+			ao3WorkID: "7001",
+			tags: ["Fluff"]
+		)
+
+		// Hidden cross-shelf work
+		let hidden1 = TestFixtures.makeParsedItem(
+			uniqueID: "hid-cross-1",
+			feedURL: "https://example.com/f1",
+			title: "Hidden Cross",
+			contentHTML: hiddenHTML,
+			ao3WorkID: "7002",
+			tags: ["Blocked Cleanup Tag"]
+		)
+		let hidden2 = TestFixtures.makeParsedItem(
+			uniqueID: "hid-cross-2",
+			feedURL: "https://example.com/f2",
+			title: "Hidden Cross",
+			contentHTML: hiddenHTML,
+			ao3WorkID: "7002",
+			tags: ["Blocked Cleanup Tag"]
+		)
+
+		_ = await db.updateAsync(parsedItems: [visible1, hidden1], feedID: "feed-1", deleteOlder: false)
+		_ = await db.updateAsync(parsedItems: [visible2, hidden2], feedID: "feed-2", deleteOlder: false)
+
+		let sizeBeforeHide = await db.fetchTotalContentHTMLSize()
+		let reportBeforeHide = await db.fetchLibraryCleanupReport(limit: 50)
+		#expect(reportBeforeHide.crossFeedDuplicateBookKeysCount == 2)
+		#expect(sizeBeforeHide > 0)
+
+		let rule = await db.addTagIgnoreRuleAsync(kind: .freeform, value: "blocked cleanup tag")
+		#expect(rule != nil)
+
+		let sizeAfterHide = await db.fetchTotalContentHTMLSize()
+		let reportAfterHide = await db.fetchLibraryCleanupReport(limit: 50)
+		#expect(reportAfterHide.crossFeedDuplicateBookKeysCount == 1)
+		#expect(sizeAfterHide > 0)
+		#expect(sizeAfterHide < sizeBeforeHide)
+	}
 }

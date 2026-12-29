@@ -105,7 +105,8 @@ enum AO3AttentionRetryOutcome: Sendable, Equatable {
 	private let exportWorkEPUB: @MainActor (AO3AttentionRowData) async -> URL?
 	private let isConnected: @MainActor () -> Bool
 	private let observerBag = ObserverBag()
-	private var activeRetryArticleID: String?
+	private var activeRetryArticleIDs = Set<String>()
+	private var refreshGeneration: UInt64 = 0
 
 	init(
 		fetchAttention: (@MainActor () async -> [AccountInfo])? = nil,
@@ -130,8 +131,7 @@ enum AO3AttentionRetryOutcome: Sendable, Equatable {
 		observerBag.observeOnMain(name: .ao3ChapterFetchDidFail) { [weak self] note in
 			guard let self,
 			      let articleID = note.userInfo?[AO3ChapterFetchUserInfoKey.articleID] as? String,
-			      articleID == self.activeRetryArticleID else { return }
-			self.activeRetryArticleID = nil
+			      self.activeRetryArticleIDs.remove(articleID) != nil else { return }
 			let message = note.userInfo?[AO3ChapterFetchUserInfoKey.message] as? String
 			self.notice = message ?? NSLocalizedString("Couldn't reach AO3 for this work.", comment: "Works Needing Attention: retry failed")
 		}
@@ -139,8 +139,7 @@ enum AO3AttentionRetryOutcome: Sendable, Equatable {
 		observerBag.observeOnMain(name: .ao3UpdateCheckDidFinish) { [weak self] note in
 			guard let self,
 			      let articleID = note.userInfo?[AO3ChapterFetchUserInfoKey.articleID] as? String,
-			      articleID == self.activeRetryArticleID else { return }
-			self.activeRetryArticleID = nil
+			      self.activeRetryArticleIDs.remove(articleID) != nil else { return }
 			Task { @MainActor [weak self] in
 				await self?.refresh()
 			}
@@ -151,10 +150,13 @@ enum AO3AttentionRetryOutcome: Sendable, Equatable {
 	/// `displayLimit`. `Self.perAccountFetchLimit` applies per account before the
 	/// merge, so one large account cannot starve a smaller one.
 	func refresh() async {
+		refreshGeneration &+= 1
+		let generation = refreshGeneration
 		var all = [AO3AttentionRowData]()
 		for entry in await fetchAttention() {
 			all.append(contentsOf: entry.info.compactMap { AO3AttentionRowData.make(accountID: entry.accountID, info: $0) })
 		}
+		guard generation == refreshGeneration, !Task.isCancelled else { return }
 		all.sort { $0.date > $1.date }
 		if all.count > displayLimit {
 			all.removeLast(all.count - displayLimit)
@@ -169,20 +171,20 @@ enum AO3AttentionRetryOutcome: Sendable, Equatable {
 	/// refuses until it is reviewed.
 	func retryNow(_ row: AO3AttentionRowData) async {
 		guard isConnected() else {
-			activeRetryArticleID = nil
+			activeRetryArticleIDs.remove(row.articleID)
 			notice = NSLocalizedString("You're offline. Connect to the internet to check AO3 for this work.", comment: "Works Needing Attention: offline retry notice")
 			return
 		}
-		activeRetryArticleID = row.articleID
+		activeRetryArticleIDs.insert(row.articleID)
 		let outcome = await retryWork(row)
 		switch outcome {
 		case .started:
 			notice = NSLocalizedString("Nectar is checking AO3 for this work now.", comment: "Works Needing Attention: retry started")
 		case .notStarted:
-			activeRetryArticleID = nil
+			activeRetryArticleIDs.remove(row.articleID)
 			notice = NSLocalizedString("Nothing was started. A check may already be in progress, or this work isn't set to fetch updates from AO3.", comment: "Works Needing Attention: retry did not start")
 		case .unavailable:
-			activeRetryArticleID = nil
+			activeRetryArticleIDs.remove(row.articleID)
 			notice = NSLocalizedString("This work is no longer available.", comment: "Works Needing Attention: account or article is gone")
 		}
 		await refresh()

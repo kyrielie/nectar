@@ -14,6 +14,7 @@ struct LibraryCleanupView: View {
 
 	@StateObject private var viewModel = LibraryCleanupViewModel()
 	@State private var isConfirmingClearOrphans = false
+	@State private var pendingClearItem: LibraryCleanupViewModel.WorkEntry?
 
 	var body: some View {
 		List {
@@ -67,6 +68,26 @@ struct LibraryCleanupView: View {
 			Button("Cancel", role: .cancel) {}
 		} message: {
 			Text("Clears stored HTML text from \(viewModel.orphanedWorkCount) unshelved work(s) (\(Int64(viewModel.orphanedStoredContentBytes).formatted(.byteCount(style: .file)))). Work entries, stubs, metadata, reading progress, stars, loves, and annotations are never deleted.")
+		}
+		.alert(
+			"Clear Stored Text?",
+			isPresented: Binding(
+				get: { pendingClearItem != nil },
+				set: { if !$0 { pendingClearItem = nil } }
+			),
+			presenting: pendingClearItem
+		) { item in
+			Button("Clear Stored Text", role: .destructive) {
+				pendingClearItem = nil
+				Task {
+					await viewModel.clearStoredText(for: item)
+				}
+			}
+			Button("Cancel", role: .cancel) {
+				pendingClearItem = nil
+			}
+		} message: { item in
+			Text("Clear stored text for \"\(item.title)\"? Metadata and reading state are kept.")
 		}
 		.task {
 			await viewModel.reload()
@@ -174,11 +195,9 @@ struct LibraryCleanupView: View {
 							.font(.caption)
 							.foregroundStyle(.secondary)
 					}
-					.swipeActions(edge: .trailing) {
+					.swipeActions(edge: .trailing, allowsFullSwipe: false) {
 						Button(role: .destructive) {
-							Task {
-								await viewModel.clearStoredText(for: item)
-							}
+							pendingClearItem = item
 						} label: {
 							Label("Clear Text", systemImage: "text.badge.minus")
 						}
@@ -206,11 +225,9 @@ struct LibraryCleanupView: View {
 							.font(.caption)
 							.foregroundStyle(.secondary)
 					}
-					.swipeActions(edge: .trailing) {
+					.swipeActions(edge: .trailing, allowsFullSwipe: false) {
 						Button(role: .destructive) {
-							Task {
-								await viewModel.clearStoredText(for: item)
-							}
+							pendingClearItem = item
 						} label: {
 							Label("Clear Text", systemImage: "text.badge.minus")
 						}

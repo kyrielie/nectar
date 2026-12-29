@@ -488,26 +488,22 @@ final class WidgetSnapshotWriter {
 			}
 			return
 		}
-		let outcome: (hash: String, didWrite: Bool, saveError: Error?) = await Task.detached(priority: .utility) {
-			var effectiveSnapshot = snapshot
-			if shouldPersist {
-				let pendingActions = WidgetSnapshotStore.peekPendingActions()
-				for pending in pendingActions {
-					effectiveSnapshot = WidgetSnapshotStore.applyOptimistic(action: pending, to: effectiveSnapshot)
-				}
-			}
+		let outcome: (effectiveSnapshot: WidgetSnapshot, hash: String, didWrite: Bool, saveError: Error?) = await Task.detached(priority: .utility) {
+			let effectiveSnapshot = shouldPersist
+				? Self.resolveEffectiveSnapshot(snapshot, pendingActions: WidgetSnapshotStore.peekPendingActions())
+				: snapshot
 			let hash = Self.contentHash(for: effectiveSnapshot)
 			if !force, hash == previousHash {
-				return (hash, false, nil)
+				return (effectiveSnapshot, hash, false, nil)
 			}
 			guard shouldPersist else {
-				return (hash, true, nil)
+				return (effectiveSnapshot, hash, true, nil)
 			}
 			do {
 				try WidgetSnapshotStore.save(effectiveSnapshot)
-				return (hash, true, nil)
+				return (effectiveSnapshot, hash, true, nil)
 			} catch {
-				return (hash, true, error)
+				return (effectiveSnapshot, hash, true, error)
 			}
 		}.value
 
@@ -525,7 +521,7 @@ final class WidgetSnapshotWriter {
 			guard let previousSnapshot else {
 				return affectedKinds
 			}
-			guard let diffed = Self.changedWidgetKinds(from: previousSnapshot, to: snapshot) else {
+			guard let diffed = Self.changedWidgetKinds(from: previousSnapshot, to: outcome.effectiveSnapshot) else {
 				return affectedKinds
 			}
 			if let affectedKinds {
@@ -536,7 +532,7 @@ final class WidgetSnapshotWriter {
 		}()
 
 		lastContentHash = outcome.hash
-		lastWrittenSnapshot = snapshot
+		lastWrittenSnapshot = outcome.effectiveSnapshot
 
 		if let error = outcome.saveError {
 			ErrorLogNotification.post(
@@ -547,6 +543,18 @@ final class WidgetSnapshotWriter {
 			)
 		}
 		onReloadTimelines(resolvedKinds)
+	}
+
+	/// Applies any unacknowledged optimistic widget actions to a canonical snapshot.
+	nonisolated static func resolveEffectiveSnapshot(
+		_ snapshot: WidgetSnapshot,
+		pendingActions: [WidgetPendingAction]
+	) -> WidgetSnapshot {
+		var effectiveSnapshot = snapshot
+		for pending in pendingActions {
+			effectiveSnapshot = WidgetSnapshotStore.applyOptimistic(action: pending, to: effectiveSnapshot)
+		}
+		return effectiveSnapshot
 	}
 
 	/// Computes which widget kinds actually changed between two snapshots.

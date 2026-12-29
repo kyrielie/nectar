@@ -25,6 +25,7 @@ public actor AO3ImportMetadataQueue {
 	private static let logger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "Nectar", category: "AO3ImportMetadataQueue")
 
 	public static let defaultDelayBetweenRequests: TimeInterval = 5.5
+	public static let maxRateLimitRetriesPerItem: Int = 3
 
 	// MARK: - Notifications
 
@@ -51,6 +52,7 @@ public actor AO3ImportMetadataQueue {
 
 	private var pending: [WorkItem] = []
 	private var queuedWorkIDs: Set<String> = []
+	private var rateLimitRetriesByWorkID: [String: Int] = [:]
 	public private(set) var completedCount: Int = 0
 	public private(set) var totalCount: Int = 0
 	public private(set) var isDraining: Bool = false
@@ -127,6 +129,7 @@ public actor AO3ImportMetadataQueue {
 			completedCount = 0
 			totalCount = 0
 			queuedWorkIDs.removeAll()
+			rateLimitRetriesByWorkID.removeAll()
 		}
 
 		var addedCount = 0
@@ -183,6 +186,7 @@ public actor AO3ImportMetadataQueue {
 	public func cancelPending() {
 		pending.removeAll()
 		queuedWorkIDs.removeAll()
+		rateLimitRetriesByWorkID.removeAll()
 		drainTask?.cancel()
 		drainTask = nil
 		isPaused = false
@@ -212,7 +216,7 @@ public actor AO3ImportMetadataQueue {
 			}
 
 			// 1. Wait for any active 429 cooldown to clear before sending the request
-			await waitForCooldownIfNeeded()
+			_ = await waitForCooldownIfNeeded()
 
 			if Task.isCancelled || isPaused {
 				break
@@ -229,12 +233,31 @@ public actor AO3ImportMetadataQueue {
 			let outcome = await fetchAndProcess(item: item)
 			switch outcome {
 			case .completed:
+				rateLimitRetriesByWorkID.removeValue(forKey: item.workID)
 				completedCount += 1
 				notifyProgress()
 			case .requeuedForRateLimit:
-				pending.insert(item, at: 0)
-				notifyProgress()
-				continue
+				let retries = (rateLimitRetriesByWorkID[item.workID] ?? 0) + 1
+				if retries > Self.maxRateLimitRetriesPerItem {
+					rateLimitRetriesByWorkID.removeValue(forKey: item.workID)
+					completedCount += 1
+					Self.logger.warning("AO3ImportMetadataQueue dropping work \(item.workID, privacy: .public) after \(Self.maxRateLimitRetriesPerItem) rate-limit retries")
+					notifyProgress()
+				} else {
+					rateLimitRetriesByWorkID[item.workID] = retries
+					pending.insert(item, at: 0)
+					notifyProgress()
+					let didWaitForCooldown = await waitForCooldownIfNeeded()
+					if !didWaitForCooldown && !Task.isCancelled && !isPaused {
+						let fallbackDelay = max(delayBetweenRequests, 0.05)
+						do {
+							try await Task.sleep(nanoseconds: UInt64(fallbackDelay * 1_000_000_000))
+						} catch {
+							break drainLoop
+						}
+					}
+					continue
+				}
 			case .pausedForOffline:
 				pending.insert(item, at: 0)
 				isPausedForOffline = true
@@ -256,22 +279,25 @@ public actor AO3ImportMetadataQueue {
 		}
 	}
 
-	private func waitForCooldownIfNeeded() async {
+	@discardableResult
+	private func waitForCooldownIfNeeded() async -> Bool {
+		var didWait = false
 		while true {
 			let resumeDate = await MainActor.run {
 				AO3RateLimit.activeResumeDate()
 			}
 			guard let resumeDate, resumeDate > Date() else {
 				cooldownUntil = nil
-				return
+				return didWait
 			}
 			cooldownUntil = resumeDate
 			let waitTime = resumeDate.timeIntervalSince(Date())
 			Self.logger.info("AO3ImportMetadataQueue paused for rate limit cooldown: waiting \(waitTime, format: .fixed(precision: 1))s until \(resumeDate)")
 			do {
 				try await Task.sleep(nanoseconds: UInt64(waitTime * 1_000_000_000))
+				didWait = true
 			} catch {
-				return
+				return didWait
 			}
 		}
 	}
@@ -484,6 +510,7 @@ extension AO3ImportMetadataQueue {
 	public func resetForTesting() {
 		pending.removeAll()
 		queuedWorkIDs.removeAll()
+		rateLimitRetriesByWorkID.removeAll()
 		completedCount = 0
 		totalCount = 0
 		isDraining = false

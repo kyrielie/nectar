@@ -328,4 +328,36 @@ import RSDatabaseObjC
 		}
 		#expect(total == 11)
 	}
+
+	@Test func failedTransactionCommitRollsBackAndAllowsSubsequentTransactions() {
+		let path = makeTemporaryDatabasePath()
+		defer { try? FileManager.default.removeItem(atPath: path) }
+
+		let queue = DatabaseQueue(databasePath: path)
+		queue.runCreateStatements("""
+		CREATE TABLE parents (id TEXT PRIMARY KEY);
+		CREATE TABLE children (id TEXT PRIMARY KEY, parentID TEXT NOT NULL, FOREIGN KEY (parentID) REFERENCES parents(id) DEFERRABLE INITIALLY DEFERRED);
+		""")
+
+		// Deferred foreign key violation passes INSERT and fails at COMMIT.
+		queue.runInTransactionSync { database in
+			#expect(database.executeUpdate("INSERT INTO children (id, parentID) VALUES (?, ?);", withArgumentsIn: ["c-orphan", "missing-parent"]))
+		}
+
+		// The failed commit must have rolled back so the connection is clean for the next transaction.
+		queue.runInTransactionSync { database in
+			#expect(database.executeUpdate("INSERT INTO parents (id) VALUES (?);", withArgumentsIn: ["p1"]))
+			#expect(database.executeUpdate("INSERT INTO children (id, parentID) VALUES (?, ?);", withArgumentsIn: ["c-valid", "p1"]))
+		}
+
+		let childCount: Int = queue.runInDatabaseSyncResult { database in
+			guard let rs = database.executeQuery("SELECT COUNT(*) FROM children;", withArgumentsIn: []),
+			      rs.next() else {
+				return -1
+			}
+			defer { rs.close() }
+			return Int(rs.longLongInt(forColumnIndex: 0))
+		}
+		#expect(childCount == 1)
+	}
 }

@@ -273,4 +273,28 @@ import Testing
 
 		#expect(AO3SeriesListingExtractor.overview(fromSeriesListingHTML: "<html><body><p>Empty</p></body></html>") == nil)
 	}
+
+	@Test func extractsIndividualWarningTagsMatchingSearchResultsExtractor() throws {
+		let html = """
+		<html><body>
+		<ul class="series work index group">
+		<li id="work_77" class="work blurb group work-77 user-1" role="article">
+			<div class="header module">
+				<h4 class="heading"><a href="/works/77">Multi Warning Work</a></h4>
+				<ul class="required-tags">
+					<li><span class="warnings">Graphic Depictions Of Violence, Major Character Death</span></li>
+				</ul>
+			</div>
+			<ul class="tags commas">
+				<li class="warnings"><a class="tag" href="/tags/Graphic/works">Graphic Depictions Of Violence</a></li>
+				<li class="warnings"><a class="tag" href="/tags/Death/works">Major Character Death</a></li>
+			</ul>
+		</li>
+		</ul>
+		</body></html>
+		"""
+		let (works, _, _) = AO3SeriesListingExtractor.workPermalinks(fromSeriesListingHTML: html)
+		let entry = try #require(works.first)
+		#expect(entry.warnings == ["Graphic Depictions Of Violence", "Major Character Death"])
+	}
 }

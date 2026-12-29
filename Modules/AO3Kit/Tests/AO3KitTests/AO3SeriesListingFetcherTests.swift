@@ -173,4 +173,37 @@ import RSWeb
 		}
 		XCTAssertEqual(TestingURLProtocol.requestedURLs.count, 1)
 	}
+
+	func testAnonymousHTTP403CloudflareChallengeReturnsChallenge() async {
+		TestingURLProtocol.responses["/series/\(Self.seriesID)"] = TestingURLProtocol.Response(
+			statusCode: 403,
+			data: Data(Self.challengeHTML.utf8)
+		)
+
+		let outcome = await AO3SeriesListingFetcher.fetchSeriesListingPage(ao3SeriesID: Self.seriesID, page: 1)
+
+		guard case .challenge = outcome else {
+			XCTFail("Expected .challenge on anonymous HTTP 403 challenge, got \(outcome)")
+			return
+		}
+	}
+
+	func testSignedInHTTP403CloudflareReturnsChallengeWithoutAnonymousFallback() async throws {
+		try storeSession()
+		let challengeData = Data(Self.challengeHTML.utf8)
+		TestingURLProtocol.requestHandler = { request in
+			if request.value(forHTTPHeaderField: "Cookie") != nil {
+				return TestingURLProtocol.Response(statusCode: 403, data: challengeData)
+			}
+			return TestingURLProtocol.Response(statusCode: 200, data: Data("<html><body>Fallback</body></html>".utf8))
+		}
+
+		let outcome = await AO3SeriesListingFetcher.fetchSeriesListingPage(ao3SeriesID: Self.seriesID, page: 1)
+
+		guard case .challenge = outcome else {
+			XCTFail("Expected .challenge on signed-in HTTP 403 challenge, got \(outcome)")
+			return
+		}
+		XCTAssertEqual(TestingURLProtocol.requestedURLs.count, 1)
+	}
 }

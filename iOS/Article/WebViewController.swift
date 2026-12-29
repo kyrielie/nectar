@@ -1309,17 +1309,6 @@ private extension WebViewController {
 			rendering = ArticleRenderer.noSelectionHTML(theme: theme)
 		}
 
-		let substitutions = [
-			"title": rendering.title,
-			"baseURL": rendering.baseURL,
-			"importStyle": rendering.importStyle,
-			"style": rendering.style,
-			"body": rendering.html,
-			// Device-locale fallback (no per-feed/article language is parsed). Needed so
-			// `hyphens: auto` picks the right WebKit hyphenation dictionary; page.html had no
-			// lang attribute before.
-			"lang": ArticlePageComposer.defaultLang
-		]
 		Self.logger.debug("renderPage: articleID=\(self.article?.articleID ?? "nil", privacy: .public) windowScrollY=\(self.windowScrollY, privacy: .public) bodyLength=\(rendering.html.count, privacy: .public)")
 		// WKWebView fires scrollViewDidScroll with contentOffset reset to (0,0) while
 		// committing loadHTMLString, before the scroll-restore script
@@ -1347,7 +1336,15 @@ private extension WebViewController {
 
 		var html: String
 		do {
-			html = try MacroProcessor.renderedText(withTemplate: ArticleRenderer.page.html, substitutions: substitutions)
+			html = try ArticlePageComposer.compose(
+				pageHTML: ArticleRenderer.page.html,
+				title: rendering.title,
+				importStyle: rendering.importStyle,
+				style: rendering.style,
+				baseURL: rendering.baseURL,
+				body: rendering.html,
+				lang: ArticlePageComposer.defaultLang
+			)
 		} catch {
 			Self.logger.error("WebViewController: failed to render article template: \(error.localizedDescription, privacy: .public)")
 			ErrorLogNotification.post(sourceName: "Reader", sourceID: .reader, operation: "Rendering article template", error: error)

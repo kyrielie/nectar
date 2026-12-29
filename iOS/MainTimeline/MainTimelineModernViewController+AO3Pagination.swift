@@ -32,13 +32,14 @@ extension MainTimelineModernViewController {
 			return
 		}
 
-		if isAO3LoadMoreInFlight {
+		if ao3LoadMoreInFlightFeedIDs.contains(feed.feedID) {
 			ao3LoadMoreState = .loading
-		} else if ao3LoadMoreState == .hidden {
-			// First time this footer is shown for this feed this session --
-			// hasNextPage isn't persisted (see AO3SearchResultsPaginator's
-			// own doc comment on why), so default to the enabled
-			// "Load more results" state rather than guessing "no more".
+		} else if ao3LoadMoreState == .hidden || ao3LoadMoreState == .loading {
+			// First time this footer is shown for this feed this session (or switched
+			// away from another feed whose fetch is still in flight) -- hasNextPage
+			// isn't persisted (see AO3SearchResultsPaginator's own doc comment on why),
+			// so default to the enabled "Load more results" state rather than guessing
+			// "no more".
 			ao3LoadMoreState = .loadMore
 		}
 		applyAO3LoadMoreFooterVisibility()
@@ -71,18 +72,21 @@ extension MainTimelineModernViewController {
 	}
 
 	func loadMoreAO3SearchResults() {
-		guard let feed = timelineFeed as? Feed, let account = feed.account, !isAO3LoadMoreInFlight else {
+		guard let feed = timelineFeed as? Feed, let account = feed.account, !ao3LoadMoreInFlightFeedIDs.contains(feed.feedID) else {
 			return
 		}
 
-		isAO3LoadMoreInFlight = true
+		let feedID = feed.feedID
+		ao3LoadMoreInFlightFeedIDs.insert(feedID)
 		ao3LoadMoreState = .loading
 		ao3LoadMoreFooterView?.state = .loading
 
 		Task { @MainActor [weak self] in
 			guard let self else { return }
+			defer {
+				self.ao3LoadMoreInFlightFeedIDs.remove(feedID)
+			}
 			let outcome = await AO3SearchResultsPaginator.loadNextPage(for: feed, account: account)
-			self.isAO3LoadMoreInFlight = false
 			guard (self.timelineFeed as? Feed) === feed else { return }
 
 			switch outcome {
@@ -113,15 +117,19 @@ extension MainTimelineModernViewController {
 		alert.addAction(UIAlertAction(title: NSLocalizedString("Not Now", comment: "Decline AO3 verification"), style: .cancel))
 		alert.addAction(UIAlertAction(title: NSLocalizedString("Verify", comment: "Accept AO3 verification"), style: .default) { [weak self] _ in
 			guard let self else { return }
-			self.isAO3LoadMoreInFlight = true
+			let feedID = feed.feedID
+			guard !self.ao3LoadMoreInFlightFeedIDs.contains(feedID) else { return }
+			self.ao3LoadMoreInFlightFeedIDs.insert(feedID)
 			self.ao3LoadMoreState = .loading
 			self.ao3LoadMoreFooterView?.state = .loading
 			Task { @MainActor [weak self] in
 				guard let self else { return }
+				defer {
+					self.ao3LoadMoreInFlightFeedIDs.remove(feedID)
+				}
 				let coordinator = AO3SearchResultsFetchCoordinator()
 				let nextPage = AO3SearchResultsPaginator.nextPageToFetch(fetchedPages: feed.ao3SearchFetchedPages ?? [])
 				let outcome = await coordinator.presentSolverAndRetry(challengedURL: challengedURL, feedURL: feed.url, feed: feed, account: account, advancePageTo: nextPage, updatesFeedName: false, presentingViewController: self)
-				self.isAO3LoadMoreInFlight = false
 				guard (self.timelineFeed as? Feed) === feed else { return }
 				switch outcome {
 				case .imported(_, let hasNextPage, _):

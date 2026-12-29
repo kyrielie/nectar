@@ -57,7 +57,7 @@ final class MainTimelineModernViewController: UIViewController, UndoableCommandR
 
 	weak var ao3LoadMoreFooterView: AO3LoadMoreFooterView?
 	var ao3LoadMoreState: AO3LoadMoreFooterView.State = .hidden
-	var isAO3LoadMoreInFlight = false
+	var ao3LoadMoreInFlightFeedIDs = Set<String>()
 	// Slop so "at the bottom" doesn't require pixel-perfect scrolling.
 	let ao3LoadMoreBottomProximityThreshold: CGFloat = 24
 

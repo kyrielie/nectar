@@ -11,24 +11,15 @@ import ArticleTheming
 
 @MainActor struct ArticleThemeImporter {
 
-	static func importThemeFromPicker(url: URL) {
-		guard let controller = UIApplication.shared.firstKeyWindow?.topViewController else { return }
-
-		if url.startAccessingSecurityScopedResource() {
-			defer {
-				url.stopAccessingSecurityScopedResource()
-			}
-
-			do {
-				try importTheme(controller: controller, url: url)
-			} catch {
-				NotificationCenter.default.post(name: .didFailToImportThemeWithError, object: nil, userInfo: ["error": error])
-			}
-		}
+	struct ValidatedThemeMetadata: Sendable, Equatable {
+		let name: String
+		let creatorName: String
+		let creatorHomePage: String
 	}
 
-	static func importTheme(controller: UIViewController, url: URL) throws {
+	nonisolated static func loadValidatedThemeMetadataSync(from url: URL) throws -> ValidatedThemeMetadata {
 		// Reject symlinks, subfolders and unexpected files before reading anything.
+		// Non-security-scoped local URLs return false here and remain readable directly.
 		let hasAccess = url.startAccessingSecurityScopedResource()
 		defer {
 			if hasAccess {
@@ -44,11 +35,43 @@ import ArticleTheming
 			throw ArticleThemesManagerError.nameReservedByBuiltInTheme(theme.name)
 		}
 
+		return ValidatedThemeMetadata(
+			name: theme.name,
+			creatorName: theme.creatorName,
+			creatorHomePage: theme.creatorHomePage
+		)
+	}
+
+	nonisolated static func loadValidatedThemeMetadata(from url: URL) async throws -> ValidatedThemeMetadata {
+		try await Task.detached(priority: .userInitiated) {
+			try loadValidatedThemeMetadataSync(from: url)
+		}.value
+	}
+
+	static func importThemeFromPicker(url: URL) {
+		guard let controller = UIApplication.shared.firstKeyWindow?.topViewController else { return }
+
+		Task { @MainActor in
+			do {
+				let metadata = try await loadValidatedThemeMetadata(from: url)
+				presentImportConfirmation(controller: controller, url: url, metadata: metadata)
+			} catch {
+				NotificationCenter.default.post(name: .didFailToImportThemeWithError, object: nil, userInfo: ["error": error])
+			}
+		}
+	}
+
+	static func importTheme(controller: UIViewController, url: URL) throws {
+		let metadata = try loadValidatedThemeMetadataSync(from: url)
+		presentImportConfirmation(controller: controller, url: url, metadata: metadata)
+	}
+
+	private static func presentImportConfirmation(controller: UIViewController, url: URL, metadata: ValidatedThemeMetadata) {
 		let localizedTitleText = NSLocalizedString("Install theme “%@” by %@?", comment: "Theme message text")
-		let title = NSString.localizedStringWithFormat(localizedTitleText as NSString, theme.name, theme.creatorName) as String
+		let title = NSString.localizedStringWithFormat(localizedTitleText as NSString, metadata.name, metadata.creatorName) as String
 
 		let localizedMessageText = NSLocalizedString("Author’s website:\n%@", comment: "Authors website")
-		let message = NSString.localizedStringWithFormat(localizedMessageText as NSString, theme.creatorHomePage) as String
+		let message = NSString.localizedStringWithFormat(localizedMessageText as NSString, metadata.creatorHomePage) as String
 
 		let alertController = UIAlertController(title: title, message: message, preferredStyle: .alert)
 
@@ -57,7 +80,7 @@ import ArticleTheming
 
 		// Only a real web address gets the button: a theme with no CreatorHomePage reports
 		// "Unknown", which parses as a relative URL and must not be opened.
-		if let websiteURL = URL(string: theme.creatorHomePage),
+		if let websiteURL = URL(string: metadata.creatorHomePage),
 		   let scheme = websiteURL.scheme?.lowercased(), scheme == "http" || scheme == "https" {
 			let visitSiteTitle = NSLocalizedString("Show Website", comment: "Show Website")
 			let visitSiteAction = UIAlertAction(title: visitSiteTitle, style: .default) { _ in
@@ -77,7 +100,7 @@ import ArticleTheming
 
 			do {
 				try ArticleThemesManager.shared.importTheme(filename: url.path)
-				confirmImportSuccess(controller: controller, themeName: theme.name)
+				confirmImportSuccess(controller: controller, themeName: metadata.name)
 			} catch {
 				controller.presentError(error)
 			}
@@ -89,7 +112,7 @@ import ArticleTheming
 			if ArticleThemesManager.shared.themeExists(filename: url.path) {
 				let title = NSLocalizedString("Duplicate Theme", comment: "Duplicate Theme")
 				let localizedMessageText = NSLocalizedString("The theme “%@” already exists. Overwrite it?", comment: "Overwrite theme")
-				let message = NSString.localizedStringWithFormat(localizedMessageText as NSString, theme.name) as String
+				let message = NSString.localizedStringWithFormat(localizedMessageText as NSString, metadata.name) as String
 
 				let alertController = UIAlertController(title: title, message: message, preferredStyle: .alert)
 

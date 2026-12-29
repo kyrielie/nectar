@@ -79,26 +79,33 @@ public enum AO3SessionStore {
 		guard let data = cookieHeaderValue.data(using: .utf8) else {
 			return false
 		}
-		deleteKeychainItem()
-		clearLastEnded()
-		let query: [String: Any] = [
+		let matchQuery: [String: Any] = [
 			kSecClass as String: kSecClassGenericPassword,
 			kSecAttrService as String: service,
-			kSecAttrAccount as String: account,
+			kSecAttrAccount as String: account
+		]
+		let attributesToUpdate: [String: Any] = [
 			kSecValueData as String: data,
 			// AfterFirstUnlockThisDeviceOnly: allows background refresh fetches
 			// while the device is locked without exporting the session cookie
 			// into device backups.
 			kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
 		]
-		let status = SecItemAdd(query as CFDictionary, nil)
+		var status = SecItemUpdate(matchQuery as CFDictionary, attributesToUpdate as CFDictionary)
+		if status == errSecItemNotFound {
+			var addQuery = matchQuery
+			addQuery[kSecValueData as String] = data
+			addQuery[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+			status = SecItemAdd(addQuery as CFDictionary, nil)
+		}
 		if status != errSecSuccess {
-			logger.error("AO3SessionStore: SecItemAdd failed with OSStatus \(status)")
-			ErrorLogNotification.post(sourceName: "AO3", sourceID: .ao3, operation: "Saving AO3 session to Keychain", errorMessage: "SecItemAdd failed with OSStatus \(status)")
+			logger.error("AO3SessionStore: Keychain save failed with OSStatus \(status)")
+			ErrorLogNotification.post(sourceName: "AO3", sourceID: .ao3, operation: "Saving AO3 session to Keychain", errorMessage: "Keychain save failed with OSStatus \(status)")
 			if !Platform.isRunningUnitTests {
 				return false
 			}
 		}
+		clearLastEnded()
 		NotificationCenter.default.post(name: .ao3SessionDidChange, object: nil)
 		return status == errSecSuccess
 	}

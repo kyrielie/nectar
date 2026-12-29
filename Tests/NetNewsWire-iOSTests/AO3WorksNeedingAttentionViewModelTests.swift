@@ -274,4 +274,118 @@ import ArticlesDatabase
 
 		#expect(model.notice == "Offline test failure")
 	}
+
+	@Test func backToBackRetriesTrackBothArticleIDsForFailureNotifications() async throws {
+		let recorder = Recorder()
+		let first = try #require(AO3AttentionRowData.make(accountID: "a", info: Self.info("first-id", missingAt: Self.base)))
+		let second = try #require(AO3AttentionRowData.make(accountID: "a", info: Self.info("second-id", missingAt: Self.base)))
+		let model = AO3WorksNeedingAttentionViewModel(
+			fetchAttention: { recorder.data },
+			retryWork: { _ in .started },
+			clearWorkContent: { _ in },
+			isConnected: { true }
+		)
+
+		await model.retryNow(first)
+		await model.retryNow(second)
+
+		NotificationCenter.default.post(
+			name: .ao3ChapterFetchDidFail,
+			object: nil,
+			userInfo: [
+				AO3ChapterFetchUserInfoKey.articleID: "first-id",
+				AO3ChapterFetchUserInfoKey.message: "First work failed"
+			]
+		)
+		try await Task.sleep(nanoseconds: 50_000_000)
+
+		#expect(model.notice == "First work failed")
+	}
+
+	@Test func overlappingRefreshDropsStaleResult() async {
+		var callIndex = 0
+		var firstContinuation: CheckedContinuation<[AO3WorksNeedingAttentionViewModel.AccountInfo], Never>?
+
+		let model = AO3WorksNeedingAttentionViewModel(
+			fetchAttention: {
+				callIndex += 1
+				if callIndex == 1 {
+					return await withCheckedContinuation { continuation in
+						firstContinuation = continuation
+					}
+				}
+				return [("a", [Self.info("fresh", missingAt: Self.base)])]
+			},
+			retryWork: { _ in .started },
+			clearWorkContent: { _ in },
+			isConnected: { true }
+		)
+
+		let firstTask = Task { await model.refresh() }
+		await Task.yield()
+		let secondTask = Task { await model.refresh() }
+		await secondTask.value
+		#expect(model.rows.map(\.articleID) == ["fresh"])
+
+		firstContinuation?.resume(returning: [("a", [Self.info("stale", missingAt: Self.base)])])
+		await firstTask.value
+		#expect(model.rows.map(\.articleID) == ["fresh"])
+	}
+
+	@Test func libraryCleanupOverlappingReloadDropsStaleResult() async {
+		final class Gate: @unchecked Sendable {
+			var callCount = 0
+			var firstContinuation: CheckedContinuation<[AccountCleanupSnapshot], Never>?
+		}
+		let gate = Gate()
+
+		let model = LibraryCleanupViewModel(fetchSnapshots: {
+			let call = await MainActor.run { () -> Int in
+				gate.callCount += 1
+				return gate.callCount
+			}
+			if call == 1 {
+				return await withCheckedContinuation { continuation in
+					Task { @MainActor in
+						gate.firstContinuation = continuation
+					}
+				}
+			}
+			return [AccountCleanupSnapshot(
+				accountID: "a",
+				shelfNamesByFeedID: [:],
+				report: LibraryCleanupReport(
+					sameFeedDuplicates: [],
+					crossFeedDuplicateBookKeysCount: 1,
+					anthologyRows: [],
+					unfetchableRows: [],
+					orphanedWorkCount: 2,
+					orphanedStoredContentBytes: 2048
+				)
+			)]
+		})
+
+		let firstTask = Task { await model.reload() }
+		try? await Task.sleep(nanoseconds: 20_000_000)
+		let secondTask = Task { await model.reload() }
+		await secondTask.value
+		#expect(model.orphanedWorkCount == 2)
+		#expect(!model.isLoading)
+
+		gate.firstContinuation?.resume(returning: [AccountCleanupSnapshot(
+			accountID: "a",
+			shelfNamesByFeedID: [:],
+			report: LibraryCleanupReport(
+				sameFeedDuplicates: [],
+				crossFeedDuplicateBookKeysCount: 99,
+				anthologyRows: [],
+				unfetchableRows: [],
+				orphanedWorkCount: 99,
+				orphanedStoredContentBytes: 99999
+			)
+		)])
+		await firstTask.value
+		#expect(model.orphanedWorkCount == 2)
+		#expect(model.crossShelfBookKeyCount == 1)
+	}
 }
