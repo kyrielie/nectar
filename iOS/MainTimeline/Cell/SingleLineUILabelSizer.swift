@@ -16,6 +16,7 @@ import UIKit
 	let font: UIFont
 	private var cache = [String: CGSize]()
 	private static var isObservingLifecycle = false
+	private static let cacheObservers = ObserverBag()
 
 	init(font: UIFont) {
 		self.font = font
@@ -67,10 +68,8 @@ import UIKit
 			UIApplication.didEnterBackgroundNotification
 		]
 		for name in names {
-			NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { _ in
-				Task { @MainActor in
-					SingleLineUILabelSizer.emptyCache()
-				}
+			cacheObservers.observeOnMain(name: name) { _ in
+				SingleLineUILabelSizer.emptyCache()
 			}
 		}
 	}

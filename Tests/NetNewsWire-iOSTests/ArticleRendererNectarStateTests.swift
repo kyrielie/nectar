@@ -142,4 +142,31 @@ import Articles
 		#expect(byline.contains("&lt;script&gt;alert(1)&lt;/script&gt;"))
 		#expect(byline.contains("alice&amp;bob@example.com"))
 	}
+
+	@MainActor
+	@Test func articleSubstitutionsEscapeLinksInRenderedHTML() throws {
+		let article = Article(
+			accountID: "acct",
+			articleID: "art-escape-1",
+			feedID: "feed1",
+			uniqueID: "u-escape-1",
+			title: "Safe Title",
+			contentHTML: "<p>Body</p>",
+			contentText: nil,
+			markdown: nil,
+			url: "https://example.com/a?x=1\" onclick=\"evil()",
+			externalURL: "https://example.com/<img src=x>",
+			summary: nil,
+			imageURL: nil,
+			datePublished: nil,
+			dateModified: nil,
+			authors: nil,
+			status: ArticleStatus(articleID: "art-escape-1", read: false, dateArrived: Date())
+		)
+		let rendered = ArticleRenderer.articleHTML(article: article, theme: ArticleTheme.defaultTheme).html
+		#expect(!rendered.contains("onclick=\"evil()"))
+		#expect(!rendered.contains("<img src=x>"))
+		#expect(rendered.contains("%22") || rendered.contains("&quot;"))
+		#expect(rendered.contains("%3C") || rendered.contains("&lt;"))
+	}
 }

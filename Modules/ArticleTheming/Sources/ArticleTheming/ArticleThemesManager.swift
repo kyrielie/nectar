@@ -70,6 +70,13 @@ public final class ArticleThemesManager: NSObject, NSFilePresenter, Sendable {
 
 	public let presentedItemOperationQueue = OperationQueue.main // NSFilePresenter
 	public let presentedItemURL: URL? // NSFilePresenter
+	private nonisolated(unsafe) var lifecycleObserverTokens: [NSObjectProtocol] = []
+
+	deinit {
+		for token in lifecycleObserverTokens {
+			NotificationCenter.default.removeObserver(token)
+		}
+	}
 
 	private var effectiveNameStorage: ArticleThemeNameStoring {
 		instanceNameStorage ?? Self.nameStorage
@@ -168,21 +175,23 @@ public final class ArticleThemesManager: NSObject, NSFilePresenter, Sendable {
 		remeasureInstalledThemesIfStale()
 
 		registerFilePresenterIfNeeded()
-		NotificationCenter.default.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] _ in
-			Task { @MainActor in
-				self?.unregisterFilePresenterIfNeeded()
+		lifecycleObserverTokens = [
+			NotificationCenter.default.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] _ in
+				Task { @MainActor in
+					self?.unregisterFilePresenterIfNeeded()
+					self?.state.withLock { $0.loadedThemes.removeAll() }
+				}
+			},
+			NotificationCenter.default.addObserver(forName: UIApplication.didReceiveMemoryWarningNotification, object: nil, queue: .main) { [weak self] _ in
 				self?.state.withLock { $0.loadedThemes.removeAll() }
+			},
+			NotificationCenter.default.addObserver(forName: UIApplication.willEnterForegroundNotification, object: nil, queue: .main) { [weak self] _ in
+				Task { @MainActor in
+					self?.registerFilePresenterIfNeeded()
+					self?.updateThemeNames()
+				}
 			}
-		}
-		NotificationCenter.default.addObserver(forName: UIApplication.didReceiveMemoryWarningNotification, object: nil, queue: .main) { [weak self] _ in
-			self?.state.withLock { $0.loadedThemes.removeAll() }
-		}
-		NotificationCenter.default.addObserver(forName: UIApplication.willEnterForegroundNotification, object: nil, queue: .main) { [weak self] _ in
-			Task { @MainActor in
-				self?.registerFilePresenterIfNeeded()
-				self?.updateThemeNames()
-			}
-		}
+		]
 	}
 
 	private func registerFilePresenterIfNeeded() {

@@ -26,7 +26,7 @@ import UIKit
 	private var isBackgrounded = false
 	private weak var target: AnyObject?
 	private var tickSelector: Selector?
-	private var lifecycleTokens: [NSObjectProtocol] = []
+	private let lifecycleObservers = ObserverBag()
 
 	init(interval: TimeInterval = 5, tolerance: TimeInterval = 1.0) {
 		self.interval = interval
@@ -66,17 +66,12 @@ import UIKit
 		self.tickSelector = tick
 		NotificationCenter.default.addObserver(target, selector: willResignActive, name: UIApplication.willResignActiveNotification, object: nil)
 		NotificationCenter.default.addObserver(target, selector: didBecomeActive, name: UIApplication.didBecomeActiveNotification, object: nil)
-		let resignToken = NotificationCenter.default.addObserver(forName: UIApplication.willResignActiveNotification, object: nil, queue: .main) { [weak self] _ in
-			Task { @MainActor in
-				self?.handleWillResignActive()
-			}
+		lifecycleObservers.observeOnMain(name: UIApplication.willResignActiveNotification) { [weak self] _ in
+			self?.handleWillResignActive()
 		}
-		let activeToken = NotificationCenter.default.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
-			Task { @MainActor in
-				self?.handleDidBecomeActive()
-			}
+		lifecycleObservers.observeOnMain(name: UIApplication.didBecomeActiveNotification) { [weak self] _ in
+			self?.handleDidBecomeActive()
 		}
-		lifecycleTokens = [resignToken, activeToken]
 		prepare()
 		scheduleTimerIfNeeded()
 	}
@@ -123,10 +118,7 @@ import UIKit
 #if DEBUG
 	func stopForTesting(target: AnyObject) {
 		NotificationCenter.default.removeObserver(target)
-		for token in lifecycleTokens {
-			NotificationCenter.default.removeObserver(token)
-		}
-		lifecycleTokens.removeAll()
+		lifecycleObservers.removeAll()
 		timer?.invalidate()
 		timer = nil
 		isStarted = false

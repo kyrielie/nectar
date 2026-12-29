@@ -561,6 +561,7 @@ final class ReaderAnnotationCoordinator {
 
 		if plan.status == "overlap" {
 			await applyTextReplacementRulesIfNeeded()
+			guard isCurrentArticleStillLoaded(articleID: articleID, generation: targetGeneration) else { return }
 			presentationDelegate?.presentTextEditOverlapAlert()
 			return
 		}

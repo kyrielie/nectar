@@ -16,7 +16,7 @@ public enum AO3RateLimit {
 	/// When requests to `url`'s host may resume, or nil when no cooldown is
 	/// active.
 	@MainActor public static func resumeDate(for url: URL) -> Date? {
-		guard let host = url.host()?.lowercased() else {
+		guard let host = url.host()?.lowercased(with: localeForLowercasing) else {
 			return nil
 		}
 		return Downloader.shared.cooldownResumeDate(forHost: host)

@@ -113,7 +113,7 @@ import os
 	}()
 
 	/// Tracks next_url pagination fetches, which happen outside DownloadSession
-	/// (via a bare URLSession.shared.data(from:) in mergedParsedFeed) and so
+	/// (via Downloader.shared.download in mergedParsedFeed) and so
 	/// were previously invisible to progressInfo entirely: the refresh progress
 	/// bar reflected only the initial per-feed requests and disappeared while
 	/// pagination kept fetching and parsing pages in the background.

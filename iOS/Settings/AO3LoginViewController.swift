@@ -80,6 +80,19 @@ final class AO3LoginViewController: UIViewController {
 
 extension AO3LoginViewController: WKNavigationDelegate {
 
+	func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction, decisionHandler: @escaping @MainActor (WKNavigationActionPolicy) -> Void) {
+		guard let url = navigationAction.request.url else {
+			decisionHandler(.cancel)
+			return
+		}
+		let scheme = url.scheme?.lowercased()
+		if scheme == "https" || scheme == "http" || url.absoluteString == "about:blank" {
+			decisionHandler(.allow)
+		} else {
+			decisionHandler(.cancel)
+		}
+	}
+
 	func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
 		guard !didCaptureSession, let url = webView.url else {
 			return

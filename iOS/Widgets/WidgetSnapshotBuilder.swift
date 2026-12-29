@@ -91,7 +91,7 @@ enum WidgetSnapshotBuilder {
 
 		// Anniversaries ("On This Day" - only populated when toggle is enabled)
 		let anniversaries: [String: [WidgetWorkItem]] = inputs.onThisDayOnly
-			? WidgetSnapshotWriter.buildAnniversaryWorks(from: eligiblePool, now: inputs.now, calendar: inputs.calendar)
+			? WidgetSnapshotWriter.buildAnniversaryWorks(from: eligiblePool, now: inputs.now, calendar: inputs.calendar, ignoredFreeformTags: inputs.ignoredFreeformTags)
 			: [:]
 
 		return WidgetSnapshotCoreResult(

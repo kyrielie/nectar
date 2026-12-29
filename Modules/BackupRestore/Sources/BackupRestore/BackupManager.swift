@@ -271,7 +271,7 @@ public enum BackupManager {
 	/// any failure here as "assume settings weren't included," matching
 	/// the plan's "should not show the toggle" default for anything short
 	/// of a confirmed settingsIncluded: true.
-	public nonisolated static func peekSettingsIncluded(zipURL: URL) throws -> Bool {
+	public nonisolated static func peekSettingsIncluded(zipURL: URL, maxManifestBytes: UInt64 = maxMetadataFileBytes) throws -> Bool {
 		let archive: Archive
 		do {
 			archive = try Archive(url: zipURL, accessMode: .read)
@@ -279,13 +279,21 @@ public enum BackupManager {
 			throw BackupManagerError.unzipFailed(error.localizedDescription)
 		}
 
-		guard let entry = archive["manifest.json"] else {
+		guard let entry = archive["manifest.json"],
+		      entry.type == .file,
+		      UInt64(entry.uncompressedSize) <= maxManifestBytes else {
 			throw BackupManagerError.manifestMissingOrUnreadable
 		}
 
 		var manifestData = Data()
+		var totalBytes: UInt64 = 0
 		do {
 			_ = try archive.extract(entry) { data in
+				let (sum, overflow) = totalBytes.addingReportingOverflow(UInt64(data.count))
+				if overflow || sum > maxManifestBytes {
+					throw BackupManagerError.manifestMissingOrUnreadable
+				}
+				totalBytes = sum
 				manifestData.append(data)
 			}
 		} catch {
@@ -301,6 +309,29 @@ public enum BackupManager {
 			throw BackupManagerError.unsupportedSchemaVersion(found: manifest.schemaVersion, expected: BackupManifest.currentSchemaVersion)
 		}
 		return manifest.settingsIncluded
+	}
+
+	private nonisolated static let sqliteMagicHeader = Data("SQLite format 3\0".utf8)
+
+	/// Pre-validates extracted SQLite snapshot headers before committing any live merge,
+	/// preventing a corrupt later account or database from leaving earlier merges committed.
+	@concurrent
+	static func validateAccountSnapshots(in accountFolders: [(name: String, url: URL)]) async throws {
+		let fileManager = FileManager.default
+		for (folderName, folderURL) in accountFolders {
+			for dbFilename in ["FeedSettings.db", "DB.sqlite3"] {
+				let dbURL = folderURL.appendingPathComponent(dbFilename)
+				guard fileManager.fileExists(atPath: dbURL.path) else { continue }
+				guard let handle = try? FileHandle(forReadingFrom: dbURL) else {
+					throw BackupManagerError.unzipFailed("Unable to read \(dbFilename) in account \(folderName).")
+				}
+				defer { try? handle.close() }
+				let header = try? handle.read(upToCount: sqliteMagicHeader.count)
+				guard header == sqliteMagicHeader else {
+					throw BackupManagerError.unzipFailed("\(dbFilename) in account \(folderName) is not a valid SQLite database.")
+				}
+			}
+		}
 	}
 
 	// MARK: - Import
@@ -493,6 +524,8 @@ public enum BackupManager {
 			}
 			validatedAccountFolders.append((name: accountFolderName, url: backupAccountFolder))
 		}
+
+		try await Self.validateAccountSnapshots(in: validatedAccountFolders)
 
 		// Accounts: matched by folder name (== "<type>_<accountID>", the same
 		// naming AccountManager already uses for account.dataFolder's last

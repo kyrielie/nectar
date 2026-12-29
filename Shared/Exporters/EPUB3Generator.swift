@@ -669,15 +669,7 @@ public final class EPUB3Generator {
 	}
 
 	static func sanitizeFilename(_ name: String, maxLen: Int = 80) -> String {
-		let invalidChars = CharacterSet(charactersIn: "/\\:*?\"<>|").union(.controlCharacters).union(.newlines)
-		var cleaned = name.components(separatedBy: invalidChars).joined(separator: "-")
-		cleaned = cleaned.replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)
-			.trimmingCharacters(in: CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: ".")))
-		if cleaned.isEmpty || cleaned == "." || cleaned == ".." { return "Unknown" }
-		if cleaned.count > maxLen {
-			cleaned = String(cleaned.prefix(maxLen)).trimmingCharacters(in: CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: ".")))
-		}
-		return cleaned.isEmpty || cleaned == "." || cleaned == ".." ? "Unknown" : cleaned
+		ExportFilenameSanitizer.sanitizeReadable(name, fallback: "Unknown", maxLen: maxLen)
 	}
 
 	static func normalizeLanguage(_ lang: String?) -> String {

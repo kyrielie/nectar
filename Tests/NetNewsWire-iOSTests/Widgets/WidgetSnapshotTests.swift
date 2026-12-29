@@ -906,4 +906,31 @@ final class WidgetSnapshotTests: XCTestCase {
 		XCTAssertEqual(remaining.map(\.id), [second.id])
 		XCTAssertEqual(remaining.first?.desiredState, true)
 	}
+
+	func testAnniversaryWorksStripIgnoredFreeformTags() throws {
+		var calendar = Calendar(identifier: .gregorian)
+		calendar.timeZone = try XCTUnwrap(TimeZone(secondsFromGMT: 0))
+		let published = try XCTUnwrap(calendar.date(from: DateComponents(year: 2024, month: 6, day: 15, hour: 12)))
+		let now = try XCTUnwrap(calendar.date(from: DateComponents(year: 2026, month: 6, day: 15, hour: 12)))
+
+		let article = makeTestArticle(
+			id: "anniv-ignored-1",
+			title: "Anniversary Fic",
+			additionalTags: ["Fluff", "Secret Tag"],
+			datePublished: published
+		)
+
+		let ignored: Set<String> = ["secret tag"]
+		let grouped = WidgetSnapshotWriter.buildAnniversaryWorks(
+			from: [article],
+			now: now,
+			calendar: calendar,
+			ignoredFreeformTags: ignored
+		)
+
+		let items = try XCTUnwrap(grouped["06-15"])
+		XCTAssertEqual(items.count, 1)
+		XCTAssertEqual(items[0].tags, ["Fluff"])
+		XCTAssertFalse(items[0].styledTags.contains { $0.label.caseInsensitiveCompare("Secret Tag") == .orderedSame })
+	}
 }

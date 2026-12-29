@@ -40,7 +40,8 @@ public enum AO3SeriesListingFetcher {
 		case .response(let data, let statusCode):
 			if (200...299).contains(statusCode), !data.isEmpty, let html = String(data: data, encoding: .utf8) {
 				if AO3CloudflareChallenge.isChallengePage(html) {
-					ao3SeriesListingFetcherLogger.info("AO3SeriesListingFetcher: authenticated attempt hit a Cloudflare challenge for \(url.absoluteString, privacy: .public) -- retrying anonymously")
+					ao3SeriesListingFetcherLogger.info("AO3SeriesListingFetcher: authenticated attempt hit a Cloudflare challenge for \(url.absoluteString, privacy: .public)")
+					return .failure(.challenge)
 				} else {
 					return .html(html)
 				}

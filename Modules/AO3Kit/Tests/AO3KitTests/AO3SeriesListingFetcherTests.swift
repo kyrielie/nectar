@@ -154,7 +154,7 @@ import RSWeb
 		XCTAssertEqual(TestingURLProtocol.requestedURLs.count, 2)
 	}
 
-	func testSignedInCloudflareFallsBackToAnonymousAndSucceeds() async throws {
+	func testSignedInCloudflareReturnsChallengeWithoutAnonymousFallback() async throws {
 		try storeSession()
 		let challengeData = Data(Self.challengeHTML.utf8)
 		let htmlData = Data(htmlFixtureString("ao3-series-listing.html").utf8)
@@ -167,11 +167,10 @@ import RSWeb
 
 		let outcome = await AO3SeriesListingFetcher.fetchSeriesListingPage(ao3SeriesID: Self.seriesID, page: 1)
 
-		guard case .success(let entries, _, _) = outcome else {
-			XCTFail("Expected .success after anonymous fallback from Cloudflare, got \(outcome)")
+		guard case .challenge = outcome else {
+			XCTFail("Expected .challenge without anonymous fallback, got \(outcome)")
 			return
 		}
-		XCTAssertEqual(entries.count, 10)
-		XCTAssertEqual(TestingURLProtocol.requestedURLs.count, 2)
+		XCTAssertEqual(TestingURLProtocol.requestedURLs.count, 1)
 	}
 }

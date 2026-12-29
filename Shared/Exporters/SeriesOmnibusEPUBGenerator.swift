@@ -266,17 +266,7 @@ public enum SeriesOmnibusEPUBGenerator {
 	}
 
 	static func sanitizeFilename(_ name: String, maxLen: Int = 80) -> String {
-		let forbidden = CharacterSet(charactersIn: "/:\\?%*|\"<>").union(.controlCharacters).union(.newlines)
-		var cleaned = name.components(separatedBy: forbidden).joined(separator: "-")
-		cleaned = cleaned.replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)
-			.trimmingCharacters(in: CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: ".")))
-		if cleaned.isEmpty || cleaned == "." || cleaned == ".." {
-			return "Series-Omnibus"
-		}
-		if cleaned.count > maxLen {
-			cleaned = String(cleaned.prefix(maxLen)).trimmingCharacters(in: CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: ".")))
-		}
-		return cleaned.isEmpty || cleaned == "." || cleaned == ".." ? "Series-Omnibus" : cleaned
+		ExportFilenameSanitizer.sanitizeReadable(name, fallback: "Series-Omnibus", maxLen: maxLen)
 	}
 
 	static func escapeXML(_ text: String) -> String {

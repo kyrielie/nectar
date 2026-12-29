@@ -115,7 +115,7 @@ public typealias DownloadCallback = @MainActor (DownloadResponse, Error?) -> Swi
 	/// announced with `.hostRateLimitDidChange`) so callers never see a
 	/// date in the past. `host` is lowercased before lookup.
 	public func cooldownResumeDate(forHost host: String) -> Date? {
-		let key = host.lowercased()
+		let key = host.lowercased(with: localeForLowercasing)
 		guard let message = retryAfterMessages[key] else {
 			return nil
 		}
@@ -131,7 +131,7 @@ public typealias DownloadCallback = @MainActor (DownloadResponse, Error?) -> Swi
 	/// Exists so a test that provokes a 429 can restore the shared
 	/// Downloader to its starting state; nothing in the app calls it.
 	public func clearCooldown(forHost host: String) {
-		let key = host.lowercased()
+		let key = host.lowercased(with: localeForLowercasing)
 		guard retryAfterMessages[key] != nil else {
 			return
 		}
@@ -230,7 +230,7 @@ public typealias DownloadCallback = @MainActor (DownloadResponse, Error?) -> Swi
 			return
 		}
 
-		if let host = url.host()?.lowercased(), let resumeDate = cooldownResumeDate(forHost: host) {
+		if let host = url.host()?.lowercased(with: localeForLowercasing), let resumeDate = cooldownResumeDate(forHost: host) {
 			Self.logger.info("Downloader: skipping \(url) — rate-limited by \(host) until \(resumeDate)")
 			let syntheticResponse = HTTPURLResponse(url: url, statusCode: HTTPResponseCode.tooManyRequests, httpVersion: nil, headerFields: nil)
 			callback(DownloadResponse(data: nil, response: syntheticResponse, returnedFromCache: false), nil)

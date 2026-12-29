@@ -182,4 +182,22 @@ enum ExportFilenameSanitizer {
 		let trimmed = result.trimmingCharacters(in: CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: ".-")))
 		return trimmed.isEmpty ? fallback : trimmed
 	}
+
+	/// Sanitizes a human-readable title or author string for EPUB filenames while
+	/// preserving single internal spaces, stripping path separators and control characters,
+	/// and capping length to `maxLen`.
+	static func sanitizeReadable(_ raw: String, fallback: String = "Unknown", maxLen: Int = 80) -> String {
+		let forbidden = CharacterSet(charactersIn: "/\\:*?%\"<>|").union(.controlCharacters).union(.newlines)
+		var cleaned = raw.components(separatedBy: forbidden).joined(separator: "-")
+		cleaned = cleaned.replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)
+			.trimmingCharacters(in: CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: ".")))
+		if cleaned.isEmpty || cleaned == "." || cleaned == ".." {
+			return fallback
+		}
+		if cleaned.count > maxLen {
+			cleaned = String(cleaned.prefix(maxLen))
+				.trimmingCharacters(in: CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: ".")))
+		}
+		return cleaned.isEmpty || cleaned == "." || cleaned == ".." ? fallback : cleaned
+	}
 }

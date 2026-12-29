@@ -364,12 +364,12 @@ private extension ArticleRenderer {
 		}
 
 		d["title"] = title
-		d["preferred_link"] = article.preferredLink ?? ""
+		d["preferred_link"] = (article.preferredLink ?? "").escapingSpecialXMLCharacters
 
 		if let externalLink = article.externalLink, externalLink != article.preferredLink {
 			d["external_link_label"] = NSLocalizedString("Link:", comment: "Link")
-			d["external_link_stripped"] = externalLink.strippingHTTPOrHTTPSScheme
-			d["external_link"] = externalLink
+			d["external_link_stripped"] = externalLink.strippingHTTPOrHTTPSScheme.escapingSpecialXMLCharacters
+			d["external_link"] = externalLink.escapingSpecialXMLCharacters
 		} else {
 			d["external_link_label"] = ""
 			d["external_link_stripped"] = ""
@@ -405,11 +405,11 @@ private extension ArticleRenderer {
 		// token) is what lets main.js's removeFeedNameLink() strip the
 		// link generically for every theme -- see that function's comment.
 		if context.showFeedNameInReaderView {
-			d["feed_link_title"] = ArticleFeedNaming.displayName(for: article, timelineFeed: timelineFeed) ?? ""
+			d["feed_link_title"] = (ArticleFeedNaming.displayName(for: article, timelineFeed: timelineFeed) ?? "").escapingSpecialXMLCharacters
 		} else {
 			d["feed_link_title"] = ""
 		}
-		d["feed_link"] = article.feed?.homePageURL ?? ""
+		d["feed_link"] = (article.feed?.homePageURL ?? "").escapingSpecialXMLCharacters
 
 		d["byline"] = byline()
 

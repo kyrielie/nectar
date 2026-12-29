@@ -34,6 +34,7 @@ struct TextFieldSizeInfo {
 	private var cache = [String: WidthHeightCache]() // Each string has a cache.
 	private static var sizers = [UILabelSizerSpecifier: MultilineUILabelSizer]()
 	private static var isObservingLifecycle = false
+	private static let cacheObservers = ObserverBag()
 
 	private init(numberOfLines: Int, font: UIFont) {
 		self.numberOfLines = numberOfLines
@@ -62,10 +63,8 @@ struct TextFieldSizeInfo {
 			UIApplication.didEnterBackgroundNotification
 		]
 		for name in names {
-			NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { _ in
-				Task { @MainActor in
-					MultilineUILabelSizer.emptyCache()
-				}
+			cacheObservers.observeOnMain(name: name) { _ in
+				MultilineUILabelSizer.emptyCache()
 			}
 		}
 	}

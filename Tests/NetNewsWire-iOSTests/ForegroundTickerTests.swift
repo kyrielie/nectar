@@ -109,4 +109,17 @@ import Foundation
 		ticker.setPolicyPaused(false)
 		#expect(ticker.isRunning)
 	}
+
+	@Test func deinit_releasesLifecycleObserversWithoutStopForTesting() {
+		let target = Target()
+		weak var weakTicker: ForegroundTicker?
+		do {
+			let ticker = ForegroundTicker()
+			weakTicker = ticker
+			startTicker(ticker, target: target) {}
+			ticker.pause()
+		}
+		NotificationCenter.default.removeObserver(target)
+		#expect(weakTicker == nil)
+	}
 }

@@ -119,7 +119,7 @@ final class WebViewController: UIViewController {
 
 	/// Backing storage for awaitNextPageLoad(), resumed from webView(_:didFinish:).
 	/// An array so concurrent awaiters are all resumed rather than one dropped.
-	let nextPageLoadContinuations = OSAllocatedUnfairLock<[CheckedContinuation<Void, Never>]>(initialState: [])
+	let nextPageLoadContinuations = OSAllocatedUnfairLock<[UUID: CheckedContinuation<Void, Never>]>(initialState: [:])
 
 	// Bumped on every loadWebView() call and captured by each dequeue/ready
 	// completion, so a completion arriving after a newer call can detect it is
@@ -444,10 +444,14 @@ final class WebViewController: UIViewController {
 		      let article, article.articleID == fetchedArticleID, let account = article.account else {
 			return
 		}
-		Task {
+		let generation = loadWebViewGeneration
+		Task { @MainActor [weak self] in
 			// Re-fetch rather than mutate: Article's stored properties are immutable.
 			let refetchedArticles = await account.fetchArticlesAsync(.articleIDs([fetchedArticleID]))
-			guard let refetchedArticle = refetchedArticles.first, self.article?.articleID == fetchedArticleID else {
+			guard let self,
+			      self.loadWebViewGeneration == generation,
+			      let refetchedArticle = refetchedArticles.first,
+			      self.article?.articleID == fetchedArticleID else {
 				return
 			}
 			let alreadyRenderedSameContent = self.article?.contentHTML == refetchedArticle.contentHTML && refetchedArticle.contentHTML != nil
@@ -491,9 +495,12 @@ final class WebViewController: UIViewController {
 		}
 		let articleID = article.articleID
 		guard let account = article.account else { return }
-		Task {
+		let generation = loadWebViewGeneration
+		Task { @MainActor [weak self] in
 			let refetchedArticles = await account.fetchArticlesAsync(.articleIDs([articleID]))
-			guard let refetchedArticle = refetchedArticles.first,
+			guard let self,
+			      self.loadWebViewGeneration == generation,
+			      let refetchedArticle = refetchedArticles.first,
 			      self.article?.articleID == articleID,
 			      refetchedArticle.contentHTML != self.article?.contentHTML else {
 				return
@@ -1192,6 +1199,7 @@ private extension WebViewController {
 		}
 
 		if replaceExistingWebView, let previousWebView = self.webView {
+			detachHandlers(from: previousWebView)
 			previousWebView.removeFromSuperview()
 			self.webView = nil
 		}
@@ -1210,6 +1218,7 @@ private extension WebViewController {
 
 				// Remove any older webview (e.g. replaceExistingWebView) so only one is ever in the hierarchy.
 				if let previousWebView = self.webView, previousWebView !== webView {
+					self.detachHandlers(from: previousWebView)
 					previousWebView.removeFromSuperview()
 				}
 
@@ -1666,19 +1675,52 @@ extension WebViewController {
 		await annotationCoordinator.revertOrUnwrapAnnotationDOM(annotation)
 	}
 
+	private func detachHandlers(from webView: PreloadedWebView) {
+		webView.navigationDelegate = nil
+		webView.uiDelegate = nil
+		webView.scrollView.delegate = nil
+		webView.annotationMenuDelegate = nil
+		let userContentController = webView.configuration.userContentController
+		userContentController.removeScriptMessageHandler(forName: MessageName.imageWasClicked)
+		userContentController.removeScriptMessageHandler(forName: MessageName.imageWasShown)
+		userContentController.removeScriptMessageHandler(forName: MessageName.debugLog)
+		userContentController.removeScriptMessageHandler(forName: MessageName.scrollRestoreComplete)
+		userContentController.removeScriptMessageHandler(forName: MessageName.textWasSelected)
+		userContentController.removeScriptMessageHandler(forName: MessageName.annotationWasTapped)
+		userContentController.removeScriptMessageHandler(forName: MessageName.imageDidFailToLoad)
+	}
+
 	func awaitNextPageLoad(forArticleID articleID: String? = nil) async {
 		if let articleID, finishedLoadingArticleID == articleID, !needsReloadForCurrentArticle {
 			return
 		}
-		await withCheckedContinuation { continuation in
-			nextPageLoadContinuations.withLock { $0.append(continuation) }
+		if Task.isCancelled {
+			return
+		}
+		let waiterID = UUID()
+		await withTaskCancellationHandler {
+			await withCheckedContinuation { continuation in
+				let shouldResumeImmediately = nextPageLoadContinuations.withLock { map -> Bool in
+					if Task.isCancelled {
+						return true
+					}
+					map[waiterID] = continuation
+					return false
+				}
+				if shouldResumeImmediately {
+					continuation.resume()
+				}
+			}
+		} onCancel: { [weak self] in
+			let removed = self?.nextPageLoadContinuations.withLock { $0.removeValue(forKey: waiterID) }
+			removed?.resume()
 		}
 	}
 
 	nonisolated func resumeAwaitingPageLoads() {
-		let continuations = nextPageLoadContinuations.withLock { list -> [CheckedContinuation<Void, Never>] in
-			let current = list
-			list = []
+		let continuations = nextPageLoadContinuations.withLock { map -> [CheckedContinuation<Void, Never>] in
+			let current = Array(map.values)
+			map.removeAll()
 			return current
 		}
 		for continuation in continuations {

@@ -100,6 +100,15 @@ public enum AO3HTMLTransport {
 			policy: policy
 		) {
 			if effectiveClearanceCookie != nil {
+				if await AO3RateLimit.resumeDate(for: url) != nil {
+					let syntheticResponse = HTTPURLResponse(
+						url: url,
+						statusCode: HTTPResponseCode.tooManyRequests,
+						httpVersion: nil,
+						headerFields: nil
+					)
+					return DownloadResponse(data: nil, response: syntheticResponse, returnedFromCache: false)
+				}
 				let (data, response) = try await Self.clearanceSession.data(for: urlRequest)
 				if let httpResponse = response as? HTTPURLResponse,
 				   httpResponse.statusCode == HTTPResponseCode.tooManyRequests {

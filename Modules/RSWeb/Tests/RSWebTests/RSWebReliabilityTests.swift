@@ -70,4 +70,18 @@ struct RSWebReliabilityTests {
 
 		#expect(secondCompleted == true)
 	}
+
+	@MainActor
+	@Test func downloaderNormalizesUppercaseIHostCooldownConsistently() throws {
+		let lowerHost = "i-\(UUID().uuidString.lowercased()).example.test"
+		let upperHost = lowerHost.uppercased(with: localeForLowercasing)
+		let url = try #require(URL(string: "https://\(upperHost)/page"))
+		let response = try #require(HTTPURLResponse(url: url, statusCode: 429, httpVersion: nil, headerFields: ["Retry-After": "90"]))
+
+		Downloader.shared.recordRateLimit(url: url, response: response)
+		defer { Downloader.shared.clearCooldown(forHost: upperHost) }
+
+		#expect(Downloader.shared.cooldownResumeDate(forHost: lowerHost) != nil)
+		#expect(Downloader.shared.cooldownResumeDate(forHost: upperHost) != nil)
+	}
 }

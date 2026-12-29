@@ -324,4 +324,41 @@ final class ActivityEventsTableTests: XCTestCase {
 		}
 	}
 
+	func testFetchEventsExcludesHiddenWorksAndRespectsProtectedVisibility() {
+		let originalKeepProtected = TagIgnoreEvaluator.keepProtectedWorksVisible
+		defer { TagIgnoreEvaluator.keepProtectedWorksVisible = originalKeepProtected }
+
+		let now = Date()
+		queue.runInDatabaseSync { db in
+			db.executeUpdate("INSERT OR REPLACE INTO works (workID, uniqueID, bookKey) VALUES ('w-hidden', 'u-hidden', 'bk-hidden');", withArgumentsIn: [])
+			db.executeUpdate("INSERT OR REPLACE INTO ignoreRules (ruleID, kind, value, normalizedValue, createdAt) VALUES ('rule-1', 'tag', 'Secret', 'secret', 0);", withArgumentsIn: [])
+			db.executeUpdate("INSERT OR REPLACE INTO workState (workID, starred) VALUES ('w-hidden', 1);", withArgumentsIn: [])
+			db.executeUpdate("INSERT OR REPLACE INTO hiddenArticles (articleID, ruleID) VALUES ('w-hidden', 'rule-1');", withArgumentsIn: [])
+
+			ActivityEventsTable.insertEvent(
+				ActivityEvent(kind: .import, workID: "w-hidden", occurredAt: now, payload: .import(source: "ao3", title: "Hidden Work", author: "A")),
+				in: db
+			)
+			ActivityEventsTable.insertEvent(
+				ActivityEvent(kind: .import, workID: "w-visible", occurredAt: now.addingTimeInterval(1), payload: .import(source: "ao3", title: "Visible Work", author: "B")),
+				in: db
+			)
+			ActivityEventsTable.insertEvent(
+				ActivityEvent(kind: .search, workID: nil, occurredAt: now.addingTimeInterval(2), payload: .search(query: "fluff", filterSummary: nil, resultCount: 1)),
+				in: db
+			)
+
+			TagIgnoreEvaluator.keepProtectedWorksVisible = false
+			let filtered = ActivityEventsTable.fetchEvents(limit: 10, in: db)
+			XCTAssertEqual(filtered.compactMap(\.workID), ["w-visible"])
+			XCTAssertEqual(filtered.count, 2)
+			XCTAssertTrue(ActivityEventsTable.fetchEvents(workID: "w-hidden", bookKey: nil, in: db).isEmpty)
+
+			TagIgnoreEvaluator.keepProtectedWorksVisible = true
+			let withProtected = ActivityEventsTable.fetchEvents(limit: 10, in: db)
+			XCTAssertEqual(withProtected.count, 3)
+			XCTAssertEqual(ActivityEventsTable.fetchEvents(workID: "w-hidden", bookKey: nil, in: db).count, 1)
+		}
+	}
+
 }

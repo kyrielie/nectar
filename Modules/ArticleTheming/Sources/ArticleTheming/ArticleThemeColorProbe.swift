@@ -98,19 +98,23 @@ import RSCore
 
 	private static var lifecycleObserversRegistered = false
 
+	private static var lifecycleObserverTokens: [NSObjectProtocol] = []
+
 	private static func ensureLifecycleObservers() {
 		guard !lifecycleObserversRegistered else { return }
 		lifecycleObserversRegistered = true
-		NotificationCenter.default.addObserver(forName: UIApplication.didReceiveMemoryWarningNotification, object: nil, queue: .main) { _ in
-			Task { @MainActor in
-				releasePassRunners()
+		lifecycleObserverTokens = [
+			NotificationCenter.default.addObserver(forName: UIApplication.didReceiveMemoryWarningNotification, object: nil, queue: .main) { _ in
+				Task { @MainActor in
+					releasePassRunners()
+				}
+			},
+			NotificationCenter.default.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { _ in
+				Task { @MainActor in
+					releasePassRunners()
+				}
 			}
-		}
-		NotificationCenter.default.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { _ in
-			Task { @MainActor in
-				releasePassRunners()
-			}
-		}
+		]
 	}
 
 	private static func releasePassRunners() {

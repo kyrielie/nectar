@@ -324,6 +324,14 @@ public final class ActivityEventsTable: Sendable {
 		)
 	}
 
+	private static var visibleEventPredicateSQL: String {
+		if TagIgnoreEvaluator.keepProtectedWorksVisible {
+			return "(workID IS NULL OR workID NOT IN (SELECT articleID FROM hiddenArticles) OR EXISTS (SELECT 1 FROM workState ws WHERE ws.workID = activityEvents.workID AND (ws.starred = 1 OR ws.loved = 1 OR coalesce(ws.readingProgress, 0) > 0)) OR EXISTS (SELECT 1 FROM annotations an WHERE an.articleID = activityEvents.workID))"
+		} else {
+			return "(workID IS NULL OR workID NOT IN (SELECT articleID FROM hiddenArticles))"
+		}
+	}
+
 	public static func fetchEvents(
 		kind: ActivityEventKind? = nil,
 		beforeDate: Date? = nil,
@@ -336,6 +344,7 @@ public final class ActivityEventsTable: Sendable {
 		FROM activityEvents
 		WHERE (? IS NULL OR kind = ?)
 		  AND occurredAt < ?
+		  AND \(visibleEventPredicateSQL)
 		ORDER BY occurredAt DESC
 		LIMIT ?;
 		"""
@@ -356,7 +365,8 @@ public final class ActivityEventsTable: Sendable {
 		let sql = """
 		SELECT eventID, kind, workID, bookKey, occurredAt, endedAt, payloadJSON
 		FROM activityEvents
-		WHERE workID = ? OR (? IS NOT NULL AND bookKey = ?)
+		WHERE (workID = ? OR (? IS NOT NULL AND bookKey = ?))
+		  AND \(visibleEventPredicateSQL)
 		ORDER BY occurredAt DESC
 		LIMIT ?;
 		"""

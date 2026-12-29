@@ -155,4 +155,40 @@ struct BackupManagerSecurityTests {
 			#expect(!FileManager.default.fileExists(atPath: extractDir.path))
 		}
 	}
+
+	@Test func peekSettingsIncludedRejectsOversizedManifest() throws {
+		let workDir = FileManager.default.temporaryDirectory.appendingPathComponent("BackupPeekCapTest-\(UUID().uuidString)", isDirectory: true)
+		try FileManager.default.createDirectory(at: workDir, withIntermediateDirectories: true)
+		defer { try? FileManager.default.removeItem(at: workDir) }
+
+		let oversizedManifest = Data(repeating: 0x20, count: 4096)
+		try oversizedManifest.write(to: workDir.appendingPathComponent("manifest.json"))
+
+		let archiveURL = workDir.appendingPathComponent("backup.zip")
+		let archive = try Archive(url: archiveURL, accessMode: .create)
+		try archive.addEntry(with: "manifest.json", relativeTo: workDir)
+
+		do {
+			_ = try BackupManager.peekSettingsIncluded(zipURL: archiveURL, maxManifestBytes: 1024)
+			Issue.record("Expected peekSettingsIncluded to reject manifest exceeding maxManifestBytes")
+		} catch BackupManagerError.manifestMissingOrUnreadable {
+			// Expected
+		}
+	}
+
+	@Test func validateAccountSnapshotsRejectsCorruptSQLiteBeforeMerge() async throws {
+		let workDir = FileManager.default.temporaryDirectory.appendingPathComponent("BackupSnapshotValidate-\(UUID().uuidString)", isDirectory: true)
+		let accountDir = workDir.appendingPathComponent("1_local", isDirectory: true)
+		try FileManager.default.createDirectory(at: accountDir, withIntermediateDirectories: true)
+		defer { try? FileManager.default.removeItem(at: workDir) }
+
+		try Data("not a sqlite file".utf8).write(to: accountDir.appendingPathComponent("DB.sqlite3"))
+
+		do {
+			try await BackupManager.validateAccountSnapshots(in: [(name: "1_local", url: accountDir)])
+			Issue.record("Expected validateAccountSnapshots to reject corrupt DB.sqlite3")
+		} catch BackupManagerError.unzipFailed {
+			// Expected
+		}
+	}
 }

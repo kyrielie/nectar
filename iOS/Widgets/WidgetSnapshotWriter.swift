@@ -981,7 +981,8 @@ final class WidgetSnapshotWriter {
 	nonisolated static func buildAnniversaryWorks(
 		from articles: [Article],
 		now: Date,
-		calendar: Calendar
+		calendar: Calendar,
+		ignoredFreeformTags: Set<String> = []
 	) -> [String: [WidgetWorkItem]] {
 		let currentYear = calendar.component(.year, from: now)
 		var grouped: [String: [WidgetWorkItem]] = [:]
@@ -996,7 +997,7 @@ final class WidgetSnapshotWriter {
 			let key = String(format: "%02d-%02d", month, day)
 			var list = grouped[key] ?? []
 			guard list.count < 8 else { continue }
-			let base = makeWorkItem(from: article)
+			let base = makeWorkItem(from: article, ignoredFreeformTags: ignoredFreeformTags)
 			let item = WidgetWorkItem(
 				articleID: base.articleID,
 				title: base.title,

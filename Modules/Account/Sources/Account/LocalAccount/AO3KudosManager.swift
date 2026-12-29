@@ -226,10 +226,14 @@ extension AO3KudosManager {
 			// Route guest fetches through AO3RequestCoordinator so they respect
 			// global AO3 pacing and rate-limit cooldowns.
 			do {
-				let (data, response): (Data?, HTTPURLResponse?) = try await AO3RequestCoordinator.shared.withSlot {
-					let downloadResponse = try await Downloader.shared.download(url, shouldCache: { _, _ in false })
-					return (downloadResponse.data, downloadResponse.response as? HTTPURLResponse)
+				let downloadResponse = try await AO3RequestCoordinator.shared.execute(
+					key: AO3RequestKey(url: url, method: .get, sessionScope: .guest),
+					policy: .uncoalescedPaced
+				) {
+					try await Downloader.shared.download(url, shouldCache: { _, _ in false })
 				}
+				let data = downloadResponse.data
+				let response = downloadResponse.response as? HTTPURLResponse
 				if let response, response.statusCode == 429 {
 					await MainActor.run { _ = AO3RateLimit.record(url: url, response: response) }
 					return false

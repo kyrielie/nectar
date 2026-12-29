@@ -404,14 +404,17 @@ public actor AO3ImportMetadataQueue {
 			}
 		}
 
-		// Production anonymous transport: acquired via coordinator to respect global AO3 limit
-		return try await AO3RequestCoordinator.shared.withSlot {
-			let downloadResponse = try await Downloader.shared.download(url, shouldCache: { data, _ in
+		// Production anonymous transport: routed through coordinator for global AO3 pacing and slot bounding
+		let downloadResponse = try await AO3RequestCoordinator.shared.execute(
+			key: AO3RequestKey(url: url, method: .get, sessionScope: .guest),
+			policy: .defaultPaced
+		) {
+			try await Downloader.shared.download(url, shouldCache: { data, _ in
 				guard let data, let html = String(data: data, encoding: .utf8) else { return true }
 				return !AO3WorkPageClassifier.isInterstitial(html)
 			})
-			return .httpResponse(downloadResponse.data, downloadResponse.response as? HTTPURLResponse)
 		}
+		return .httpResponse(downloadResponse.data, downloadResponse.response as? HTTPURLResponse)
 	}
 
 	@MainActor

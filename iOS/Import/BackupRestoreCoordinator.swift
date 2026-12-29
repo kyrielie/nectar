@@ -259,6 +259,7 @@ extension BackupRestoreCoordinator: UIDocumentPickerDelegate {
 			Self.current = nil
 			return
 		}
+		temporaryZipURL = zipURL
 		presentMergeOptions(for: zipURL)
 	}
 

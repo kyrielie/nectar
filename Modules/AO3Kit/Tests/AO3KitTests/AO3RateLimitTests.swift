@@ -53,4 +53,21 @@ final class AO3RateLimitTests: XCTestCase {
 
 		XCTAssertNil(AO3RateLimit.activeResumeDate())
 	}
+
+	func testClearanceCookieTransportShortCircuitsDuringActiveCooldown() async throws {
+		TestingURLProtocol.reset()
+		defer { TestingURLProtocol.reset() }
+
+		let url = try XCTUnwrap(URL(string: "https://archiveofourown.org/works/12345"))
+		Downloader.shared.recordRateLimit(url: url, response: response(retryAfter: "120", url: url))
+
+		let result = try await AO3HTMLTransport.executeCoordinatedDownload(
+			url: url,
+			clearanceCookieHeaderValue: "cf_clearance=fresh"
+		)
+
+		XCTAssertEqual((result.response as? HTTPURLResponse)?.statusCode, 429)
+		XCTAssertNil(result.data)
+		XCTAssertTrue(TestingURLProtocol.requestedURLs.isEmpty)
+	}
 }
