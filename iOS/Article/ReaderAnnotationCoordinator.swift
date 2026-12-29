@@ -201,10 +201,6 @@ final class ReaderAnnotationCoordinator {
 		}
 	}
 
-	private func isCurrentArticleStillLoaded(articleID: String, generation: UInt64) -> Bool {
-		currentArticle()?.articleID == articleID && currentGeneration() == generation
-	}
-
 	func applyTextReplacementRulesIfNeeded() async {
 		guard AppDefaults.shared.textReplacementApplyAutomatically else { return }
 		guard let article = currentArticle() else { return }
@@ -356,13 +352,18 @@ final class ReaderAnnotationCoordinator {
 	func saveHighlightFromSelection(color: Annotation.Color) {
 		guard let article = currentArticle(), let account = article.account else { return }
 
+		let expectedArticleID = article.articleID
+		let expectedGeneration = currentGeneration()
 		let annotationID = UUID().uuidString
 		let args: [String: String] = ["annotationID": annotationID, "color": color.rawValue]
 		guard let argsJSON = try? JSONSerialization.data(withJSONObject: args) else { return }
 		let encodedArgs = argsJSON.base64EncodedString()
 
 		jsBridge.evaluate("Annotations.addHighlightFromSelection(\"\(encodedArgs)\")") { [weak self] result, error in
-			guard self != nil else { return }
+			guard let self,
+			      self.isCurrentArticleStillLoaded(articleID: expectedArticleID, generation: expectedGeneration) else {
+				return
+			}
 			if let error {
 				Self.logger.error("saveHighlightFromSelection: addHighlightFromSelection() JS call failed: \(error.localizedDescription, privacy: .public)")
 				return
@@ -417,9 +418,15 @@ final class ReaderAnnotationCoordinator {
 			return
 		}
 
-		Task {
-			let annotations = await account.annotations.fetchAnnotations(forArticleID: article.articleID)
-			guard let annotation = annotations.first(where: { $0.annotationID == annotationID }) else { return }
+		let expectedArticleID = article.articleID
+		let expectedGeneration = currentGeneration()
+		Task { [weak self] in
+			let annotations = await account.annotations.fetchAnnotations(forArticleID: expectedArticleID)
+			guard let self,
+			      self.isCurrentArticleStillLoaded(articleID: expectedArticleID, generation: expectedGeneration),
+			      let annotation = annotations.first(where: { $0.annotationID == annotationID }) else {
+				return
+			}
 			self.openNoteEditor(for: annotation, account: account)
 		}
 	}
@@ -451,6 +458,14 @@ final class ReaderAnnotationCoordinator {
 	func saveNoteEdit(annotation: Annotation, note: String?, color: Annotation.Color, account: Account) async {
 		let targetArticleID = annotation.articleID
 		let targetGeneration = currentGeneration()
+		let sourceArticle = currentArticle()
+		let sourceBookKey: String? = {
+			if let sourceArticle, sourceArticle.articleID == targetArticleID, !sourceArticle.bookKey.isEmpty {
+				return sourceArticle.bookKey
+			}
+			return annotation.bookKey
+		}()
+		let sourceTitle: String? = (sourceArticle?.articleID == targetArticleID) ? sourceArticle?.title : nil
 		let colorChanged = color != annotation.color
 		let noteChanged = note != annotation.note
 
@@ -475,15 +490,14 @@ final class ReaderAnnotationCoordinator {
 			await account.annotations.updateAnnotationNote(annotationID: annotation.annotationID, note: note)
 		}
 		if colorChanged || noteChanged {
-			let article = currentArticle()
 			ActivityHistoryRecorder.recordAnnotation(
 				annotationID: annotation.annotationID,
 				workID: annotation.articleID,
-				bookKey: article?.bookKey.isEmpty == false ? article?.bookKey : annotation.bookKey,
+				bookKey: sourceBookKey,
 				action: "updated",
 				excerpt: String(annotation.quoteExact.prefix(120)),
 				hasNote: note != nil,
-				title: article?.title
+				title: sourceTitle
 			)
 		}
 	}

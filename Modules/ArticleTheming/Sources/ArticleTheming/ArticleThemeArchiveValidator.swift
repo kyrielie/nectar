@@ -194,7 +194,7 @@ public enum ArticleThemeArchiveValidator {
 			// Entries written on a Unix host carry the file mode in the high
 			// half of the external attributes. Only regular files and
 			// directories are acceptable; this rejects symlinks.
-			if madeBy >> 8 == 3 {
+			if madeBy >> 8 == 3 || madeBy >> 8 == 19 {
 				let fileType = (externalAttributes >> 16) & 0o170000
 				guard fileType == 0 || fileType == 0o100000 || fileType == 0o040000 else {
 					throw fail("The archive contains a link or special file.")

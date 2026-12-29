@@ -199,6 +199,7 @@ final class ReaderAO3LinkCoordinator {
 				await self.presentationDelegate?.selectArticleDirectly(newArticleID, account: account)
 			case .failure(let error):
 				self.completeSeriesNav(for: key, errorMessage: error.displayMessage)
+				self.presentationDelegate?.showBanner(message: error.displayMessage, style: .error, systemImage: nil)
 				UIAccessibility.post(notification: .announcement, argument: error.displayMessage)
 				Self.logger.debug("nectar-series link navigation failed: \(error.displayMessage, privacy: .public)")
 			}

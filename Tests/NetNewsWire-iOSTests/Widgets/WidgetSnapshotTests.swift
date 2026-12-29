@@ -855,4 +855,55 @@ final class WidgetSnapshotTests: XCTestCase {
 		XCTAssertEqual(days.first?.level, 0)
 	}
 
+	func testApplyOptimisticPreservesGeneratedAtForMidnightRollover() {
+		var calendar = Calendar(identifier: .gregorian)
+		calendar.timeZone = TimeZone(secondsFromGMT: 0)!
+		let yesterdayLate = calendar.date(from: DateComponents(year: 2026, month: 6, day: 14, hour: 23, minute: 0))!
+		let todayMorning = calendar.date(from: DateComponents(year: 2026, month: 6, day: 15, hour: 8, minute: 0))!
+
+		let base = WidgetSnapshot.placeholder
+		let snapshot = WidgetSnapshot(
+			schemaVersion: base.schemaVersion,
+			generatedAt: yesterdayLate,
+			libraryName: base.libraryName,
+			theme: base.theme,
+			today: base.today,
+			currentlyReading: base.currentlyReading,
+			insights: base.insights,
+			sentences: base.sentences,
+			readLaterPool: base.readLaterPool,
+			freeformTags: base.freeformTags,
+			anniversaryWorksByMonthDay: base.anniversaryWorksByMonthDay
+		)
+		let action = WidgetPendingAction(action: .toggleLike, articleID: "sample-1", createdAt: todayMorning)
+		let patched = WidgetSnapshotStore.applyOptimistic(action: action, to: snapshot)
+
+		XCTAssertEqual(patched.generatedAt, yesterdayLate)
+		let resolved = patched.today.resolvedForDate(todayMorning, generatedAt: patched.generatedAt, calendar: calendar)
+		XCTAssertEqual(resolved.activeMinutes, 0)
+		XCTAssertEqual(resolved.readingTimeLockout, .none)
+	}
+
+	func testPeekAndAcknowledgePendingActionsPreservesConcurrentActions() {
+		let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent("widget-pending-test-\(UUID().uuidString)", isDirectory: true)
+		try? FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+		defer { try? FileManager.default.removeItem(at: tempDir) }
+		let actionsURL = tempDir.appendingPathComponent("pending.json")
+		let snapshotURL = tempDir.appendingPathComponent("snapshot.json")
+
+		let first = WidgetPendingAction(action: .toggleLike, articleID: "art-1", desiredState: true)
+		let second = WidgetPendingAction(action: .toggleReadLater, articleID: "art-2", desiredState: true)
+		WidgetSnapshotStore.enqueuePendingAction(first, actionsURL: actionsURL, snapshotURL: snapshotURL)
+
+		let peeked = WidgetSnapshotStore.peekPendingActions(from: actionsURL)
+		XCTAssertEqual(peeked.map(\.id), [first.id])
+
+		// Simulate a second widget tap arriving while the first is being committed.
+		WidgetSnapshotStore.enqueuePendingAction(second, actionsURL: actionsURL, snapshotURL: snapshotURL)
+		WidgetSnapshotStore.acknowledgePendingActions(ids: [first.id], from: actionsURL)
+
+		let remaining = WidgetSnapshotStore.peekPendingActions(from: actionsURL)
+		XCTAssertEqual(remaining.map(\.id), [second.id])
+		XCTAssertEqual(remaining.first?.desiredState, true)
+	}
 }

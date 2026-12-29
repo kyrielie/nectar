@@ -79,7 +79,7 @@ private extension CSSImportExtractor {
 	}
 
 	static func scanImport(in css: String, from index: String.Index) -> String.Index? {
-		guard css[index...].hasPrefix("@import") else {
+		guard css[index...].prefix("@import".count).lowercased() == "@import" else {
 			return nil
 		}
 

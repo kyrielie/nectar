@@ -25,6 +25,7 @@ actor AmbrosiaPrefetchQueue {
 	private var isDraining = false
 	private var consecutiveConnectionFailures = 0
 	private var isCircuitOpen = false
+	private var cycleGeneration: UInt64 = 0
 	private var executor: FetchExecutor
 
 	init(executor: @escaping FetchExecutor = { article in
@@ -34,6 +35,7 @@ actor AmbrosiaPrefetchQueue {
 	}
 
 	func resetForNewRefreshCycle() {
+		cycleGeneration &+= 1
 		consecutiveConnectionFailures = 0
 		isCircuitOpen = false
 	}
@@ -87,6 +89,7 @@ actor AmbrosiaPrefetchQueue {
 			let batch = Array(pending.prefix(batchCount))
 			pending.removeFirst(batchCount)
 			let currentExecutor = executor
+			let batchGeneration = cycleGeneration
 
 			let results = await withTaskGroup(of: Result<AmbrosiaContentFetcher.FetchOutcome, AmbrosiaContentFetcher.FetchError>.self) { group in
 				for article in batch {
@@ -105,7 +108,13 @@ actor AmbrosiaPrefetchQueue {
 				queuedArticleIDs.remove(article.articleID)
 			}
 
-			for result in results {
+			// Ignore results from a prior refresh cycle so stale connection
+			// failures cannot immediately trip a freshly reset circuit breaker.
+			guard batchGeneration == cycleGeneration else {
+				continue
+			}
+
+			resultLoop: for result in results {
 				switch result {
 				case .success:
 					consecutiveConnectionFailures = 0
@@ -115,7 +124,7 @@ actor AmbrosiaPrefetchQueue {
 						isCircuitOpen = true
 						pending.removeAll()
 						queuedArticleIDs.removeAll()
-						break
+						break resultLoop
 					}
 				case .failure:
 					// Per-book HTTP 404/410/503 does not indicate an unreachable host.

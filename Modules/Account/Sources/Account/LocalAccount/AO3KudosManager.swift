@@ -129,10 +129,28 @@ nonisolated public final class AO3KudosManager: Sendable {
 		// concurrent request per article.
 		Task.detached(priority: .utility) {
 			for (index, item) in eligible.enumerated() {
+				if Task.isCancelled {
+					break
+				}
 				if index > 0 {
 					try? await Task.sleep(nanoseconds: UInt64(AO3ChapterFetcher.secondsBetweenAO3PagedRequests * 1_000_000_000))
+					if Task.isCancelled {
+						break
+					}
 				}
-				await self.attemptWithFreshFetch(article: item.article, workID: item.workID)
+				guard NetworkMonitor.shared.isConnected else {
+					Self.logger.info("Aborting remaining immediate AO3 kudos batch: offline")
+					break
+				}
+				let rateLimited = await MainActor.run { AO3RateLimit.activeResumeDate() != nil }
+				if rateLimited {
+					Self.logger.info("Aborting remaining immediate AO3 kudos batch: AO3 rate limit active")
+					break
+				}
+				let shouldContinue = await self.attemptWithFreshFetch(article: item.article, workID: item.workID)
+				if !shouldContinue {
+					break
+				}
 			}
 		}
 	}
@@ -152,8 +170,11 @@ extension AO3KudosManager {
 	/// authenticated is decided separately, in `attempt(...)`, from
 	/// AO3SessionStore.isSignedIn at attempt time -- not from how this
 	/// token happened to be fetched.
-	nonisolated private func attemptWithFreshFetch(article: Article, workID: String) async {
-		guard let url = AO3Link.workURL(id: workID) else { return }
+	/// Returns `true` when the caller may continue processing subsequent
+	/// articles in a multi-select batch, or `false` when a rate limit or
+	/// offline condition should halt the remainder of the batch.
+	nonisolated private func attemptWithFreshFetch(article: Article, workID: String) async -> Bool {
+		guard let url = AO3Link.workURL(id: workID) else { return true }
 
 		// Short-circuit before any network fetch or HTML parse if this work
 		// already has a recorded kudos attempt that satisfies the re-attempt policy.
@@ -164,11 +185,11 @@ extension AO3KudosManager {
 			}
 			return (true, signedIn)
 		}
-		guard shouldProceed.proceed else { return }
+		guard shouldProceed.proceed else { return true }
 
 		if let account = await MainActor.run(body: { self.accountLookup(article.accountID) }),
 		   let existingAttempt = await account.kudosAttempt(bookKey: article.bookKey) {
-			guard !existingAttempt.authenticated, shouldProceed.isSignedIn else { return }
+			guard !existingAttempt.authenticated, shouldProceed.isSignedIn else { return true }
 		}
 
 		// Rails binds each CSRF authenticity_token to the session cookie that
@@ -180,47 +201,71 @@ extension AO3KudosManager {
 
 		let html: String?
 		if isSignedIn {
-			guard let fetchResult = try? await AO3AuthenticatedFetcher.fetch(url),
-			      case .response(let data, let response) = fetchResult,
-			      (200..<300).contains(response.statusCode) else {
-				return
+			do {
+				let fetchResult = try await AO3AuthenticatedFetcher.fetch(url)
+				switch fetchResult {
+				case .response(let data, let response):
+					if response.statusCode == 429 {
+						await MainActor.run { _ = AO3RateLimit.record(url: url, response: response) }
+						return false
+					}
+					guard (200..<300).contains(response.statusCode) else {
+						return true
+					}
+					html = String(data: data, encoding: .utf8)
+				case .rateLimited:
+					return false
+				default:
+					return true
+				}
+			} catch {
+				await recordFreshFetchFailure(article: article, workID: workID, error: error)
+				return NetworkMonitor.shared.isConnected && !Task.isCancelled
 			}
-			html = String(data: data, encoding: .utf8)
 		} else {
 			// Route guest fetches through AO3RequestCoordinator so they respect
 			// global AO3 pacing and rate-limit cooldowns.
-			let guestResult: (Data?, HTTPURLResponse?)? = try? await AO3RequestCoordinator.shared.withSlot {
-				let downloadResponse = try await Downloader.shared.download(url, shouldCache: { _, _ in false })
-				return (downloadResponse.data, downloadResponse.response as? HTTPURLResponse)
+			do {
+				let (data, response): (Data?, HTTPURLResponse?) = try await AO3RequestCoordinator.shared.withSlot {
+					let downloadResponse = try await Downloader.shared.download(url, shouldCache: { _, _ in false })
+					return (downloadResponse.data, downloadResponse.response as? HTTPURLResponse)
+				}
+				if let response, response.statusCode == 429 {
+					await MainActor.run { _ = AO3RateLimit.record(url: url, response: response) }
+					return false
+				}
+				guard let data,
+				      let response, (200..<300).contains(response.statusCode) else {
+					return true
+				}
+				html = String(data: data, encoding: .utf8)
+			} catch {
+				await recordFreshFetchFailure(article: article, workID: workID, error: error)
+				return NetworkMonitor.shared.isConnected && !Task.isCancelled
 			}
-			guard let (data, response) = guestResult,
-			      let data,
-			      let response, (200..<300).contains(response.statusCode) else {
-				return
-			}
-			html = String(data: data, encoding: .utf8)
 		}
 
 		guard let html,
 		      case .success(let result) = AO3ChapterHTMLExtractor.extract(fromWorkPageHTML: html),
 		      let csrfToken = result.csrfToken else {
-			return
+			return true
 		}
 
-		await attempt(article: article, workID: workID, csrfToken: csrfToken)
+		return await attempt(article: article, workID: workID, csrfToken: csrfToken)
 	}
 
 	/// The shared eligibility/re-attempt-policy/networking path both entry
 	/// points funnel into. `csrfToken` is assumed already scraped from a
 	/// real page fetch by the caller -- this never invents one.
+	@discardableResult
 	@MainActor
-	func attempt(article: Article, workID: String, csrfToken: String) async {
+	func attempt(article: Article, workID: String, csrfToken: String) async -> Bool {
 		let bookKey = article.bookKey
-		guard let account = accountLookup(article.accountID) else { return }
+		guard let account = accountLookup(article.accountID) else { return true }
 
 		if let existingAttempt = await account.kudosAttempt(bookKey: bookKey) {
 			// Re-attempt policy -- see this file's header comment.
-			guard !existingAttempt.authenticated, AO3SessionStore.isSignedIn else { return }
+			guard !existingAttempt.authenticated, AO3SessionStore.isSignedIn else { return true }
 		}
 
 		let cookieHeaderValue = AO3SessionStore.isSignedIn ? AO3SessionStore.cookieHeaderValue : nil
@@ -255,7 +300,11 @@ extension AO3KudosManager {
 					AO3KudosUserInfoKey.workID: workID,
 					AO3KudosUserInfoKey.message: failureMessage
 				])
+				if outcome == .rateLimited {
+					return false
+				}
 			}
+			return true
 		} catch {
 			let failureMessage = error.localizedDescription
 			fail(kind: kind, activityLog: activityLog, message: failureMessage, error: error)
@@ -264,6 +313,7 @@ extension AO3KudosManager {
 				AO3KudosUserInfoKey.workID: workID,
 				AO3KudosUserInfoKey.message: failureMessage
 			])
+			return NetworkMonitor.shared.isConnected && !Task.isCancelled
 		}
 	}
 
@@ -280,6 +330,21 @@ extension AO3KudosManager {
 		case .otherFailure(let message):
 			return message
 		}
+	}
+
+	@MainActor
+	private func recordFreshFetchFailure(article: Article, workID: String, error: Error) {
+		let activityLog = activityLogProvider()
+		let kind = ActivityKind.leaveAO3Kudos(workID: workID)
+		activityLog.createActivity(owner: .ao3KudosManager, kind: kind, detail: nil)
+		activityLog.didStart(.ao3KudosManager, kind: kind)
+		let failureMessage = error.localizedDescription
+		fail(kind: kind, activityLog: activityLog, message: failureMessage, error: error)
+		NotificationCenter.default.post(name: .ao3KudosDidFail, object: nil, userInfo: [
+			AO3KudosUserInfoKey.articleID: article.articleID,
+			AO3KudosUserInfoKey.workID: workID,
+			AO3KudosUserInfoKey.message: failureMessage
+		])
 	}
 
 	@MainActor

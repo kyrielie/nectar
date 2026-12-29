@@ -95,7 +95,7 @@ extension MainTimelineModernViewController {
 				// never presents the WKWebView automatically.
 				self.presentAO3LoadMoreVerificationPrompt(challengedURL: challengedURL, feed: feed, account: account)
 				self.ao3LoadMoreState = .error(AO3FetchFailure.challenge.localizedMessage)
-			case .registrationRequired, .rateLimited, .notSignedIn, .filtersNotApplied:
+			case .registrationRequired, .rateLimited, .notSignedIn, .filtersNotApplied, .networkError:
 				if let failure = outcome.failure {
 					self.ao3LoadMoreState = .error(failure.localizedMessage)
 				}

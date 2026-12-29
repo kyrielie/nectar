@@ -148,7 +148,9 @@ final class SmartAddViewModel: ObservableObject {
 	let account: Account
 	private let workFetcher: WorkFetcher
 	private let seriesFetcher: SeriesFetcher
+	private let isConnected: @MainActor () -> Bool
 	private var hasCheckedClipboardOnAppear = false
+	private var isRetryingImport = false
 	nonisolated(unsafe) private var liveShelvesTask: Task<Void, Never>?
 	private var pendingResolutionItems: [LinkTriageParser.OneTimeItem] = []
 	private var resolutionCompleted: Int = 0
@@ -162,11 +164,13 @@ final class SmartAddViewModel: ObservableObject {
 		initialText: String? = nil,
 		preferredManualShelf: Feed? = nil,
 		workFetcher: @escaping WorkFetcher = { await AO3LightweightMetadataFetcher.fetchWorkMetadata(workID: $0) },
-		seriesFetcher: @escaping SeriesFetcher = { await AO3SeriesListingFetcher.fetchSeriesOverview(ao3SeriesID: $0) }
+		seriesFetcher: @escaping SeriesFetcher = { await AO3SeriesListingFetcher.fetchSeriesOverview(ao3SeriesID: $0) },
+		isConnected: @escaping @MainActor () -> Bool = { NetworkMonitor.shared.isConnected }
 	) {
 		self.account = account
 		self.workFetcher = workFetcher
 		self.seriesFetcher = seriesFetcher
+		self.isConnected = isConnected
 		self.newShelfContainer = account
 		self.rateLimitResumeDate = AO3RateLimit.activeResumeDate()
 
@@ -517,6 +521,7 @@ final class SmartAddViewModel: ObservableObject {
 			let titlesSnapshot = shelfTitles
 			let editedTitleIDsSnapshot = userEditedShelfTitleIDs
 			let accountRef = account
+			liveShelvesTask?.cancel()
 			liveShelvesTask = Task { @MainActor [weak self] in
 				let finalResults = await SmartAddImportCoordinator.createLiveShelvesSerially(
 					candidates: liveCandidates,
@@ -534,7 +539,13 @@ final class SmartAddViewModel: ObservableObject {
 	}
 
 	func retryRemainingImport() async {
-		guard !unprocessedSeriesIDs.isEmpty, let feed = importedFeed else { return }
+		guard !isRetryingImport, !unprocessedSeriesIDs.isEmpty, let feed = importedFeed else { return }
+		guard isConnected() else {
+			showToast(NSLocalizedString("You're offline. Connect to the internet to retry.", comment: "SmartAdd retry offline toast"))
+			return
+		}
+		isRetryingImport = true
+		defer { isRetryingImport = false }
 		refreshRateLimitState()
 		if let resume = AO3RateLimit.activeResumeDate(), resume > Date() {
 			showToast("AO3 is still rate limited until \(resume.formatted(date: .omitted, time: .shortened))")
@@ -639,6 +650,12 @@ final class SmartAddViewModel: ObservableObject {
 					return
 				}
 
+				guard self.isConnected() else {
+					self.resolution = .paused(completed: self.resolutionCompleted, total: self.resolutionTotal)
+					self.showToast(NSLocalizedString("Paused while offline.", comment: "SmartAdd offline pause toast"))
+					return
+				}
+
 				guard self.selectedOneTimeIDs.contains(item.id),
 				      self.triageResult.oneTimeItems.contains(where: { $0.id == item.id }) else {
 					self.pendingResolutionItems.removeFirst()
@@ -693,6 +710,10 @@ final class SmartAddViewModel: ObservableObject {
 					resumeDate: until ?? AO3RateLimit.activeResumeDate()
 				)
 				return false
+			case .network:
+				resolution = .paused(completed: resolutionCompleted, total: resolutionTotal)
+				showToast(NSLocalizedString("Paused while offline.", comment: "SmartAdd offline pause toast"))
+				return false
 			case .registrationRequired, .sessionEnded, .signInRequired:
 				resolvedItems[item.id] = .requiresSignIn
 				popResolvedHead(matching: item.id)
@@ -718,7 +739,8 @@ final class SmartAddViewModel: ObservableObject {
 			resolutionCompleted += 1
 			return true
 		case .failure(let failure):
-			if case .rateLimited(let until) = failure {
+			switch failure {
+			case .rateLimited(let until):
 				refreshRateLimitState()
 				resolution = .rateLimited(
 					completed: resolutionCompleted,
@@ -726,6 +748,12 @@ final class SmartAddViewModel: ObservableObject {
 					resumeDate: until ?? AO3RateLimit.activeResumeDate()
 				)
 				return false
+			case .network:
+				resolution = .paused(completed: resolutionCompleted, total: resolutionTotal)
+				showToast(NSLocalizedString("Paused while offline.", comment: "SmartAdd offline pause toast"))
+				return false
+			default:
+				break
 			}
 			resolvedItems[item.id] = .failed(failure.localizedMessage)
 			popResolvedHead(matching: item.id)

@@ -186,14 +186,26 @@ final class AO3AuthenticatedWebViewController: UIViewController {
 		// screen's own persistent session (there's no API to carry a
 		// WKWebsiteDataStore's cookies into Safari.app).
 		let url = webView.url ?? initialURL
+		guard Self.isAllowedBrowserURL(url) else {
+			return
+		}
 		UIApplication.shared.open(url, options: [:])
+	}
+
+	static func isAllowedBrowserURL(_ url: URL) -> Bool {
+		guard let scheme = url.scheme?.lowercased() else {
+			return false
+		}
+		return scheme == "http" || scheme == "https"
 	}
 }
 
 extension AO3AuthenticatedWebViewController: WKUIDelegate {
 
 	func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration, for navigationAction: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
-		if navigationAction.targetFrame == nil {
+		if navigationAction.targetFrame == nil,
+		   let url = navigationAction.request.url,
+		   Self.isAllowedBrowserURL(url) {
 			webView.load(navigationAction.request)
 		}
 		return nil
@@ -201,6 +213,15 @@ extension AO3AuthenticatedWebViewController: WKUIDelegate {
 }
 
 extension AO3AuthenticatedWebViewController: WKNavigationDelegate {
+
+	func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction, decisionHandler: @escaping @MainActor (WKNavigationActionPolicy) -> Void) {
+		if let url = navigationAction.request.url,
+		   Self.isAllowedBrowserURL(url) || url.absoluteString.lowercased() == "about:blank" {
+			decisionHandler(.allow)
+		} else {
+			decisionHandler(.cancel)
+		}
+	}
 
 	func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
 		presentLoadError(error)

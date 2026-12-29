@@ -229,4 +229,23 @@ struct WebViewControllerAO3LinkImportTests {
 		#expect(second.newWorkCount == 0)
 		#expect(second.existingWorkCount == 1)
 	}
+
+	@MainActor
+	@Test("WebView security helpers reject non-AO3 challenge harvest and non-HTTP schemes")
+	func webViewSecurityHelpersEnforceHostAndSchemeGuards() {
+		let nonAO3 = URL(string: "https://example.com/results")!
+		let ao3 = URL(string: "https://archiveofourown.org/works/search")!
+		#expect(!AO3ChallengeSolverViewController.shouldHarvest(url: nonAO3, html: "<html><body>ok</body></html>"))
+		#expect(AO3ChallengeSolverViewController.shouldHarvest(url: ao3, html: "<html><body>ok</body></html>"))
+		#expect(AO3ChallengeSolverViewController.isAllowedNavigationURL(ao3))
+		#expect(!AO3ChallengeSolverViewController.isAllowedNavigationURL(URL(string: "javascript:alert(1)")!))
+
+		#expect(AO3AuthenticatedWebViewController.isAllowedBrowserURL(ao3))
+		#expect(!AO3AuthenticatedWebViewController.isAllowedBrowserURL(URL(string: "file:///etc/passwd")!))
+		#expect(!AO3AuthenticatedWebViewController.isAllowedBrowserURL(URL(string: "javascript:alert(1)")!))
+
+		#expect(WebViewController.isAllowedExternalLinkURL(ao3))
+		#expect(!WebViewController.isAllowedExternalLinkURL(URL(string: "custom://open")!))
+		#expect(!WebViewController.isAllowedExternalLinkURL(URL(string: "file:///etc/passwd")!))
+	}
 }

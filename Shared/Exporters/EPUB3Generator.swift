@@ -181,7 +181,8 @@ public final class EPUB3Generator {
 		try pageStylesCSS.write(to: cssDir.appendingPathComponent("page_styles.css"), atomically: true, encoding: .utf8)
 
 		if hasWorkskin {
-			try workskinCSS.write(to: cssDir.appendingPathComponent("workskin.css"), atomically: true, encoding: .utf8)
+			let sanitizedWorkskin = Self.stripCSSImportRules(from: workskinCSS)
+			try sanitizedWorkskin.write(to: cssDir.appendingPathComponent("workskin.css"), atomically: true, encoding: .utf8)
 		}
 		if hasAnnotations {
 			try annotationsCSS.write(to: cssDir.appendingPathComponent("annotations.css"), atomically: true, encoding: .utf8)
@@ -417,9 +418,17 @@ public final class EPUB3Generator {
 	/// - Removes deprecated HTML4 `align` attributes
 	/// - Resolves root-relative AO3 links (`/tags/...`, `/series/...`, `/works/...`, etc.) to `https://archiveofourown.org/...`
 	/// - Removes empty `.chapter.preface.group` wrappers left after stripping chapter headings
+	static func stripCSSImportRules(from css: String) -> String {
+		css.replacingOccurrences(
+			of: #"(?im)@import\s+(?:url\([^)]*\)|"[^"]*"|'[^']*')[^;]*;?"#,
+			with: "",
+			options: .regularExpression
+		)
+	}
+
 	static func sanitizeEPUBDOM(_ root: Element) {
 		_ = try? root.select(".ao3SeriesPrefaceLinks, #ao3SeriesFooter, a[href^=nectar-series:], #nectarState, .ao3StubNotice, .ao3ChapterCommentBox").remove()
-		_ = try? root.select("script, iframe, object, embed, form, input, button").remove()
+		_ = try? root.select("script, iframe, object, embed, form, input, button, base, meta, style, link, svg, math, textarea, select").remove()
 
 		if let allElements = try? root.getAllElements() {
 			for el in allElements.array() {
@@ -427,9 +436,18 @@ public final class EPUB3Generator {
 					_ = try? el.removeAttr("align")
 				}
 				if let attrs = el.getAttributes() {
-					let eventAttrKeys = attrs.asList().map { $0.getKey() }.filter { $0.lowercased().hasPrefix("on") }
-					for key in eventAttrKeys {
-						_ = try? el.removeAttr(key)
+					for attr in attrs.asList() {
+						let key = attr.getKey()
+						let lowerKey = key.lowercased()
+						if lowerKey.hasPrefix("on") {
+							_ = try? el.removeAttr(key)
+						} else if lowerKey == "xlink:href" || lowerKey == "formaction" {
+							let val = attr.getValue().trimmingCharacters(in: .whitespacesAndNewlines)
+							if let scheme = extractedURLScheme(from: val),
+							   !["http", "https", "mailto"].contains(scheme) {
+								_ = try? el.removeAttr(key)
+							}
+						}
 					}
 				}
 			}
@@ -441,6 +459,25 @@ public final class EPUB3Generator {
 				let trimmed = href.trimmingCharacters(in: .whitespacesAndNewlines)
 				if trimmed.hasPrefix("/") && !trimmed.hasPrefix("//") {
 					_ = try? link.attr("href", "https://\(AO3Link.canonicalHost)\(trimmed)")
+				} else if let scheme = extractedURLScheme(from: trimmed),
+				          !["http", "https", "mailto"].contains(scheme) {
+					_ = try? link.removeAttr("href")
+				}
+			}
+		}
+
+		if let images = try? root.select("img[src]") {
+			for img in images.array() {
+				guard let src = try? img.attr("src") else { continue }
+				let trimmed = src.trimmingCharacters(in: .whitespacesAndNewlines)
+				if let scheme = extractedURLScheme(from: trimmed) {
+					if scheme == "http" || scheme == "https" {
+						continue
+					}
+					if scheme == "data", Self.isAllowedRasterDataImageURI(trimmed) {
+						continue
+					}
+					_ = try? img.removeAttr("src")
 				}
 			}
 		}
@@ -454,6 +491,26 @@ public final class EPUB3Generator {
 				}
 			}
 		}
+	}
+
+	private static func isAllowedRasterDataImageURI(_ value: String) -> Bool {
+		let lower = value.lowercased()
+		return lower.hasPrefix("data:image/png;base64,")
+			|| lower.hasPrefix("data:image/jpeg;base64,")
+			|| lower.hasPrefix("data:image/jpg;base64,")
+			|| lower.hasPrefix("data:image/gif;base64,")
+			|| lower.hasPrefix("data:image/webp;base64,")
+	}
+
+	static func extractedURLScheme(from value: String) -> String? {
+		let cleaned = value.unicodeScalars.filter { !CharacterSet.controlCharacters.contains($0) && !CharacterSet.whitespacesAndNewlines.contains($0) }
+		let normalized = String(String.UnicodeScalarView(cleaned))
+		guard let colonIndex = normalized.firstIndex(of: ":") else { return nil }
+		let prefix = normalized[..<colonIndex]
+		if prefix.contains("/") || prefix.contains("?") || prefix.contains("#") {
+			return nil
+		}
+		return prefix.lowercased()
 	}
 
 	private static func extractWorkskinAndChapters(from html: String, workTitle: String) -> ([Chapter], String, String?, String?) {
@@ -605,20 +662,21 @@ public final class EPUB3Generator {
 		return !textOnly.isEmpty
 	}
 
-	private static func sanitizeFilename(_ name: String, maxLen: Int = 80) -> String {
-		let invalidChars = CharacterSet(charactersIn: "/\\:*?\"<>|")
+	static func sanitizeFilename(_ name: String, maxLen: Int = 80) -> String {
+		let invalidChars = CharacterSet(charactersIn: "/\\:*?\"<>|").union(.controlCharacters).union(.newlines)
 		var cleaned = name.components(separatedBy: invalidChars).joined(separator: "-")
-		cleaned = cleaned.replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression).trimmingCharacters(in: .whitespacesAndNewlines)
-		if cleaned.isEmpty { return "Unknown" }
+		cleaned = cleaned.replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)
+			.trimmingCharacters(in: CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: ".")))
+		if cleaned.isEmpty || cleaned == "." || cleaned == ".." { return "Unknown" }
 		if cleaned.count > maxLen {
-			cleaned = String(cleaned.prefix(maxLen)).trimmingCharacters(in: .whitespacesAndNewlines)
+			cleaned = String(cleaned.prefix(maxLen)).trimmingCharacters(in: CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: ".")))
 		}
-		return cleaned
+		return cleaned.isEmpty || cleaned == "." || cleaned == ".." ? "Unknown" : cleaned
 	}
 
-	private static func normalizeLanguage(_ lang: String?) -> String {
+	static func normalizeLanguage(_ lang: String?) -> String {
 		guard let lang, !lang.isEmpty else { return "en" }
-		let lower = lang.lowercased().trimmingCharacters(in: .whitespacesAndNewlines)
+		let lower = lang.lowercased().trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: "_", with: "-")
 		guard !lower.isEmpty else { return "en" }
 
 		// AO3 short-code overrides where AO3's legacy code differs from BCP 47
@@ -669,8 +727,8 @@ public final class EPUB3Generator {
 			return entry.tag
 		}
 
-		// Accept already-normalized 2-3 letter ISO 639 codes or BCP 47 subtags (e.g. "en", "en-us").
-		if lower.count <= 3 || (lower.contains("-") && lower.count <= 8) {
+		// Accept already-normalized 2-3 letter ISO 639 codes or strict ASCII BCP 47 subtags (e.g. "en", "en-us").
+		if lower.range(of: #"^[a-z]{2,3}(-[a-z0-9]{2,4})?$"#, options: .regularExpression) != nil {
 			return lower
 		}
 		return "en"

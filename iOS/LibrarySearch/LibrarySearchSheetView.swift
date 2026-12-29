@@ -674,6 +674,6 @@ struct InlineFilterBar: View {
 		.overlay(alignment: .bottom) {
 			Divider()
 		}
-		.animation(.snappy(duration: 0.2), value: isFocused)
+		.animation(.spring(response: 0.2, dampingFraction: 0.85), value: isFocused)
 	}
 }

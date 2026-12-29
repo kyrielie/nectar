@@ -73,26 +73,41 @@ public enum AO3HTMLTransport {
 		}
 	}
 
-	/// Executes a coordinated `Downloader.shared.download` through
-	/// `AO3RequestCoordinator`, propagating thrown errors (such as `URLError.timedOut`)
-	/// for callers with custom retry policies.
+	private static let clearanceSession = makeEphemeralSession(maximumConnectionsPerHost: 1)
+
+	/// Executes a coordinated download through `AO3RequestCoordinator`,
+	/// propagating thrown errors (such as `URLError.timedOut`) for callers
+	/// with custom retry policies. Requests carrying a clearance cookie are
+	/// host-gated to AO3 and routed through the redirect-guarded ephemeral
+	/// session so cookies cannot leak across cross-host 3xx redirects.
 	public static func executeCoordinatedDownload(
 		url: URL,
 		clearanceCookieHeaderValue: String? = nil,
 		policy: AO3ExecutionPolicy = .defaultPaced,
 		shouldCacheHTML: @escaping @Sendable (String) -> Bool = { !AO3WorkPageClassifier.isInterstitial($0) }
 	) async throws -> DownloadResponse {
+		let effectiveClearanceCookie: String? = (clearanceCookieHeaderValue != nil && AO3Link.mayReceiveSession(url))
+			? clearanceCookieHeaderValue
+			: nil
 		var request = URLRequest(url: url)
-		if let clearanceCookieHeaderValue {
-			request.setValue(clearanceCookieHeaderValue, forHTTPHeaderField: "Cookie")
+		if let effectiveClearanceCookie {
+			request.setValue(effectiveClearanceCookie, forHTTPHeaderField: "Cookie")
 		}
 		let urlRequest = request
-		let sessionScope: AO3SessionScope = clearanceCookieHeaderValue != nil ? .clearanceCookie : .guest
+		let sessionScope: AO3SessionScope = effectiveClearanceCookie != nil ? .clearanceCookie : .guest
 		return try await AO3RequestCoordinator.shared.execute(
 			key: AO3RequestKey(url: url, method: .get, sessionScope: sessionScope),
 			policy: policy
 		) {
-			try await Downloader.shared.download(urlRequest, shouldCache: { data, _ in
+			if effectiveClearanceCookie != nil {
+				let (data, response) = try await Self.clearanceSession.data(for: urlRequest)
+				if let httpResponse = response as? HTTPURLResponse,
+				   httpResponse.statusCode == HTTPResponseCode.tooManyRequests {
+					_ = await AO3RateLimit.record(url: httpResponse.url ?? url, response: httpResponse)
+				}
+				return DownloadResponse(data: data, response: response, returnedFromCache: false)
+			}
+			return try await Downloader.shared.download(urlRequest, shouldCache: { data, _ in
 				guard let data, let html = String(data: data, encoding: .utf8) else {
 					return true
 				}

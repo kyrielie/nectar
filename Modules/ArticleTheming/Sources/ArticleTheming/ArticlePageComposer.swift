@@ -25,9 +25,10 @@ public enum ArticlePageComposer {
 		guard let importCSS, !importCSS.isEmpty else {
 			return ""
 		}
+		let safeImportCSS = importCSS.replacingOccurrences(of: "</style", with: "<\\/style", options: .caseInsensitive)
 		return """
 		<style>
-			\(importCSS)
+			\(safeImportCSS)
 		</style>
 		"""
 	}
@@ -41,11 +42,12 @@ public enum ArticlePageComposer {
 	                           baseURL: String,
 	                           body: String,
 	                           lang: String) throws -> String {
+		let safeStyle = style.replacingOccurrences(of: "</style", with: "<\\/style", options: .caseInsensitive)
 		let substitutions = [
 			"title": title,
 			"baseURL": baseURL,
 			"importStyle": importStyle,
-			"style": style,
+			"style": safeStyle,
 			"body": body,
 			"lang": lang
 		]

@@ -36,6 +36,7 @@ final class ShelfInspectorViewModel: ObservableObject {
 	@Published var notificationAuthStatus: UNAuthorizationStatus = .notDetermined
 	@Published var workCount: Int?
 	@Published var isRefreshing: Bool = false
+	@Published var refreshError: String?
 	@Published var rateLimitResumeDate: Date?
 
 	@Published var ao3PageInput: String = ""
@@ -341,9 +342,14 @@ final class ShelfInspectorViewModel: ObservableObject {
 			editedURLString = feed.url
 			return
 		}
+		refreshError = nil
 		feed.account?.repointFeed(feed, to: trimmed)
 		if sortMode == .fromURL && !feed.supportsURLInferredSort {
 			sortMode = .global
+		}
+		guard NetworkMonitor.shared.isConnected else {
+			refreshError = NSLocalizedString("URL saved. Connect to the internet to refresh this shelf.", comment: "Shelf inspector offline URL edit notice")
+			return
 		}
 		let task = Task { [weak self] in
 			guard let self else { return }
@@ -354,6 +360,11 @@ final class ShelfInspectorViewModel: ObservableObject {
 
 	func refreshNow() async {
 		guard !isRefreshing, isRSSOrAtomShelf, let account = feed.account else { return }
+		refreshError = nil
+		guard NetworkMonitor.shared.isConnected else {
+			refreshError = NSLocalizedString("You're offline. Connect to the internet to refresh this shelf.", comment: "Shelf inspector offline refresh error")
+			return
+		}
 		isRefreshing = true
 		await account.refreshFeed(feed)
 		workCount = await account.fetchWorkCountAsync(for: feed)
@@ -391,7 +402,7 @@ final class ShelfInspectorViewModel: ObservableObject {
 				self.challengedAO3URL = challengedURL
 				self.pendingChallengedPage = page
 				self.showAO3ChallengeAlert = true
-			case .registrationRequired, .rateLimited, .notSignedIn, .filtersNotApplied:
+			case .registrationRequired, .rateLimited, .notSignedIn, .filtersNotApplied, .networkError:
 				self.ao3PageError = outcome.failure?.localizedMessage
 			}
 		}
@@ -418,6 +429,7 @@ final class ShelfInspectorViewModel: ObservableObject {
 				updatesFeedName: false,
 				presentingViewController: presenter
 			)
+			guard !Task.isCancelled else { return }
 			self.isFetchingAO3Page = false
 			switch outcome {
 			case .imported, .noResults:
@@ -438,12 +450,16 @@ final class ShelfInspectorViewModel: ObservableObject {
 	}
 
 	func prepareDelete() {
-		Task { @MainActor in
-			if let hasTouched = await feed.account?.hasTouchedWorksAsync(for: feed) {
-				hasTouchedWorks = hasTouched
+		let task = Task { @MainActor [weak self] in
+			guard let self else { return }
+			if let hasTouched = await self.feed.account?.hasTouchedWorksAsync(for: self.feed) {
+				guard !Task.isCancelled else { return }
+				self.hasTouchedWorks = hasTouched
 			}
-			isShowingDeleteConfirm = true
+			guard !Task.isCancelled else { return }
+			self.isShowingDeleteConfirm = true
 		}
+		activeTasks.append(task)
 	}
 
 	func confirmDelete(dismiss: () -> Void) {

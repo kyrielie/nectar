@@ -1079,11 +1079,13 @@ public struct WidgetPendingAction: Codable, Equatable, Identifiable, Sendable {
 	public let action: WidgetActionKind
 	public let articleID: String
 	public let createdAt: Date
+	public let desiredState: Bool?
 
-	public init(id: UUID = UUID(), action: WidgetActionKind, articleID: String, createdAt: Date = Date()) {
+	public init(id: UUID = UUID(), action: WidgetActionKind, articleID: String, createdAt: Date = Date(), desiredState: Bool? = nil) {
 		self.id = id
 		self.action = action
 		self.articleID = articleID
 		self.createdAt = createdAt
+		self.desiredState = desiredState
 	}
 }

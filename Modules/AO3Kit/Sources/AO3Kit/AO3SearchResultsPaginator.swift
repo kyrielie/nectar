@@ -19,6 +19,7 @@
 
 import Foundation
 import RSParser
+import RSWeb
 import Articles
 
 @MainActor public enum AO3SearchResultsPaginator {
@@ -40,6 +41,9 @@ import Articles
 		/// was imported. Reachable for a page past page 1 whose URL,
 		/// with `page=N` appended, reached `AO3FilterURLLength.limit`.
 		case filtersNotApplied
+		/// Request failed due to offline state or transport error; distinct
+		/// from `.noResults` so callers preserve pagination state and allow retry.
+		case networkError(String)
 	}
 
 	// MARK: - Infill / arbitrary-page fetch
@@ -169,6 +173,9 @@ import Articles
 			// anything, the same reason LocalAccountDelegate.createFeed
 			// also passes nil. `account` is still needed below, for the
 			// actual article write on success.
+			guard NetworkMonitor.shared.isConnected else {
+				return .networkError(URLError(.notConnectedToInternet).localizedDescription)
+			}
 			let isAlwaysAuthenticatedListing = AO3SearchResultsFetcher.isAlwaysAuthenticatedListingFeed(pageURL)
 			if isAlwaysAuthenticatedListing || AO3SessionStore.isSignedIn {
 				fetchOutcome = try await AO3SearchResultsFetcher.fetchRequiringSignIn(url: pageURL, feedURL: feed.url, isAlwaysAuthenticatedListing: isAlwaysAuthenticatedListing)
@@ -176,7 +183,7 @@ import Articles
 				fetchOutcome = try await AO3SearchResultsFetcher.fetch(url: pageURL, feedURL: feed.url)
 			}
 		} catch {
-			return .noResults
+			return .networkError(error.localizedDescription)
 		}
 
 		switch fetchOutcome {

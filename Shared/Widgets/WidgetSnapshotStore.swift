@@ -79,16 +79,17 @@ public enum WidgetSnapshotStore {
 		errorLock.lock()
 		defer { errorLock.unlock() }
 		guard let errorsURL else { return }
-		var records = decodeErrorRecords(from: errorsURL)
-		records.append(WidgetErrorRecord(operation: operation, message: message))
-		if records.count > maxErrorRecords {
-			records = Array(records.suffix(maxErrorRecords))
-		}
-		let encoder = JSONEncoder()
-		encoder.dateEncodingStrategy = .iso8601
-		if let data = try? encoder.encode(records) {
-			try? FileManager.default.createDirectory(at: errorsURL.deletingLastPathComponent(), withIntermediateDirectories: true)
-			try? data.write(to: errorsURL, options: [.atomic])
+		try? FileManager.default.createDirectory(at: errorsURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+		try? coordinateWrite(at: errorsURL) { coordinatedURL in
+			var records = decodeErrorRecords(from: coordinatedURL)
+			records.append(WidgetErrorRecord(operation: operation, message: message))
+			if records.count > maxErrorRecords {
+				records = Array(records.suffix(maxErrorRecords))
+			}
+			let encoder = JSONEncoder()
+			encoder.dateEncodingStrategy = .iso8601
+			let data = try encoder.encode(records)
+			try data.write(to: coordinatedURL, options: [.atomic])
 		}
 	}
 
@@ -97,11 +98,15 @@ public enum WidgetSnapshotStore {
 		errorLock.lock()
 		defer { errorLock.unlock() }
 		guard let errorsURL else { return [] }
-		let records = decodeErrorRecords(from: errorsURL)
-		if !records.isEmpty {
-			try? FileManager.default.removeItem(at: errorsURL)
+		var drained: [WidgetErrorRecord] = []
+		try? coordinateWrite(at: errorsURL) { coordinatedURL in
+			let records = decodeErrorRecords(from: coordinatedURL)
+			if !records.isEmpty {
+				try? FileManager.default.removeItem(at: coordinatedURL)
+			}
+			drained = records
 		}
-		return records
+		return drained
 	}
 
 	public static func cursor(forKey key: String, userDefaults: UserDefaults? = nil) -> Int {
@@ -173,11 +178,51 @@ public enum WidgetSnapshotStore {
 			}
 		}
 
-		if let snapshot = load(from: snapshotURL) {
-			let patched = applyOptimistic(action: action, to: snapshot)
-			try? save(patched, to: snapshotURL)
+		if let snapshotURL {
+			try? coordinateWrite(at: snapshotURL) { coordinatedURL in
+				guard let data = try? Data(contentsOf: coordinatedURL) else { return }
+				let decoder = JSONDecoder()
+				decoder.dateDecodingStrategy = .iso8601
+				guard let snapshot = try? decoder.decode(WidgetSnapshot.self, from: data) else { return }
+				let patched = applyOptimistic(action: action, to: snapshot)
+				let encoder = JSONEncoder()
+				encoder.dateEncodingStrategy = .iso8601
+				let encoded = try encoder.encode(patched)
+				try encoded.write(to: coordinatedURL, options: [.atomic])
+			}
 		}
 		return true
+	}
+
+	/// Reads all queued widget actions without removing them from disk.
+	public static func peekPendingActions(from actionsURL: URL? = WidgetAppGroup.pendingActionsURL) -> [WidgetPendingAction] {
+		actionLock.lock()
+		defer { actionLock.unlock() }
+
+		guard let actionsURL else { return [] }
+		return (try? coordinateRead(at: actionsURL) { coordinatedURL in
+			decodePendingActions(from: coordinatedURL)
+		}) ?? []
+	}
+
+	/// Removes only the acknowledged widget action IDs from `pending_actions.json`.
+	public static func acknowledgePendingActions(ids: Set<UUID>, from actionsURL: URL? = WidgetAppGroup.pendingActionsURL) {
+		guard !ids.isEmpty, let actionsURL else { return }
+		actionLock.lock()
+		defer { actionLock.unlock() }
+
+		try? coordinateWrite(at: actionsURL) { coordinatedURL in
+			let actions = decodePendingActions(from: coordinatedURL)
+			let remaining = actions.filter { !ids.contains($0.id) }
+			if remaining.isEmpty {
+				try? FileManager.default.removeItem(at: coordinatedURL)
+			} else {
+				let encoder = JSONEncoder()
+				encoder.dateEncodingStrategy = .iso8601
+				let data = try encoder.encode(remaining)
+				try data.write(to: coordinatedURL, options: [.atomic])
+			}
+		}
 	}
 
 	/// Reads and atomically clears all queued widget actions for the host app to commit.
@@ -240,7 +285,7 @@ public enum WidgetSnapshotStore {
 		let patchedAnniversaries = snapshot.anniversaryWorksByMonthDay.mapValues(patch)
 		return WidgetSnapshot(
 			schemaVersion: snapshot.schemaVersion,
-			generatedAt: Date(),
+			generatedAt: snapshot.generatedAt,
 			libraryName: snapshot.libraryName,
 			theme: snapshot.theme,
 			today: snapshot.today,

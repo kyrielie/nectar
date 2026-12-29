@@ -108,4 +108,26 @@ import RSCore
 		}
 		return directory.appendingPathComponent(first)
 	}
+
+	@Test func importStyleNeutralizesClosingStyleTag() {
+		let malicious = "@import url('a.css');</STYLE><script>alert(1)</script>"
+		let rendered = ArticlePageComposer.importStyle(importCSS: malicious)
+		#expect(!rendered.lowercased().contains("</style><script"))
+		#expect(rendered.contains("<\\/style"))
+	}
+
+	@Test func composeNeutralizesClosingStyleTagInInlineStyle() throws {
+		let maliciousStyle = "body { color: red; }</StYlE><script>alert(1)</script>"
+		let composed = try ArticlePageComposer.compose(
+			pageHTML: "<style>[[style]]</style>[[body]]",
+			title: "Test",
+			importStyle: "",
+			style: maliciousStyle,
+			baseURL: "https://example.com/",
+			body: "<p>Hello</p>",
+			lang: ArticlePageComposer.defaultLang
+		)
+		#expect(!composed.lowercased().contains("</style><script"))
+		#expect(composed.contains("<\\/style"))
+	}
 }

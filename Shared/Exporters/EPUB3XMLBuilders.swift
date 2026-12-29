@@ -64,7 +64,9 @@ extension EPUB3Generator {
 				let sNameEscaped = escapeXML(series.name)
 				let sLink: String
 				if let ao3ID = series.ao3ID {
-					sLink = "<a href=\"https://\(AO3Link.canonicalHost)/series/\(ao3ID)\">\(sNameEscaped)</a>"
+					let strictPathAllowed = CharacterSet.urlPathAllowed.subtracting(CharacterSet(charactersIn: "/?&'\"#"))
+					let encodedID = ao3ID.addingPercentEncoding(withAllowedCharacters: strictPathAllowed) ?? ao3ID
+					sLink = "<a href=\"\(escapeXML("https://\(AO3Link.canonicalHost)/series/\(encodedID)"))\">\(sNameEscaped)</a>"
 				} else {
 					sLink = sNameEscaped
 				}
@@ -79,7 +81,9 @@ extension EPUB3Generator {
 			let cLinks = collections.map { col -> String in
 				let nameEscaped = escapeXML(col.name)
 				if let slug = col.slug {
-					return "<a href=\"https://\(AO3Link.canonicalHost)/collections/\(slug)\">\(nameEscaped)</a>"
+					let strictPathAllowed = CharacterSet.urlPathAllowed.subtracting(CharacterSet(charactersIn: "/?&'\"#"))
+					let encodedSlug = slug.addingPercentEncoding(withAllowedCharacters: strictPathAllowed) ?? slug
+					return "<a href=\"\(escapeXML("https://\(AO3Link.canonicalHost)/collections/\(encodedSlug)"))\">\(nameEscaped)</a>"
 				}
 				return nameEscaped
 			}.joined(separator: ", ")
@@ -152,14 +156,19 @@ extension EPUB3Generator {
 				let authorLinks = authors.compactMap { author -> String? in
 					guard let name = author.name, !name.isEmpty else { return nil }
 					let escaped = escapeXML(name)
-					let href: String
 					if let authorURL = author.url, !authorURL.isEmpty {
-						href = escapeXML(authorURL)
+						let trimmed = authorURL.trimmingCharacters(in: .whitespacesAndNewlines)
+						if let scheme = extractedURLScheme(from: trimmed),
+						   scheme == "http" || scheme == "https" {
+							return "<a rel=\"author\" href=\"\(escapeXML(trimmed))\">\(escaped)</a>"
+						}
+						return escaped
 					} else {
-						let encoded = name.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? name
-						href = "https://\(AO3Link.canonicalHost)/users/\(encoded)/pseuds/\(encoded)"
+						let strictPathAllowed = CharacterSet.urlPathAllowed.subtracting(CharacterSet(charactersIn: "/?&'\"#"))
+						let encoded = name.addingPercentEncoding(withAllowedCharacters: strictPathAllowed) ?? name
+						let href = escapeXML("https://\(AO3Link.canonicalHost)/users/\(encoded)/pseuds/\(encoded)")
+						return "<a rel=\"author\" href=\"\(href)\">\(escaped)</a>"
 					}
-					return "<a rel=\"author\" href=\"\(href)\">\(escaped)</a>"
 				}
 				if !authorLinks.isEmpty {
 					return authorLinks.joined(separator: ", ")
@@ -170,7 +179,14 @@ extension EPUB3Generator {
 
 		var summaryHTML = ""
 		if let summary = article.summary, !summary.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-			let cleanSummary = ensureXHTML(summary)
+			let sanitizedSummary: String
+			if let doc = try? SwiftSoup.parseBodyFragment(summary), let body = doc.body() {
+				sanitizeEPUBDOM(body)
+				sanitizedSummary = (try? body.html()) ?? escapeXML(summary)
+			} else {
+				sanitizedSummary = escapeXML(summary)
+			}
+			let cleanSummary = ensureXHTML(sanitizedSummary)
 			summaryHTML = """
 			<div class="meta-section" epub:type="abstract">
 			  <h3>Summary</h3>

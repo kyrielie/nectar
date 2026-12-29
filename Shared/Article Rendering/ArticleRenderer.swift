@@ -739,7 +739,8 @@ extension ArticleRenderer {
 	) -> String? {
 		let isSingleAO3Work = AO3FetchPolicy.workID(fromBookKey: article.bookKey) != nil
 		let isAnthology = article.bookKey.hasPrefix(BookKeyPrefix.ao3Series) || article.bookKey.hasPrefix(BookKeyPrefix.calibreSeries)
-		guard isSingleAO3Work || isAnthology else {
+		let isAmbrosiaStub = article.ambrosiaContentURL != nil
+		guard isSingleAO3Work || isAnthology || isAmbrosiaStub else {
 			return nil
 		}
 
@@ -759,7 +760,7 @@ extension ArticleRenderer {
 
 		let message: String
 		let action: (href: String, label: String)?
-		let canFetchManually = AO3FetchPolicy.canCheckForUpdates(for: article) && AO3FetchPolicy.isNetworkRequestAllowed(for: article)
+		let canFetchManually = isAmbrosiaStub || (AO3FetchPolicy.canCheckForUpdates(for: article) && AO3FetchPolicy.isNetworkRequestAllowed(for: article))
 
 		if isFetching ?? AO3ChapterFetcher.shared.isFetching(articleID: article.articleID) {
 			message = NSLocalizedString("Fetching full work from AO3…", comment: "Inline notice while AO3 full text is being downloaded")

@@ -132,11 +132,7 @@ public final class ArticleThemeDownloader: Sendable {
 			let validated = try ArticleThemeArchiveValidator.validate(zipURL: zipURL)
 			try fileManager.createDirectory(at: destination, withIntermediateDirectories: true)
 
-			do {
-				try fileManager.unzipItem(at: zipURL, to: destination)
-			} catch {
-				throw ArticleThemeDownloaderError.invalidArchive("The archive could not be extracted.")
-			}
+			try Self.extractArchiveBounded(at: zipURL, to: destination, maxExpandedBytes: ArticleThemeArchiveValidator.maxExpandedSize)
 
 			let extractedBundle = destination.appendingPathComponent(validated.bundlePath, isDirectory: true)
 			try ArticleThemeBundleValidator.validate(directory: extractedBundle)
@@ -161,6 +157,57 @@ public final class ArticleThemeDownloader: Sendable {
 		} catch {
 			try? fileManager.removeItem(at: destination)
 			throw error
+		}
+	}
+
+	static func extractArchiveBounded(at zipURL: URL, to destination: URL, maxExpandedBytes: UInt64) throws {
+		let archive: Archive
+		do {
+			archive = try Archive(url: zipURL, accessMode: .read)
+		} catch {
+			throw ArticleThemeDownloaderError.invalidArchive("The archive could not be extracted.")
+		}
+
+		let fileManager = FileManager.default
+		let canonicalRoot = destination.standardizedFileURL.path
+		let rootPrefix = canonicalRoot.hasSuffix("/") ? canonicalRoot : canonicalRoot + "/"
+		var totalWrittenBytes: UInt64 = 0
+
+		for entry in archive {
+			guard entry.type != .symlink else {
+				throw ArticleThemeDownloaderError.invalidArchive("The archive contains a link or special file.")
+			}
+			let entryURL = destination.appendingPathComponent(entry.path).standardizedFileURL
+			if entry.type == .directory {
+				guard entryURL.path == canonicalRoot || entryURL.path.hasPrefix(rootPrefix) else {
+					throw ArticleThemeDownloaderError.invalidArchive("The archive contains an unsafe path.")
+				}
+				try fileManager.createDirectory(at: entryURL, withIntermediateDirectories: true)
+				continue
+			}
+			guard entryURL.path.hasPrefix(rootPrefix) else {
+				throw ArticleThemeDownloaderError.invalidArchive("The archive contains an unsafe path.")
+			}
+			try fileManager.createDirectory(at: entryURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+			guard fileManager.createFile(atPath: entryURL.path, contents: nil) else {
+				throw ArticleThemeDownloaderError.invalidArchive("The archive could not be extracted.")
+			}
+			let handle = try FileHandle(forWritingTo: entryURL)
+			defer { try? handle.close() }
+			do {
+				_ = try archive.extract(entry) { chunk in
+					let (nextTotal, overflow) = totalWrittenBytes.addingReportingOverflow(UInt64(chunk.count))
+					if overflow || nextTotal > maxExpandedBytes {
+						throw ArticleThemeDownloaderError.tooLarge
+					}
+					totalWrittenBytes = nextTotal
+					try handle.write(contentsOf: chunk)
+				}
+			} catch let error as ArticleThemeDownloaderError {
+				throw error
+			} catch {
+				throw ArticleThemeDownloaderError.invalidArchive("The archive could not be extracted.")
+			}
 		}
 	}
 

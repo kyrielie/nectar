@@ -8,6 +8,7 @@
 //  source guards against AO3 live fetches.
 //
 
+import CryptoKit
 import Foundation
 import os
 import Articles
@@ -171,15 +172,26 @@ nonisolated public final class AmbrosiaContentFetcher: Sendable {
 		guard inserted else {
 			return .success(.skipped)
 		}
+		var didPostTerminalNotification = false
+		let articleID = article.articleID
 		defer {
-			inFlightArticleIDs.withLock { _ = $0.remove(article.articleID) }
+			inFlightArticleIDs.withLock { _ = $0.remove(articleID) }
+			if !didPostTerminalNotification {
+				Task { @MainActor in
+					NotificationCenter.default.post(
+						name: .ao3ChapterFetchDidFail,
+						object: nil,
+						userInfo: [AO3ChapterFetchUserInfoKey.articleID: articleID]
+					)
+				}
+			}
 		}
 
 		await MainActor.run {
 			NotificationCenter.default.post(
 				name: .ao3ChapterFetchDidStart,
 				object: nil,
-				userInfo: [AO3ChapterFetchUserInfoKey.articleID: article.articleID]
+				userInfo: [AO3ChapterFetchUserInfoKey.articleID: articleID]
 			)
 		}
 
@@ -197,69 +209,104 @@ nonisolated public final class AmbrosiaContentFetcher: Sendable {
 		do {
 			(data, response) = try await session.data(for: request)
 		} catch let error as NSError {
-			Self.logger.notice("AmbrosiaContentFetcher: network error for \(article.articleID, privacy: .public): \(error.localizedDescription, privacy: .public)")
+			Self.logger.notice("AmbrosiaContentFetcher: network error for \(articleID, privacy: .public): \(error.localizedDescription, privacy: .public)")
+			didPostTerminalNotification = true
+			await postFetchFailure(articleID: articleID, message: error.localizedDescription)
 			return .failure(.connectionFailed(error.localizedDescription))
 		}
 
 		guard let httpResponse = response as? HTTPURLResponse else {
+			didPostTerminalNotification = true
+			await postFetchFailure(articleID: articleID, message: "Non-HTTP response")
 			return .failure(.connectionFailed("Non-HTTP response"))
 		}
 
 		let now = Date()
 		if httpResponse.statusCode == 304 {
 			await account.workRevisions.recordWorkCheckTimestamps(
-				forArticleID: article.articleID,
+				forArticleID: articleID,
 				contentCheckedAt: now
 			)
+			didPostTerminalNotification = true
 			await MainActor.run {
 				NotificationCenter.default.post(
 					name: .ao3ChapterFetchDidComplete,
 					object: nil,
-					userInfo: [AO3ChapterFetchUserInfoKey.articleID: article.articleID]
+					userInfo: [AO3ChapterFetchUserInfoKey.articleID: articleID]
 				)
 			}
 			return .success(.notModified)
 		}
 
 		guard httpResponse.statusCode == 200 else {
-			Self.logger.notice("AmbrosiaContentFetcher: HTTP \(httpResponse.statusCode, privacy: .public) for \(article.articleID, privacy: .public)")
+			Self.logger.notice("AmbrosiaContentFetcher: HTTP \(httpResponse.statusCode, privacy: .public) for \(articleID, privacy: .public)")
+			didPostTerminalNotification = true
+			await postFetchFailure(articleID: articleID, message: "HTTP \(httpResponse.statusCode)")
 			return .failure(.httpStatus(httpResponse.statusCode))
 		}
 
 		guard let rawHTML = String(data: data, encoding: .utf8), !rawHTML.isEmpty else {
+			didPostTerminalNotification = true
+			await postFetchFailure(articleID: articleID, message: "Empty response body")
 			return .failure(.emptyBody)
 		}
 
 		let extractedBody = Self.extractBookBody(from: rawHTML)
 		guard !extractedBody.isEmpty else {
+			didPostTerminalNotification = true
+			await postFetchFailure(articleID: articleID, message: "Empty book body")
 			return .failure(.emptyBody)
 		}
 
-		let headerHash = httpResponse.value(forHTTPHeaderField: "X-Ambrosia-Content-Hash")
-			?? httpResponse.value(forHTTPHeaderField: "ETag")?.trimmingCharacters(in: CharacterSet(charactersIn: "\""))
-			?? article.ambrosiaContentHash
+		let resolvedHash: String
+		if let headerHash = httpResponse.value(forHTTPHeaderField: "X-Ambrosia-Content-Hash")?.trimmingCharacters(in: .whitespacesAndNewlines), !headerHash.isEmpty {
+			resolvedHash = headerHash
+		} else if let etag = httpResponse.value(forHTTPHeaderField: "ETag")?.trimmingCharacters(in: CharacterSet(charactersIn: "\" ")), !etag.isEmpty {
+			resolvedHash = etag
+		} else if let existingHash = article.ambrosiaContentHash, !existingHash.isEmpty {
+			resolvedHash = existingHash
+		} else {
+			let digest = SHA256.hash(data: Data(extractedBody.utf8))
+			resolvedHash = digest.map { String(format: "%02x", $0) }.joined()
+		}
 
-		let parsedItem = Self.rebuildParsedItem(from: article, contentHTML: extractedBody, contentHash: headerHash)
+		let contentDidChange = (freshness?.activeContentHash != resolvedHash) || !article.hasContent
+
+		let parsedItem = Self.rebuildParsedItem(from: article, contentHTML: extractedBody, contentHash: resolvedHash)
 		_ = await account.updateAsync(feedID: article.feedID, parsedItems: [parsedItem], deleteOlder: false)
 
 		await account.workRevisions.recordWorkCheckTimestamps(
-			forArticleID: article.articleID,
+			forArticleID: articleID,
 			contentCheckedAt: now,
 			contentFetchedAt: now,
-			contentChangedAt: now,
-			activeContentHash: headerHash,
+			contentChangedAt: contentDidChange ? now : nil,
+			activeContentHash: resolvedHash,
 			activeContentSource: "ambrosia"
 		)
 
+		didPostTerminalNotification = true
 		await MainActor.run {
 			NotificationCenter.default.post(
 				name: .ao3ChapterFetchDidComplete,
 				object: nil,
-				userInfo: [AO3ChapterFetchUserInfoKey.articleID: article.articleID]
+				userInfo: [AO3ChapterFetchUserInfoKey.articleID: articleID]
 			)
 		}
 
-		return .success(.updated(contentHash: headerHash))
+		return .success(.updated(contentHash: resolvedHash))
+	}
+
+	private func postFetchFailure(articleID: String, message: String) async {
+		await MainActor.run {
+			NotificationCenter.default.post(
+				name: .ao3ChapterFetchDidFail,
+				object: nil,
+				userInfo: [
+					AO3ChapterFetchUserInfoKey.articleID: articleID,
+					AO3ChapterFetchUserInfoKey.message: message
+				]
+			)
+		}
 	}
 
 	private static func rebuildParsedItem(from article: Article, contentHTML: String, contentHash: String?) -> ParsedItem {

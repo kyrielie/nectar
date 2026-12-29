@@ -191,4 +191,10 @@ import RSWeb
 			"https://archiveofourown.org/tags/Test/works?page=2"
 		])
 	}
+
+	func testNetworkErrorOutcomeMapsToNetworkFailureInsteadOfNoResults() {
+		let outcome = AO3SearchResultsPaginator.PageOutcome.networkError("The Internet connection appears to be offline.")
+		XCTAssertEqual(outcome.failure, .network("The Internet connection appears to be offline."))
+		XCTAssertEqual(outcome.failure?.localizedMessage, "The Internet connection appears to be offline.")
+	}
 }

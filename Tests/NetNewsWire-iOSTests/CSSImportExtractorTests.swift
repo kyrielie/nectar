@@ -138,4 +138,14 @@ import Testing
 		#expect(result.importCSS.contains("fonts.googleapis.com"))
 		#expect(!result.remainingCSS.contains("@import"))
 	}
+
+	@Test func uppercaseImportRuleExtractedCaseInsensitively() {
+		let css = """
+		@IMPORT url("https://example.com/font.css");
+		body { color: black; }
+		"""
+		let result = CSSImportExtractor.extract(from: css)
+		#expect(result.importCSS.contains("@IMPORT"))
+		#expect(!result.remainingCSS.contains("@IMPORT"))
+	}
 }

@@ -346,6 +346,32 @@ private actor TestProgressTracker {
 		</html>
 		"""
 	}
+
+	func testOfflineErrorPausesQueueWithoutDiscardingPendingItems() async throws {
+		let queue = AO3ImportMetadataQueue(delayBetweenRequests: 0.01)
+		let tracker = TestRequestTracker()
+
+		await queue.setCustomFetchHandlerForTesting { _ in
+			_ = await tracker.record()
+			throw URLError(.notConnectedToInternet)
+		}
+
+		await queue.enqueue(workIDs: ["201", "202", "203"], accountID: account.accountID, feedID: Account.importedLinksFeedURL)
+
+		while await queue.isDraining {
+			try await Task.sleep(nanoseconds: 20_000_000)
+		}
+
+		let attempts = await tracker.count
+		let pendingCount = await queue.pendingCountForTesting()
+		let completed = await queue.completedCount
+		let paused = await queue.isPaused
+
+		XCTAssertEqual(attempts, 1, "Queue should pause immediately after first offline error")
+		XCTAssertEqual(pendingCount, 3, "All 3 items must remain queued when paused for offline")
+		XCTAssertEqual(completed, 0)
+		XCTAssertTrue(paused)
+	}
 }
 
 private enum AO3RateLimitTestBridge {

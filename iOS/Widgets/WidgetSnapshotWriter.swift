@@ -6,6 +6,7 @@
 import Account
 import AppChrome
 import Articles
+import ArticlesDatabase
 import CryptoKit
 import ErrorLog
 import Foundation
@@ -383,12 +384,13 @@ final class WidgetSnapshotWriter {
 			)
 		}
 
-		let actions = WidgetSnapshotStore.drainPendingActions()
+		let actions = WidgetSnapshotStore.peekPendingActions()
 		guard !actions.isEmpty else {
 			return false
 		}
 
 		let accounts = AccountManager.shared.activeAccounts
+		var acknowledgedIDs = Set<UUID>()
 		for pending in actions {
 			let idSet: Set<String> = [pending.articleID]
 			var matched: (Account, Article)?
@@ -399,15 +401,19 @@ final class WidgetSnapshotWriter {
 				}
 			}
 			guard let (account, article) = matched else {
+				acknowledgedIDs.insert(pending.id)
 				continue
 			}
 			do {
 				switch pending.action {
 				case .toggleLike:
-					try await account.markArticles(articleIDs: idSet, statusKey: .loved, flag: !article.status.loved)
+					let target = pending.desiredState ?? !article.status.loved
+					try await account.markArticles(articleIDs: idSet, statusKey: .loved, flag: target)
 				case .toggleReadLater:
-					try await account.markArticles(articleIDs: idSet, statusKey: .starred, flag: !article.status.starred)
+					let target = pending.desiredState ?? !article.status.starred
+					try await account.markArticles(articleIDs: idSet, statusKey: .starred, flag: target)
 				}
+				acknowledgedIDs.insert(pending.id)
 			} catch {
 				ErrorLogNotification.post(
 					sourceName: "Widgets",
@@ -417,7 +423,8 @@ final class WidgetSnapshotWriter {
 				)
 			}
 		}
-		return true
+		WidgetSnapshotStore.acknowledgePendingActions(ids: acknowledgedIDs)
+		return !acknowledgedIDs.isEmpty
 	}
 
 	func flushNow(affectedKinds: [String]? = nil, force: Bool = false) async {
@@ -482,7 +489,14 @@ final class WidgetSnapshotWriter {
 			return
 		}
 		let outcome: (hash: String, didWrite: Bool, saveError: Error?) = await Task.detached(priority: .utility) {
-			let hash = Self.contentHash(for: snapshot)
+			var effectiveSnapshot = snapshot
+			if shouldPersist {
+				let pendingActions = WidgetSnapshotStore.peekPendingActions()
+				for pending in pendingActions {
+					effectiveSnapshot = WidgetSnapshotStore.applyOptimistic(action: pending, to: effectiveSnapshot)
+				}
+			}
+			let hash = Self.contentHash(for: effectiveSnapshot)
 			if !force, hash == previousHash {
 				return (hash, false, nil)
 			}
@@ -490,7 +504,7 @@ final class WidgetSnapshotWriter {
 				return (hash, true, nil)
 			}
 			do {
-				try WidgetSnapshotStore.save(snapshot)
+				try WidgetSnapshotStore.save(effectiveSnapshot)
 				return (hash, true, nil)
 			} catch {
 				return (hash, true, error)
@@ -803,7 +817,10 @@ final class WidgetSnapshotWriter {
 		return ratings.allSatisfy { ceiling.allows(ratingRawValue: $0) }
 	}
 
-	nonisolated static func makeWorkItem(from article: Article) -> WidgetWorkItem {
+	nonisolated static func makeWorkItem(
+		from article: Article,
+		ignoredFreeformTags: Set<String> = []
+	) -> WidgetWorkItem {
 		let author = article.authors?.compactMap(\.name).sorted().joined(separator: ", ") ?? ""
 		let primaryFandom = article.fandoms?.first ?? ""
 		let readPercent = Int(((article.status.readingProgress ?? 0) * 100.0).rounded())
@@ -813,7 +830,11 @@ final class WidgetSnapshotWriter {
 			let lower = warning.lowercased()
 			return !lower.contains("no archive warnings") && !lower.isEmpty
 		}
-		let tags = Array((article.additionalTags ?? []).prefix(6))
+		let visibleAdditionalTags = (article.additionalTags ?? []).filter { rawTag in
+			let normalized = TagNormalizer.normalize(rawTag)
+			return !normalized.isEmpty && !ignoredFreeformTags.contains(normalized)
+		}
+		let tags = Array(visibleAdditionalTags.prefix(6))
 		var styled: [WidgetStyledTag] = []
 		if !primaryFandom.isEmpty {
 			styled.append(WidgetStyledTag(label: primaryFandom, role: .fandom))
@@ -929,8 +950,8 @@ final class WidgetSnapshotWriter {
 			for rawTag in article.additionalTags ?? [] {
 				let cleaned = rawTag.trimmingCharacters(in: .whitespacesAndNewlines)
 				guard !cleaned.isEmpty else { continue }
-				let key = cleaned.lowercased()
-				guard !ignoredFreeformTags.contains(key) else { continue }
+				let key = TagNormalizer.normalize(cleaned)
+				guard !key.isEmpty, !ignoredFreeformTags.contains(key) else { continue }
 				var entry = counts[key] ?? (cleaned, 0, [])
 				entry.count += 1
 				if entry.titles.count < 3 && !entry.titles.contains(title) {

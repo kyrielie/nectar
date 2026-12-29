@@ -6,6 +6,7 @@
 import Foundation
 import RSCore
 import Articles
+import ArticlesDatabase
 import Account
 import ActivityLog
 import ZIPFoundation
@@ -129,9 +130,10 @@ public enum SeriesOmnibusEPUBGenerator {
 				article = part.article
 			}
 
-			guard let bodyHTML = article.contentHTML, !bodyHTML.isEmpty else {
+			guard let rawBodyHTML = article.contentHTML, !rawBodyHTML.isEmpty else {
 				continue
 			}
+			let bodyHTML = ContentHTMLCompression.decompress(rawBodyHTML) ?? rawBodyHTML
 
 			renderedPartCount += 1
 			let workTitle = article.title ?? "Part \(part.partIndex)"
@@ -260,11 +262,18 @@ public enum SeriesOmnibusEPUBGenerator {
 		}
 	}
 
-	private static func sanitizeFilename(_ name: String) -> String {
-		let forbidden = CharacterSet(charactersIn: "/:\\?%*|\"<>")
-		let cleaned = name.components(separatedBy: forbidden).joined(separator: "-")
-			.trimmingCharacters(in: .whitespacesAndNewlines)
-		return cleaned.isEmpty ? "Series-Omnibus" : cleaned
+	static func sanitizeFilename(_ name: String, maxLen: Int = 80) -> String {
+		let forbidden = CharacterSet(charactersIn: "/:\\?%*|\"<>").union(.controlCharacters).union(.newlines)
+		var cleaned = name.components(separatedBy: forbidden).joined(separator: "-")
+		cleaned = cleaned.replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)
+			.trimmingCharacters(in: CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: ".")))
+		if cleaned.isEmpty || cleaned == "." || cleaned == ".." {
+			return "Series-Omnibus"
+		}
+		if cleaned.count > maxLen {
+			cleaned = String(cleaned.prefix(maxLen)).trimmingCharacters(in: CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: ".")))
+		}
+		return cleaned.isEmpty || cleaned == "." || cleaned == ".." ? "Series-Omnibus" : cleaned
 	}
 
 	static func escapeXML(_ text: String) -> String {

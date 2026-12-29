@@ -16,7 +16,9 @@
 import Foundation
 import Combine
 import Account
+import AO3Kit
 import ArticlesDatabase
+import RSWeb
 
 enum AO3AttentionState: Sendable, Equatable {
 	/// An unresolved pending content update waiting for the person to
@@ -101,12 +103,16 @@ enum AO3AttentionRetryOutcome: Sendable, Equatable {
 	private let retryWork: @MainActor (AO3AttentionRowData) async -> AO3AttentionRetryOutcome
 	private let clearWorkContent: @MainActor (AO3AttentionRowData) async -> Void
 	private let exportWorkEPUB: @MainActor (AO3AttentionRowData) async -> URL?
+	private let isConnected: @MainActor () -> Bool
+	private let observerBag = ObserverBag()
+	private var activeRetryArticleID: String?
 
 	init(
 		fetchAttention: (@MainActor () async -> [AccountInfo])? = nil,
 		retryWork: (@MainActor (AO3AttentionRowData) async -> AO3AttentionRetryOutcome)? = nil,
 		clearWorkContent: (@MainActor (AO3AttentionRowData) async -> Void)? = nil,
-		exportWorkEPUB: (@MainActor (AO3AttentionRowData) async -> URL?)? = nil
+		exportWorkEPUB: (@MainActor (AO3AttentionRowData) async -> URL?)? = nil,
+		isConnected: (@MainActor () -> Bool)? = nil
 	) {
 		let limit = Self.perAccountFetchLimit
 		self.fetchAttention = fetchAttention ?? {
@@ -119,6 +125,26 @@ enum AO3AttentionRetryOutcome: Sendable, Equatable {
 		self.retryWork = retryWork ?? Self.defaultRetry
 		self.clearWorkContent = clearWorkContent ?? Self.defaultClearContent
 		self.exportWorkEPUB = exportWorkEPUB ?? Self.defaultExportEPUB
+		self.isConnected = isConnected ?? { NetworkMonitor.shared.isConnected }
+
+		observerBag.observeOnMain(name: .ao3ChapterFetchDidFail) { [weak self] note in
+			guard let self,
+			      let articleID = note.userInfo?[AO3ChapterFetchUserInfoKey.articleID] as? String,
+			      articleID == self.activeRetryArticleID else { return }
+			self.activeRetryArticleID = nil
+			let message = note.userInfo?[AO3ChapterFetchUserInfoKey.message] as? String
+			self.notice = message ?? NSLocalizedString("Couldn't reach AO3 for this work.", comment: "Works Needing Attention: retry failed")
+		}
+
+		observerBag.observeOnMain(name: .ao3UpdateCheckDidFinish) { [weak self] note in
+			guard let self,
+			      let articleID = note.userInfo?[AO3ChapterFetchUserInfoKey.articleID] as? String,
+			      articleID == self.activeRetryArticleID else { return }
+			self.activeRetryArticleID = nil
+			Task { @MainActor [weak self] in
+				await self?.refresh()
+			}
+		}
 	}
 
 	/// Reloads every account's list, merged newest first and trimmed to
@@ -142,13 +168,21 @@ enum AO3AttentionRetryOutcome: Sendable, Equatable {
 	/// for a pending update, which `AO3ChapterFetcher.checkForUpdates`
 	/// refuses until it is reviewed.
 	func retryNow(_ row: AO3AttentionRowData) async {
+		guard isConnected() else {
+			activeRetryArticleID = nil
+			notice = NSLocalizedString("You're offline. Connect to the internet to check AO3 for this work.", comment: "Works Needing Attention: offline retry notice")
+			return
+		}
+		activeRetryArticleID = row.articleID
 		let outcome = await retryWork(row)
 		switch outcome {
 		case .started:
 			notice = NSLocalizedString("Nectar is checking AO3 for this work now.", comment: "Works Needing Attention: retry started")
 		case .notStarted:
+			activeRetryArticleID = nil
 			notice = NSLocalizedString("Nothing was started. A check may already be in progress, or this work isn't set to fetch updates from AO3.", comment: "Works Needing Attention: retry did not start")
 		case .unavailable:
+			activeRetryArticleID = nil
 			notice = NSLocalizedString("This work is no longer available.", comment: "Works Needing Attention: account or article is gone")
 		}
 		await refresh()

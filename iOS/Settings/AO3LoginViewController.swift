@@ -121,4 +121,32 @@ extension AO3LoginViewController: WKNavigationDelegate {
 			self.delegate?.ao3LoginViewControllerDidFinish(self)
 		}
 	}
+
+	func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+		presentLoadError(error)
+	}
+
+	func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+		presentLoadError(error)
+	}
+
+	private func presentLoadError(_ error: Error) {
+		let nsError = error as NSError
+		guard !(nsError.domain == NSURLErrorDomain && nsError.code == NSURLErrorCancelled) else {
+			return
+		}
+		guard presentedViewController == nil else {
+			return
+		}
+		let alert = UIAlertController(
+			title: NSLocalizedString("Couldn't Load AO3", comment: "AO3 login webview error title"),
+			message: error.localizedDescription,
+			preferredStyle: .alert
+		)
+		alert.addAction(UIAlertAction(title: NSLocalizedString("Retry", comment: "Retry loading AO3 login"), style: .default) { [weak self] _ in
+			self?.webView.load(URLRequest(url: AO3Link.loginURL))
+		})
+		alert.addAction(UIAlertAction(title: NSLocalizedString("Dismiss", comment: "Dismiss"), style: .cancel))
+		present(alert, animated: true)
+	}
 }

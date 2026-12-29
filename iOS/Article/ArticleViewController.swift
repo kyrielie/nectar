@@ -632,21 +632,23 @@ final class ArticleViewController: UIViewController, SurfacePaletteNavigationBar
 	/// here immediately via the same UserDefaults.didChangeNotification
 	/// path userDefaultsDidChange() already uses to repaint the bars.
 	@objc nonisolated func articleNavigationGesturesDidChange(_ note: Notification) {
-		Task { @MainActor in
+		Task { @MainActor [weak self] in
+			guard let self, let coordinator = self.coordinator else { return }
 			coordinator.applyArticleBackSwipeGating()
-			pageViewController.scrollViewInsidePageControl?.isScrollEnabled = AppDefaults.shared.articlePagingSwipeEnabled && !coordinator.isArticleGesturesLocked
+			self.pageViewController?.scrollViewInsidePageControl?.isScrollEnabled = AppDefaults.shared.articlePagingSwipeEnabled && !coordinator.isArticleGesturesLocked
 		}
 	}
 
 	@objc nonisolated func userDefaultsDidChange(_ note: Notification) {
-		Task { @MainActor in
+		Task { @MainActor [weak self] in
+			guard let self, let coordinator = self.coordinator else { return }
 			coordinator.applyArticleBackSwipeGating()
-			navigationItem.rightBarButtonItems = rightBarButtonItems()
+			self.navigationItem.rightBarButtonItems = self.rightBarButtonItems()
 			// A live change from BottomToolbarCustomizerViewController must
 			// repaint the open article's bottom bar immediately, matching
 			// how the top bar already behaves via rightBarButtonItems()
 			// just above.
-			toolbarItems = bottomToolbarItems()
+			self.toolbarItems = self.bottomToolbarItems()
 		}
 	}
 
@@ -1065,6 +1067,7 @@ final class ArticleViewController: UIViewController, SurfacePaletteNavigationBar
 			// this waits for the real signal rather than guessing at a
 			// delay.
 			await self.currentWebViewController?.awaitNextPageLoad(forArticleID: annotation.articleID)
+			guard self.article?.articleID == annotation.articleID else { return }
 			self.currentWebViewController?.scrollToAnnotation(annotationID: annotation.annotationID)
 		}
 	}
@@ -1072,8 +1075,9 @@ final class ArticleViewController: UIViewController, SurfacePaletteNavigationBar
 	func revertAnnotationDOMIfCurrentlyOpen(_ annotation: Annotation) {
 		guard let currentArticle = article,
 			currentArticle.articleID == annotation.articleID else { return }
-		Task {
-			await currentWebViewController?.revertOrUnwrapAnnotationDOM(annotation)
+		Task { [weak self] in
+			guard let self, self.article?.articleID == annotation.articleID else { return }
+			await self.currentWebViewController?.revertOrUnwrapAnnotationDOM(annotation)
 		}
 	}
 

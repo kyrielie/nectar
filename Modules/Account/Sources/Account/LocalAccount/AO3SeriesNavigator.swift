@@ -216,16 +216,20 @@ public enum AO3SeriesNavigator {
 		// need a fresh page-1 fetch just to re-learn what it already
 		// knows. Falls through to Step 1/2 below (page 1 fetch) when no
 		// recent walk exists or no index-1 entry is found in it.
-		if direction == .first, isWalkRecent(feedID: existingArticle.feedID, ao3SeriesID: ao3SeriesID),
+		if direction == .first,
 		   let firstEntry = existingByWorkID.values.first(where: { article in
 			   article.series?.contains(where: { $0.ao3ID == ao3SeriesID && $0.index == 1 }) ?? false
 		   }) {
-			if firstEntry.hasContent {
+			if firstEntry.hasContent || !NetworkMonitor.shared.isConnected {
 				return .success(firstEntry.articleID)
 			}
-			ao3SeriesNavigatorLogger.debug("AO3SeriesNavigator: openSeriesWork .first satisfied from recent walk, workID=\(firstEntry.bookKey, privacy: .public)")
+			ao3SeriesNavigatorLogger.debug("AO3SeriesNavigator: openSeriesWork .first satisfied from local library, workID=\(firstEntry.bookKey, privacy: .public)")
 			let workID = AO3FetchPolicy.workID(fromBookKey: firstEntry.bookKey) ?? firstEntry.uniqueID
-			return await downloadAndAwait(workID: workID, existingArticleID: firstEntry.articleID, feedID: existingArticle.feedID, account: account)
+			let downloadResult = await downloadAndAwait(workID: workID, existingArticleID: firstEntry.articleID, feedID: existingArticle.feedID, account: account)
+			if case .failure = downloadResult {
+				return .success(firstEntry.articleID)
+			}
+			return downloadResult
 		}
 
 		// Step 1: cache check -- skipped entirely for .first, whose
@@ -241,13 +245,17 @@ public enum AO3SeriesNavigator {
 		// or import work, so do a one-page backfill before fetching the
 		// target's content.
 		if let knownTargetWorkID, let existing = existingByWorkID[knownTargetWorkID] {
-			if existing.hasContent {
-				ao3SeriesNavigatorLogger.debug("AO3SeriesNavigator: openSeriesWork cache hit with content, workID=\(knownTargetWorkID, privacy: .public) articleID=\(existing.articleID, privacy: .public)")
+			if existing.hasContent || !NetworkMonitor.shared.isConnected {
+				ao3SeriesNavigatorLogger.debug("AO3SeriesNavigator: openSeriesWork cache hit (content or offline stub), workID=\(knownTargetWorkID, privacy: .public) articleID=\(existing.articleID, privacy: .public)")
 				return .success(existing.articleID)
 			}
 			if isWalkRecent(feedID: existingArticle.feedID, ao3SeriesID: ao3SeriesID) {
 				ao3SeriesNavigatorLogger.debug("AO3SeriesNavigator: openSeriesWork cache hit as stub with recent walk, workID=\(knownTargetWorkID, privacy: .public) articleID=\(existing.articleID, privacy: .public), fetching directly")
-				return await downloadAndAwait(workID: knownTargetWorkID, existingArticleID: existing.articleID, feedID: existingArticle.feedID, account: account)
+				let downloadResult = await downloadAndAwait(workID: knownTargetWorkID, existingArticleID: existing.articleID, feedID: existingArticle.feedID, account: account)
+				if case .failure = downloadResult {
+					return .success(existing.articleID)
+				}
+				return downloadResult
 			}
 
 			ao3SeriesNavigatorLogger.debug("AO3SeriesNavigator: openSeriesWork cache hit as stub without recent walk, attempting page-1 backfill, workID=\(knownTargetWorkID, privacy: .public) articleID=\(existing.articleID, privacy: .public)")
@@ -262,7 +270,11 @@ public enum AO3SeriesNavigator {
 			} else {
 				ao3SeriesNavigatorLogger.debug("AO3SeriesNavigator: openSeriesWork stub-hit backfill page-1 fetch failed, proceeding to target workID=\(knownTargetWorkID, privacy: .public)")
 			}
-			return await downloadAndAwait(workID: knownTargetWorkID, existingArticleID: existing.articleID, feedID: existingArticle.feedID, account: account)
+			let downloadResult = await downloadAndAwait(workID: knownTargetWorkID, existingArticleID: existing.articleID, feedID: existingArticle.feedID, account: account)
+			if case .failure = downloadResult {
+				return .success(existing.articleID)
+			}
+			return downloadResult
 		}
 
 		// Step 1b (Bug 3b): cross-feed reuse. Same idea as Step 1, but
@@ -442,6 +454,9 @@ private extension AO3SeriesNavigator {
 	static func fetchTargetOnComputedPage(_ targetPage: Int, targetWorkID: String, ao3SeriesID: String, existingByWorkID: [String: Article], existingArticle: Article, account: Account) async -> Result<String, AO3SeriesNavigationError> {
 		ao3SeriesNavigatorLogger.debug("AO3SeriesNavigator: openSeriesWork fetching computed page \(targetPage, privacy: .public) for workID=\(targetWorkID, privacy: .public)")
 		try? await Task.sleep(nanoseconds: UInt64(AO3ChapterFetcher.secondsBetweenAO3PagedRequests * 1_000_000_000))
+		guard !Task.isCancelled else {
+			return .failure(.networkError(NSLocalizedString("Cancelled", comment: "AO3 series navigation cancelled")))
+		}
 
 		let pageNResult = await fetchListingPage(ao3SeriesID: ao3SeriesID, page: targetPage)
 		guard case .html(let pageNHTML) = pageNResult else {

@@ -26,6 +26,7 @@ import AO3Kit
 //
 import Foundation
 import Articles
+import RSWeb
 
 actor AO3PrefetchQueue {
 
@@ -58,6 +59,7 @@ actor AO3PrefetchQueue {
 	/// setPacingIntervalForTesting(_:) so exercising the budget cap
 	/// doesn't mean waiting out 20 real 5-second sleeps.
 	private var pacingInterval: TimeInterval = AO3ChapterFetcher.secondsBetweenAO3PagedRequests
+	private var isConnected: @Sendable () -> Bool = { NetworkMonitor.shared.isConnected }
 
 	/// Called once per top-level refresh pass, from LocalAccountRefresher.
 	/// refreshFeeds, alongside its own newArticlesCount reset -- so a
@@ -109,6 +111,9 @@ actor AO3PrefetchQueue {
 			isDraining = false
 		}
 		while !pending.isEmpty, countThisCycle < Self.maxArticlesPerRefreshCycle {
+			guard isConnected() else {
+				break
+			}
 			let rateLimitResumeDate = await MainActor.run { AO3RateLimit.activeResumeDate() }
 			if rateLimitResumeDate != nil {
 				break
@@ -116,7 +121,9 @@ actor AO3PrefetchQueue {
 			let article = pending.removeFirst()
 			AO3ChapterFetcher.shared.fetchIfNeeded(for: article, priority: .background)
 			countThisCycle += 1
-			try? await Task.sleep(nanoseconds: UInt64(pacingInterval * 1_000_000_000))
+			if !pending.isEmpty && countThisCycle < Self.maxArticlesPerRefreshCycle {
+				try? await Task.sleep(nanoseconds: UInt64(pacingInterval * 1_000_000_000))
+			}
 		}
 		pending.removeAll()
 	}
@@ -147,6 +154,10 @@ extension AO3PrefetchQueue {
 		pacingInterval = interval
 	}
 
+	func setIsConnectedForTesting(_ check: (@Sendable () -> Bool)?) {
+		isConnected = check ?? { NetworkMonitor.shared.isConnected }
+	}
+
 	/// Full reset for test isolation -- clears pending/countThisCycle/
 	/// isDraining and restores real pacing, since `shared` is a
 	/// process-lifetime singleton and tests otherwise leak state into
@@ -158,5 +169,6 @@ extension AO3PrefetchQueue {
 		countThisCycle = 0
 		isDraining = false
 		pacingInterval = AO3ChapterFetcher.secondsBetweenAO3PagedRequests
+		isConnected = { NetworkMonitor.shared.isConnected }
 	}
 }

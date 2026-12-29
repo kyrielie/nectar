@@ -241,22 +241,29 @@ final class ReaderProgressCoordinator: NSObject {
 		let articleID = article.articleID
 		let scrollY = snapshot.windowScrollY
 		let readingProgress = lastKnownReadingProgress
-		var backgroundTaskID: UIBackgroundTaskIdentifier = .invalid
-		if useBackgroundTask {
-			backgroundTaskID = UIApplication.shared.beginBackgroundTask(withName: "SaveScrollState") {
-				if backgroundTaskID != .invalid {
-					UIApplication.shared.endBackgroundTask(backgroundTaskID)
-					backgroundTaskID = .invalid
+		let backgroundTaskLock = OSAllocatedUnfairLock<UIBackgroundTaskIdentifier>(initialState: .invalid)
+		let endBackgroundTaskOnce: @Sendable () -> Void = {
+			let idToEnd = backgroundTaskLock.withLock { current -> UIBackgroundTaskIdentifier in
+				let id = current
+				current = .invalid
+				return id
+			}
+			if idToEnd != .invalid {
+				Task { @MainActor in
+					UIApplication.shared.endBackgroundTask(idToEnd)
 				}
 			}
+		}
+		if useBackgroundTask {
+			let startedID = UIApplication.shared.beginBackgroundTask(withName: "SaveScrollState") {
+				endBackgroundTaskOnce()
+			}
+			backgroundTaskLock.withLock { $0 = startedID }
 		}
 		let persist = saveScrollState
 		Task {
 			await persist(Double(scrollY), readingProgress, articleID, account)
-			if backgroundTaskID != .invalid {
-				UIApplication.shared.endBackgroundTask(backgroundTaskID)
-				backgroundTaskID = .invalid
-			}
+			endBackgroundTaskOnce()
 		}
 	}
 

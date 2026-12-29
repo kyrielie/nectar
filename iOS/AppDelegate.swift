@@ -187,7 +187,7 @@ import BackupRestore
 		for scene in UIApplication.shared.connectedScenes {
 			(scene.delegate as? SceneDelegate)?.cleanUp(conditional: true)
 		}
-		AccountManager.shared.refreshAllWithoutWaiting(errorHandler: errorHandler)
+		AccountManager.shared.refreshAllWithoutWaiting(errorHandler: errorHandler, userInitiated: true)
 	}
 
 	/// Un-suspend network activity if it was suspended on background entry.

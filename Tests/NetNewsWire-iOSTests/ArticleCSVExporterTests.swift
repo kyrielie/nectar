@@ -122,4 +122,14 @@ import Articles
 		let csv = ArticleCSVExporter.CSVString(with: [article])
 		#expect(csv.contains("Fandom One; Fandom Two"))
 	}
+
+	@Test("CSVFormatting neutralizes spreadsheet formula prefixes")
+	func csvFormattingNeutralizesFormulaInjection() {
+		#expect(CSVFormatting.escapedField("=SUM(A1)") == "'=SUM(A1)")
+		#expect(CSVFormatting.escapedField("+1+2") == "'+1+2")
+		#expect(CSVFormatting.escapedField("-cmd") == "'-cmd")
+		#expect(CSVFormatting.escapedField("@HYPERLINK") == "'@HYPERLINK")
+		#expect(CSVFormatting.escapedField("\n=CMD") == "\"'\n=CMD\"")
+		#expect(CSVFormatting.escapedField("Normal Title") == "Normal Title")
+	}
 }

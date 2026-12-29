@@ -22,6 +22,7 @@ final class AO3SeriesPreviewViewModel: ObservableObject {
 
 	let seriesID: String
 	private let account: Account?
+	private var loadGeneration: UInt64 = 0
 
 	@Published private(set) var seriesTitle: String?
 	@Published private(set) var entries: [AO3SeriesListingExtractor.WorkListingEntry] = []
@@ -30,6 +31,7 @@ final class AO3SeriesPreviewViewModel: ObservableObject {
 	@Published private(set) var totalPages: Int?
 	@Published private(set) var currentPage = 0
 	@Published private(set) var isLoadingMore = false
+	@Published private(set) var paginationErrorMessage: String?
 	@Published private(set) var loadState: LoadState = .idle
 
 	init(seriesID: String, account: Account?) {
@@ -54,24 +56,31 @@ final class AO3SeriesPreviewViewModel: ObservableObject {
 	}
 
 	func reload() async {
+		loadGeneration &+= 1
+		let generation = loadGeneration
 		loadState = .loading
+		paginationErrorMessage = nil
 		currentPage = 0
 		entries = []
 		localArticleIDsByWorkID = [:]
 		hasNextPage = false
 		totalPages = nil
-		await fetchPage(1, isInitial: true)
+		await fetchPage(1, isInitial: true, generation: generation)
 	}
 
 	func loadNextPage() async {
 		guard hasNextPage, !isLoadingMore else { return }
+		let generation = loadGeneration
+		paginationErrorMessage = nil
 		isLoadingMore = true
 		defer { isLoadingMore = false }
-		await fetchPage(currentPage + 1, isInitial: false)
+		await fetchPage(currentPage + 1, isInitial: false, generation: generation)
 	}
 
-	private func fetchPage(_ page: Int, isInitial: Bool) async {
-		switch await AO3SeriesListingFetcher.fetchListingPage(ao3SeriesID: seriesID, page: page) {
+	private func fetchPage(_ page: Int, isInitial: Bool, generation: UInt64) async {
+		let result = await AO3SeriesListingFetcher.fetchListingPage(ao3SeriesID: seriesID, page: page)
+		guard generation == loadGeneration, !Task.isCancelled else { return }
+		switch result {
 		case .html(let html):
 			let parsedTitle = AO3SeriesListingExtractor.extractSeriesTitle(fromSeriesListingHTML: html)
 			let (works, nextPage, pages) = AO3SeriesListingExtractor.workPermalinks(fromSeriesListingHTML: html)
@@ -84,21 +93,25 @@ final class AO3SeriesPreviewViewModel: ObservableObject {
 			currentPage = page
 			hasNextPage = nextPage
 			totalPages = pages
+			paginationErrorMessage = nil
 			loadState = .loaded
-			await resolveLocalMatches(for: newWorks)
+			await resolveLocalMatches(for: newWorks, generation: generation)
 
 		case .failure(let failure):
 			if isInitial {
 				loadState = .failed(Self.message(for: failure))
+			} else {
+				paginationErrorMessage = Self.message(for: failure)
 			}
 		}
 	}
 
-	private func resolveLocalMatches(for works: [AO3SeriesListingExtractor.WorkListingEntry]) async {
+	private func resolveLocalMatches(for works: [AO3SeriesListingExtractor.WorkListingEntry], generation: UInt64) async {
 		guard let account, !works.isEmpty else { return }
 		let bookKeys = Set(works.compactMap { AO3Link.workBookKey(forWorkID: $0.workID) })
 		guard !bookKeys.isEmpty else { return }
 		let matches = await account.fetchArticlesAsync(bookKeys: bookKeys)
+		guard generation == loadGeneration, !Task.isCancelled else { return }
 		for article in matches {
 			if let workID = AO3Link.workID(fromBookKey: article.bookKey), localArticleIDsByWorkID[workID] == nil {
 				localArticleIDsByWorkID[workID] = article.articleID
@@ -114,6 +127,8 @@ final class AO3SeriesPreviewViewModel: ObservableObject {
 			return NSLocalizedString("AO3 requested verification before showing this series.", comment: "AO3 series preview Cloudflare challenge")
 		case .listingRestricted, .signInRequired, .sessionEnded:
 			return NSLocalizedString("Sign in to your AO3 account to view this series.", comment: "AO3 series preview restricted")
+		case .network(let message):
+			return message
 		default:
 			return NSLocalizedString("Couldn't load this series right now.", comment: "AO3 series preview generic failure")
 		}
@@ -239,21 +254,36 @@ struct AO3SeriesPreviewSheet: View {
 						}
 
 						if viewModel.hasNextPage {
-							Button {
-								Task { await viewModel.loadNextPage() }
-							} label: {
-								HStack {
-									Spacer()
-									if viewModel.isLoadingMore {
-										ProgressView()
-									} else {
-										Text(NSLocalizedString("Load More", comment: "Load next page of AO3 series"))
-											.foregroundStyle(Color.accentColor)
+							if let paginationError = viewModel.paginationErrorMessage {
+								VStack(spacing: 8) {
+									Text(paginationError)
+										.font(.footnote)
+										.foregroundStyle(.secondary)
+										.multilineTextAlignment(.center)
+									Button(NSLocalizedString("Retry", comment: "Retry loading next page of AO3 series")) {
+										Task { await viewModel.loadNextPage() }
 									}
-									Spacer()
+									.disabled(viewModel.isLoadingMore)
 								}
+								.frame(maxWidth: .infinity)
+								.padding(.vertical, 4)
+							} else {
+								Button {
+									Task { await viewModel.loadNextPage() }
+								} label: {
+									HStack {
+										Spacer()
+										if viewModel.isLoadingMore {
+											ProgressView()
+										} else {
+											Text(NSLocalizedString("Load More", comment: "Load next page of AO3 series"))
+												.foregroundStyle(Color.accentColor)
+										}
+										Spacer()
+									}
+								}
+								.disabled(viewModel.isLoadingMore)
 							}
-							.disabled(viewModel.isLoadingMore)
 						}
 					} header: {
 						if let totalPages = viewModel.totalPages, totalPages > 1 {

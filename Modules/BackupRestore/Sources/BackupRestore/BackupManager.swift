@@ -323,6 +323,34 @@ public enum BackupManager {
 	/// without failing closed on legitimate multi-GB user libraries.
 	public nonisolated static let defaultMaxArchiveEntryCount = 10_000
 	public nonisolated static let defaultMaxArchiveExpandedBytes: UInt64 = 10 * 1024 * 1024 * 1024
+	public nonisolated static let maxMetadataFileBytes: UInt64 = 16 * 1024 * 1024
+
+	@concurrent
+	private static func readAndDecodeManifest(at manifestURL: URL) async throws -> BackupManifest {
+		guard let attrs = try? FileManager.default.attributesOfItem(atPath: manifestURL.path),
+		      let size = (attrs[.size] as? NSNumber)?.uint64Value,
+		      size <= maxMetadataFileBytes,
+		      let manifestData = try? Data(contentsOf: manifestURL) else {
+			throw BackupManagerError.manifestMissingOrUnreadable
+		}
+		let decoder = JSONDecoder()
+		decoder.dateDecodingStrategy = .iso8601
+		guard let manifest = try? decoder.decode(BackupManifest.self, from: manifestData) else {
+			throw BackupManagerError.manifestMissingOrUnreadable
+		}
+		return manifest
+	}
+
+	@concurrent
+	private static func readSettingsPlist(at settingsPlistURL: URL) async -> [String: Any]? {
+		guard let attrs = try? FileManager.default.attributesOfItem(atPath: settingsPlistURL.path),
+		      let size = (attrs[.size] as? NSNumber)?.uint64Value,
+		      size <= maxMetadataFileBytes,
+		      let plistData = try? Data(contentsOf: settingsPlistURL) else {
+			return nil
+		}
+		return try? PropertyListSerialization.propertyList(from: plistData, options: [], format: nil) as? [String: Any]
+	}
 
 	/// Pre-scans `zipURL` before extraction to confirm `manifest.json` is
 	/// present and verify entry count and total expanded size stay within
@@ -361,13 +389,70 @@ public enum BackupManager {
 	}
 
 	@concurrent
-	private static func validateAndUnzipBackup(from zipURL: URL, to workingDirectory: URL) async throws {
+	static func validateAndUnzipBackup(
+		from zipURL: URL,
+		to workingDirectory: URL,
+		maxEntryCount: Int = defaultMaxArchiveEntryCount,
+		maxExpandedBytes: UInt64 = defaultMaxArchiveExpandedBytes
+	) async throws {
 		try Task.checkCancellation()
-		try Self.validateBackupArchive(at: zipURL)
+		try Self.validateBackupArchive(at: zipURL, maxEntryCount: maxEntryCount, maxExpandedBytes: maxExpandedBytes)
 		try Task.checkCancellation()
+
+		let archive: Archive
 		do {
-			try FileManager.default.unzipItem(at: zipURL, to: workingDirectory)
+			archive = try Archive(url: zipURL, accessMode: .read)
 		} catch {
+			throw BackupManagerError.unzipFailed(error.localizedDescription)
+		}
+
+		let fileManager = FileManager.default
+		try fileManager.createDirectory(at: workingDirectory, withIntermediateDirectories: true)
+		let canonicalRoot = workingDirectory.standardizedFileURL.path
+		let rootPrefix = canonicalRoot.hasSuffix("/") ? canonicalRoot : canonicalRoot + "/"
+
+		var totalWrittenBytes: UInt64 = 0
+		do {
+			for entry in archive {
+				try Task.checkCancellation()
+				guard entry.type != .symlink else {
+					throw BackupManagerError.unzipFailed("Backup archive contains a symbolic link.")
+				}
+				let destinationURL = workingDirectory.appendingPathComponent(entry.path).standardizedFileURL
+				if entry.type == .directory {
+					guard destinationURL.path == canonicalRoot || destinationURL.path.hasPrefix(rootPrefix) else {
+						throw BackupManagerError.unzipFailed("Backup archive contains an unsafe path.")
+					}
+					try fileManager.createDirectory(at: destinationURL, withIntermediateDirectories: true)
+					continue
+				}
+				guard destinationURL.path.hasPrefix(rootPrefix) else {
+					throw BackupManagerError.unzipFailed("Backup archive contains an unsafe path.")
+				}
+				let parentURL = destinationURL.deletingLastPathComponent()
+				try fileManager.createDirectory(at: parentURL, withIntermediateDirectories: true)
+				guard fileManager.createFile(atPath: destinationURL.path, contents: nil) else {
+					throw BackupManagerError.unzipFailed("Could not create extracted file.")
+				}
+				let handle = try FileHandle(forWritingTo: destinationURL)
+				defer { try? handle.close() }
+				_ = try archive.extract(entry) { chunk in
+					let (nextTotal, overflow) = totalWrittenBytes.addingReportingOverflow(UInt64(chunk.count))
+					if overflow || nextTotal > maxExpandedBytes {
+						throw BackupManagerError.unzipFailed("Backup archive exceeds the maximum supported expanded size.")
+					}
+					totalWrittenBytes = nextTotal
+					try handle.write(contentsOf: chunk)
+				}
+			}
+		} catch let error as BackupManagerError {
+			try? fileManager.removeItem(at: workingDirectory)
+			throw error
+		} catch is CancellationError {
+			try? fileManager.removeItem(at: workingDirectory)
+			throw CancellationError()
+		} catch {
+			try? fileManager.removeItem(at: workingDirectory)
 			throw BackupManagerError.unzipFailed(error.localizedDescription)
 		}
 	}
@@ -378,18 +463,9 @@ public enum BackupManager {
 
 		try await Self.validateAndUnzipBackup(from: zipURL, to: workingDirectory)
 
-		// manifest.json is read and validated before anything else is touched
-		// (plan's Import step 1) -- a corrupt/missing manifest must fail here,
-		// before any live data is touched.
+		// manifest.json is read and validated off the main actor before anything else is touched.
 		let manifestURL = workingDirectory.appendingPathComponent("manifest.json")
-		guard let manifestData = try? Data(contentsOf: manifestURL) else {
-			throw BackupManagerError.manifestMissingOrUnreadable
-		}
-		let decoder = JSONDecoder()
-		decoder.dateDecodingStrategy = .iso8601
-		guard let manifest = try? decoder.decode(BackupManifest.self, from: manifestData) else {
-			throw BackupManagerError.manifestMissingOrUnreadable
-		}
+		let manifest = try await Self.readAndDecodeManifest(at: manifestURL)
 		guard manifest.schemaVersion == BackupManifest.currentSchemaVersion else {
 			throw BackupManagerError.unsupportedSchemaVersion(found: manifest.schemaVersion, expected: BackupManifest.currentSchemaVersion)
 		}
@@ -406,33 +482,16 @@ public enum BackupManager {
 		// reconciliation against unrestored databases.
 		let shouldApplySettings = includeSettings && manifest.settingsIncluded
 
-		// Custom themes: unconditional, not gated by includeSettings (see
-		// "Custom themes" in the plan) -- a custom theme file is user
-		// content, not a preference. Name collision with an already-installed
-		// theme of the same filename: skip and keep the local copy: this
-		// deliberately does NOT call ArticleThemesManager.importTheme(filename:)
-		// unconditionally, since that method's own contract is
-		// remove-then-copy (an overwrite), not skip-on-collision.
-		var installedThemeFilenames: [String] = []
-		var skippedThemeFilenames: [String] = []
-		let themesSourceFolder = workingDirectory.appendingPathComponent("Themes", isDirectory: true)
-		if let themeFilenames = try? FileManager.default.contentsOfDirectory(atPath: themesSourceFolder.path) {
-			for themeFilename in themeFilenames {
-				// Also skip a name the app already ships: it could never be selected.
-				if ArticleThemesManager.shared.themeExists(filename: themeFilename)
-					|| ArticleThemesManager.shared.isBuiltInThemeFilename(themeFilename) {
-					skippedThemeFilenames.append(themeFilename)
-					continue
-				}
-				let sourcePath = themesSourceFolder.appendingPathComponent(themeFilename).path
-				do {
-					try ArticleThemesManager.shared.importTheme(filename: sourcePath)
-					installedThemeFilenames.append(themeFilename)
-				} catch {
-					Self.logger.error("BackupManager: importBackup failed to install theme \(themeFilename, privacy: .public): \(error.localizedDescription, privacy: .public)")
-					ErrorLogNotification.post(sourceName: "Backup", sourceID: .backupRestore, operation: "Installing theme \(themeFilename)", error: error)
-				}
+		// Validate all manifest account folder names before mutating themes or accounts.
+		let accountsRoot = workingDirectory.appendingPathComponent("Accounts", isDirectory: true)
+		var validatedAccountFolders: [(name: String, url: URL)] = []
+		validatedAccountFolders.reserveCapacity(manifest.accountFolderNames.count)
+		for accountFolderName in manifest.accountFolderNames {
+			guard let backupAccountFolder = Self.validatedAccountFolderURL(named: accountFolderName, under: accountsRoot) else {
+				Self.logger.error("BackupManager: rejecting invalid accountFolderName in manifest: \(accountFolderName, privacy: .public)")
+				throw BackupManagerError.invalidAccountFolderName(accountFolderName)
 			}
+			validatedAccountFolders.append((name: accountFolderName, url: backupAccountFolder))
 		}
 
 		// Accounts: matched by folder name (== "<type>_<accountID>", the same
@@ -444,7 +503,6 @@ public enum BackupManager {
 		// with no trace, so the caller can tell the person "N accounts from
 		// this backup weren't restored because they don't exist on this
 		// device" rather than restoring a partial set with no explanation.
-		let accountsRoot = workingDirectory.appendingPathComponent("Accounts", isDirectory: true)
 		let localAccounts = AccountManager.shared.accounts
 		let localAccountsByFolderName = Dictionary(uniqueKeysWithValues: localAccounts.map { (($0.dataFolder as NSString).lastPathComponent, $0) })
 		let singleLocalAccountFallback: Account? = localAccounts.count == 1 ? localAccounts.first : nil
@@ -452,11 +510,7 @@ public enum BackupManager {
 		var matchedAccountFolderNames: [String] = []
 		var unmatchedAccountFolderNames: [String] = []
 
-		for accountFolderName in manifest.accountFolderNames {
-			guard let backupAccountFolder = Self.validatedAccountFolderURL(named: accountFolderName, under: accountsRoot) else {
-				Self.logger.error("BackupManager: rejecting invalid accountFolderName in manifest: \(accountFolderName, privacy: .public)")
-				throw BackupManagerError.invalidAccountFolderName(accountFolderName)
-			}
+		for (accountFolderName, backupAccountFolder) in validatedAccountFolders {
 			guard let account = localAccountsByFolderName[accountFolderName] ?? singleLocalAccountFallback else {
 				unmatchedAccountFolderNames.append(accountFolderName)
 				continue
@@ -512,17 +566,41 @@ public enum BackupManager {
 			}
 		}
 
+		// Defer custom theme installation until all account merges succeed so a
+		// failing account restore does not leave live themes partially mutated.
+		var installedThemeFilenames: [String] = []
+		var skippedThemeFilenames: [String] = []
+		let themesSourceFolder = workingDirectory.appendingPathComponent("Themes", isDirectory: true)
+		if let themeFilenames = try? FileManager.default.contentsOfDirectory(atPath: themesSourceFolder.path) {
+			for themeFilename in themeFilenames {
+				if ArticleThemesManager.shared.themeExists(filename: themeFilename)
+					|| ArticleThemesManager.shared.isBuiltInThemeFilename(themeFilename) {
+					skippedThemeFilenames.append(themeFilename)
+					continue
+				}
+				let sourcePath = themesSourceFolder.appendingPathComponent(themeFilename).path
+				do {
+					try ArticleThemesManager.shared.importTheme(filename: sourcePath)
+					installedThemeFilenames.append(themeFilename)
+				} catch {
+					Self.logger.error("BackupManager: importBackup failed to install theme \(themeFilename, privacy: .public): \(error.localizedDescription, privacy: .public)")
+					ErrorLogNotification.post(sourceName: "Backup", sourceID: .backupRestore, operation: "Installing theme \(themeFilename)", error: error)
+				}
+			}
+		}
+
+		var settingsApplied = false
 		if shouldApplySettings {
 			let settingsPlistURL = workingDirectory.appendingPathComponent("Settings.plist")
-			if let plistData = try? Data(contentsOf: settingsPlistURL),
-			   let settingsDictionary = try? PropertyListSerialization.propertyList(from: plistData, options: [], format: nil) as? [String: Any] {
+			if let settingsDictionary = await Self.readSettingsPlist(at: settingsPlistURL) {
 				for key in settingsStore.eligibleKeys {
 					if let value = settingsDictionary[key] {
 						settingsStore.set(value, forKey: key)
 					}
 				}
+				settingsApplied = true
+				await onSettingsRestored?()
 			}
-			await onSettingsRestored?()
 		}
 
 		Self.logger.debug("BackupManager: importBackup matched \(matchedAccountFolderNames.count, privacy: .public) account(s), \(unmatchedAccountFolderNames.count, privacy: .public) unmatched")
@@ -531,7 +609,7 @@ public enum BackupManager {
 			manifest: manifest,
 			matchedAccountFolderNames: matchedAccountFolderNames,
 			unmatchedAccountFolderNames: unmatchedAccountFolderNames,
-			settingsApplied: shouldApplySettings,
+			settingsApplied: settingsApplied,
 			installedThemeFilenames: installedThemeFilenames,
 			skippedThemeFilenames: skippedThemeFilenames
 		)

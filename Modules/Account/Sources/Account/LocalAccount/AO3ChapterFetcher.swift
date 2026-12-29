@@ -202,12 +202,17 @@ nonisolated public final class AO3ChapterFetcher: Sendable {
 		   !article.hasContent || article.ambrosiaContentHash != nil {
 			Task {
 				let result = await AmbrosiaContentFetcher.shared.fetch(for: article, forceUpdateCheck: false)
-				if case .failure(let error) = result,
-				   error.isConnectionFailure,
-				   !article.hasContent,
-				   let fallbackWorkID = AO3FetchPolicy.workID(fromBookKey: article.bookKey),
-				   AO3FetchPolicy.isNetworkRequestAllowed(for: article) {
-					self.downloadIfNeeded(workID: fallbackWorkID, articleID: article.articleID, accountID: article.accountID, feedID: article.feedID, priority: priority)
+				if case .failure(let error) = result {
+					if error.isConnectionFailure,
+					   !article.hasContent,
+					   let fallbackWorkID = AO3FetchPolicy.workID(fromBookKey: article.bookKey),
+					   AO3FetchPolicy.isNetworkRequestAllowed(for: article) {
+						self.downloadIfNeeded(workID: fallbackWorkID, articleID: article.articleID, accountID: article.accountID, feedID: article.feedID, priority: priority)
+					} else if !article.hasContent {
+						let message = error.localizedDescription
+						self.failures.withLock { $0[article.articleID] = .network(message) }
+						self.postNotification(name: .ao3ChapterFetchDidFail, articleID: article.articleID, message: message)
+					}
 				}
 			}
 			if !article.hasContent {
@@ -555,6 +560,9 @@ nonisolated extension AO3ChapterFetcher {
 					case .rateLimited, .challenge, .serviceUnavailable, .hiddenUntilRevealed, .permissionDenied, .adultGate:
 						fail(articleID: articleID, activityID: activityID, activityLog: activityLog, failure: failure)
 						return
+					case .network where !NetworkMonitor.shared.isConnected:
+						fail(articleID: articleID, activityID: activityID, activityLog: activityLog, failure: failure)
+						return
 					case .workMissing:
 						authenticatedAttemptSawMissing = true
 						activityLog.updateProgress(id: activityID, message: "AO3 authenticated metadata check found nothing -- retrying anonymously")
@@ -710,6 +718,7 @@ nonisolated extension AO3ChapterFetcher {
 				activityLog.didComplete(id: activityID, message: "Work is up to date (Ch. \(currentChapterStr)/\(totalChapterStr)) -- no new content", returnedFromCache: effectiveFetchResult.returnedFromCache)
 				inFlightArticleIDs.withLock { _ = $0.remove(articleID) }
 				self.failures.withLock { $0[articleID] = nil }
+				resolveWaiters(for: articleID, result: .success(()))
 				postUpdateCheckDidFinish(
 					articleID: articleID,
 					outcome: .upToDate(
@@ -782,6 +791,9 @@ nonisolated extension AO3ChapterFetcher {
 				case .rateLimited, .challenge, .serviceUnavailable, .hiddenUntilRevealed, .permissionDenied, .adultGate:
 					// Terminal: an anonymous request would meet the
 					// same limit, challenge or wall.
+					fail(articleID: articleID, activityID: activityID, activityLog: activityLog, failure: failure)
+					return
+				case .network where !NetworkMonitor.shared.isConnected:
 					fail(articleID: articleID, activityID: activityID, activityLog: activityLog, failure: failure)
 					return
 				case .workMissing:

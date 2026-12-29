@@ -56,6 +56,7 @@ public actor AO3ImportMetadataQueue {
 	public private(set) var isDraining: Bool = false
 	public private(set) var isPaused: Bool = false
 	private var isManuallyPaused: Bool = false
+	private var isPausedForOffline: Bool = false
 	public private(set) var cooldownUntil: Date?
 
 	public var delayBetweenRequests: TimeInterval
@@ -64,20 +65,56 @@ public actor AO3ImportMetadataQueue {
 	public typealias AccountLookup = @MainActor @Sendable (String) -> Account?
 	public typealias ActivityLogProvider = @MainActor @Sendable () -> ActivityLog
 
+	public typealias ConnectivityProvider = @Sendable () -> Bool
+
 	private var customFetchHandler: FetchHandler?
 	private let accountLookup: AccountLookup
 	private let activityLogProvider: ActivityLogProvider
+	private var isConnectedProvider: ConnectivityProvider
+	nonisolated(unsafe) private var networkObserver: NSObjectProtocol?
 
 	public init(
 		delayBetweenRequests: TimeInterval = defaultDelayBetweenRequests,
 		fetchHandler: FetchHandler? = nil,
 		accountLookup: @escaping AccountLookup = { AccountManager.shared.existingAccount(accountID: $0) },
-		activityLogProvider: @escaping ActivityLogProvider = { ActivityLog.shared }
+		activityLogProvider: @escaping ActivityLogProvider = { ActivityLog.shared },
+		isConnectedProvider: @escaping ConnectivityProvider = { NetworkMonitor.shared.isConnected }
 	) {
 		self.delayBetweenRequests = delayBetweenRequests
 		self.customFetchHandler = fetchHandler
 		self.accountLookup = accountLookup
 		self.activityLogProvider = activityLogProvider
+		self.isConnectedProvider = isConnectedProvider
+		self.networkObserver = NotificationCenter.default.addObserver(
+			forName: .networkStatusDidChange,
+			object: nil,
+			queue: nil
+		) { [weak self] _ in
+			Task {
+				await self?.handleNetworkStatusChange()
+			}
+		}
+	}
+
+	deinit {
+		if let networkObserver {
+			NotificationCenter.default.removeObserver(networkObserver)
+		}
+	}
+
+	private func handleNetworkStatusChange() {
+		guard isPausedForOffline, !isManuallyPaused, isConnectedProvider() else { return }
+		resume()
+	}
+
+	private static func isConnectionError(_ error: Error) -> Bool {
+		guard let urlError = error as? URLError else { return false }
+		switch urlError.code {
+		case .notConnectedToInternet, .networkConnectionLost, .dataNotAllowed, .cannotFindHost, .cannotConnectToHost:
+			return true
+		default:
+			return false
+		}
 	}
 
 	// MARK: - Enqueue
@@ -120,6 +157,7 @@ public actor AO3ImportMetadataQueue {
 
 	public func resume() {
 		isManuallyPaused = false
+		isPausedForOffline = false
 		isPaused = false
 		notifyProgress()
 		if !isDraining && !pending.isEmpty {
@@ -149,6 +187,7 @@ public actor AO3ImportMetadataQueue {
 		drainTask = nil
 		isPaused = false
 		isManuallyPaused = false
+		isPausedForOffline = false
 		notifyProgress()
 	}
 
@@ -167,7 +206,7 @@ public actor AO3ImportMetadataQueue {
 			}
 		}
 
-		while !pending.isEmpty {
+		drainLoop: while !pending.isEmpty {
 			if Task.isCancelled || isPaused {
 				break
 			}
@@ -176,6 +215,13 @@ public actor AO3ImportMetadataQueue {
 			await waitForCooldownIfNeeded()
 
 			if Task.isCancelled || isPaused {
+				break
+			}
+
+			if !isConnectedProvider() {
+				isPausedForOffline = true
+				isPaused = true
+				notifyProgress()
 				break
 			}
 
@@ -189,6 +235,12 @@ public actor AO3ImportMetadataQueue {
 				pending.insert(item, at: 0)
 				notifyProgress()
 				continue
+			case .pausedForOffline:
+				pending.insert(item, at: 0)
+				isPausedForOffline = true
+				isPaused = true
+				notifyProgress()
+				break drainLoop
 			}
 
 			// 2. Pace between requests: delayBetweenRequests + 0.0...1.5s jitter
@@ -227,6 +279,7 @@ public actor AO3ImportMetadataQueue {
 	private enum FetchItemOutcome {
 		case completed
 		case requeuedForRateLimit
+		case pausedForOffline
 	}
 
 	private enum PerformFetchResult {
@@ -315,6 +368,13 @@ public actor AO3ImportMetadataQueue {
 				activityLogProvider().didComplete(id: activityID, message: metadata.title)
 			}
 		} catch {
+			if Self.isConnectionError(error) || !isConnectedProvider() {
+				Self.logger.info("AO3ImportMetadataQueue pausing for offline error on work \(item.workID, privacy: .public): \(error.localizedDescription, privacy: .public)")
+				await MainActor.run {
+					activityLogProvider().didFail(id: activityID, error: error)
+				}
+				return .pausedForOffline
+			}
 			queuedWorkIDs.remove(item.workID)
 			Self.logger.error("Error fetching metadata for work \(item.workID, privacy: .public): \(error.localizedDescription, privacy: .public)")
 			await MainActor.run {
@@ -414,13 +474,21 @@ extension AO3ImportMetadataQueue {
 		self.delayBetweenRequests = delay
 	}
 
+	public func setIsConnectedProviderForTesting(_ provider: ConnectivityProvider?) {
+		self.isConnectedProvider = provider ?? { NetworkMonitor.shared.isConnected }
+	}
+
 	public func resetForTesting() {
 		pending.removeAll()
 		queuedWorkIDs.removeAll()
 		completedCount = 0
 		totalCount = 0
 		isDraining = false
+		isPaused = false
+		isManuallyPaused = false
+		isPausedForOffline = false
 		delayBetweenRequests = Self.defaultDelayBetweenRequests
 		customFetchHandler = nil
+		isConnectedProvider = { NetworkMonitor.shared.isConnected }
 	}
 }

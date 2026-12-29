@@ -207,4 +207,24 @@ final class AO3PrefetchQueueTests: XCTestCase {
 			status: status
 		)
 	}
+
+	func testDrainHaltsImmediatelyWhenOfflineWithoutBurningBudget() async throws {
+		await AO3PrefetchQueue.shared.setPacingIntervalForTesting(0.01)
+		let calls = OSAllocatedUnfairLock(initialState: 0)
+		await AO3PrefetchQueue.shared.setIsConnectedForTesting {
+			calls.withLock { count in
+				count += 1
+				return count == 1
+			}
+		}
+
+		let workIDs = (1...5).map { _ in Self.uniqueWorkID() }
+		let articles = workIDs.map { Self.makeArticle(ao3WorkID: $0) }
+
+		await AO3PrefetchQueue.shared.enqueue(articles)
+		try await Self.waitUntilDrained()
+
+		let dispatched = await AO3PrefetchQueue.shared.countThisCycleForTesting()
+		XCTAssertEqual(dispatched, 1, "Prefetch queue should stop on offline check after item 1")
+	}
 }

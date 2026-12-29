@@ -316,10 +316,18 @@ public actor AO3RequestCoordinator {
 					try await self.pacer.pace()
 				}
 				let result = try await operation()
-				if let (_, response) = result as? (Data, HTTPURLResponse), response.statusCode == 429 {
+				let httpResponse: HTTPURLResponse?
+				if let (_, response) = result as? (Data, HTTPURLResponse) {
+					httpResponse = response
+				} else if let (_, response) = result as? (Data, URLResponse) {
+					httpResponse = response as? HTTPURLResponse
+				} else {
+					httpResponse = nil
+				}
+				if let httpResponse, httpResponse.statusCode == 429 {
 					Self.logger.warning("AO3RequestCoordinator received 429 for \(key.url.absoluteString, privacy: .public)")
 					await MainActor.run {
-						_ = AO3RateLimit.record(url: key.url, response: response)
+						_ = AO3RateLimit.record(url: key.url, response: httpResponse)
 					}
 				}
 				return result

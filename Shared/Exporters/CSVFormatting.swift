@@ -19,9 +19,15 @@ enum CSVFormatting {
 	}
 
 	static func escapedField(_ field: String) -> String {
-		guard field.contains(",") || field.contains("\"") || field.contains("\n") || field.contains("\r") else {
-			return field
+		let neutralized: String
+		if let first = field.first, first == "=" || first == "+" || first == "-" || first == "@" || first == "\t" || first == "\r" || first == "\n" {
+			neutralized = "'" + field
+		} else {
+			neutralized = field
 		}
-		return "\"\(field.replacingOccurrences(of: "\"", with: "\"\""))\""
+		guard neutralized.contains(",") || neutralized.contains("\"") || neutralized.contains("\n") || neutralized.contains("\r") else {
+			return neutralized
+		}
+		return "\"\(neutralized.replacingOccurrences(of: "\"", with: "\"\""))\""
 	}
 }

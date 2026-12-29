@@ -236,4 +236,32 @@ struct ArticleSQLiteExportTableTests {
 		try #require(rs.next())
 		#expect(rs.columnIsNull("searchRowID"))
 	}
+
+	@Test func exportPreservesChapterHashesJSONColumnInWorkContent() async throws {
+		let db = TestFixtures.makeDatabase()
+		let item = TestFixtures.makeParsedItem(
+			uniqueID: "work-hashes",
+			feedURL: "https://example.com/a",
+			title: "Hashed Work",
+			contentHTML: "<p>Chapter 1</p>"
+		)
+		_ = await db.updateAsync(parsedItems: [item], feedID: "feed-a", deleteOlder: false)
+
+		let exportPath = tempPath()
+		defer { try? FileManager.default.removeItem(atPath: exportPath) }
+		try db.exportArticlesSQLite(feedIDs: nil, toPath: exportPath)
+
+		let database = try #require(FMDatabase(path: exportPath))
+		try #require(database.open())
+		defer { database.close() }
+		let rs = try #require(database.executeQuery("PRAGMA table_info(workContent);", withArgumentsIn: []))
+		defer { rs.close() }
+		var columns = Set<String>()
+		while rs.next() {
+			if let name = rs.string(forColumn: "name") {
+				columns.insert(name)
+			}
+		}
+		#expect(columns.contains("chapterHashesJSON"))
+	}
 }

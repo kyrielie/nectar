@@ -95,7 +95,7 @@ enum ArticleSQLiteExportTable {
 		let createWorksSQL = """
 		CREATE TABLE \(attachedSchemaName).works AS
 		SELECT \(ArticlesTable.worksMetadataSelectColumnsSQL) FROM works
-		INNER JOIN workState ON workState.workID = works.workID
+		LEFT JOIN workState ON workState.workID = works.workID
 		\(worksWhereClause);
 		"""
 		guard database.executeUpdate(createWorksSQL, withArgumentsIn: worksArgs) else {
@@ -108,7 +108,7 @@ enum ArticleSQLiteExportTable {
 
 		let createWorkContentSQL = """
 		CREATE TABLE \(attachedSchemaName).workContent AS
-		SELECT wc.workID, wc.contentBytes, wc.pendingUpdateBytes, wc.contentHTML, wc.pendingUpdateContentHTML
+		SELECT wc.workID, wc.contentBytes, wc.pendingUpdateBytes, wc.contentHTML, wc.pendingUpdateContentHTML, wc.chapterHashesJSON
 		FROM workContent AS wc
 		INNER JOIN \(attachedSchemaName).works AS w ON w.workID = wc.workID;
 		"""

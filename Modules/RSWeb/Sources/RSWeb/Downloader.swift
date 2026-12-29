@@ -269,7 +269,7 @@ public typealias DownloadCallback = @MainActor (DownloadResponse, Error?) -> Swi
 				self.cache.add(url.absoluteString, data: data, response: response)
 			}
 
-			let response429 = Self.createHTTPResponse429(url: url, response: response)
+			let response429 = Self.createHTTPResponse429(url: response?.url ?? url, response: response)
 
 			Task { @MainActor in
 				if let response429 {

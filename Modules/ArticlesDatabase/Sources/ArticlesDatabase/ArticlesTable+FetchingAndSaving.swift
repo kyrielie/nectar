@@ -169,6 +169,15 @@ nonisolated extension ArticlesTable {
 	}
 
 	func resetCorruptSearchIndex(in database: FMDatabase) {
+		let shouldReset = ftsControlState.withLock { state -> Bool in
+			guard state.corruptResetAttempts == 0 else { return false }
+			state.corruptResetAttempts += 1
+			return true
+		}
+		guard shouldReset else {
+			Self.logger.error("ArticlesTable: skipping repeated FTS5 reset after prior corruption attempt this session")
+			return
+		}
 		database.executeStatements(ArticlesDatabase.searchTableDropStatements)
 		database.executeStatements("UPDATE works SET searchRowID = NULL;")
 		guard isFTSEnabled else { return }

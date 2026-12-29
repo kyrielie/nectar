@@ -247,13 +247,28 @@ enum BackupSQLiteImportTable {
 			}
 		}
 
+		var snapshotWorksColumns = Set<String>()
+		if let rs = database.executeQuery("PRAGMA \(attachedSchemaName).table_info(works);", withArgumentsIn: []) {
+			while rs.next() {
+				if let name = rs.string(forColumn: "name") {
+					snapshotWorksColumns.insert(name)
+				}
+			}
+			rs.close()
+		}
+		func worksBackfillClause(_ column: String) -> String? {
+			guard snapshotWorksColumns.contains(column) else { return nil }
+			return "\(column) = COALESCE(works.\(column), (SELECT b.\(column) FROM \(attachedSchemaName).works AS b WHERE b.workID = works.workID))"
+		}
+		let backfillClauses = [
+			"contentText", "markdown", "activeContentHash", "activeContentSource", "contentFetchedAt", "contentChangedAt"
+		].compactMap(worksBackfillClause) + ["searchRowID = NULL"]
+
 		// Preserve contentText/markdown backfill coupling and clear searchRowID on backfilled stubs.
 		let backfillWorksMetaSQL = """
 		UPDATE works
 		SET
-			contentText = COALESCE(works.contentText, (SELECT b.contentText FROM \(attachedSchemaName).works AS b WHERE b.workID = works.workID)),
-			markdown = COALESCE(works.markdown, (SELECT b.markdown FROM \(attachedSchemaName).works AS b WHERE b.workID = works.workID)),
-			searchRowID = NULL
+			\(backfillClauses.joined(separator: ",\n\t\t\t"))
 		WHERE NOT EXISTS (SELECT 1 FROM workContent wc WHERE wc.workID = works.workID AND wc.contentHTML IS NOT NULL)
 		  AND EXISTS (SELECT 1 FROM \(attachedSchemaName).workContent AS b WHERE b.workID = works.workID AND b.contentHTML IS NOT NULL);
 		"""

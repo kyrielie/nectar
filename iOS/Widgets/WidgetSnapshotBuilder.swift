@@ -57,7 +57,7 @@ enum WidgetSnapshotBuilder {
 				}
 				.sorted { ($0.status.lastOpenedAt ?? .distantPast) > ($1.status.lastOpenedAt ?? .distantPast) }
 				.prefix(6)
-				.map { WidgetSnapshotWriter.makeWorkItem(from: $0) }
+				.map { WidgetSnapshotWriter.makeWorkItem(from: $0, ignoredFreeformTags: inputs.ignoredFreeformTags) }
 		)
 
 		// Discovery / Read Later pool (rating- and blocklist-filtered, deterministically sampled & author-diversified)
@@ -73,7 +73,7 @@ enum WidgetSnapshotBuilder {
 			limit: 240,
 			seed: poolSeed
 		) { $0.articleID }
-		let candidateWorkItems = sampledPool.map { WidgetSnapshotWriter.makeWorkItem(from: $0) }
+		let candidateWorkItems = sampledPool.map { WidgetSnapshotWriter.makeWorkItem(from: $0, ignoredFreeformTags: inputs.ignoredFreeformTags) }
 		let readLaterPool = WidgetSnapshotWriter.diversifyByAuthor(candidateWorkItems, limit: 60, maxPerAuthor: 2) { $0.author }
 
 		let combinedArticles = WidgetSnapshotWriter.deduplicatedArticles(eligiblePool + visibleLastOpened)

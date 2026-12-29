@@ -91,4 +91,68 @@ struct BackupManagerSecurityTests {
 		#expect(spyStore.values["testKey"] == nil)
 		#expect(!settingsRestoredCalled)
 	}
+
+	@Test("importBackup reports settingsApplied false when Settings.plist is missing")
+	func importBackupReportsFalseWhenSettingsPlistMissing() async throws {
+		let workDir = FileManager.default.temporaryDirectory.appendingPathComponent("BackupMissingSettings-\(UUID().uuidString)")
+		try FileManager.default.createDirectory(at: workDir, withIntermediateDirectories: true)
+		defer { try? FileManager.default.removeItem(at: workDir) }
+
+		let manifest = BackupManifest(
+			schemaVersion: BackupManifest.currentSchemaVersion,
+			appVersion: "1.0",
+			appBuild: "1",
+			exportDate: Date(),
+			accountFolderNames: [],
+			settingsIncluded: true
+		)
+		let encoder = JSONEncoder()
+		encoder.dateEncodingStrategy = .iso8601
+		try encoder.encode(manifest).write(to: workDir.appendingPathComponent("manifest.json"))
+
+		let archiveURL = workDir.appendingPathComponent("backup.zip")
+		let archive = try Archive(url: archiveURL, accessMode: .create)
+		try archive.addEntry(with: "manifest.json", relativeTo: workDir)
+
+		var settingsRestoredCalled = false
+		let result = try await BackupManager.importBackup(
+			from: archiveURL,
+			includeSettings: true,
+			onSettingsRestored: { settingsRestoredCalled = true }
+		)
+		#expect(!result.settingsApplied)
+		#expect(!settingsRestoredCalled)
+	}
+
+	@Test func validateAndUnzipBackupCleansUpWhenExpandedCeilingExceeded() async throws {
+		let workDir = FileManager.default.temporaryDirectory.appendingPathComponent("BackupCeilingTest-\(UUID().uuidString)", isDirectory: true)
+		try FileManager.default.createDirectory(at: workDir, withIntermediateDirectories: true)
+		defer { try? FileManager.default.removeItem(at: workDir) }
+
+		let manifest = BackupManifest(
+			schemaVersion: BackupManifest.currentSchemaVersion,
+			appVersion: "1.0",
+			appBuild: "1",
+			exportDate: Date(),
+			accountFolderNames: [],
+			settingsIncluded: false
+		)
+		let encoder = JSONEncoder()
+		encoder.dateEncodingStrategy = .iso8601
+		try encoder.encode(manifest).write(to: workDir.appendingPathComponent("manifest.json"))
+		try Data(repeating: 0x41, count: 4096).write(to: workDir.appendingPathComponent("payload.bin"))
+
+		let archiveURL = workDir.appendingPathComponent("backup.zip")
+		let archive = try Archive(url: archiveURL, accessMode: .create)
+		try archive.addEntry(with: "manifest.json", relativeTo: workDir)
+		try archive.addEntry(with: "payload.bin", relativeTo: workDir)
+
+		let extractDir = workDir.appendingPathComponent("extracted", isDirectory: true)
+		do {
+			try await BackupManager.validateAndUnzipBackup(from: archiveURL, to: extractDir, maxExpandedBytes: 1024)
+			Issue.record("Expected validateAndUnzipBackup to reject archive exceeding maxExpandedBytes")
+		} catch is BackupManagerError {
+			#expect(!FileManager.default.fileExists(atPath: extractDir.path))
+		}
+	}
 }

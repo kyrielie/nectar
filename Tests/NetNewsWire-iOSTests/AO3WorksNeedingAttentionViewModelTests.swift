@@ -10,6 +10,7 @@
 import Combine
 import Testing
 import Foundation
+import AO3Kit
 import ArticlesDatabase
 @testable import Nectar
 
@@ -229,5 +230,48 @@ import ArticlesDatabase
 
 		let url = await model.exportEPUB(row)
 		#expect(url == expectedURL)
+	}
+
+	@Test func retryNowWhenOfflineSetsOfflineNoticeWithoutCallingRetryWork() async throws {
+		let recorder = Recorder()
+		let row = try #require(AO3AttentionRowData.make(accountID: "a", info: Self.info("1", missingAt: Self.base)))
+		let model = AO3WorksNeedingAttentionViewModel(
+			fetchAttention: { recorder.data },
+			retryWork: { r in
+				recorder.retried.append(r.articleID)
+				return .started
+			},
+			clearWorkContent: { _ in },
+			isConnected: { false }
+		)
+
+		await model.retryNow(row)
+
+		#expect(recorder.retried.isEmpty)
+		#expect(model.notice?.contains("offline") == true)
+	}
+
+	@Test func retryNowUpdatesNoticeWhenChapterFetchFailureNotificationPosts() async throws {
+		let recorder = Recorder()
+		let row = try #require(AO3AttentionRowData.make(accountID: "a", info: Self.info("42", missingAt: Self.base)))
+		let model = AO3WorksNeedingAttentionViewModel(
+			fetchAttention: { recorder.data },
+			retryWork: { _ in .started },
+			clearWorkContent: { _ in },
+			isConnected: { true }
+		)
+
+		await model.retryNow(row)
+		NotificationCenter.default.post(
+			name: .ao3ChapterFetchDidFail,
+			object: nil,
+			userInfo: [
+				AO3ChapterFetchUserInfoKey.articleID: "42",
+				AO3ChapterFetchUserInfoKey.message: "Offline test failure"
+			]
+		)
+		try await Task.sleep(nanoseconds: 50_000_000)
+
+		#expect(model.notice == "Offline test failure")
 	}
 }

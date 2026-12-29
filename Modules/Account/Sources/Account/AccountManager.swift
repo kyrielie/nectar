@@ -296,15 +296,18 @@ import ActivityLog
 
 	public typealias ErrorHandlerCallback = @Sendable (Error) -> Void
 
-	public func refreshAllWithoutWaiting(errorHandler: ErrorHandlerCallback? = nil) {
+	public func refreshAllWithoutWaiting(errorHandler: ErrorHandlerCallback? = nil, userInitiated: Bool = false) {
 		Task {
-			await refreshAll(errorHandler: errorHandler)
+			await refreshAll(errorHandler: errorHandler, userInitiated: userInitiated)
 		}
 	}
 
-	public func refreshAll(errorHandler: ErrorHandlerCallback? = nil) async {
+	public func refreshAll(errorHandler: ErrorHandlerCallback? = nil, userInitiated: Bool = false) async {
 		guard NetworkMonitor.shared.isConnected else {
-			Self.logger.info("AccountManager: skipping refreshAll — not connected to internet.")
+			Self.logger.info("AccountManager: skipping refreshAll -- not connected to internet.")
+			if userInitiated {
+				errorHandler?(URLError(.notConnectedToInternet))
+			}
 			return
 		}
 

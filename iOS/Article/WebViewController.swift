@@ -858,10 +858,17 @@ extension WebViewController: WKNavigationDelegate {
 		hideLoadingOverlay(animated: true)
 		annotationCoordinator.initAnnotations()
 		annotationCoordinator.applyHighlightPaletteColors()
-		Task {
+		let expectedArticleID = self.article?.articleID
+		let expectedGeneration = self.loadWebViewGeneration
+		Task { [weak self] in
+			guard let self else { return }
 			await self.annotationCoordinator.loadAndRenderAnnotations()
 			await self.annotationCoordinator.applyTextReplacementRulesIfNeeded()
-			self.finishedLoadingArticleID = self.article?.articleID
+			guard self.loadWebViewGeneration == expectedGeneration,
+			      self.article?.articleID == expectedArticleID else {
+				return
+			}
+			self.finishedLoadingArticleID = expectedArticleID
 			self.resumeAwaitingPageLoads()
 		}
 	}
@@ -966,7 +973,7 @@ extension WebViewController: WKNavigationDelegate {
 				}
 
 			} else {
-				decisionHandler(.allow)
+				decisionHandler(.cancel)
 			}
 		} else {
 			decisionHandler(.allow)
@@ -1048,7 +1055,8 @@ extension WebViewController: WKUIDelegate {
 			return nil
 		}
 
-		guard let url = navigationAction.request.url else {
+		guard let url = navigationAction.request.url,
+		      Self.isAllowedExternalLinkURL(url) else {
 			return nil
 		}
 
@@ -1059,6 +1067,16 @@ extension WebViewController: WKUIDelegate {
 }
 
 // MARK: WKScriptMessageHandler
+
+extension WebViewController {
+
+	static func isAllowedExternalLinkURL(_ url: URL) -> Bool {
+		guard let scheme = url.scheme?.lowercased() else {
+			return false
+		}
+		return scheme == "http" || scheme == "https"
+	}
+}
 
 extension WebViewController: WKScriptMessageHandler {
 
@@ -1079,7 +1097,7 @@ extension WebViewController: WKScriptMessageHandler {
 			}
 		case MessageName.debugLog:
 			// Bridges page.html's console output to os.Logger, which console.log doesn't reach.
-			Self.logger.debug("page.html: \(message.body as? String ?? "", privacy: .public)")
+			Self.logger.debug("page.html: \(message.body as? String ?? "")")
 		case MessageName.scrollRestoreComplete:
 			guard let body = message.body as? [String: Any],
 				  let generation = body["generation"] as? Int,
@@ -1485,8 +1503,9 @@ private extension WebViewController {
 
 		guard let imageURL = URL(string: clickMessage.imageURL) else { return }
 
-		Downloader.shared.download(imageURL) { [weak self] downloadResponse, error in
-			guard let self, let data = downloadResponse.data, error == nil, !data.isEmpty,
+		Downloader.shared.download(imageURL) { [weak self, weak webView] downloadResponse, error in
+			guard let self, let webView, self.webView === webView,
+				  let data = downloadResponse.data, error == nil, !data.isEmpty,
 				  let image = UIImage(data: data) else {
 				return
 			}

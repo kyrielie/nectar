@@ -154,6 +154,8 @@ public extension AO3SearchResultsPaginator.PageOutcome {
 			return .signInRequired
 		case .filtersNotApplied:
 			return .filtersNotApplied
+		case .networkError(let message):
+			return .network(message)
 		}
 	}
 }

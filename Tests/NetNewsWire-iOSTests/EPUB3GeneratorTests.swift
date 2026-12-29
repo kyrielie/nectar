@@ -12,6 +12,7 @@ import Testing
 @testable import Account
 import Articles
 import AO3Kit
+import SwiftSoup
 @testable import Nectar
 
 @MainActor @Suite(.serialized) struct EPUB3GeneratorTests {
@@ -513,5 +514,124 @@ import AO3Kit
 		#expect(!part1.contains("nectar-series:"))
 		#expect(part1.contains("href=\"https://archiveofourown.org/works/777\""))
 		#expect(part1.contains("Story text"))
+	}
+
+	@Test("EPUB3 preface sanitizes summary HTML and escapes series, collection, and fallback author URLs")
+	func prefaceSanitizesSummaryAndEscapesHrefs() throws {
+		let status = ArticleStatus(articleID: "art-sec", read: false, starred: false, dateArrived: Date())
+		let author = Author(authorID: "auth-1", name: "Jane & \"Doe\"", url: nil, avatarURL: nil, emailAddress: nil)
+		let article = Article(
+			accountID: "acct",
+			articleID: "art-sec",
+			feedID: "feed",
+			uniqueID: "uid-sec",
+			title: "Security Test",
+			contentHTML: "<p>Body</p>",
+			contentText: nil,
+			markdown: nil,
+			url: "https://archiveofourown.org/works/999",
+			externalURL: nil,
+			summary: "<p onclick=\"alert(1)\">Summary text</p><script>alert(2)</script><iframe src=\"https://evil.test\"></iframe>",
+			imageURL: nil,
+			datePublished: nil,
+			dateModified: nil,
+			authors: author.map { [$0] },
+			series: [ArticleSeriesEntry(name: "S1", index: 1, ao3ID: "12&\"3")],
+			collections: [ArticleCollectionEntry(name: "C1", slug: "col&\"1")],
+			status: status
+		)
+
+		let html = EPUB3Generator.buildPrefaceHTML(
+			article: article,
+			authorStr: "Jane",
+			language: "en",
+			hasWorkskin: false,
+			extractedPrefaceHTML: nil
+		)
+		#expect(!html.contains("<script"))
+		#expect(!html.contains("<iframe"))
+		#expect(!html.contains("onclick="))
+		#expect(html.contains("Summary text"))
+		#expect(!html.contains("12&\"3"))
+		#expect(!html.contains("col&\"1"))
+
+		let parser = XMLParser(data: Data(html.utf8))
+		#expect(parser.parse())
+	}
+
+	@Test("sanitizeEPUBDOM strips unsafe URL schemes, base, and meta http-equiv")
+	func sanitizeEPUBDOMStripsUnsafeSchemesAndMeta() throws {
+		let raw = """
+		<base href="https://evil.test/">
+		<meta http-equiv="refresh" content="0;url=https://evil.test">
+		<a href="javascript:alert(1)">BadJS</a>
+		<a href="vbscript:msgbox(1)">BadVBS</a>
+		<a href="#ch1">Fragment</a>
+		<a href="https://example.com">SafeHTTPS</a>
+		<img src="javascript:alert(1)" alt="bad"/>
+		<img src="../images/ok.png" alt="ok"/>
+		"""
+		let doc = try SwiftSoup.parseBodyFragment(raw)
+		let body = try #require(doc.body())
+		EPUB3Generator.sanitizeEPUBDOM(body)
+		let output = try body.html()
+		#expect(!output.contains("<base"))
+		#expect(!output.contains("http-equiv"))
+		#expect(!output.contains("javascript:"))
+		#expect(!output.contains("vbscript:"))
+		#expect(output.contains("href=\"#ch1\""))
+		#expect(output.contains("href=\"https://example.com\""))
+		#expect(output.contains("src=\"../images/ok.png\""))
+	}
+
+	@Test func sanitizeFilenameRejectsDotSegmentsControlCharsAndExcessLength() {
+		#expect(EPUB3Generator.sanitizeFilename(".") == "Unknown")
+		#expect(EPUB3Generator.sanitizeFilename("..") == "Unknown")
+		#expect(SeriesOmnibusEPUBGenerator.sanitizeFilename(".") == "Series-Omnibus")
+		#expect(SeriesOmnibusEPUBGenerator.sanitizeFilename("..") == "Series-Omnibus")
+
+		let withControls = EPUB3Generator.sanitizeFilename("Title\r\nInjected\u{0000}Name")
+		#expect(!withControls.contains("\r"))
+		#expect(!withControls.contains("\n"))
+		#expect(!withControls.contains("\u{0000}"))
+
+		let longInput = String(repeating: "a", count: 300)
+		#expect(EPUB3Generator.sanitizeFilename(longInput).count <= 80)
+		#expect(SeriesOmnibusEPUBGenerator.sanitizeFilename(longInput).count <= 80)
+	}
+
+	@Test func normalizeLanguageRejectsXMLInjectionAndNonBCP47() {
+		#expect(EPUB3Generator.normalizeLanguage("en-US") == "en-us")
+		#expect(EPUB3Generator.normalizeLanguage("zh_Hant") == "zh-hant")
+		#expect(EPUB3Generator.normalizeLanguage("en\"><script>alert(1)</script>") == "en")
+		#expect(EPUB3Generator.normalizeLanguage("en&amp;fr") == "en")
+		#expect(EPUB3Generator.normalizeLanguage("") == "en")
+	}
+
+	@Test func sanitizeEPUBDOMStripsStyleSvgMathDangerousURIsAndWorkskinImports() throws {
+		let raw = """
+		<style>@import url("https://evil.example/a.css");</style>
+		<svg><script>alert(1)</script></svg>
+		<math><mi>x</mi></math>
+		<a xlink:href="javascript:alert(1)" formaction="javascript:alert(2)">Link</a>
+		<img src="data:image/svg+xml,<svg/>" alt="svg"/>
+		<img src="data:image/png;base64,AAAA" alt="png"/>
+		"""
+		let doc = try SwiftSoup.parseBodyFragment(raw)
+		let body = try #require(doc.body())
+		EPUB3Generator.sanitizeEPUBDOM(body)
+		let output = try body.html()
+		#expect(!output.contains("<style"))
+		#expect(!output.contains("<svg"))
+		#expect(!output.contains("<math"))
+		#expect(!output.contains("xlink:href"))
+		#expect(!output.contains("formaction"))
+		#expect(!output.contains("data:image/svg+xml"))
+		#expect(output.contains("data:image/png;base64,AAAA"))
+
+		let css = "@import url('https://evil.example/track.css');\nbody { color: black; }"
+		let strippedCSS = EPUB3Generator.stripCSSImportRules(from: css)
+		#expect(!strippedCSS.lowercased().contains("@import"))
+		#expect(strippedCSS.contains("body { color: black; }"))
 	}
 }

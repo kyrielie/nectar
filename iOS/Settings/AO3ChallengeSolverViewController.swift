@@ -106,10 +106,41 @@ final class AO3ChallengeSolverViewController: UIViewController {
 
 // MARK: - WKNavigationDelegate
 
+extension AO3ChallengeSolverViewController {
+
+	static func isAllowedNavigationURL(_ url: URL?) -> Bool {
+		guard let url else {
+			return false
+		}
+		guard let scheme = url.scheme?.lowercased() else {
+			return false
+		}
+		return scheme == "http" || scheme == "https" || url.absoluteString.lowercased() == "about:blank"
+	}
+
+	static func shouldHarvest(url: URL?, html: String) -> Bool {
+		guard let url, AO3Link.isAO3Host(url), !html.isEmpty else {
+			return false
+		}
+		return !AO3CloudflareChallenge.isChallengePage(html)
+	}
+}
+
 extension AO3ChallengeSolverViewController: WKNavigationDelegate {
+
+	func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction, decisionHandler: @escaping @MainActor (WKNavigationActionPolicy) -> Void) {
+		if Self.isAllowedNavigationURL(navigationAction.request.url) {
+			decisionHandler(.allow)
+		} else {
+			decisionHandler(.cancel)
+		}
+	}
 
 	func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
 		guard !didCaptureSession else {
+			return
+		}
+		guard let currentURL = webView.url, AO3Link.isAO3Host(currentURL) else {
 			return
 		}
 
@@ -121,12 +152,12 @@ extension AO3ChallengeSolverViewController: WKNavigationDelegate {
 		// the same markers AO3SearchResultsFetcher's headless fetch checks
 		// for -- only their absence means this is the real results page.
 		webView.evaluateJavaScript("document.documentElement.outerHTML") { [weak self] result, _ in
-			guard let self, let html = result as? String, !html.isEmpty else {
+			guard let self, let html = result as? String else {
 				return
 			}
-			guard !AO3CloudflareChallenge.isChallengePage(html) else {
-				// Still on (or back on) the challenge page -- nothing to
-				// capture yet. Leave the screen up; either Cloudflare's own
+			guard Self.shouldHarvest(url: webView.url, html: html) else {
+				// Still on (or back on) the challenge page, or navigated off AO3 --
+				// nothing to capture yet. Leave the screen up; either Cloudflare's own
 				// JS will navigate again (triggering another didFinish) or
 				// the person is still working through an interactive
 				// challenge on screen.
@@ -157,5 +188,34 @@ extension AO3ChallengeSolverViewController: WKNavigationDelegate {
 			self.onHTMLHarvested?(html)
 			self.delegate?.ao3ChallengeSolverViewControllerDidFinish(self)
 		}
+	}
+
+	func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+		presentLoadError(error)
+	}
+
+	func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+		presentLoadError(error)
+	}
+
+	private func presentLoadError(_ error: Error) {
+		let nsError = error as NSError
+		guard !(nsError.domain == NSURLErrorDomain && nsError.code == NSURLErrorCancelled) else {
+			return
+		}
+		guard presentedViewController == nil else {
+			return
+		}
+		let alert = UIAlertController(
+			title: NSLocalizedString("Couldn't Load Verification", comment: "AO3 challenge webview error title"),
+			message: error.localizedDescription,
+			preferredStyle: .alert
+		)
+		alert.addAction(UIAlertAction(title: NSLocalizedString("Retry", comment: "Retry loading AO3 challenge"), style: .default) { [weak self] _ in
+			guard let self else { return }
+			self.webView.load(URLRequest(url: self.challengeURL))
+		})
+		alert.addAction(UIAlertAction(title: NSLocalizedString("Dismiss", comment: "Dismiss"), style: .cancel))
+		present(alert, animated: true)
 	}
 }

@@ -137,9 +137,10 @@ public enum AO3ChallengeSessionStore {
 			kSecAttrService as String: service,
 			kSecAttrAccount as String: account,
 			kSecValueData as String: data,
-			// AfterFirstUnlock, matching AO3SessionStore: AO3SearchResultsFetcher
-			// can run during a background refresh while the device is locked.
-			kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlock
+			// AfterFirstUnlockThisDeviceOnly, matching AO3SessionStore:
+			// AO3SearchResultsFetcher can run during a background refresh while
+			// the device is locked, and clearance cookies stay bound to this device.
+			kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
 		]
 		SecItemAdd(query as CFDictionary, nil)
 	}

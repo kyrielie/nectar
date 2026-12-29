@@ -7,6 +7,7 @@ import SwiftUI
 import Account
 import AO3Kit
 import Articles
+import RSWeb
 
 enum StaleWIPAgeFilter: String, CaseIterable, Identifiable, Sendable {
 	case all
@@ -163,19 +164,22 @@ final class StaleWIPsViewModel: ObservableObject {
 		defer { isChecking = false }
 
 		var started = 0
-		for item in targets {
+		checkLoop: for item in targets {
 			let result = checkWork(item.article)
 			switch result {
 			case .started:
 				started += 1
 			case .throttled:
 				isRateLimited = true
+				break checkLoop
 			default:
 				break
 			}
 		}
 		if started > 0 {
 			statusMessage = "Checking \(started) WIP(s) for updates on AO3."
+		} else if !isRateLimited {
+			statusMessage = NSLocalizedString("No selected WIPs were eligible to check right now.", comment: "Stale WIPs none started")
 		}
 	}
 
@@ -357,6 +361,7 @@ final class SeriesGapsViewModel: ObservableObject {
 	@Published private(set) var fetchingSeriesKey: String?
 	@Published private(set) var isFetchingAll = false
 	@Published var isRateLimited = false
+	@Published var isOffline = false
 	@Published var statusMessage: String?
 
 	var isAO3SignedIn: Bool {
@@ -405,12 +410,19 @@ final class SeriesGapsViewModel: ObservableObject {
 	}
 
 	func fetchMissing(for entry: SeriesGapEntry) async {
+		guard fetchingSeriesKey == nil else { return }
+		guard NetworkMonitor.shared.isConnected else {
+			isOffline = true
+			statusMessage = NSLocalizedString("You're offline. Connect to the internet to fetch missing series works.", comment: "Series gaps offline message")
+			return
+		}
 		guard let seriesID = entry.report.ao3SeriesID,
 			  let account = AccountManager.shared.activeAccounts.first else {
 			return
 		}
 		fetchingSeriesKey = entry.id
 		isRateLimited = false
+		isOffline = false
 		defer { fetchingSeriesKey = nil }
 
 		let result = await AO3SeriesNavigator.importSeriesOneTime(
@@ -419,10 +431,20 @@ final class SeriesGapsViewModel: ObservableObject {
 			account: account
 		)
 		if let failure = result.failure {
-			if case .rateLimited = failure {
+			switch failure {
+			case .rateLimited:
 				isRateLimited = true
+				statusMessage = "Could not finish fetching \(entry.report.seriesName)."
+			case .network(let message):
+				if !NetworkMonitor.shared.isConnected {
+					isOffline = true
+					statusMessage = NSLocalizedString("You're offline. Connect to the internet to fetch missing series works.", comment: "Series gaps offline message")
+					return
+				}
+				statusMessage = message
+			default:
+				statusMessage = "Could not finish fetching \(entry.report.seriesName)."
 			}
-			statusMessage = "Could not finish fetching \(entry.report.seriesName)."
 		} else {
 			statusMessage = "Synced \(entry.report.seriesName): \(result.newWorkCount) new work(s) added."
 		}
@@ -432,13 +454,20 @@ final class SeriesGapsViewModel: ObservableObject {
 	func fetchAllMissing() async {
 		let targets = fetchableEntries
 		guard !targets.isEmpty else { return }
+		guard NetworkMonitor.shared.isConnected else {
+			isOffline = true
+			statusMessage = NSLocalizedString("You're offline. Connect to the internet to fetch missing series works.", comment: "Series gaps offline message")
+			return
+		}
 		isFetchingAll = true
 		isRateLimited = false
+		isOffline = false
 		defer { isFetchingAll = false }
 
 		for entry in targets {
+			if Task.isCancelled { break }
 			await fetchMissing(for: entry)
-			if isRateLimited { break }
+			if Task.isCancelled || isRateLimited || isOffline || !NetworkMonitor.shared.isConnected { break }
 		}
 	}
 }
@@ -521,7 +550,7 @@ struct SeriesGapsView: View {
 								.font(.footnote.weight(.semibold))
 								.buttonStyle(.borderedProminent)
 								.controlSize(.small)
-								.disabled(locked || isFetching || report.ao3SeriesID == nil)
+								.disabled(locked || isFetching || viewModel.fetchingSeriesKey != nil || report.ao3SeriesID == nil)
 							}
 						}
 						.padding(.vertical, 4)

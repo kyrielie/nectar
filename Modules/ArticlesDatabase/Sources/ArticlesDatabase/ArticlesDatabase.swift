@@ -342,6 +342,7 @@ public struct StalledWorkInfo: Sendable, Equatable, Hashable {
 			// Reconcile asynchronously so dropping FTS never blocks launch.
 			queue.runInTransaction { database in
 				_ = database.executeStatements(ArticlesDatabase.searchTableDropStatements)
+				_ = database.executeStatements("UPDATE works SET searchRowID = NULL;")
 			}
 		}
 	}
@@ -356,11 +357,12 @@ public struct StalledWorkInfo: Sendable, Equatable, Hashable {
 			queue.runInDatabase { database in
 				let sql: String
 				var args: [Any] = [startDate]
+				let visiblePredicate = TagIgnoreEvaluator.visibleArticlePredicateSQL
 				if excludingUniqueIDs.isEmpty {
-					sql = "SELECT COUNT(*) FROM workState WHERE read = 1 AND readAt >= ?;"
+					sql = "SELECT COUNT(*) FROM workState INNER JOIN works ON works.workID = workState.workID WHERE workState.read = 1 AND workState.readAt >= ? AND \(visiblePredicate);"
 				} else {
 					let placeholders = Array(repeating: "?", count: excludingUniqueIDs.count).joined(separator: ", ")
-					sql = "SELECT COUNT(*) FROM workState ws LEFT JOIN works w ON w.workID = ws.workID WHERE ws.read = 1 AND ws.readAt >= ? AND (w.uniqueID IS NULL OR w.uniqueID NOT IN (\(placeholders)));"
+					sql = "SELECT COUNT(*) FROM workState INNER JOIN works ON works.workID = workState.workID WHERE workState.read = 1 AND workState.readAt >= ? AND \(visiblePredicate) AND (works.uniqueID IS NULL OR works.uniqueID NOT IN (\(placeholders)));"
 					args.append(contentsOf: excludingUniqueIDs.sorted())
 				}
 				var count = 0

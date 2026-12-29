@@ -38,6 +38,7 @@ final class ArticlesTable: DatabaseTable, Sendable {
 		var isFTSEnabled: Bool
 		var isIndexingPaused: Bool = false
 		var indexingGeneration: UInt64 = 0
+		var corruptResetAttempts: Int = 0
 	}
 
 	let ftsControlState: OSAllocatedUnfairLock<FTSControlState>

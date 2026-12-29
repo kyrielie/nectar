@@ -191,7 +191,7 @@ final class BackupRestoreCoordinator: NSObject {
 						)
 					}
 				}
-				if includeSettings {
+				if result.settingsApplied {
 					Self.refreshTrackersAfterSettingsRestore()
 					AppDefaults.shared.postBackupRestoreNotifications()
 					SavedSearchStore.shared.reload()

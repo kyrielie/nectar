@@ -153,4 +153,20 @@ struct ReaderAnnotationCoordinatorTests {
 		coordinator.scrollToAnnotation(annotationID: "annot-99")
 		#expect(pushedOrigins == [340.0])
 	}
+
+	@Test("ReaderJSBridge isCurrent rejects stale articleID or generation")
+	func bridgeIsCurrentRejectsStaleLoad() {
+		var activeArticleID = "art-1"
+		var activeGeneration = 1
+		let bridge = ReaderJSBridge(
+			webView: { nil },
+			currentArticleID: { activeArticleID },
+			currentGeneration: { activeGeneration }
+		)
+		#expect(bridge.isCurrent(articleID: "art-1", generation: 1))
+		activeGeneration = 2
+		#expect(!bridge.isCurrent(articleID: "art-1", generation: 1))
+		activeArticleID = "art-2"
+		#expect(!bridge.isCurrent(articleID: "art-1", generation: 2))
+	}
 }
