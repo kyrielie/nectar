@@ -33,6 +33,16 @@
             },
             "versions": [
                 {
+                    "version": "0.3.4",
+                    "buildVersion": "7108.77",
+                    "date": "2026-12-30T07:53:19Z",
+                    "localizedDescription": "Faster switching between works (skips redundant full-feed scans and duplicate SQLite fetches in series navigation, parallelizes scroll-position and body loads in WebViewController, and preloads AO3 work links), URL parsing/canonicalization fixes for mixed-encoding AO3 links, security hardening, AO3/database/backup reliability fixes, EPUB language normalization, menu and shelf inspector copytext cleanup, and widget/screenshot updates.",
+                    "downloadURL": "https://github.com/kyrielie/nectar/releases/download/v0.3.4/Nectar-unsigned.ipa",
+                    "size": 9026324,
+                    "minOSVersion": "16.0",
+                    "marketingVersion": "0.3.4"
+                },
+                {
                     "version": "0.3.3",
                     "buildVersion": "7108.76",
                     "date": "2026-12-28T06:35:56Z",
