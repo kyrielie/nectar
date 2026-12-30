@@ -85,8 +85,6 @@ struct TagBlocklistView: View {
 					showClearConfirmation = true
 				}
 			}
-		} footer: {
-			Text("Blacklisted tags hide matching works from timelines, counts, search, notifications, and Spotlight without deleting them. Tap Hidden Works to browse them.")
 		}
 		.surfacePaletteRowBackground()
 	}
@@ -232,8 +230,6 @@ struct TagBlocklistView: View {
 			}
 		} header: {
 			Text("Crossover Allowlist")
-		} footer: {
-			Text("Allowlisted fandoms and tags stay visible even if a crossover also matches a blacklisted tag.")
 		}
 		.surfacePaletteRowBackground()
 	}

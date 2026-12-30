@@ -73,8 +73,6 @@ struct TextReplacementPerWorkOverrideView: View {
 						Image(systemName: "plus.circle")
 					}
 				}
-			} footer: {
-				Text("These rules apply only to \(workTitle) and take precedence over your Reader-Insert Names table above for any token they cover. Tokens not listed here still use the table above.", comment: "Per-work override: scope-clarifying footer")
 			}
 			.surfacePaletteRowBackground()
 		}

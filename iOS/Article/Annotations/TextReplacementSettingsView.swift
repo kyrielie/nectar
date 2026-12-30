@@ -59,8 +59,6 @@ struct TextReplacementSettingsView: View {
 				Toggle(isOn: $applyAutomatically) {
 					Text("Apply Automatically on Open", comment: "Text replacement settings: master toggle label")
 				}
-			} footer: {
-				Text("Applied dynamically when you open a chapter. Original text is never modified, and automatic rules do not create annotations.", comment: "Text replacement settings: non-destructive guarantee footer")
 			}
 
 			Section {
@@ -74,8 +72,6 @@ struct TextReplacementSettingsView: View {
 				}
 			} header: {
 				Text("Reader-Insert Names", comment: "Text replacement settings: reader-insert section header")
-			} footer: {
-				Text("Replaces placeholder tokens like (Y/N) with a name you choose. Leave Replace With empty to leave a placeholder untouched.", comment: "Text replacement settings: reader-insert section footer")
 			}
 
 			Section {
@@ -87,8 +83,6 @@ struct TextReplacementSettingsView: View {
 				}
 			} header: {
 				Text("Style Corrections", comment: "Text replacement settings: style corrections section header")
-			} footer: {
-				Text("British-to-American Quotes converts dialogue marks, not every apostrophe -- contractions and possessives are left alone.", comment: "Text replacement settings: quote conversion clarifying footer")
 			}
 
 			Section {
@@ -96,8 +90,6 @@ struct TextReplacementSettingsView: View {
 				addRuleRow($model.customTable)
 			} header: {
 				Text("Custom Rules", comment: "Text replacement settings: custom rules section header")
-			} footer: {
-				Text("Your own find-and-replace pairs, for anything the typo table above doesn't cover.", comment: "Text replacement settings: custom rules section footer")
 			}
 
 			}

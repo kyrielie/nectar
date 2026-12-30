@@ -31,7 +31,7 @@ struct AboutView: View {
 						.bold()
 						.foregroundStyle(.secondary)
 						.padding(.top, 16)
-					Text(verbatim: "Nectar is a private fork of NetNewsWire for reading Ambrosia JSON feeds.")
+					Text(verbatim: "Nectar is a private fork of NetNewsWire for reading AO3 works and RSS feeds.")
 				}
 
 				VStack(spacing: 6) {

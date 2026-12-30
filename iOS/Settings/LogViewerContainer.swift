@@ -12,7 +12,7 @@ struct LogViewerContainer<Content: View>: View {
 	let isEmpty: Bool
 	let emptyTitle: String
 	let privacyWarningText: String
-	let helpFooterText: String
+	var helpFooterText: String?
 	let navigationTitleText: String
 	let plainText: String
 	@ViewBuilder let content: () -> Content
@@ -39,13 +39,15 @@ struct LogViewerContainer<Content: View>: View {
 						.padding()
 				}
 			}
-			Divider()
-			Text(helpFooterText)
-				.font(.footnote)
-				.foregroundStyle(.secondary)
-				.frame(maxWidth: .infinity, alignment: .leading)
-				.padding(.horizontal)
-				.padding(.vertical, 12)
+			if let helpFooterText, !helpFooterText.isEmpty {
+				Divider()
+				Text(helpFooterText)
+					.font(.footnote)
+					.foregroundStyle(.secondary)
+					.frame(maxWidth: .infinity, alignment: .leading)
+					.padding(.horizontal)
+					.padding(.vertical, 12)
+			}
 		}
 		.background((surfaceObserver?.settingsBackground ?? Color(uiColor: .systemGroupedBackground)).ignoresSafeArea())
 		.tint(surfaceObserver?.accentColor ?? .accentColor)

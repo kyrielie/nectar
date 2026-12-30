@@ -69,8 +69,6 @@ struct AO3AccountSettingsView: View {
 				}
 			} header: {
 				Text(NSLocalizedString("AO3 Account", comment: "AO3 settings: account section header"))
-			} footer: {
-				Text(NSLocalizedString("Lets Nectar read works restricted to registered AO3 users. Nectar never sees your password.", comment: "AO3 account section footer"))
 			}
 			.surfacePaletteRowBackground()
 
@@ -84,8 +82,6 @@ struct AO3AccountSettingsView: View {
 				Toggle(NSLocalizedString("Fetch New Works Immediately", comment: "AO3 prefetch-on-arrival toggle label"), isOn: $model.isPrefetchNewWorksEnabled)
 			} header: {
 				Text(NSLocalizedString("Updates", comment: "AO3 settings: updates section header"))
-			} footer: {
-				Text(NSLocalizedString("Fetch New Works Immediately downloads new stubs as they arrive. AO3 limits how fast apps can request pages, so Nectar paces downloads and pauses automatically if AO3 asks it to slow down.", comment: "AO3 prefetch-on-arrival toggle footer"))
 			}
 			.surfacePaletteRowBackground()
 
@@ -105,8 +101,6 @@ struct AO3AccountSettingsView: View {
 				Toggle(NSLocalizedString("Include Chapter Comment Links in EPUB Exports", comment: "AO3 EPUB chapter comment links toggle"), isOn: $model.includeChapterCommentLinksInEPUB)
 			} header: {
 				Text(NSLocalizedString("Comments", comment: "AO3 settings: comments section header"))
-			} footer: {
-				Text(NSLocalizedString("Adds a “Leave a comment on Chapter #” box at the end of each chapter when chapter links are available from AO3.", comment: "AO3 chapter comment links footer"))
 			}
 			.surfacePaletteRowBackground()
 
@@ -144,8 +138,6 @@ struct AO3AccountSettingsView: View {
 				}
 			} header: {
 				Text(NSLocalizedString("Troubleshooting", comment: "AO3 settings: troubleshooting section header"))
-			} footer: {
-				Text(NSLocalizedString("Use this if AO3 shows a Cloudflare challenge. Not tied to your account.", comment: "AO3 Cloudflare challenge section footer"))
 			}
 			.surfacePaletteRowBackground()
 		}

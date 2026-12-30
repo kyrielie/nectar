@@ -217,8 +217,6 @@ struct TimelineCustomizerView: View {
 						value: "\(model.numberOfLines)"
 					)
 				}
-			} footer: {
-				Text("Maximum combined lines for the work title and summary. Longer titles leave fewer lines for the summary.", comment: "Timeline layout: number of lines footer")
 			}
 			.surfacePaletteRowBackground()
 
@@ -249,15 +247,11 @@ struct TimelineCustomizerView: View {
 				Toggle(NSLocalizedString("Last-Opened Arrow (>)", comment: "Timeline layout: last opened indicator toggle"), isOn: $model.showLastOpenedIndicator)
 			} header: {
 				Text("Margin Indicators", comment: "Timeline layout: margin indicators section header")
-			} footer: {
-				Text("Single shows the highest-priority icon (Bookmark, Heart, or Unread). Show All stacks all active icons vertically in the left margin. The arrow marks the work you last opened in each shelf.", comment: "Timeline layout: margin indicators footer")
 			}
 			.surfacePaletteRowBackground()
 
 			Section {
 				Toggle(NSLocalizedString("Show Stats", comment: "Stats visibility toggle"), isOn: $model.statsVisible)
-			} footer: {
-				Text("Shows word count, completion status, and work tags in the timeline.", comment: "Timeline layout: show stats footer")
 			}
 			.surfacePaletteRowBackground()
 		}

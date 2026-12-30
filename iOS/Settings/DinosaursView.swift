@@ -51,10 +51,6 @@ struct DinosaursView: View {
 				stalledWorksSection
 			}
 
-			Section {
-			} footer: {
-				helpFooter
-			}
 		}
 		.surfacePaletteListBackground()
 		.navigationTitle("🦖 Dinosaurs")
@@ -164,9 +160,6 @@ private extension DinosaursView {
 		} footer: {
 			if model.rows.isEmpty {
 				Text("No dinosaurs", comment: "No dinosaurs footer text.")
-			} else {
-				Text("Swipe a shelf to show the action menu and delete button.", comment: "Dinosaurs swipe hint.")
-					.padding(.top, 8)
 			}
 		}
 		.surfacePaletteRowBackground()
@@ -269,22 +262,9 @@ private extension DinosaursView {
 		} footer: {
 			if model.stalledWorkRows.isEmpty {
 				Text("No stalled works found for this threshold.")
-			} else {
-				Text("Tap a work to open it, or swipe to check AO3 for updates or copy its link. No network requests are made until you check.")
-					.padding(.top, 8)
 			}
 		}
 		.surfacePaletteRowBackground()
-	}
-
-	var helpFooter: some View {
-		Text(model.mode == .shelves
-			? "Lists feeds with no recent article, based on the response code and date the app last saw for each. Ambrosia feeds are ordered by AO3 publish date, so a stale-looking feed usually just means no new or updated work has posted — not that anything is broken."
-			: "Lists incomplete works in your local library whose last AO3 update date is older than the selected threshold. Reading this list is 100% local and never hits AO3 automatically.")
-			.font(.footnote)
-			.foregroundStyle(.secondary)
-			.frame(maxWidth: .infinity, alignment: .leading)
-			.padding(.top, 8)
 	}
 }
 

@@ -108,10 +108,6 @@ struct AccountStatsView: View {
 			vacuumSection
 			largestStoredWorksSection
 
-			Section {
-			} footer: {
-				helpFooter
-			}
 		}
 	}
 
@@ -340,8 +336,6 @@ private extension AccountStatsView {
 			}
 		} header: {
 			Text(NSLocalizedString("Storage Breakdown", comment: "Storage breakdown section header"))
-		} footer: {
-			Text("Databases includes compressed work text, pending updates, full-text search indexes, metadata, and free space. Backups are smaller because they omit rebuildable search and tag indexes, compact free space, and ZIP-compress the archive. Clearing stored text keeps all metadata, reading progress, stars, loves, and annotations intact.")
 		}
 		.surfacePaletteRowBackground()
 	}
@@ -363,13 +357,10 @@ private extension AccountStatsView {
 			.frame(maxWidth: .infinity)
 			.disabled(viewModel.isAnyMaintenanceActive)
 		} footer: {
-			VStack(spacing: 8) {
-				Text(NSLocalizedString("Reclaims free space inside SQLite after clearing stored text and may make databases faster.", comment: "Vacuum explanation"))
-					.frame(maxWidth: .infinity, alignment: .center)
-					.multilineTextAlignment(.center)
+			if viewModel.isVacuuming {
 				ProgressView()
 					.controlSize(.small)
-					.opacity(viewModel.isVacuuming ? 1 : 0)
+					.frame(maxWidth: .infinity, alignment: .center)
 			}
 		}
 		.surfacePaletteRowBackground()
@@ -407,19 +398,9 @@ private extension AccountStatsView {
 				}
 			} header: {
 				Text("Largest Stored Works (Top \(viewModel.storageRows.count))")
-			} footer: {
-				Text("Swipe left on a work to clear its stored text. Stubs and metadata are never deleted.")
 			}
 			.surfacePaletteRowBackground()
 		}
-	}
-
-	var helpFooter: some View {
-		Text("Databases adds up the sizes of each account's work, shelf-settings, and sync-queue databases. Some counts can look out of step with the main window (for example, unshelved works that are no longer on any shelf), which is expected.", comment: "Account Stats explainer")
-			.font(.footnote)
-			.foregroundStyle(.secondary)
-			.frame(maxWidth: .infinity, alignment: .leading)
-			.padding(.top, 8)
 	}
 
 	func statsRow(_ item: StatItem, isBold: Bool) -> some View {

@@ -184,7 +184,7 @@ extension OPMLImportCoordinator: UIDocumentPickerDelegate {
 				ActivityLog.shared.didFail(id: activityID, error: error)
 				ErrorLogNotification.post(sourceName: "Import", sourceID: .importExport, operation: "Importing OPML", error: error)
 				let title = NSLocalizedString("Import Failed", comment: "Import Failed")
-				let message = NSLocalizedString("We were unable to process the selected file.  Please ensure that it is a properly formatted OPML file.", comment: "Import Failed Message")
+				let message = NSLocalizedString("Unable to process the selected file. Ensure it is a valid OPML file.", comment: "Import Failed Message")
 				presentingController?.whenReadyToPresent {
 					presentingController?.presentError(title: title, message: message)
 				}
@@ -208,7 +208,7 @@ extension OPMLImportCoordinator: UIDocumentPickerDelegate {
 					ActivityLog.shared.didFail(id: activityID, error: error)
 					ErrorLogNotification.post(sourceName: "Import", sourceID: .importExport, operation: "Importing OPML", error: error)
 					let title = NSLocalizedString("Import Failed", comment: "Import Failed")
-					let message = NSLocalizedString("We were unable to process the selected file.  Please ensure that it is a properly formatted OPML file.", comment: "Import Failed Message")
+					let message = NSLocalizedString("Unable to process the selected file. Ensure it is a valid OPML file.", comment: "Import Failed Message")
 					presentingController?.whenReadyToPresent {
 						presentingController?.presentError(title: title, message: message)
 					}

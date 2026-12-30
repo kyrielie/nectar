@@ -78,7 +78,7 @@ struct LibrarySearchSheetView: View {
 					Text("Search Text")
 				} footer: {
 					if !viewModel.isFTSEnabled {
-						Text("Full-text body search is off. You can re-enable it in Settings -> Library Stats & Storage.")
+						Text("Full-text search is off. Enable it in Settings › Library Stats & Storage.")
 					}
 				}
 

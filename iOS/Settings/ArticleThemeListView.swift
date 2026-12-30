@@ -46,8 +46,6 @@ struct ArticleThemeListView: View {
 						Label(NSLocalizedString("Customize Theme", comment: "Customize Theme overrides row"), systemImage: "slider.horizontal.3")
 					}
 				}
-			} footer: {
-				Text("Override fonts, spacing, margins, creator styles, and colors for the active theme.", comment: "Customize Theme row footer")
 			}
 			.surfacePaletteRowBackground()
 
@@ -192,8 +190,6 @@ private struct ArticleThemePreviewSection: View {
 			.listRowInsets(EdgeInsets())
 		} header: {
 			Text("Preview", comment: "Preview section header")
-		} footer: {
-			Text("Reflects the current theme (\(model.currentTheme.name)) plus your overrides.", comment: "Preview footer explaining theme + override layering")
 		}
 	}
 }
@@ -358,8 +354,6 @@ private struct ArticleThemeColorsSection: View {
 			)
 		} header: {
 			Text("Colors", comment: "Colors section header")
-		} footer: {
-			Text("Each color has a separate light and dark mode value.", comment: "Colors section footer explaining light/dark pairing")
 		}
 	}
 }

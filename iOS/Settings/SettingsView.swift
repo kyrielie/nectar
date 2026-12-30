@@ -573,8 +573,6 @@ struct SettingsView: View {
 					}
 				}
 				Button(NSLocalizedString("Cancel", comment: "Cancel button"), role: .cancel) {}
-			} message: {
-				Text("Choose how Nectar handles AO3 work and series links you tap inside a work.", comment: "Setting dialog explanation for importing AO3 work or series links")
 			}
 			.confirmationDialog(
 				NSLocalizedString("Choose an export format", comment: "Export Format"),

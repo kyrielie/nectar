@@ -22,7 +22,6 @@ struct ActivityLogView: View {
 			isEmpty: isEmpty,
 			emptyTitle: NSLocalizedString("No Activity Logged", comment: "Activity log empty state"),
 			privacyWarningText: NSLocalizedString("Activity may contain feed URLs and other information you may not want to share publicly.", comment: "Activity log privacy warning"),
-			helpFooterText: NSLocalizedString("A history of what the app has done over the web — feed refreshes, status syncs, favicon lookups, and more — with the result of each. Keeps the most recent 500 entries and clears when the app relaunches.", comment: "Activity Log explainer"),
 			navigationTitleText: NSLocalizedString("Activity Log", comment: "Activity Log screen title"),
 			plainText: plainText
 		) {

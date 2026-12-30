@@ -22,8 +22,6 @@ struct ReadingStatsView: View {
 			Group {
 				Section {
 					Toggle("Track reading activity", isOn: $model.trackingEnabled)
-				} footer: {
-					Text("When off, no new reading activity is recorded. Existing history is kept.")
 				}
 
 				Section {
@@ -64,10 +62,6 @@ struct ReadingStatsView: View {
 						.listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 16))
 					} header: {
 						Text("By fandom")
-					} footer: {
-						Text(model.statsMetric == .words
-							? "A work's full word count counts toward every fandom it carries, so this can add up to more than total words read."
-							: "A completed work counts toward every fandom it carries.")
 					}
 				}
 
@@ -77,10 +71,6 @@ struct ReadingStatsView: View {
 							.listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 16))
 					} header: {
 						Text("Top tags")
-					} footer: {
-						Text(model.statsMetric == .words
-							? "A work's full word count counts toward every tag it carries, so this can add up to more than total words read."
-							: "A completed work counts toward every tag it carries.")
 					}
 				}
 			}
@@ -98,8 +88,6 @@ struct ReadingStatsView: View {
 				.listRowInsets(EdgeInsets(top: 8, leading: 0, bottom: 8, trailing: 0))
 			} header: {
 				Text("Streaks")
-			} footer: {
-				Text("A day counts toward a streak once any words are credited that day. Darker squares mean more words read.")
 			}
 
 			if !model.yearlyMonthData.isEmpty {

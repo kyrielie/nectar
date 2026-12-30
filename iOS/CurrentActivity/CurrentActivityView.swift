@@ -29,10 +29,6 @@ struct CurrentActivityView: View {
 			}
 			.surfacePaletteRowBackground()
 
-			Section {
-			} footer: {
-				helpFooter
-			}
 		}
 		.surfacePaletteListBackground()
 		.navigationTitle(NSLocalizedString("Current Activity", comment: "Current Activity"))
@@ -67,14 +63,6 @@ struct CurrentActivityView: View {
 // MARK: - Private
 
 private extension CurrentActivityView {
-
-	var helpFooter: some View {
-		Text("Shows what the app is doing right now — refreshing feeds, syncing statuses, downloading favicons and images, and more. Each item clears a couple seconds after it finishes.", comment: "Current Activity explainer")
-			.font(.footnote)
-			.foregroundStyle(.secondary)
-			.frame(maxWidth: .infinity, alignment: .leading)
-			.padding(.top, 8)
-	}
 
 	func activityRow(_ activity: Activity) -> some View {
 		let text = CurrentActivityViewModel.displayText(for: activity)

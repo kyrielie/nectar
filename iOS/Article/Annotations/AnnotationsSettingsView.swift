@@ -114,8 +114,6 @@ struct AnnotationsSettingsView: View {
 				.labelsHidden()
 			} header: {
 				Text("Highlight Creation", comment: "Annotations settings: highlight creation method section header")
-			} footer: {
-				Text("Popup shows a color picker when you select text. Native Menu adds a Highlight option to the system's own selection menu. Off disables creating new highlights from text selection.", comment: "Annotations settings: highlight creation method section footer")
 			}
 
 			Section {
@@ -136,8 +134,6 @@ struct AnnotationsSettingsView: View {
 				colorPicker
 			} header: {
 				Text("Palette & Default Color", comment: "Annotations settings: default color section header")
-			} footer: {
-				Text("Choose a highlight palette to customize how colors appear in your works, and select your default color for text selection.", comment: "Annotations settings: default color section footer")
 			}
 
 			Section {
@@ -152,8 +148,6 @@ struct AnnotationsSettingsView: View {
 				}
 			} header: {
 				Text("Export", comment: "Annotations settings: export section header")
-			} footer: {
-				Text("Personal highlights and notes are private and excluded from exported EPUB files unless you enable this option.", comment: "Annotations settings: EPUB export annotations footer")
 			}
 			}
 			.surfacePaletteRowBackground()

@@ -56,15 +56,15 @@ extension UIViewController {
 			var informativeText: String = ""
 			switch decodingError {
 			case .typeMismatch(let type, _):
-				let localizedError = NSLocalizedString("This theme cannot be used because the the type—“%@”—is mismatched in the Info.plist", comment: "Type mismatch")
+				let localizedError = NSLocalizedString("This theme cannot be used because the type “%@” is mismatched in Info.plist.", comment: "Type mismatch")
 				informativeText = NSString.localizedStringWithFormat(localizedError as NSString, String(describing: type)) as String
 				presentError(title: errorTitle, message: informativeText, dismiss: dismiss)
 			case .valueNotFound(let value, _):
-				let localizedError = NSLocalizedString("This theme cannot be used because the the value—“%@”—is not found in the Info.plist.", comment: "Decoding value missing")
+				let localizedError = NSLocalizedString("This theme cannot be used because the value “%@” is not found in Info.plist.", comment: "Decoding value missing")
 				informativeText = NSString.localizedStringWithFormat(localizedError as NSString, String(describing: value)) as String
 				presentError(title: errorTitle, message: informativeText, dismiss: dismiss)
 			case .keyNotFound(let codingKey, _):
-				let localizedError = NSLocalizedString("This theme cannot be used because the the key—“%@”—is not found in the Info.plist.", comment: "Decoding key missing")
+				let localizedError = NSLocalizedString("This theme cannot be used because the key “%@” is not found in Info.plist.", comment: "Decoding key missing")
 				informativeText = NSString.localizedStringWithFormat(localizedError as NSString, codingKey.stringValue) as String
 				presentError(title: errorTitle, message: informativeText, dismiss: dismiss)
 			case .dataCorrupted(let context):

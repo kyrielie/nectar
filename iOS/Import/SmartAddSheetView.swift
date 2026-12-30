@@ -125,7 +125,7 @@ struct SmartAddSheetView: View {
 			VStack(alignment: .leading, spacing: 8) {
 				ZStack(alignment: .topLeading) {
 					if model.rawText.isEmpty {
-						Text("Paste AO3 work links, series, search/tag pages, or RSS/Atom feeds.")
+						Text("Paste AO3 or feed links")
 							.font(.subheadline)
 							.foregroundStyle(.tertiary)
 							.padding(.top, 8)
@@ -341,10 +341,6 @@ struct SmartAddSheetView: View {
 			}
 		} header: {
 			Text("Live Shelves")
-		} footer: {
-			if model.triageResult.liveShelves.count > 1 {
-				Text("Off by default. Selecting a shelf subscribes and fetches page 1 immediately; AO3 listing shelves do not auto-refresh in the background.")
-			}
 		}
 		.surfacePaletteRowBackground()
 	}
@@ -364,8 +360,6 @@ struct SmartAddSheetView: View {
 					)
 				}
 			}
-		} footer: {
-			Text("Unrecognized links are skipped by default. Select any to try subscribing as a feed.")
 		}
 		.surfacePaletteRowBackground()
 	}

@@ -20,8 +20,6 @@ struct ReadingTimeSettingsView: View {
 
 			Section {
 				Toggle("Enable Reading Time", isOn: $model.enabled)
-			} footer: {
-				Text("When enabled, reading is blocked immediately once today's limit or bedtime window is reached. Configure your limits, bedtime, and break reminders below.")
 			}
 
 			ReadingTimeDailyLimitsSection(model: model)
@@ -123,7 +121,7 @@ private struct ReadingTimeTakeABreakSection: View {
 			if model.takeABreakMode != .off {
 				takeABreakTimerRow(
 					title: "Reading Time",
-					footer: "How long to read before a break is triggered.",
+					footer: nil,
 					minutes: $model.breakReadingMinutes
 				)
 			}
@@ -131,7 +129,7 @@ private struct ReadingTimeTakeABreakSection: View {
 			if model.takeABreakMode == .enforced {
 				takeABreakTimerRow(
 					title: "Break Time",
-					footer: "How long reading is blocked for once a break is triggered.",
+					footer: nil,
 					minutes: $model.breakEnforcedMinutes
 				)
 			}
@@ -154,7 +152,7 @@ private struct ReadingTimeTakeABreakSection: View {
 		}
 	}
 
-	private func takeABreakTimerRow(title: String, footer: String, minutes: Binding<Int>) -> some View {
+	private func takeABreakTimerRow(title: String, footer: String?, minutes: Binding<Int>) -> some View {
 		NavigationLink {
 			CountDownTimerSettingView(title: title, footer: footer, minutes: minutes)
 		} label: {
@@ -327,7 +325,7 @@ private func durationString(_ minutes: Int) -> String {
 
 private struct CountDownTimerSettingView: View {
 	let title: String
-	let footer: String
+	let footer: String?
 	@Binding var minutes: Int
 
 	var body: some View {
@@ -337,7 +335,9 @@ private struct CountDownTimerSettingView: View {
 					.frame(maxWidth: .infinity)
 					.listRowInsets(EdgeInsets())
 			} footer: {
-				Text(footer)
+				if let footer, !footer.isEmpty {
+					Text(footer)
+				}
 			}
 			.surfacePaletteRowBackground()
 		}
@@ -383,8 +383,6 @@ private struct DailyLimitDetailView: View {
 					}
 					.frame(maxWidth: .infinity)
 					.listRowInsets(EdgeInsets())
-			} footer: {
-				Text("Reading is blocked for the rest of \(weekdayName) once this limit is reached.")
 			}
 			.surfacePaletteRowBackground()
 		}

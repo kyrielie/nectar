@@ -210,8 +210,6 @@ struct WidgetSettingsView: View {
 			Toggle(NSLocalizedString("On This Day Only", comment: "Widget On This Day toggle"), isOn: $model.onThisDayOnly)
 		} header: {
 			Text("Random Books & Discovery", comment: "Widget discovery section header")
-		} footer: {
-			Text("On This Day restricts discovery widgets to works published or updated on today's calendar date in a previous year.", comment: "Widget discovery footer")
 		}
 	}
 
@@ -285,8 +283,6 @@ struct WidgetSettingsView: View {
 			}
 		} header: {
 			Text("Rotation Cadence", comment: "Widget rotation section header")
-		} footer: {
-			Text("Controls how often Plain Sentence, Random Book, Read Later, and Random Freeform Tag rotate to a new item. Reading stats always refresh when you read.", comment: "Widget rotation footer")
 		}
 	}
 
@@ -322,8 +318,6 @@ struct WidgetSettingsView: View {
 			}
 		} header: {
 			Text("Privacy & Content", comment: "Widget privacy section header")
-		} footer: {
-			Text("Works rated above this ceiling and works hidden by your tag blocklist are excluded from Home Screen and Lock Screen widgets.", comment: "Widget privacy footer")
 		}
 	}
 
