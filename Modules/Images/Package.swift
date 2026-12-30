@@ -13,6 +13,7 @@ let package = Package(
 		.package(path: "../RSCore"),
 		.package(path: "../RSDatabase"),
 		.package(path: "../RSWeb"),
+		.package(path: "../Account"),
 		.package(path: "../Articles"),
 		.package(path: "../HTMLMetadata"),
 		.package(path: "../ActivityLog")
@@ -24,6 +25,7 @@ let package = Package(
 				"RSCore",
 				"RSDatabase",
 				"RSWeb",
+				"Account",
 				"Articles",
 				"HTMLMetadata",
 				"ActivityLog"
