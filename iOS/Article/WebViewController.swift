@@ -874,7 +874,7 @@ extension WebViewController: WKNavigationDelegate {
 		Task { [weak self] in
 			guard let self else { return }
 			await self.annotationCoordinator.loadAndRenderAnnotations()
-			await self.annotationCoordinator.applyTextReplacementRulesIfNeeded()
+			await self.annotationCoordinator.applyTextReplacementRulesIfNeeded(showBanner: true)
 			guard self.loadWebViewGeneration == expectedGeneration,
 			      self.article?.articleID == expectedArticleID else {
 				return
@@ -1823,6 +1823,46 @@ extension WebViewController: PreloadedWebViewAnnotationDelegate {
 
 	func nativeMenuHighlightWasTapped() {
 		annotationCoordinator.nativeMenuHighlightWasTapped()
+	}
+
+	func nativeMenuReplaceWasTapped() {
+		guard let webView, let article else { return }
+		let bookKey = article.bookKey
+		let workTitle = article.title
+		Task { @MainActor [weak self] in
+			guard let self else { return }
+			let js = "window.getSelection ? window.getSelection().toString() : ''"
+			guard let raw = try? await webView.evaluateJavaScript(js) as? String else { return }
+			let selectedText = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+			guard !selectedText.isEmpty else { return }
+
+			let editorView = TextReplacementRuleEditorSheet(
+				initialInput: selectedText,
+				showScopePicker: true,
+				initialScope: .thisWork,
+				onSave: { input, output, scope in
+					let defaults = AppDefaults.shared
+					switch scope {
+					case .thisWork:
+						var override = defaults.textReplacementPerWorkOverride
+						var table = override.table(forBookKey: bookKey) ?? TextReplacementRuleTable()
+						table.rules.append(TextReplacementRule(input: input, output: output))
+						override.setTable(table, forBookKey: bookKey, title: workTitle)
+						defaults.textReplacementPerWorkOverride = override
+						if defaults.textReplacementMode != .off && !defaults.effectiveTextReplacementEnabled(forBookKey: bookKey) {
+							defaults.setTextReplacementEnabledForWork(true, bookKey: bookKey)
+						}
+					case .globalCustom:
+						var table = defaults.textReplacementCustomTable
+						table.rules.append(TextReplacementRule(input: input, output: output))
+						defaults.textReplacementCustomTable = table
+					}
+				}
+			)
+			let hostingController = UIHostingController(rootView: editorView)
+			hostingController.modalPresentationStyle = .pageSheet
+			self.present(hostingController, animated: true)
+		}
 	}
 }
 

@@ -201,38 +201,44 @@ final class ReaderAnnotationCoordinator {
 		}
 	}
 
-	func applyTextReplacementRulesIfNeeded() async {
-		guard AppDefaults.shared.textReplacementApplyAutomatically else { return }
-		guard let article = currentArticle() else { return }
-		guard !AppDefaults.shared.isTextReplacementDisabled(forBookKey: article.bookKey) else { return }
+	private(set) var lastAppliedTextReplacementCount: Int = 0
+
+	func applyTextReplacementRulesIfNeeded(showBanner: Bool = false) async {
+		_ = try? await jsBridge.evaluateAsync("Annotations.revertEphemeralReplacements()")
+		guard let article = currentArticle() else {
+			lastAppliedTextReplacementCount = 0
+			return
+		}
+		guard AppDefaults.shared.effectiveTextReplacementEnabled(forBookKey: article.bookKey) else {
+			lastAppliedTextReplacementCount = 0
+			return
+		}
 		let articleID = article.articleID
 		let generation = currentGeneration()
 
-		var table = TextReplacementRuleTable()
-		if AppDefaults.shared.textReplacementTypoFixesEnabled {
-			table.rules.append(contentsOf: AppDefaults.shared.textReplacementTypoTable.rules)
-		}
-		let mergedReaderInsertTable = AppDefaults.shared.textReplacementPerWorkOverride.mergedReaderInsertTable(
+		let finalTable = AppDefaults.shared.textReplacementPerWorkOverride.mergedRules(
 			forBookKey: article.bookKey,
-			global: AppDefaults.shared.textReplacementReaderInsertTable
+			globalReaderInsert: AppDefaults.shared.textReplacementReaderInsertTable,
+			globalCustom: AppDefaults.shared.textReplacementCustomTable
 		)
-		table.rules.append(contentsOf: mergedReaderInsertTable.rules)
-		table.rules.append(contentsOf: AppDefaults.shared.textReplacementCustomTable.rules)
-		let quoteConversionEnabled = AppDefaults.shared.textReplacementQuoteConversionEnabled
-		guard !table.rules.isEmpty || quoteConversionEnabled else { return }
+		let quoteStyle = AppDefaults.shared.textReplacementQuoteStyle
+		guard !finalTable.rules.isEmpty || quoteStyle != .original else {
+			lastAppliedTextReplacementCount = 0
+			return
+		}
 
 		guard let textResult = try? await jsBridge.evaluateAsync("Annotations.getArticleText(\".articleBody\")"),
 			  let text = textResult as? String, !text.isEmpty else {
+			lastAppliedTextReplacementCount = 0
 			return
 		}
 		guard isCurrentArticleStillLoaded(articleID: articleID, generation: generation) else { return }
 
-		let finalTable = table
 		let descending = await Task.detached(priority: .userInitiated) {
 			var matches = TextReplacementRuleEngine.findMatches(applying: finalTable, to: text)
-			if quoteConversionEnabled {
+			if quoteStyle != .original {
 				let ruleRanges = matches.map { NSRange(location: $0.startOffset, length: $0.endOffset - $0.startOffset) }
-				let quoteMatches = TextReplacementQuoteConversion.findMatches(in: text).filter { quoteMatch in
+				let quoteMatches = TextReplacementQuoteConversion.findMatches(in: text, style: quoteStyle).filter { quoteMatch in
 					let quoteRange = NSRange(location: quoteMatch.startOffset, length: quoteMatch.endOffset - quoteMatch.startOffset)
 					return !ruleRanges.contains { NSIntersectionRange($0, quoteRange).length > 0 }
 				}
@@ -241,7 +247,11 @@ final class ReaderAnnotationCoordinator {
 			return matches.sorted { $0.startOffset > $1.startOffset }
 		}.value
 
-		guard !descending.isEmpty, isCurrentArticleStillLoaded(articleID: articleID, generation: generation) else { return }
+		guard isCurrentArticleStillLoaded(articleID: articleID, generation: generation) else { return }
+		guard !descending.isEmpty else {
+			lastAppliedTextReplacementCount = 0
+			return
+		}
 
 		let payload = descending.map { [
 			"startOffset": $0.startOffset,
@@ -252,18 +262,17 @@ final class ReaderAnnotationCoordinator {
 		let encoded = payloadData.base64EncodedString()
 		let appliedCount = (try? await jsBridge.evaluateAsync("Annotations.applyEphemeralReplacementsEncoded(\"\(encoded)\")") as? Int) ?? 0
 
-		if appliedCount > 0, isCurrentArticleStillLoaded(articleID: articleID, generation: generation) {
+		guard isCurrentArticleStillLoaded(articleID: articleID, generation: generation) else { return }
+		lastAppliedTextReplacementCount = appliedCount
+
+		if showBanner, appliedCount > 0 {
 			Self.logger.debug("applyTextReplacementRulesIfNeeded: applied \(appliedCount, privacy: .public) render-time replacements for articleID=\(articleID, privacy: .public)")
 			onTextReplacementReplacementsApplied()?(appliedCount)
 		}
 	}
 
-	func setTextReplacementDisabledForCurrentWork(_ disabled: Bool) async {
-		if disabled {
-			_ = try? await jsBridge.evaluateAsync("Annotations.revertEphemeralReplacements()")
-		} else {
-			await applyTextReplacementRulesIfNeeded()
-		}
+	func reapplyTextReplacementRulesForSettingsChange() async {
+		await applyTextReplacementRulesIfNeeded(showBanner: false)
 	}
 
 	func loadAndRenderAnnotations() async {

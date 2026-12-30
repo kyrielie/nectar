@@ -167,7 +167,7 @@ enum SettingsSearchIndex {
 			id: "works-text-replacement",
 			title: NSLocalizedString("Text Replacement", comment: "Text Replacement"),
 			breadcrumb: ["Reader"],
-			keywords: ["y/n", "reader insert", "typos", "quotes", "find and replace"],
+			keywords: ["y/n", "reader insert", "quotes", "find and replace", "overrides", "per-work"],
 			systemImage: "textformat.abc",
 			badgeColor: .pink,
 			destination: .textReplacement

@@ -39,6 +39,7 @@ extension Notification.Name {
 	public static let readingStatsDidChange = Notification.Name("ReadingStatsDidChangeNotification")
 	public static let readingGoalDidChange = Notification.Name("ReadingGoalDidChangeNotification")
 	public static let readingTimeSettingsDidChange = Notification.Name("ReadingTimeSettingsDidChangeNotification")
+	public static let textReplacementSettingsDidChange = Notification.Name("TextReplacementSettingsDidChangeNotification")
 }
 
 final class AppDefaults: Sendable {
@@ -236,22 +237,16 @@ final class AppDefaults: Sendable {
 		// `extension AppDefaults.Key` in iOS/ReadingTime/AppDefaults+ReadingTime.swift
 		// and iOS/ReadingStats/AppDefaults+ReadingStats.swift.
 		// MARK: - Text replacement
-		/// Text Replacement feature (docs/annotations.md's "Storage shape";
-		/// see the feature's own implementation plan, "Confirmation policy"
-		/// and "Settings screen"). One master toggle plus three
-		/// Codable-in-UserDefaults tables, same pattern as
-		/// articleThemeOverrides above.
+		/// Text Replacement feature (see docs/text-replacement.md).
+		static let textReplacementMode = "textReplacementMode"
 		static let textReplacementApplyAutomatically = "textReplacementApplyAutomatically"
-		static let textReplacementTypoFixesEnabled = "textReplacementTypoFixesEnabled"
+		static let textReplacementQuoteStyle = "textReplacementQuoteStyle"
 		static let textReplacementQuoteConversionEnabled = "textReplacementQuoteConversionEnabled"
-		static let textReplacementTypoTable = "textReplacementTypoTable"
 		static let textReplacementReaderInsertTable = "textReplacementReaderInsertTable"
 		static let textReplacementCustomTable = "textReplacementCustomTable"
-		/// Step 7's per-work override (TextReplacementPerWorkOverride),
-		/// scoped to category 3 (reader-insert names) only -- see that
-		/// type's own header comment.
 		static let textReplacementPerWorkOverride = "textReplacementPerWorkOverride"
 		static let textReplacementDisabledBookKeys = "textReplacementDisabledBookKeys"
+		static let textReplacementEnabledBookKeys = "textReplacementEnabledBookKeys"
 		// MARK: - Refresh, theme, and state restoration
 		static let lastRefresh = "lastRefresh"
 		static let useSystemBrowser = "useSystemBrowser"
@@ -355,14 +350,15 @@ final class AppDefaults: Sendable {
 		Key.includeChapterCommentLinksInEPUB,
 		Key.showChapterCommentLinksInReader,
 		Key.hapticsEnabled,
+		Key.textReplacementMode,
 		Key.textReplacementApplyAutomatically,
-		Key.textReplacementTypoFixesEnabled,
+		Key.textReplacementQuoteStyle,
 		Key.textReplacementQuoteConversionEnabled,
-		Key.textReplacementTypoTable,
 		Key.textReplacementReaderInsertTable,
 		Key.textReplacementCustomTable,
 		Key.textReplacementPerWorkOverride,
 		Key.textReplacementDisabledBookKeys,
+		Key.textReplacementEnabledBookKeys,
 		Key.hideNotchInFullScreen,
 		Key.pageCounterDisplayMode,
 		Key.disableArticleLinks,
@@ -667,21 +663,9 @@ final class AppDefaults: Sendable {
 									 Key.readingTimeBreakReadingMinutes: 15,
 									 Key.readingTimeBreakEnforcedMinutes: 15,
 																	 Key.readingStatsTrackingEnabled: true,
-								// Text Replacement feature defaults -- see the Key block's own
-								// comment above. Quote conversion (textReplacementQuoteConversionEnabled)
-								// is intentionally absent here: AppDefaults.bool(for:)'s implicit-false
-								// fallback already gives it the plan's required default off.
-								// textReplacementApplyAutomatically's registered default is now
-								// **false** (Part 8) -- this only governs a fresh install's
-								// read-time fallback with nothing yet stored under this key.
-								// Every existing user who upgrades into this build already has
-								// (or, via migrateTextReplacementApplyAutomaticallyDefaultIfNeeded()
-								// below, will already have by the time this value is read) an
-								// explicit `true` written directly into the store, which always
-								// wins over this registered fallback -- so this flip changes
-								// fresh-install behavior only, never an upgrader's.
+								// Text Replacement defaults: fresh installs start off until the
+								// user selects Per Work or All Works in Settings.
 								Key.textReplacementApplyAutomatically: false,
-								Key.textReplacementTypoFixesEnabled: true,
 										// "System" (Themes/System.nnwtheme), not Self.defaultThemeName --
 										// that constant is a sentinel meaning "use the app's built-in fallback
 										// ArticleTheme.defaultTheme" (see ArticleThemesManager), a distinct

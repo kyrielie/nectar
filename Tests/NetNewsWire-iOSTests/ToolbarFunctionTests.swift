@@ -57,6 +57,9 @@ import UIKit
 		#expect(AppDefaults.backupEligibleKeys.contains(AppDefaults.Key.toolbarTopConfiguration))
 		#expect(AppDefaults.backupEligibleKeys.contains(AppDefaults.Key.toolbarBottomConfiguration))
 		#expect(AppDefaults.backupEligibleKeys.contains(AppDefaults.Key.textReplacementDisabledBookKeys))
+		#expect(AppDefaults.backupEligibleKeys.contains(AppDefaults.Key.textReplacementEnabledBookKeys))
+		#expect(AppDefaults.backupEligibleKeys.contains(AppDefaults.Key.textReplacementMode))
+		#expect(AppDefaults.backupEligibleKeys.contains(AppDefaults.Key.textReplacementQuoteStyle))
 	}
 
 	@Test func textReplacementFunctionPersistedStringsAreFrozen() {
@@ -135,5 +138,37 @@ import UIKit
 
 	@Test @MainActor func ignoreActionsAreUnavailableWithoutAnArticle() {
 		#expect(ArticleIgnoreActions.actions(for: nil, presenter: UIViewController()).isEmpty)
+	}
+
+	@Test func textReplacementModesAndGhostFreeOverrides() {
+		let origMode = AppDefaults.shared.textReplacementMode
+		let origDisabled = AppDefaults.shared.textReplacementDisabledBookKeys
+		let origEnabled = AppDefaults.shared.textReplacementEnabledBookKeys
+		defer {
+			AppDefaults.shared.textReplacementMode = origMode
+			AppDefaults.shared.textReplacementDisabledBookKeys = origDisabled
+			AppDefaults.shared.textReplacementEnabledBookKeys = origEnabled
+		}
+
+		let bookA = "test-mode-a-\(UUID().uuidString)"
+		let bookB = "test-mode-b-\(UUID().uuidString)"
+
+		AppDefaults.shared.textReplacementMode = .allWorks
+		AppDefaults.shared.setTextReplacementEnabledForWork(false, bookKey: bookA)
+		#expect(!AppDefaults.shared.effectiveTextReplacementEnabled(forBookKey: bookA))
+		#expect(AppDefaults.shared.effectiveTextReplacementEnabled(forBookKey: bookB))
+		#expect(AppDefaults.shared.textReplacementOverriddenBookKeys.contains(bookA))
+
+		AppDefaults.shared.textReplacementMode = .perWork
+		#expect(!AppDefaults.shared.effectiveTextReplacementEnabled(forBookKey: bookA))
+		#expect(!AppDefaults.shared.textReplacementOverriddenBookKeys.contains(bookA))
+
+		AppDefaults.shared.setTextReplacementEnabledForWork(true, bookKey: bookB)
+		#expect(AppDefaults.shared.effectiveTextReplacementEnabled(forBookKey: bookB))
+		#expect(AppDefaults.shared.textReplacementOverriddenBookKeys.contains(bookB))
+
+		AppDefaults.shared.textReplacementMode = .off
+		#expect(!AppDefaults.shared.effectiveTextReplacementEnabled(forBookKey: bookA))
+		#expect(!AppDefaults.shared.effectiveTextReplacementEnabled(forBookKey: bookB))
 	}
 }

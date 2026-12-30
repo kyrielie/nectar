@@ -60,11 +60,10 @@ Export, `.troubleshooting`, `.help`) plus `.searchable` (backed by
   interaction.
   The Daily Limits, Bedtime and Take a Break sections stay editable while
   "Enable Reading Time" is off.
-  (also `annotations.md`: master auto-apply toggle, reader-insert names
-  — with a per-work override `NavigationLink` into
-  `TextReplacementPerWorkOverrideView` when a "current work" is
-  resolvable behind Settings — style corrections, custom rules, edit
-  history count/link into the combined "This Book"/"All" viewer). The
+  (see `text-replacement.md`: 3-way `Mode` picker for Off/Per Work/All Works,
+  bidirectional `Quotes` normalizer, `Work Overrides` list with count badge,
+  `Reader-Insert` rules, and `Custom Rules`, all backed by `TextReplacementSettingsView`
+  under `iOS/Article/TextReplacement/`). The
   first four rows affect the normal, non-fullscreen reading view;
   everything that only matters once you're actually in fullscreen
   reading mode lives on the pushed Full Screen Reading screen instead of

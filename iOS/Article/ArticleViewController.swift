@@ -100,7 +100,7 @@ final class ArticleViewController: UIViewController, SurfacePaletteNavigationBar
 		return item
 	}()
 	lazy var textReplacementBarButtonItem: UIBarButtonItem = {
-		let item = UIBarButtonItem(image: UIImage(systemName: "text.badge.checkmark"), style: .plain, target: self, action: #selector(toggleTextReplacementForCurrentWork(_:)))
+		let item = UIBarButtonItem(image: UIImage(systemName: "text.badge.checkmark"), style: .plain, target: self, action: #selector(presentTextReplacementWorkSheet(_:)))
 		item.accLabelText = ToolbarFunction.textReplacement.title
 		return item
 	}()
@@ -190,7 +190,7 @@ final class ArticleViewController: UIViewController, SurfacePaletteNavigationBar
 		return item
 	}()
 	lazy var textReplacementBottomBarButtonItem: UIBarButtonItem = {
-		let item = UIBarButtonItem(image: UIImage(systemName: "text.badge.checkmark"), style: .plain, target: self, action: #selector(toggleTextReplacementForCurrentWork(_:)))
+		let item = UIBarButtonItem(image: UIImage(systemName: "text.badge.checkmark"), style: .plain, target: self, action: #selector(presentTextReplacementWorkSheet(_:)))
 		item.accLabelText = ToolbarFunction.textReplacement.title
 		return item
 	}()
@@ -359,6 +359,9 @@ final class ArticleViewController: UIViewController, SurfacePaletteNavigationBar
 		}
 		observerBag.observeOnMain(name: .articleThemeOverridesDidChange) { [weak self] note in
 			self?.articleThemeOverridesDidChange(note)
+		}
+		observerBag.observeOnMain(name: .textReplacementSettingsDidChange) { [weak self] note in
+			self?.textReplacementSettingsDidChange(note)
 		}
 		observerBag.observeOnMain(name: .ao3UpdateCheckDidFinish) { [weak self] note in
 			self?.ao3UpdateCheckDidFinish(note)
@@ -697,13 +700,27 @@ final class ArticleViewController: UIViewController, SurfacePaletteNavigationBar
 		AppDefaults.shared.articleThemeOverrides = overrides
 	}
 
-	@objc func toggleTextReplacementForCurrentWork(_ sender: Any?) {
-		guard let bookKey = article?.bookKey else { return }
-		let isDisabled = AppDefaults.shared.toggleTextReplacementDisabled(forBookKey: bookKey)
+	@objc func textReplacementSettingsDidChange(_ note: Notification) {
 		updateUI()
 		Task { @MainActor [weak self] in
-			await self?.currentWebViewController?.annotationCoordinator.setTextReplacementDisabledForCurrentWork(isDisabled)
+			await self?.currentWebViewController?.annotationCoordinator.reapplyTextReplacementRulesForSettingsChange()
 		}
+	}
+
+	@objc func presentTextReplacementWorkSheet(_ sender: Any?) {
+		guard let article else { return }
+		let sheetView = TextReplacementWorkSheetView(
+			bookKey: article.bookKey,
+			workTitle: article.title,
+			onOpenGlobalSettings: { [weak self] in
+				DispatchQueue.main.async {
+					self?.coordinator.showSettings(initialDestination: .textReplacement)
+				}
+			}
+		)
+		let hostingController = UIHostingController(rootView: sheetView)
+		hostingController.modalPresentationStyle = .pageSheet
+		present(hostingController, animated: true)
 	}
 
 	/// Single call site for both halves of toolbarStyle: the shared top nav
@@ -877,44 +894,25 @@ final class ArticleViewController: UIViewController, SurfacePaletteNavigationBar
 	/// second banner on top of it.
 	private let notificationBannerPresenter = NotificationBannerPresenter()
 
-	/// Presents the plan's one-time "N replacements made -- review in
-	/// Edit History" summary (see WebViewController.
-	/// onTextReplacementReplacementsApplied's own doc comment for why this
-	/// lives here rather than in WebViewController itself: this view
-	/// controller owns the view worth overlaying a banner onto, and is
-	/// also the one that knows how to open Edit History). Tapping the
-	/// banner opens the unscoped "All Highlights" screen -- not the
-	/// per-chapter/per-book screen showAnnotationsList above opens by
-	/// default -- since a rule-driven edit row could belong to any
-	/// chapter, and the bubble's own "review in Edit History" copy
-	/// promises the full, unscoped list (docs/annotations.md's
-	/// "Consolidated viewer").
 	private func presentTextReplacementSummaryBanner(replacementCount: Int) {
-		let message = String(
-			format: NSLocalizedString("%d replacement(s) made, review in Edit History", comment: "Text replacement summary banner"),
-			replacementCount
-		)
+		let message: String
+		if replacementCount == 1 {
+			message = NSLocalizedString("1 replacement applied", comment: "Text replacement summary banner: singular")
+		} else {
+			message = String(
+				format: NSLocalizedString("%d replacements applied", comment: "Text replacement summary banner: plural"),
+				replacementCount
+			)
+		}
 		notificationBannerPresenter.show(
 			message: message,
 			style: .info,
-			systemImage: "wand.and.stars",
-			accessibilityHint: NSLocalizedString("Opens Edit History.", comment: "Text replacement summary banner: accessibility hint"),
+			systemImage: "text.badge.checkmark",
+			accessibilityHint: NSLocalizedString("Opens Text Replacement.", comment: "Text replacement summary banner: accessibility hint"),
 			in: view
 		) { [weak self] in
-			self?.showAllHighlights()
+			self?.presentTextReplacementWorkSheet(self)
 		}
-	}
-
-	private func showAllHighlights() {
-		guard let article, let account = article.account else { return }
-
-		let listView = AnnotationsListView(account: account, scope: .everything, onDeleteAnnotation: { [weak self] annotation in
-			self?.revertAnnotationDOMIfCurrentlyOpen(annotation)
-		}, onNavigateToAnnotation: { [weak self] annotation in
-			self?.navigateToAnnotation(annotation, account: account)
-		})
-		let hostingController = UIHostingController(rootView: listView)
-		navigationController?.pushViewController(hostingController, animated: true)
 	}
 
 	@objc func showAnnotationsList(_ sender: Any) {

@@ -478,7 +478,11 @@ final class SettingsHostingController: UIHostingController<AnyView> {}
 
 struct SettingsView: View {
 
-	static func makeHostingController(presentingParentController: UIViewController?, scrollToArticlesSection: Bool = false) -> SettingsHostingController {
+	static func makeHostingController(
+		presentingParentController: UIViewController?,
+		scrollToArticlesSection: Bool = false,
+		initialDestination: SettingsDestination? = nil
+	) -> SettingsHostingController {
 		let actions = SettingsActionCoordinator(presentingParentController: presentingParentController)
 		let model = SettingsModel()
 		let hostingController = SettingsHostingController(rootView: AnyView(EmptyView()))
@@ -488,6 +492,7 @@ struct SettingsView: View {
 			model: model,
 			actions: actions,
 			scrollToArticlesSection: scrollToArticlesSection,
+			initialDestination: initialDestination,
 			onDismiss: { [weak hostingController] in
 				hostingController?.dismiss(animated: true)
 			}
@@ -508,7 +513,21 @@ struct SettingsView: View {
 	let onDismiss: () -> Void
 
 	@Environment(\.surfacePaletteObserver) private var paletteObserver
-	@State var path: [SettingsDestination] = []
+	@State var path: [SettingsDestination]
+
+	init(
+		model: SettingsModel,
+		actions: SettingsActionCoordinator,
+		scrollToArticlesSection: Bool,
+		initialDestination: SettingsDestination? = nil,
+		onDismiss: @escaping () -> Void
+	) {
+		self.model = model
+		self.actions = actions
+		self.scrollToArticlesSection = scrollToArticlesSection
+		self.onDismiss = onDismiss
+		_path = State(initialValue: initialDestination.map { [$0] } ?? [])
+	}
 	@State private var didScrollToArticles = false
 	@State var searchText = ""
 

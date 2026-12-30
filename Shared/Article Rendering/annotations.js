@@ -452,9 +452,9 @@
 	// (called with the exact Range applyTextEdit already produced, not
 	// re-resolved against post-edit offsets -- see applyTextEdit's own
 	// comment).
-	function wrapDOMRange(range, annotationID, colorName) {
+	function wrapDOMRange(range, annotationID, colorName, isTextEdit) {
 		return collectRangeTextNodes(range).map(function (node) {
-			return wrapTextNode(node, annotationID, colorName);
+			return wrapTextNode(node, annotationID, colorName, isTextEdit);
 		});
 	}
 
@@ -474,12 +474,15 @@
 	// both of wrapDOMRange's callers via collectRangeTextNodes above, so
 	// there's exactly one implementation of "build and insert the <mark>
 	// element," not two.
-	function wrapTextNode(textNode, annotationID, colorName) {
+	function wrapTextNode(textNode, annotationID, colorName, isTextEdit) {
 		var mark = document.createElement("mark");
 		mark.className = HIGHLIGHT_CLASS;
 		mark.setAttribute("data-annotation-id", annotationID);
 		if (colorName) {
 			mark.setAttribute("data-annotation-color", colorName);
+		}
+		if (isTextEdit) {
+			mark.setAttribute("data-text-edit", "1");
 		}
 		textNode.parentNode.insertBefore(mark, textNode);
 		mark.appendChild(textNode);
@@ -495,6 +498,7 @@
 		var span = document.createElement("span");
 		span.className = EDIT_ONLY_CLASS;
 		span.setAttribute("data-annotation-id", annotationID);
+		span.setAttribute("data-text-edit", "1");
 		textNode.parentNode.insertBefore(span, textNode);
 		span.appendChild(textNode);
 		return span;
@@ -693,7 +697,7 @@
 				var editRange = applyTextEdit(index.entries, startOffset, endOffset, annotation.replacementText);
 				if (editRange) {
 					if (annotation.hasHighlight) {
-						wrapDOMRange(editRange, annotation.annotationID, annotation.color);
+						wrapDOMRange(editRange, annotation.annotationID, annotation.color, true);
 						renderedHighlights.push({ id: annotation.annotationID, start: startOffset, end: endOffset });
 					} else {
 						// No highlight color to draw, but still needs a
@@ -956,13 +960,15 @@
 		return { text: text, entries: entries };
 	}
 
-	function mapLocalOffsetToCanonical(entry, localOffset) {
+	function mapLocalOffsetToCanonical(entry, localOffset, isEnd) {
 		if (!entry.isEphemeral) {
 			return localOffset;
 		}
 		if (localOffset <= 0) return 0;
 		if (localOffset >= entry.displayLength) return entry.canonicalLength;
-		return Math.min(localOffset, entry.canonicalLength);
+		// Snap partial selections inside an ephemeral replacement span to
+		// whole-span canonical boundaries so highlights never split replaced text.
+		return isEnd ? entry.canonicalLength : 0;
 	}
 
 	function selectorForRange(range, root, rootSelector) {
@@ -974,10 +980,10 @@
 		for (var i = 0; i < index.entries.length; i++) {
 			var entry = index.entries[i];
 			if (startOffset === null && entry.node === range.startContainer) {
-				startOffset = entry.start + mapLocalOffsetToCanonical(entry, range.startOffset);
+				startOffset = entry.start + mapLocalOffsetToCanonical(entry, range.startOffset, false);
 			}
 			if (entry.node === range.endContainer) {
-				endOffset = entry.start + mapLocalOffsetToCanonical(entry, range.endOffset);
+				endOffset = entry.start + mapLocalOffsetToCanonical(entry, range.endOffset, true);
 			}
 		}
 
@@ -1042,11 +1048,22 @@
 		var liveEnd = null;
 		for (var k = 0; k < liveIndex.entries.length; k++) {
 			var liveEntry = liveIndex.entries[k];
+			var liveParent = liveEntry.node.parentElement;
+			var isEphemeralEntry = !!(liveParent && liveParent.closest && liveParent.closest("[data-ephemeral-replacement='1']"));
+			var liveLength = liveEntry.end - liveEntry.start;
 			if (liveStart === null && liveEntry.node === range.startContainer) {
-				liveStart = liveEntry.start + range.startOffset;
+				if (isEphemeralEntry && range.startOffset > 0 && range.startOffset < liveLength) {
+					liveStart = liveEntry.start;
+				} else {
+					liveStart = liveEntry.start + range.startOffset;
+				}
 			}
 			if (liveEntry.node === range.endContainer) {
-				liveEnd = liveEntry.start + range.endOffset;
+				if (isEphemeralEntry && range.endOffset > 0 && range.endOffset < liveLength) {
+					liveEnd = liveEntry.end;
+				} else {
+					liveEnd = liveEntry.start + range.endOffset;
+				}
 			}
 		}
 
@@ -1273,7 +1290,15 @@
 				}
 
 				if (startWrap || endWrap) {
-					// Inside a single annotation's text node: wrap replacement while preserving <mark> and original text.
+					// Manual one-off text edits always win over automatic text replacement rules.
+					var isManualTextEdit = (startWrap && startWrap.getAttribute("data-text-edit") === "1") ||
+						(endWrap && endWrap.getAttribute("data-text-edit") === "1");
+					if (isManualTextEdit) {
+						if (root.normalize) root.normalize();
+						index = buildTextIndex(root);
+						return;
+					}
+					// Inside a single plain highlight's text node: wrap replacement while preserving <mark> and original text.
 					if (startWrap && startWrap === endWrap && range.startContainer === range.endContainer && range.startContainer.nodeType === 3) {
 						var textNode = range.startContainer;
 						var value = textNode.nodeValue || "";

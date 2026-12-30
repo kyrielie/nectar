@@ -120,4 +120,50 @@ import Testing
 		#expect(byOriginal["Y/N"] == "Jordan")
 		#expect(byOriginal["L/N"] == "Smith")
 	}
+
+	// MARK: allBookKeys, titlesByBookKey, and mergedRules
+
+	@Test func allBookKeysReturnsSortedKeysWithNonEmptyRules() {
+		var override = TextReplacementPerWorkOverride()
+		override.setTable(TextReplacementRuleTable(rules: [TextReplacementRule(input: "Y/N", output: "Jordan")]), forBookKey: "work-b", title: "Work B")
+		override.setTable(TextReplacementRuleTable(rules: [TextReplacementRule(input: "Y/N", output: "Sam")]), forBookKey: "work-a", title: "Work A")
+
+		#expect(override.allBookKeys == ["work-a", "work-b"])
+		#expect(override.title(forBookKey: "work-a") == "Work A")
+		#expect(override.title(forBookKey: "work-b") == "Work B")
+
+		override.setTable(TextReplacementRuleTable(rules: []), forBookKey: "work-a")
+		#expect(override.allBookKeys == ["work-b"])
+		#expect(override.title(forBookKey: "work-a") == nil)
+	}
+
+	@Test func decodesLegacyJSONWithoutTitlesByBookKey() throws {
+		let legacyJSON = #"{"tablesByBookKey":{"work-1":{"rules":[{"id":"11111111-1111-1111-1111-111111111111","input":"Y/N","output":"Jordan"}]}}}"#
+		let decoded = try JSONDecoder().decode(TextReplacementPerWorkOverride.self, from: Data(legacyJSON.utf8))
+		#expect(decoded.allBookKeys == ["work-1"])
+		#expect(decoded.title(forBookKey: "work-1") == nil)
+		#expect(decoded.table(forBookKey: "work-1")?.rules.first?.output == "Jordan")
+	}
+
+	@Test func mergedRulesLayersPerWorkAheadOfGlobalReaderInsertAndCustom() {
+		let readerInsert = TextReplacementRuleTable(rules: [
+			TextReplacementRule(input: "Y/N", output: "Alex")
+		])
+		let custom = TextReplacementRuleTable(rules: [
+			TextReplacementRule(input: "scarf", output: "coat"),
+			TextReplacementRule(input: "cloak", output: "jacket")
+		])
+		var override = TextReplacementPerWorkOverride()
+		override.setTable(TextReplacementRuleTable(rules: [
+			TextReplacementRule(input: "Y/N", output: "Jordan"),
+			TextReplacementRule(input: "scarf", output: "shawl")
+		]), forBookKey: "work-1")
+
+		let merged = override.mergedRules(forBookKey: "work-1", globalReaderInsert: readerInsert, globalCustom: custom)
+		let matches = TextReplacementRuleEngine.findMatches(applying: merged, to: "Y/N wore a scarf and cloak.")
+		let byOriginal = Dictionary(uniqueKeysWithValues: matches.map { ($0.originalText, $0.replacementText) })
+		#expect(byOriginal["Y/N"] == "Jordan")
+		#expect(byOriginal["scarf"] == "shawl")
+		#expect(byOriginal["cloak"] == "jacket")
+	}
 }

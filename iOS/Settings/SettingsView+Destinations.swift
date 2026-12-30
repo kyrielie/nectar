@@ -69,9 +69,7 @@ extension SettingsView {
 				}
 			)
 		case .textReplacement:
-			TextReplacementSettingsView(
-				currentWork: actions.currentWorkForTextReplacementOverride
-			)
+			TextReplacementSettingsView()
 		case .readingTime:
 			ReadingTimeSettingsView()
 		case .readingStats:

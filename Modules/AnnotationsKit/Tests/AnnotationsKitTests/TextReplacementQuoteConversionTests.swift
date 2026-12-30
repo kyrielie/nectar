@@ -234,4 +234,52 @@ import Testing
 
 		#expect(matches.isEmpty)
 	}
+
+	// MARK: - Curly single-to-double and bidirectional normalization
+
+	@Test func originalStyleReturnsNoMatches() {
+		let text = "She said 'hello there' and \"goodbye now.\""
+		#expect(TextReplacementQuoteConversion.findMatches(in: text, style: .original).isEmpty)
+	}
+
+	@Test func convertsCurlySingleQuotesToCurlyDoubleQuotesPreservingContractions() {
+		let text = "\u{2018}Don\u{2019}t forget your coat,\u{2019} she said."
+		let matches = TextReplacementQuoteConversion.findMatches(in: text, style: .double)
+
+		#expect(matches.count == 1)
+		#expect(matches[0].originalText == "\u{2018}Don\u{2019}t forget your coat,\u{2019}")
+		#expect(matches[0].replacementText == "\u{201C}Don\u{2019}t forget your coat,\u{201D}")
+	}
+
+	@Test func convertsCurlyDoubleQuotesToCurlySingleQuotes() {
+		let text = "\u{201C}No.\u{201D} She shook her head. \u{201C}Not tonight.\u{201D}"
+		let matches = TextReplacementQuoteConversion.findMatches(in: text, style: .single)
+
+		#expect(matches.count == 2)
+		#expect(matches[0].replacementText == "\u{2018}No.\u{2019}")
+		#expect(matches[1].replacementText == "\u{2018}Not tonight.\u{2019}")
+	}
+
+	@Test func convertsStraightDoubleQuotesToStraightSingleQuotesAndSwapsNestedQuotes() {
+		let text = "He said, \"She told me 'wait here' before leaving.\""
+		let matches = TextReplacementQuoteConversion.findMatches(in: text, style: .single)
+
+		#expect(matches.count == 1)
+		#expect(matches[0].replacementText == "'She told me \"wait here\" before leaving.'")
+	}
+
+	@Test func convertsCurlyDoubleQuotesWithNestedCurlySingleQuotesAndContraction() {
+		let text = "\u{201C}He said \u{2018}don\u{2019}t move\u{2019} to us.\u{201D}"
+		let matches = TextReplacementQuoteConversion.findMatches(in: text, style: .single)
+
+		#expect(matches.count == 1)
+		#expect(matches[0].replacementText == "\u{2018}He said \u{201C}don\u{2019}t move\u{201D} to us.\u{2019}")
+	}
+
+	@Test func leavesUnpairedInchMarksUntouchedInSingleQuoteMode() {
+		let text = "The board measured 5\" across and 2\" thick."
+		let matches = TextReplacementQuoteConversion.findMatches(in: text, style: .single)
+
+		#expect(matches.isEmpty)
+	}
 }

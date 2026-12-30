@@ -437,10 +437,11 @@ extension SceneCoordinator {
 		rootSplitViewController.setNeedsUpdateOfHomeIndicatorAutoHidden()
 	}
 
-	func showSettings(scrollToArticlesSection: Bool = false) {
+	func showSettings(scrollToArticlesSection: Bool = false, initialDestination: SettingsDestination? = nil) {
 		let settingsController = SettingsView.makeHostingController(
 			presentingParentController: rootSplitViewController,
-			scrollToArticlesSection: scrollToArticlesSection
+			scrollToArticlesSection: scrollToArticlesSection,
+			initialDestination: initialDestination
 		)
 		rootSplitViewController.present(settingsController, animated: true)
 	}

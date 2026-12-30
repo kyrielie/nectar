@@ -14,6 +14,7 @@ task**, not this whole index cover-to-cover.
 
 - **Feed parsing / JSON Feed / `_ambrosia` extension** → `module-layout.md`, `ambrosia-feed.md`
 - **Annotations (highlights + notes), anchor resolution, the annotations toolbar/settings UI** → `annotations.md`
+- **Text Replacement (3-way global mode, per-work overrides, bidirectional quote normalization, live reader sync, JS edit/selection guardrails)** -> `text-replacement.md`
 - **AO3 RSS/Atom subscription (the feed itself)** → `ao3-direct-feed-ingestion.md`, `ao3-feeds.md`
 - **AO3 search-results pagination, "Load more", or fetching a specific page number** → `ao3-arbitrary-page-fetch.md`, `ao3-integration.md`
 - **Add Links / Smart Add sheet (link triage, in-sheet metadata resolution, over-limit URL block, live shelf subscription, manual shelf import)** → `smart-add-sheet.md`
@@ -196,6 +197,7 @@ it's trusted by default. Specifically:
 | `GuideOverlayView`, `GuideContent`, `HelpRow.guide` | `guide.md` |
 | `HTMLMetadata`/favicon extraction | `metadata-extraction.md` |
 | `AnnotationsTable`, `Annotation`, `AnnotationsKit`, `annotations.js`, the `textWasSelected`/`annotationWasTapped` message-handler cases, `AnnotationCSVExporter`, the `annotations` table in `ArticleSQLiteExportTable` | `annotations.md` |
+| `TextReplacementRuleTable`, `TextReplacementPerWorkOverride`, `TextReplacementQuoteConversion`, `AppDefaults+TextReplacement`, `iOS/Article/TextReplacement/`, `ReaderAnnotationCoordinator` text replacement pass | `text-replacement.md` (and `settings-screen.md` if Settings rows change) |
 | Anything you deliberately did differently from upstream NetNewsWire behavior, or `scripts/upstream-diff.py` | `upstream-drift.md` |
 | `Platform.isUITestingWithSeedDemoData`, `TestingURLProtocol` wiring in `DownloadSession`/`Downloader`/`URLSession+Webservice`, `iOS/UITestDemoData/`, `demo-feeds/`, `Tests/NetNewsWire-iOSUITests/NectarUITests.swift`, `fastlane/Fastfile` (all lanes), `appstore/screenshot-manifest.json` | `ui-test-demo-data.md` |
 | `.github/workflows/release.yml`, `scripts/update_source.py`, `appstore/source.template.json`, the `appstore-assets` job in `.github/workflows/ci.yml` | `release-pipeline.md` |

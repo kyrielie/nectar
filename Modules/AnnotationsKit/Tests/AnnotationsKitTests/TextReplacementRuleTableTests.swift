@@ -184,7 +184,7 @@ import Testing
 	// MARK: misc
 
 	@Test func emptyTextProducesNoMatches() {
-		let table = TextReplacementRuleTable.defaultTypoTable
+		let table = TextReplacementRuleTable(rules: [TextReplacementRule(input: "teh", output: "the")])
 		#expect(TextReplacementRuleEngine.findMatches(applying: table, to: "").isEmpty)
 	}
 

@@ -32,6 +32,7 @@ protocol PreloadedWebViewAnnotationDelegate: AnyObject {
 	/// loaded article's content right now.
 	var isSelectionHighlightable: Bool { get }
 	func nativeMenuHighlightWasTapped()
+	func nativeMenuReplaceWasTapped()
 }
 
 final class PreloadedWebView: WKWebView {
@@ -121,19 +122,38 @@ final class PreloadedWebView: WKWebView {
 		// WebViewController.textWasSelected(body:)/currentSelectionRect --
 		// since buildMenu(with:) can be invoked by UIKit at moments this
 		// class has no other hook into.
-		guard AppDefaults.shared.annotationCreationMethod == .nativeMenu,
-			  annotationMenuDelegate?.isSelectionHighlightable == true else {
+		guard annotationMenuDelegate?.isSelectionHighlightable == true else {
 			return
 		}
 
-		let highlight = UIAction(
-			title: NSLocalizedString("Highlight", comment: "Native selection menu: highlight action"),
-			image: UIImage(systemName: "highlighter")
-		) { [weak self] _ in
-			self?.annotationMenuDelegate?.nativeMenuHighlightWasTapped()
+		var actions: [UIAction] = []
+
+		if AppDefaults.shared.annotationCreationMethod == .nativeMenu {
+			let highlight = UIAction(
+				title: NSLocalizedString("Highlight", comment: "Native selection menu: highlight action"),
+				image: UIImage(systemName: "highlighter")
+			) { [weak self] _ in
+				self?.annotationMenuDelegate?.nativeMenuHighlightWasTapped()
+			}
+			actions.append(highlight)
 		}
-		let highlightMenu = UIMenu(title: "", options: .displayInline, children: [highlight])
-		builder.insertChild(highlightMenu, atStartOfMenu: .standardEdit)
+
+		if AppDefaults.shared.textReplacementMode != .off {
+			let replace = UIAction(
+				title: NSLocalizedString("Replace\u{2026}", comment: "Native selection menu: text replacement action"),
+				image: UIImage(systemName: "text.badge.checkmark")
+			) { [weak self] _ in
+				self?.annotationMenuDelegate?.nativeMenuReplaceWasTapped()
+			}
+			actions.append(replace)
+		}
+
+		guard !actions.isEmpty else {
+			return
+		}
+
+		let selectionMenu = UIMenu(title: "", options: .displayInline, children: actions)
+		builder.insertChild(selectionMenu, atStartOfMenu: .standardEdit)
 	}
 }
 

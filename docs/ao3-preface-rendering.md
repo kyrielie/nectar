@@ -280,6 +280,25 @@ chrome. It preserves any `<style>` element whose immediate next sibling has
 `#workskin`, so that author work-skin rules continue to apply inside the
 article view without polluting global styles.
 
+Outside an active author workskin `<style>` block (or everywhere when
+`Hide Creator's Style` is enabled), `stripStyles()` also removes deprecated
+`<font size/face/color>` attributes and inline `font-size`/`line-height`
+declarations so standalone inline styling cannot override the reader's font
+size.
+
+**Known limitation (`<small>` and `<big>` tags):** AO3's HTML sanitizer permits
+`<small>` and `<big>` in works that have no author workskin. Works pasted from
+Tumblr or rich-text editors occasionally wrap every paragraph in `<small>`
+(for example, `<div class="k31gt"><p><small>...</small></p></div>`), which
+WebKit's default user-agent stylesheet renders at `font-size: smaller`
+(roughly `0.833em`). `stripStyles()` intentionally leaves `<small>` and `<big>`
+alone so short inline uses (whispered dialogue, fine print, captions, or
+shouting) remain intact. If bulk normalization is needed later, add a scoped
+CSS class toggle in `stripStyles()` when a majority of body text is wrapped in
+`<small>` or `<big>`, paired with `font-size: inherit` in `stylesheet.css`,
+rather than unwrapping DOM nodes (which would shift `annotations.js` character
+offsets).
+
 
 ## Row kinds (`data-kind`) and category values (`data-value`)
 

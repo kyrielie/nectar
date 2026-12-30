@@ -6,92 +6,124 @@
 import Foundation
 import AnnotationsKit
 
+/// Global activation mode for automatic render-time text replacement.
+enum TextReplacementMode: String, Codable, Sendable, CaseIterable, Hashable {
+	case off
+	case perWork
+	case allWorks
+}
+
 extension AppDefaults {
 
-	/// The master "apply automatically on open" toggle for the rule-driven
-	/// text-replacement categories (typo fixes, reader-insert names, and
-	/// quote conversion) -- registered default is **off** as of Part 8
-	/// (previously on; see registerDefaults()'s own comment on this key
-	/// and migrateTextReplacementApplyAutomaticallyDefaultIfNeeded(),
-	/// which writes an explicit `true` for every upgrading user so the
-	/// flip only affects fresh installs). Categories 1/3's own toggles
-	/// are the per-category switch underneath this one; quote
-	/// conversion's own toggle below is separately default off.
+	/// Global activation mode: `.off` (disabled everywhere), `.perWork`
+	/// (opt-in via `textReplacementEnabledBookKeys`), or `.allWorks`
+	/// (opt-out via `textReplacementDisabledBookKeys`).
+	///
+	/// Falls back to legacy `textReplacementApplyAutomatically` when unset so
+	/// upgrades and older backups preserve prior state cleanly.
+	var textReplacementMode: TextReplacementMode {
+		get {
+			if let raw = AppDefaults.string(for: Key.textReplacementMode),
+			   let mode = TextReplacementMode(rawValue: raw) {
+				return mode
+			}
+			return textReplacementApplyAutomatically ? .allWorks : .off
+		}
+		set {
+			AppDefaults.setString(for: Key.textReplacementMode, newValue.rawValue)
+			AppDefaults.setBool(for: Key.textReplacementApplyAutomatically, newValue == .allWorks)
+			postTextReplacementSettingsDidChange()
+		}
+	}
+
+	/// Legacy boolean alias retained for backup/restore compatibility.
 	var textReplacementApplyAutomatically: Bool {
 		get {
 			return AppDefaults.bool(for: Key.textReplacementApplyAutomatically)
 		}
 		set {
 			AppDefaults.setBool(for: Key.textReplacementApplyAutomatically, newValue)
+			AppDefaults.setString(for: Key.textReplacementMode, (newValue ? TextReplacementMode.allWorks : .off).rawValue)
+			postTextReplacementSettingsDidChange()
 		}
 	}
 
-	/// Category 1 (common typo fixes). Default **on**, registered in
-	/// registerDefaults() below -- see the plan's "Settings screen"
-	/// section.
-	var textReplacementTypoFixesEnabled: Bool {
+	/// Target quote normalization style (`original`, `double`, or `single`).
+	/// Falls back to legacy `textReplacementQuoteConversionEnabled` when unset.
+	var textReplacementQuoteStyle: TextReplacementQuoteStyle {
 		get {
-			return AppDefaults.bool(for: Key.textReplacementTypoFixesEnabled)
+			if let raw = AppDefaults.string(for: Key.textReplacementQuoteStyle),
+			   let style = TextReplacementQuoteStyle(rawValue: raw) {
+				return style
+			}
+			return textReplacementQuoteConversionEnabled ? .double : .original
 		}
 		set {
-			AppDefaults.setBool(for: Key.textReplacementTypoFixesEnabled, newValue)
+			AppDefaults.setString(for: Key.textReplacementQuoteStyle, newValue.rawValue)
+			AppDefaults.setBool(for: Key.textReplacementQuoteConversionEnabled, newValue == .double)
+			postTextReplacementSettingsDidChange()
 		}
 	}
 
-	/// Category 2 (British->American quote conversion). Default **off**
-	/// -- a style preference, not a correction, per the plan.
+	/// Legacy boolean alias retained for backup/restore compatibility.
 	var textReplacementQuoteConversionEnabled: Bool {
 		get {
 			return AppDefaults.bool(for: Key.textReplacementQuoteConversionEnabled)
 		}
 		set {
 			AppDefaults.setBool(for: Key.textReplacementQuoteConversionEnabled, newValue)
+			AppDefaults.setString(for: Key.textReplacementQuoteStyle, (newValue ? TextReplacementQuoteStyle.double : .original).rawValue)
+			postTextReplacementSettingsDidChange()
 		}
 	}
 
-	/// Category 1's person-editable rule table, seeded from
-	/// TextReplacementRuleTable.defaultTypoTable on first read.
-	var textReplacementTypoTable: TextReplacementRuleTable {
-		get { AppDefaults.decode(TextReplacementRuleTable.self, key: Key.textReplacementTypoTable, default: .defaultTypoTable) }
-		set { AppDefaults.encode(newValue, key: Key.textReplacementTypoTable) }
-	}
-
-	/// Category 3's person-editable rule table (reader-insert names),
-	/// seeded from TextReplacementRuleTable.defaultReaderInsertTable on
-	/// first read. The per-work override (TextReplacementPerWorkOverride)
-	/// is a separate, additional table layered on top at apply time, not
-	/// stored here.
+	/// User-editable reader-insert placeholder table, seeded from
+	/// `TextReplacementRuleTable.defaultReaderInsertTable` on first read.
 	var textReplacementReaderInsertTable: TextReplacementRuleTable {
 		get { AppDefaults.decode(TextReplacementRuleTable.self, key: Key.textReplacementReaderInsertTable, default: .defaultReaderInsertTable) }
-		set { AppDefaults.encode(newValue, key: Key.textReplacementReaderInsertTable) }
+		set {
+			AppDefaults.encode(newValue, key: Key.textReplacementReaderInsertTable)
+			postTextReplacementSettingsDidChange()
+		}
 	}
 
-	/// "Custom rules" (plan's "Settings screen"): arbitrary person-added
-	/// pairs not covered by the shipped typo table. Empty by default --
-	/// unlike the typo/reader-insert tables, there is no shipped seed.
+	/// Global user-added find/replace rules. Empty by default.
 	var textReplacementCustomTable: TextReplacementRuleTable {
 		get { AppDefaults.decode(TextReplacementRuleTable.self, key: Key.textReplacementCustomTable, default: TextReplacementRuleTable()) }
-		set { AppDefaults.encode(newValue, key: Key.textReplacementCustomTable) }
+		set {
+			AppDefaults.encode(newValue, key: Key.textReplacementCustomTable)
+			postTextReplacementSettingsDidChange()
+		}
 	}
 
-	/// Step 7's per-work override, scoped to category 3 (reader-insert
-	/// names) only -- see TextReplacementPerWorkOverride's own header
-	/// comment for why this doesn't apply to categories 1/2 too. Empty by
-	/// default, same reasoning as textReplacementCustomTable above: there's
-	/// no shipped seed for a per-work table, since it exists specifically
-	/// for a person to fill in once they notice the global table would
-	/// clobber something in a particular work.
+	/// Per-work replacement rule overrides, layered ahead of both global
+	/// reader-insert and global custom rules at apply time.
 	var textReplacementPerWorkOverride: TextReplacementPerWorkOverride {
 		get { AppDefaults.decode(TextReplacementPerWorkOverride.self, key: Key.textReplacementPerWorkOverride, default: TextReplacementPerWorkOverride()) }
-		set { AppDefaults.encode(newValue, key: Key.textReplacementPerWorkOverride) }
+		set {
+			AppDefaults.encode(newValue, key: Key.textReplacementPerWorkOverride)
+			postTextReplacementSettingsDidChange()
+		}
 	}
 
-	/// Book keys for which automatic render-time text replacements are disabled
-	/// via the per-work reader toolbar toggle. Stored as a sorted array for
-	/// deterministic settings backup output.
+	/// Book keys opted out of text replacement when `textReplacementMode == .allWorks`.
+	/// Stored as a sorted array for deterministic settings backup output.
 	var textReplacementDisabledBookKeys: Set<String> {
 		get { Set(AppDefaults.decode([String].self, key: Key.textReplacementDisabledBookKeys, default: [])) }
-		set { AppDefaults.encode(Array(newValue).sorted(), key: Key.textReplacementDisabledBookKeys) }
+		set {
+			AppDefaults.encode(Array(newValue).sorted(), key: Key.textReplacementDisabledBookKeys)
+			postTextReplacementSettingsDidChange()
+		}
+	}
+
+	/// Book keys opted into text replacement when `textReplacementMode == .perWork`.
+	/// Stored as a sorted array for deterministic settings backup output.
+	var textReplacementEnabledBookKeys: Set<String> {
+		get { Set(AppDefaults.decode([String].self, key: Key.textReplacementEnabledBookKeys, default: [])) }
+		set {
+			AppDefaults.encode(Array(newValue).sorted(), key: Key.textReplacementEnabledBookKeys)
+			postTextReplacementSettingsDidChange()
+		}
 	}
 
 	func isTextReplacementDisabled(forBookKey bookKey: String) -> Bool {
@@ -113,5 +145,84 @@ extension AppDefaults {
 		let nextDisabled = !isTextReplacementDisabled(forBookKey: bookKey)
 		setTextReplacementDisabled(nextDisabled, forBookKey: bookKey)
 		return nextDisabled
+	}
+
+	func isTextReplacementEnabled(forBookKey bookKey: String) -> Bool {
+		textReplacementEnabledBookKeys.contains(bookKey)
+	}
+
+	func setTextReplacementEnabled(_ enabled: Bool, forBookKey bookKey: String) {
+		var keys = textReplacementEnabledBookKeys
+		if enabled {
+			keys.insert(bookKey)
+		} else {
+			keys.remove(bookKey)
+		}
+		textReplacementEnabledBookKeys = keys
+	}
+
+	/// Resolved effective enabled state for `bookKey` under the current `textReplacementMode`.
+	func effectiveTextReplacementEnabled(forBookKey bookKey: String) -> Bool {
+		switch textReplacementMode {
+		case .off:
+			return false
+		case .perWork:
+			return isTextReplacementEnabled(forBookKey: bookKey)
+		case .allWorks:
+			return !isTextReplacementDisabled(forBookKey: bookKey)
+		}
+	}
+
+	/// Updates the per-work enabled state for `bookKey` in the active mode.
+	/// No-op when `textReplacementMode == .off`.
+	func setTextReplacementEnabledForWork(_ enabled: Bool, bookKey: String) {
+		switch textReplacementMode {
+		case .off:
+			return
+		case .perWork:
+			setTextReplacementEnabled(enabled, forBookKey: bookKey)
+		case .allWorks:
+			setTextReplacementDisabled(!enabled, forBookKey: bookKey)
+		}
+	}
+
+	/// Ghost-free list of book keys that have active-mode overrides or
+	/// custom per-work rules. Inert keys from an inactive mode are excluded.
+	var textReplacementOverriddenBookKeys: [String] {
+		var keys = Set(textReplacementPerWorkOverride.allBookKeys)
+		switch textReplacementMode {
+		case .off:
+			break
+		case .perWork:
+			keys.formUnion(textReplacementEnabledBookKeys)
+		case .allWorks:
+			keys.formUnion(textReplacementDisabledBookKeys)
+		}
+		return keys.sorted()
+	}
+
+	/// Resets per-work rules and the active-mode opt-in/opt-out state for `bookKey`.
+	func resetTextReplacementOverride(forBookKey bookKey: String) {
+		var override = textReplacementPerWorkOverride
+		override.setTable(TextReplacementRuleTable(), forBookKey: bookKey)
+		AppDefaults.encode(override, key: Key.textReplacementPerWorkOverride)
+
+		switch textReplacementMode {
+		case .off:
+			break
+		case .perWork:
+			var enabled = textReplacementEnabledBookKeys
+			enabled.remove(bookKey)
+			AppDefaults.encode(Array(enabled).sorted(), key: Key.textReplacementEnabledBookKeys)
+		case .allWorks:
+			var disabled = textReplacementDisabledBookKeys
+			disabled.remove(bookKey)
+			AppDefaults.encode(Array(disabled).sorted(), key: Key.textReplacementDisabledBookKeys)
+		}
+		postTextReplacementSettingsDidChange()
+	}
+
+	private func postTextReplacementSettingsDidChange() {
+		NotificationCenter.default.post(name: .textReplacementSettingsDidChange, object: self)
 	}
 }

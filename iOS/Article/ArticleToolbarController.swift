@@ -241,12 +241,10 @@ extension ArticleViewController {
 	}
 
 	func updateTextReplacementItems() {
-		let isDisabled = article.map { AppDefaults.shared.isTextReplacementDisabled(forBookKey: $0.bookKey) } ?? false
-		let image = UIImage(systemName: isDisabled ? "text.badge.xmark" : "text.badge.checkmark")
-		let label = isDisabled
-			? NSLocalizedString("Enable Text Replacement", comment: "Toolbar button: re-enable text replacement for current work")
-			: NSLocalizedString("Disable Text Replacement", comment: "Toolbar button: disable text replacement for current work")
-		let enabled = article != nil && AppDefaults.shared.textReplacementApplyAutomatically
+		let isEffectiveOn = article.map { AppDefaults.shared.effectiveTextReplacementEnabled(forBookKey: $0.bookKey) } ?? false
+		let image = UIImage(systemName: isEffectiveOn ? "text.badge.checkmark" : "text.badge.xmark")
+		let label = NSLocalizedString("Text Replacement", comment: "Toolbar button: open text replacement for current work")
+		let enabled = article != nil
 		for item in allBarButtonItemInstances(for: .textReplacement) {
 			item.image = image
 			item.accLabelText = label
@@ -489,14 +487,12 @@ extension ArticleViewController {
 				self?.toggleHideAuthorStyle(self as Any)
 			}]
 		case .textReplacement:
-			let isDisabled = article.map { AppDefaults.shared.isTextReplacementDisabled(forBookKey: $0.bookKey) } ?? false
-			let title = isDisabled
-				? NSLocalizedString("Enable Text Replacement", comment: "Overflow menu: re-enable text replacement for current work")
-				: NSLocalizedString("Disable Text Replacement", comment: "Overflow menu: disable text replacement for current work")
-			let image = UIImage(systemName: isDisabled ? "text.badge.xmark" : "text.badge.checkmark")
-			let enabled = article != nil && AppDefaults.shared.textReplacementApplyAutomatically
+			let isEffectiveOn = article.map { AppDefaults.shared.effectiveTextReplacementEnabled(forBookKey: $0.bookKey) } ?? false
+			let title = NSLocalizedString("Text Replacement", comment: "Overflow menu: open text replacement for current work")
+			let image = UIImage(systemName: isEffectiveOn ? "text.badge.checkmark" : "text.badge.xmark")
+			let enabled = article != nil
 			return [UIAction(title: title, image: image, attributes: enabled ? [] : .disabled) { [weak self] _ in
-				self?.toggleTextReplacementForCurrentWork(self as Any)
+				self?.presentTextReplacementWorkSheet(self as Any)
 			}]
 		}
 	}
