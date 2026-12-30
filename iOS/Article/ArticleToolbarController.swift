@@ -77,6 +77,8 @@ extension ArticleViewController {
 		case (.workInfo, .bottom): return [workInfoBottomBarButtonItem]
 		case (.hideAuthorStyle, .top): return [hideAuthorStyleBarButtonItem]
 		case (.hideAuthorStyle, .bottom): return [hideAuthorStyleBottomBarButtonItem]
+		case (.textReplacement, .top): return [textReplacementBarButtonItem]
+		case (.textReplacement, .bottom): return [textReplacementBottomBarButtonItem]
 		}
 	}
 
@@ -124,6 +126,7 @@ extension ArticleViewController {
 			allBarButtonItemInstances(for: .checkForUpdates).forEach { $0.isEnabled = false }
 			updateIgnoreItems()
 			updateHideAuthorStyleItems()
+			updateTextReplacementItems()
 			rebuildOverflowMenu(for: .top)
 			rebuildOverflowMenu(for: .bottom)
 			return
@@ -204,6 +207,7 @@ extension ArticleViewController {
 
 		updateIgnoreItems()
 		updateHideAuthorStyleItems()
+		updateTextReplacementItems()
 		allBarButtonItemInstances(for: .workInfo).forEach { $0.isEnabled = true }
 		rebuildOverflowMenu(for: .top)
 		rebuildOverflowMenu(for: .bottom)
@@ -230,6 +234,20 @@ extension ArticleViewController {
 			: NSLocalizedString("Hide Creator's Style", comment: "Toolbar button: hide AO3 author workskin")
 		let enabled = article != nil
 		for item in allBarButtonItemInstances(for: .hideAuthorStyle) {
+			item.image = image
+			item.accLabelText = label
+			item.isEnabled = enabled
+		}
+	}
+
+	func updateTextReplacementItems() {
+		let isDisabled = article.map { AppDefaults.shared.isTextReplacementDisabled(forBookKey: $0.bookKey) } ?? false
+		let image = UIImage(systemName: isDisabled ? "text.badge.xmark" : "text.badge.checkmark")
+		let label = isDisabled
+			? NSLocalizedString("Enable Text Replacement", comment: "Toolbar button: re-enable text replacement for current work")
+			: NSLocalizedString("Disable Text Replacement", comment: "Toolbar button: disable text replacement for current work")
+		let enabled = article != nil && AppDefaults.shared.textReplacementApplyAutomatically
+		for item in allBarButtonItemInstances(for: .textReplacement) {
 			item.image = image
 			item.accLabelText = label
 			item.isEnabled = enabled
@@ -469,6 +487,16 @@ extension ArticleViewController {
 			let enabled = article != nil
 			return [UIAction(title: title, image: image, attributes: enabled ? [] : .disabled) { [weak self] _ in
 				self?.toggleHideAuthorStyle(self as Any)
+			}]
+		case .textReplacement:
+			let isDisabled = article.map { AppDefaults.shared.isTextReplacementDisabled(forBookKey: $0.bookKey) } ?? false
+			let title = isDisabled
+				? NSLocalizedString("Enable Text Replacement", comment: "Overflow menu: re-enable text replacement for current work")
+				: NSLocalizedString("Disable Text Replacement", comment: "Overflow menu: disable text replacement for current work")
+			let image = UIImage(systemName: isDisabled ? "text.badge.xmark" : "text.badge.checkmark")
+			let enabled = article != nil && AppDefaults.shared.textReplacementApplyAutomatically
+			return [UIAction(title: title, image: image, attributes: enabled ? [] : .disabled) { [weak self] _ in
+				self?.toggleTextReplacementForCurrentWork(self as Any)
 			}]
 		}
 	}

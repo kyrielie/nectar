@@ -117,7 +117,7 @@ public struct LinkTriageParser: Sendable {
 			}
 
 			if let normalized = AO3Link.normalizedListingSuggestion(for: url) {
-				let cleanNormalized = strippingFragment(normalized)
+				let cleanNormalized = AO3Link.canonicalListingURL(from: strippingFragment(normalized))
 				if seenShelfURLs.insert(cleanNormalized.absoluteString).inserted {
 					liveShelves.append(makeShelfCandidate(
 						url: cleanNormalized,
@@ -130,7 +130,8 @@ public struct LinkTriageParser: Sendable {
 			}
 
 			if AO3Link.isListingFeed(url) || AO3Link.isNativeRSSOrAtomFeed(url) || isAmbrosiaFeedURL(url) || isExplicitFeedURL(url) {
-				let cleanURL = strippingFragment(url)
+				let stripped = strippingFragment(url)
+				let cleanURL = AO3Link.isAO3Host(stripped) ? AO3Link.canonicalListingURL(from: stripped) : stripped
 				if seenShelfURLs.insert(cleanURL.absoluteString).inserted {
 					liveShelves.append(makeShelfCandidate(
 						url: cleanURL,
@@ -171,17 +172,28 @@ public struct LinkTriageParser: Sendable {
 		guard !text.isEmpty, let detector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue) else {
 			return []
 		}
-		let nsText = text as NSString
+		let separated = separatingConcatenatedURLs(in: text)
+		let nsText = separated as NSString
 		let range = NSRange(location: 0, length: nsText.length)
-		let matches = detector.matches(in: text, options: [], range: range)
+		let matches = detector.matches(in: separated, options: [], range: range)
 		return matches.compactMap { match in
 			var candidateURL = match.url
-			let matchEnd = match.range.location + match.range.length
-			if matchEnd < nsText.length,
-			   let swiftRange = Range(NSRange(location: match.range.location, length: nsText.length - match.range.location), in: text) {
-				let token = text[swiftRange].prefix(while: { !$0.isWhitespace && $0 != "<" && $0 != ">" && $0 != "\"" && $0 != "'" })
-				if token.count > match.range.length, let fullURL = URL(string: String(token)) {
-					candidateURL = fullURL
+			if let swiftRange = Range(NSRange(location: match.range.location, length: nsText.length - match.range.location), in: separated) {
+				let rawToken = separated[swiftRange].prefix(while: { !$0.isWhitespace && $0 != "<" && $0 != ">" && $0 != "\"" && $0 != "'" })
+				let cleanedToken = trimmingTrailingPunctuation(String(rawToken))
+				let needsPreservingReparse = cleanedToken.count > match.range.length
+					|| (cleanedToken.contains("%") && (cleanedToken.contains("[") || cleanedToken.contains("]")))
+				if needsPreservingReparse {
+					let lower = cleanedToken.lowercased()
+					if lower.hasPrefix("http://") || lower.hasPrefix("https://") {
+						if let fullURL = AO3Link.parsePreservingExistingPercentEncoding(cleanedToken) {
+							candidateURL = fullURL
+						}
+					} else if let scheme = match.url?.scheme?.lowercased(),
+					          scheme == "http" || scheme == "https",
+					          let fullURL = AO3Link.parsePreservingExistingPercentEncoding("\(scheme)://\(cleanedToken)") {
+						candidateURL = fullURL
+					}
 				}
 			}
 			guard let url = candidateURL, let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https" else {
@@ -189,6 +201,48 @@ public struct LinkTriageParser: Sendable {
 			}
 			return url
 		}
+	}
+
+	/// Inserts a space before any embedded `http://` or `https://` that directly
+	/// follows a non-whitespace character (e.g., pasted links concatenated with no
+	/// separator).
+	private static func separatingConcatenatedURLs(in text: String) -> String {
+		guard let regex = try? NSRegularExpression(pattern: "(?<=[^\\s<>\"'(=])(https?://)", options: [.caseInsensitive]) else {
+			return text
+		}
+		let nsRange = NSRange(location: 0, length: (text as NSString).length)
+		return regex.stringByReplacingMatches(in: text, options: [], range: nsRange, withTemplate: " $1")
+	}
+
+	/// Removes trailing sentence punctuation and unbalanced closing brackets/parens
+	/// that greedy token extension can pick up from surrounding prose.
+	private static func trimmingTrailingPunctuation(_ token: String) -> String {
+		var result = token
+		while let last = result.last {
+			switch last {
+			case ".", ",", ";", ":", "!", "?":
+				result.removeLast()
+			case ")":
+				let opens = result.filter { $0 == "(" }.count
+				let closes = result.filter { $0 == ")" }.count
+				if closes > opens {
+					result.removeLast()
+				} else {
+					return result
+				}
+			case "]":
+				let opens = result.filter { $0 == "[" }.count
+				let closes = result.filter { $0 == "]" }.count
+				if closes > opens {
+					result.removeLast()
+				} else {
+					return result
+				}
+			default:
+				return result
+			}
+		}
+		return result
 	}
 
 	private static func makeShelfCandidate(

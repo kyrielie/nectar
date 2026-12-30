@@ -197,4 +197,23 @@ import RSWeb
 		XCTAssertEqual(outcome.failure, .network("The Internet connection appears to be offline."))
 		XCTAssertEqual(outcome.failure?.localizedMessage, "The Internet connection appears to be offline.")
 	}
+
+	func testRefreshFirstPageStripsStoredPageParameter() async {
+		let feed = MockSearchFeed(url: "https://archiveofourown.org/tags/Test/works?page=3", fetchedPages: [], totalPages: nil)
+		let account = MockArticleUpdater()
+		TestingURLProtocol.responses["/tags/Test/works"] = TestingURLProtocol.Response(
+			statusCode: 200,
+			data: makeListingHTML(totalPages: 5, hasNext: true)
+		)
+
+		let outcome = await AO3SearchResultsPaginator.refreshFirstPage(for: feed, account: account)
+
+		guard case .loaded = outcome else {
+			XCTFail("Expected .loaded, got \(outcome)")
+			return
+		}
+		XCTAssertEqual(TestingURLProtocol.requestedURLs.map(\.absoluteString), [
+			"https://archiveofourown.org/tags/Test/works"
+		])
+	}
 }

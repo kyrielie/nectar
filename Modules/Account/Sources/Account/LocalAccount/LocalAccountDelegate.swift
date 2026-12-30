@@ -257,19 +257,25 @@ public extension Notification.Name {
 		guard let account else {
 			throw AccountError.invalidParameter
 		}
-		guard let url = URL(string: urlString) else {
+		guard let parsedURL = AO3Link.parsePreservingExistingPercentEncoding(urlString) ?? URL(string: urlString) else {
 			throw AccountError.invalidParameter
 		}
+		let url = (AO3Link.isListingFeed(parsedURL) && !AO3Link.isNativeRSSOrAtomFeed(parsedURL))
+			? AO3Link.canonicalListingURL(from: parsedURL)
+			: parsedURL
+		let effectiveURLString = (AO3Link.isAO3Host(url) && !urlString.lowercased().hasPrefix("nectar-import"))
+			? url.absoluteString
+			: urlString
 
 		if !validateFeed || url.scheme?.lowercased() == "nectar-import" {
-			guard !account.hasFeed(withURL: urlString) else {
+			guard !account.hasFeed(withURL: effectiveURLString) else {
 				throw AccountError.createErrorAlreadySubscribed
 			}
 			BatchUpdate.shared.start()
 			defer {
 				BatchUpdate.shared.end()
 			}
-			let feed = account.createFeed(with: nil, url: urlString, feedID: urlString, homePageURL: nil)
+			let feed = account.createFeed(with: nil, url: effectiveURLString, feedID: effectiveURLString, homePageURL: nil)
 			if let name, !name.isEmpty {
 				feed.editedName = name
 			}
@@ -422,7 +428,7 @@ private extension LocalAccountDelegate {
 
 		let feedURLString: String
 		if isAO3ListingURL {
-			feedURLString = url.absoluteString
+			feedURLString = AO3Link.canonicalListingURL(from: url).absoluteString
 		} else {
 			// Surface the account layer's own not-found error so callers (the Add AO3 Feed
 			// sheet) have a single case to present with its recovery suggestion.

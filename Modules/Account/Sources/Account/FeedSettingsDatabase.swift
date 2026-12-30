@@ -165,7 +165,25 @@ final class FeedSettingsDatabase: Sendable {
 	/// `deleteSettingsForFeedsNotIn` cleanup would.
 	func repointFeedURL(from oldFeedURL: String, to newFeedURL: String) {
 		queue.runInDatabase { database in
-			database.executeUpdate("UPDATE feedSettings SET feedURL = ? WHERE feedURL = ?;", withArgumentsIn: [newFeedURL, oldFeedURL])
+			database.executeUpdate(
+				"""
+				UPDATE feedSettings
+				SET feedURL = ?,
+				    contentHash = NULL,
+				    conditionalGetInfoLastModified = NULL,
+				    conditionalGetInfoEtag = NULL,
+				    conditionalGetInfoDate = NULL,
+				    cacheControlInfoDateCreated = NULL,
+				    cacheControlInfoMaxAge = NULL,
+				    lastCheckDate = NULL,
+				    lastResponseCode = NULL,
+				    ao3SearchLastFetchedPage = NULL,
+				    ao3SearchFetchedPages = NULL,
+				    ao3SearchTotalPages = NULL
+				WHERE feedURL = ?;
+				""",
+				withArgumentsIn: [newFeedURL, oldFeedURL]
+			)
 		}
 	}
 

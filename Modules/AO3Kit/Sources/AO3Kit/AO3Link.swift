@@ -649,7 +649,109 @@ public enum AO3Link {
 		}
 	}
 
+	// MARK: - Parsing & Canonicalization
+
+	/// Parses a raw URL string while percent-encoding only unescaped invalid
+	/// characters (such as raw `[` / `]`, spaces, or stray `%` not followed by
+	/// two ASCII hex digits), leaving existing `%XX` sequences untouched.
+	/// Prevents iOS 17+ `URL(string:)` double-encoding (`%28` -> `%2528`) and
+	/// iOS 16 `URL(string:)` returning `nil` on mixed-encoding AO3 filter URLs.
+	public static func parsePreservingExistingPercentEncoding(_ raw: String) -> URL? {
+		let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+		guard !trimmed.isEmpty else {
+			return nil
+		}
+		let bytes = Array(trimmed.utf8)
+		var sanitized = String()
+		sanitized.reserveCapacity(bytes.count + 16)
+		var index = 0
+		while index < bytes.count {
+			let byte = bytes[index]
+			if byte == UInt8(ascii: "%") {
+				if index + 2 < bytes.count, isASCIIHexDigit(bytes[index + 1]), isASCIIHexDigit(bytes[index + 2]) {
+					sanitized.append(Character(UnicodeScalar(byte)))
+					sanitized.append(Character(UnicodeScalar(bytes[index + 1])))
+					sanitized.append(Character(UnicodeScalar(bytes[index + 2])))
+					index += 3
+					continue
+				}
+				sanitized.append("%25")
+				index += 1
+				continue
+			}
+			if isAllowedRawURLByte(byte) {
+				sanitized.append(Character(UnicodeScalar(byte)))
+			} else {
+				sanitized.append(percentEncode(byte))
+			}
+			index += 1
+		}
+		return URL(string: sanitized)
+	}
+
+	/// Canonicalizes an AO3 listing URL for storage, deduplication, and page-1
+	/// fetching: upgrades `http://` to `https://` (when no explicit port is set),
+	/// strips `www.` on recognized hosts, trims trailing slashes on non-root
+	/// paths, strips fragments, and removes any `page=` query parameter (both
+	/// `page=1` and `page=2+`) without double-encoding existing query values.
+	/// Non-AO3 URLs are returned unchanged.
+	public static func canonicalListingURL(from url: URL) -> URL {
+		guard isAO3Host(url),
+		      var components = URLComponents(url: url, resolvingAgainstBaseURL: false) else {
+			return url
+		}
+		if components.scheme?.lowercased() == "http", components.port == nil {
+			components.scheme = "https"
+		}
+		if let host = components.host?.lowercased(), host.hasPrefix("www.") {
+			let strippedHost = String(host.dropFirst(4))
+			if recognizedHosts.contains(strippedHost) {
+				components.host = strippedHost
+			}
+		}
+		if components.path.count > 1, components.path.hasSuffix("/") {
+			components.path = String(components.path.dropLast())
+		}
+		components.fragment = nil
+		if let encodedQuery = components.percentEncodedQuery, !encodedQuery.isEmpty {
+			let keptPairs = encodedQuery
+				.split(separator: "&", omittingEmptySubsequences: true)
+				.filter { pair in
+					let key = pair.split(separator: "=", maxSplits: 1, omittingEmptySubsequences: false).first ?? ""
+					return key.lowercased() != "page"
+				}
+			components.percentEncodedQuery = keptPairs.isEmpty ? nil : keptPairs.joined(separator: "&")
+		}
+		return components.url ?? url
+	}
+
 	// MARK: - Private
+
+	private static func isASCIIHexDigit(_ byte: UInt8) -> Bool {
+		(byte >= UInt8(ascii: "0") && byte <= UInt8(ascii: "9"))
+			|| (byte >= UInt8(ascii: "A") && byte <= UInt8(ascii: "F"))
+			|| (byte >= UInt8(ascii: "a") && byte <= UInt8(ascii: "f"))
+	}
+
+	private static func isAllowedRawURLByte(_ byte: UInt8) -> Bool {
+		// RFC 3986 unreserved + sub-delims + gen-delims except `[` and `]` (which
+		// break mixed-encoding query strings on iOS 16/17+ URL(string:))
+		(byte >= UInt8(ascii: "A") && byte <= UInt8(ascii: "Z"))
+			|| (byte >= UInt8(ascii: "a") && byte <= UInt8(ascii: "z"))
+			|| (byte >= UInt8(ascii: "0") && byte <= UInt8(ascii: "9"))
+			|| byte == UInt8(ascii: "-") || byte == UInt8(ascii: ".") || byte == UInt8(ascii: "_") || byte == UInt8(ascii: "~")
+			|| byte == UInt8(ascii: ":") || byte == UInt8(ascii: "/") || byte == UInt8(ascii: "?") || byte == UInt8(ascii: "#")
+			|| byte == UInt8(ascii: "@") || byte == UInt8(ascii: "!") || byte == UInt8(ascii: "$") || byte == UInt8(ascii: "&")
+			|| byte == UInt8(ascii: "'") || byte == UInt8(ascii: "(") || byte == UInt8(ascii: ")") || byte == UInt8(ascii: "*")
+			|| byte == UInt8(ascii: "+") || byte == UInt8(ascii: ",") || byte == UInt8(ascii: ";") || byte == UInt8(ascii: "=")
+	}
+
+	private static func percentEncode(_ byte: UInt8) -> String {
+		let hex = Array("0123456789ABCDEF".utf8)
+		let hi = hex[Int(byte >> 4)]
+		let lo = hex[Int(byte & 0x0F)]
+		return String(decoding: [UInt8(ascii: "%"), hi, lo], as: UTF8.self)
+	}
 
 	private static func canonicalURL(path: String, queryItems: [URLQueryItem]) -> URL? {
 		var components = URLComponents()
@@ -710,7 +812,8 @@ public enum AO3Link {
 			guard let raw = queryItems.first(where: { $0.name == name })?.value else {
 				return nil
 			}
-			let decoded = decodeAO3TagSlug(raw.replacingOccurrences(of: "+", with: " "))
+			let unescaped = raw.contains("%") ? (raw.removingPercentEncoding ?? raw) : raw
+			let decoded = decodeAO3TagSlug(unescaped.replacingOccurrences(of: "+", with: " "))
 				.trimmingCharacters(in: .whitespacesAndNewlines)
 			return decoded.isEmpty ? nil : decoded
 		}

@@ -99,6 +99,11 @@ final class ArticleViewController: UIViewController, SurfacePaletteNavigationBar
 		item.accLabelText = ToolbarFunction.hideAuthorStyle.title
 		return item
 	}()
+	lazy var textReplacementBarButtonItem: UIBarButtonItem = {
+		let item = UIBarButtonItem(image: UIImage(systemName: "text.badge.checkmark"), style: .plain, target: self, action: #selector(toggleTextReplacementForCurrentWork(_:)))
+		item.accLabelText = ToolbarFunction.textReplacement.title
+		return item
+	}()
 	// Optional collapsed-toolbar mode, independently per bar
 	// (AppDefaults.toolbarTopUseOverflowMenu/toolbarBottomUseOverflowMenu).
 	// Menu is rebuilt in place by rebuildOverflowMenu(for:) rather than
@@ -182,6 +187,11 @@ final class ArticleViewController: UIViewController, SurfacePaletteNavigationBar
 	lazy var hideAuthorStyleBottomBarButtonItem: UIBarButtonItem = {
 		let item = UIBarButtonItem(image: UIImage(systemName: "doc.richtext"), style: .plain, target: self, action: #selector(toggleHideAuthorStyle(_:)))
 		item.accLabelText = ToolbarFunction.hideAuthorStyle.title
+		return item
+	}()
+	lazy var textReplacementBottomBarButtonItem: UIBarButtonItem = {
+		let item = UIBarButtonItem(image: UIImage(systemName: "text.badge.checkmark"), style: .plain, target: self, action: #selector(toggleTextReplacementForCurrentWork(_:)))
+		item.accLabelText = ToolbarFunction.textReplacement.title
 		return item
 	}()
 
@@ -685,6 +695,15 @@ final class ArticleViewController: UIViewController, SurfacePaletteNavigationBar
 		var overrides = AppDefaults.shared.articleThemeOverrides
 		overrides.hideAuthorStyle = (overrides.hideAuthorStyle == true) ? nil : true
 		AppDefaults.shared.articleThemeOverrides = overrides
+	}
+
+	@objc func toggleTextReplacementForCurrentWork(_ sender: Any?) {
+		guard let bookKey = article?.bookKey else { return }
+		let isDisabled = AppDefaults.shared.toggleTextReplacementDisabled(forBookKey: bookKey)
+		updateUI()
+		Task { @MainActor [weak self] in
+			await self?.currentWebViewController?.annotationCoordinator.setTextReplacementDisabledForCurrentWork(isDisabled)
+		}
 	}
 
 	/// Single call site for both halves of toolbarStyle: the shared top nav

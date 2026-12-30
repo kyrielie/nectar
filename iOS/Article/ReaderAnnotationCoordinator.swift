@@ -204,6 +204,7 @@ final class ReaderAnnotationCoordinator {
 	func applyTextReplacementRulesIfNeeded() async {
 		guard AppDefaults.shared.textReplacementApplyAutomatically else { return }
 		guard let article = currentArticle() else { return }
+		guard !AppDefaults.shared.isTextReplacementDisabled(forBookKey: article.bookKey) else { return }
 		let articleID = article.articleID
 		let generation = currentGeneration()
 
@@ -254,6 +255,14 @@ final class ReaderAnnotationCoordinator {
 		if appliedCount > 0, isCurrentArticleStillLoaded(articleID: articleID, generation: generation) {
 			Self.logger.debug("applyTextReplacementRulesIfNeeded: applied \(appliedCount, privacy: .public) render-time replacements for articleID=\(articleID, privacy: .public)")
 			onTextReplacementReplacementsApplied()?(appliedCount)
+		}
+	}
+
+	func setTextReplacementDisabledForCurrentWork(_ disabled: Bool) async {
+		if disabled {
+			_ = try? await jsBridge.evaluateAsync("Annotations.revertEphemeralReplacements()")
+		} else {
+			await applyTextReplacementRulesIfNeeded()
 		}
 	}
 

@@ -118,4 +118,32 @@ struct LinkTriageParserTests {
 			"archiveofourown.org/series/24680"
 		])
 	}
+
+	@Test("Splits concatenated URLs pasted without whitespace")
+	func splitsConcatenatedURLs() {
+		let text = "https://archiveofourown.org/works/34915879https://archiveofourown.org/series/1015569"
+		let result = LinkTriageParser.parse(text)
+		#expect(result.oneTimeItems.map(\.canonicalDisplayString) == [
+			"archiveofourown.org/works/34915879",
+			"archiveofourown.org/series/1015569"
+		])
+	}
+
+	@Test("Mixed-encoding AO3 search URL with page=2 canonicalizes cleanly without double-encoding")
+	func mixedEncodingSearchURLCanonicalizes() {
+		let text = "https://archiveofourown.org/works?commit=Sort+and+Filter&work_search[sort_column]=kudos_count&tag_id=Hakoda+*a*+Sokka+%28Avatar%29&page=2"
+		let result = LinkTriageParser.parse(text)
+		#expect(result.liveShelves.count == 1)
+		let shelf = result.liveShelves[0]
+		#expect(!shelf.url.absoluteString.contains("page="))
+		#expect(!shelf.url.absoluteString.contains("%2528"))
+		#expect(shelf.suggestedTitle == "Hakoda & Sokka (Avatar)")
+	}
+
+	@Test("Strips trailing sentence punctuation from pasted URLs")
+	func stripsTrailingPunctuation() {
+		let text = "Check this out (https://archiveofourown.org/works/12345)."
+		let result = LinkTriageParser.parse(text)
+		#expect(result.oneTimeItems.map(\.canonicalDisplayString) == ["archiveofourown.org/works/12345"])
+	}
 }

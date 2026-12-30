@@ -275,6 +275,7 @@ public struct ArticleThemeOverrides: Codable, Equatable, Sendable {
 		var rootDeclarations = [String]()
 		if let fontSize {
 			rootDeclarations.append("--nnw-prose-size: \(fontSize)px;")
+			rootDeclarations.append("font-size: \(fontSize)px !important;")
 		}
 		if let backgroundColorHex {
 			rootDeclarations.append("--nnw-bg: \(backgroundColorHex) !important;")

@@ -18,6 +18,7 @@ final class SmartAddImportCoordinator {
 	enum LiveShelfOutcome: Equatable {
 		case pending
 		case subscribed(Feed)
+		case needsVerification(URL, Feed)
 		case pausedForRateLimit(Date)
 		case requiresSignIn
 		case failed(String)
@@ -28,6 +29,8 @@ final class SmartAddImportCoordinator {
 				return true
 			case (.subscribed(let a), .subscribed(let b)):
 				return a === b
+			case (.needsVerification(let urlA, let feedA), .needsVerification(let urlB, let feedB)):
+				return urlA == urlB && feedA === feedB
 			case (.pausedForRateLimit(let a), .pausedForRateLimit(let b)):
 				return a == b
 			case (.requiresSignIn, .requiresSignIn):
@@ -126,6 +129,13 @@ final class SmartAddImportCoordinator {
 					author: nil
 				)
 				results[index] = LiveShelfResult(id: candidate.id, url: candidate.url, title: feed.nameForDisplay, outcome: .subscribed(feed))
+			} catch AccountError.ao3CloudflareChallenge(let challengedURL, let feed) {
+				results[index] = LiveShelfResult(
+					id: candidate.id,
+					url: candidate.url,
+					title: feed.nameForDisplay,
+					outcome: .needsVerification(challengedURL, feed)
+				)
 			} catch {
 				if let resumeDate = AO3RateLimit.activeResumeDate(), resumeDate > Date() {
 					results[index].outcome = .pausedForRateLimit(resumeDate)

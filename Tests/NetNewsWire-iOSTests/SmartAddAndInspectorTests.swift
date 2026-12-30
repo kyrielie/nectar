@@ -862,8 +862,23 @@ extension SmartAddAndInspectorTests {
 		#expect(validation.isValid == false)
 		#expect(validation.isAO3Host == true)
 
-		#expect(ShelfInspectorViewModel.formatFetchedPages([], totalPages: nil) == "None fetched yet")
+		#expect(ShelfInspectorViewModel.formatFetchedPages([], totalPages: nil) == "None")
 		#expect(ShelfInspectorViewModel.formatFetchedPages([1, 2, 3, 5], totalPages: 4280) == "Pages 1-3, 5 of 4,280")
+
+		let mixedURL = "https://archiveofourown.org/works?commit=Sort+and+Filter&work_search[sort_column]=kudos_count&tag_id=Hakoda+*a*+Sokka+%28Avatar%29&page=2"
+		let mixedValidation = vm.validateURL(mixedURL)
+		#expect(mixedValidation.isValid == true)
+		#expect(mixedValidation.didStripPageParameter == true)
+		#expect(mixedValidation.canonicalURLString?.contains("page=") == false)
+		#expect(mixedValidation.canonicalURLString?.contains("%2528") == false)
+		#expect(mixedValidation.detectedSortLabel == "Kudos (Most First)")
+
+		let otherURL = "https://archiveofourown.org/tags/Other/works"
+		let otherFeed = account.createFeed(with: "Other", url: otherURL, feedID: otherURL, homePageURL: nil)
+		account.addFeedToTreeAtTopLevel(otherFeed)
+		let duplicateValidation = vm.validateURL(otherURL + "?page=3")
+		#expect(duplicateValidation.isValid == false)
+		#expect(duplicateValidation.errorMessage == "Another shelf already uses this URL.")
 	}
 
 	@Test("SmartAddViewModel.init parses initialText immediately and maps series auth failures to requiresSignIn")

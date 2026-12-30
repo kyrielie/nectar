@@ -36,6 +36,7 @@ struct ShelfInspectorView: View {
 	@State private var isShowingIconPicker = false
 	@State private var isShowingFolderPicker = false
 	@State private var didCopyURL = false
+	@FocusState private var isNameFieldFocused: Bool
 
 	init(feed: Feed, coordinator: SceneCoordinator?) {
 		_model = StateObject(wrappedValue: ShelfInspectorViewModel(feed: feed, coordinator: coordinator))
@@ -79,7 +80,7 @@ struct ShelfInspectorView: View {
 					model.solveAO3Challenge()
 				}
 			} message: {
-				Text("AO3 needs you to verify you're not a bot before this page can load. Verify now?")
+				Text("Verify with AO3 to load this page.")
 			}
 			.confirmationDialog(
 				"Delete Shelf?",
@@ -88,7 +89,7 @@ struct ShelfInspectorView: View {
 			) {
 				deleteConfirmActions
 			} message: {
-				Text("This shelf will be removed from your library. Any works not on other shelves will remain in your library under Unshelved Works.")
+				Text("Works not on other shelves remain in Unshelved Works.")
 			}
 	}
 
@@ -163,51 +164,22 @@ struct ShelfInspectorView: View {
 
 	private var heroHeaderSection: some View {
 		Section {
-			VStack(spacing: 10) {
-				Button {
-					isShowingIconPicker = true
-				} label: {
-					ZStack(alignment: .bottomTrailing) {
-						ShelfIconPreview(icon: model.customIcon, fallback: model.defaultPreviewIcon)
-							.frame(width: 68, height: 68)
-							.background(surfaceObserver?.settingsCellBackground ?? Color(uiColor: .secondarySystemGroupedBackground))
-							.clipShape(RoundedRectangle(cornerRadius: 16))
-						Image(systemName: "pencil.circle.fill")
-							.font(.title3)
-							.foregroundStyle(.tint)
-							.background(Circle().fill(surfaceObserver?.settingsBackground ?? Color(uiColor: .systemGroupedBackground)))
-							.offset(x: 4, y: 4)
-					}
-				}
-				.buttonStyle(.plain)
-
-				TextField("Shelf Name", text: $model.name)
-					.font(.title3.weight(.bold))
-					.multilineTextAlignment(.center)
-					.onSubmit {
-						model.commitNameIfChanged()
-					}
-
-				HStack(spacing: 6) {
-					Text(model.shelfTypeDisplayName)
-						.font(.caption.weight(.semibold))
-						.foregroundStyle(.secondary)
-						.padding(.horizontal, 10)
-						.padding(.vertical, 4)
-						.background(Color.secondary.opacity(0.12))
-						.clipShape(Capsule())
-
-					if let workCount = model.workCount {
-						Text("\(workCount) \(workCount == 1 ? "Work" : "Works")")
-							.font(.caption.weight(.semibold))
-							.foregroundStyle(.secondary)
-							.padding(.horizontal, 10)
-							.padding(.vertical, 4)
-							.background(Color.secondary.opacity(0.12))
-							.clipShape(Capsule())
-					}
+			Button {
+				isShowingIconPicker = true
+			} label: {
+				ZStack(alignment: .bottomTrailing) {
+					ShelfIconPreview(icon: model.customIcon, fallback: model.defaultPreviewIcon)
+						.frame(width: 68, height: 68)
+						.background(surfaceObserver?.settingsCellBackground ?? Color(uiColor: .secondarySystemGroupedBackground))
+						.clipShape(RoundedRectangle(cornerRadius: 16))
+					Image(systemName: "pencil.circle.fill")
+						.font(.title3)
+						.foregroundStyle(.tint)
+						.background(Circle().fill(surfaceObserver?.settingsBackground ?? Color(uiColor: .systemGroupedBackground)))
+						.offset(x: 4, y: 4)
 				}
 			}
+			.buttonStyle(.plain)
 			.frame(maxWidth: .infinity)
 			.padding(.vertical, 4)
 			.listRowBackground(Color.clear)
@@ -300,10 +272,10 @@ struct ShelfInspectorView: View {
 	private func rateLimitBannerSection(resumeDate: Date) -> some View {
 		Section {
 			VStack(alignment: .leading, spacing: 3) {
-				Text("AO3 Rate Limit Active (HTTP 429)")
+				Text("AO3 Rate Limit")
 					.font(.subheadline.weight(.semibold))
 					.foregroundStyle(.orange)
-				Text("Cooldown ends at \(resumeDate.formatted(date: .omitted, time: .shortened)). Page fetching will resume after cooldown.")
+				Text("Resumes at \(resumeDate.formatted(date: .omitted, time: .shortened)).")
 					.font(.footnote)
 					.foregroundStyle(.secondary)
 			}
@@ -315,7 +287,34 @@ struct ShelfInspectorView: View {
 	// MARK: - Organization & Display
 
 	private var organizationAndSortSection: some View {
-		Section("Organization & Display") {
+		Section("Organization") {
+			HStack(spacing: 12) {
+				Text("Name")
+					.foregroundStyle(.primary)
+				TextField("Shelf Name", text: $model.name)
+					.multilineTextAlignment(.trailing)
+					.focused($isNameFieldFocused)
+					.submitLabel(.done)
+					.onSubmit {
+						model.commitNameIfChanged()
+					}
+					.onChange(of: isNameFieldFocused) { focused in
+						if !focused {
+							model.commitNameIfChanged()
+						}
+					}
+				if isNameFieldFocused && !model.name.isEmpty {
+					Button {
+						model.name = ""
+					} label: {
+						Image(systemName: "xmark.circle.fill")
+							.foregroundStyle(.tertiary)
+					}
+					.buttonStyle(.plain)
+					.accessibilityLabel("Clear Name")
+				}
+			}
+
 			Button {
 				isShowingFolderPicker = true
 			} label: {
@@ -385,7 +384,7 @@ struct ShelfInspectorView: View {
 	// MARK: - AO3 Pages
 
 	private var ao3PagesSection: some View {
-		Section {
+		Section("AO3 Pages") {
 			LabeledContent("Fetched", value: model.formattedFetchedPages)
 
 			HStack(spacing: 10) {
@@ -420,10 +419,6 @@ struct ShelfInspectorView: View {
 					.font(.footnote)
 					.foregroundStyle(.red)
 			}
-		} header: {
-			Text("AO3 Pages")
-		} footer: {
-			Text("Fetching a page is additive and never removes existing works. Fetch page 1 to check for newly posted works, or enter any page up to 5,000.")
 		}
 		.surfacePaletteRowBackground()
 	}
@@ -432,14 +427,7 @@ struct ShelfInspectorView: View {
 
 	@ViewBuilder
 	private var sourceSection: some View {
-		if model.feed.isManualImportShelf {
-			Section("Source") {
-				Text("Manual shelf. Works are added via Add Links or moved from other shelves and do not auto-refresh.")
-					.font(.footnote)
-					.foregroundStyle(.secondary)
-			}
-			.surfacePaletteRowBackground()
-		} else {
+		if !model.feed.isManualImportShelf {
 			Section(model.isRSSOrAtomShelf ? "Source & Notifications" : "Source") {
 				Text(model.feed.url)
 					.font(.system(.footnote, design: .monospaced))
@@ -451,7 +439,7 @@ struct ShelfInspectorView: View {
 					model.isEditingURL = true
 				} label: {
 					HStack {
-						Text("Edit Shelf URL...")
+						Text("Edit URL")
 						Spacer()
 						Image(systemName: "chevron.right")
 							.font(.caption)
@@ -514,7 +502,8 @@ private struct EditShelfURLSheet: View {
 	}
 
 	private var canSave: Bool {
-		validation.isValid && model.editedURLString.trimmingCharacters(in: .whitespacesAndNewlines) != model.feed.url
+		let target = validation.canonicalURLString ?? model.editedURLString.trimmingCharacters(in: .whitespacesAndNewlines)
+		return validation.isValid && target != model.feed.url
 	}
 
 	var body: some View {
@@ -527,21 +516,23 @@ private struct EditShelfURLSheet: View {
 						.autocorrectionDisabled()
 						.frame(minHeight: 110)
 
-					HStack {
-						if let error = validation.errorMessage {
-							Text(error)
-								.font(.caption)
-								.foregroundStyle(.red)
-						} else {
-							Text("Valid URL")
-								.font(.caption)
-								.foregroundStyle(.secondary)
-						}
-						Spacer()
-						if validation.isAO3Host {
-							Text("\(validation.utf8ByteCount.formatted()) / \(AO3FilterURLLength.limit.formatted()) bytes")
-								.font(.caption)
-								.foregroundStyle(validation.utf8ByteCount > AO3FilterURLLength.limit ? .red : .secondary)
+					if validation.errorMessage != nil || validation.didStripPageParameter || validation.isAO3Host {
+						HStack {
+							if let error = validation.errorMessage {
+								Text(error)
+									.font(.caption)
+									.foregroundStyle(.red)
+							} else if validation.didStripPageParameter {
+								Text("page= stripped on save")
+									.font(.caption)
+									.foregroundStyle(.secondary)
+							}
+							Spacer()
+							if validation.isAO3Host {
+								Text("\(validation.utf8ByteCount.formatted()) / \(AO3FilterURLLength.limit.formatted()) bytes")
+									.font(.caption)
+									.foregroundStyle(validation.utf8ByteCount > AO3FilterURLLength.limit ? .red : .secondary)
+							}
 						}
 					}
 
@@ -549,8 +540,6 @@ private struct EditShelfURLSheet: View {
 						LabeledContent("URL Sort Order", value: sortLabel)
 							.font(.subheadline)
 					}
-				} footer: {
-					Text("Changing this URL keeps all existing works and reading progress on this shelf.")
 				}
 				.surfacePaletteRowBackground()
 			}

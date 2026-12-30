@@ -428,4 +428,31 @@ private func url(_ string: String) -> URL {
 		#expect(AO3Link.workID(from: arabicWork) == nil)
 		#expect(AO3Link.seriesID(from: arabicSeries) == nil)
 	}
+
+	@Test func parsePreservingExistingPercentEncodingHandlesMixedBracketsAndEscapes() {
+		let raw = "https://archiveofourown.org/works?commit=Sort+and+Filter&work_search[sort_column]=kudos_count&tag_id=Hakoda+*a*+Sokka+%28Avatar%29&page=2"
+		let parsed = AO3Link.parsePreservingExistingPercentEncoding(raw)
+		#expect(parsed != nil)
+		#expect(parsed?.absoluteString.contains("%5Bsort_column%5D") == true)
+		#expect(parsed?.absoluteString.contains("%28Avatar%29") == true)
+		#expect(parsed?.absoluteString.contains("%2528") == false)
+	}
+
+	@Test func canonicalListingURLUpgradesSchemeStripsWWWSlashAndPage() {
+		let raw = "http://www.archiveofourown.org/works/?commit=Sort+and+Filter&work_search[sort_column]=kudos_count&tag_id=Hakoda+*a*+Sokka+%28Avatar%29&page=2#main"
+		let parsed = AO3Link.parsePreservingExistingPercentEncoding(raw)!
+		let canonical = AO3Link.canonicalListingURL(from: parsed)
+		#expect(canonical.scheme == "https")
+		#expect(canonical.host() == "archiveofourown.org")
+		#expect(canonical.path == "/works")
+		#expect(canonical.fragment == nil)
+		#expect(!canonical.absoluteString.contains("page="))
+		#expect(AO3Link.suggestedDisplayTitle(for: canonical) == "Hakoda & Sokka (Avatar)")
+	}
+
+	@Test func canonicalListingURLStripsPageOne() {
+		let url = URL(string: "https://archiveofourown.org/tags/Fluff/works?page=1")!
+		let canonical = AO3Link.canonicalListingURL(from: url)
+		#expect(canonical.absoluteString == "https://archiveofourown.org/tags/Fluff/works")
+	}
 }

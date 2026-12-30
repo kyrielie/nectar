@@ -42,14 +42,55 @@ import UIKit
 		}
 	}
 
-	@Test func hideAuthorStyleFunctionIsLastInTheDefaultOrderOfBothBars() {
+	@Test func textReplacementFunctionIsLastInTheDefaultOrderOfBothBars() {
 		// New cases take the tail of the default order, so adding one does not
 		// move any function the person has already seen in a fixed position.
 		for bar in [ToolbarBar.top, ToolbarBar.bottom] {
 			let order = AppDefaults.defaultToolbarFunctionOrder(for: bar)
-			#expect(order.last == .hideAuthorStyle)
-			#expect(order.dropLast().last == .workInfo)
+			#expect(order.last == .textReplacement)
+			#expect(order.dropLast().last == .hideAuthorStyle)
+			#expect(order.dropLast(2).last == .workInfo)
 		}
+	}
+
+	@Test func textReplacementFunctionKeysAreBackedUp() {
+		#expect(AppDefaults.backupEligibleKeys.contains(AppDefaults.Key.toolbarTopConfiguration))
+		#expect(AppDefaults.backupEligibleKeys.contains(AppDefaults.Key.toolbarBottomConfiguration))
+		#expect(AppDefaults.backupEligibleKeys.contains(AppDefaults.Key.textReplacementDisabledBookKeys))
+	}
+
+	@Test func textReplacementFunctionPersistedStringsAreFrozen() {
+		#expect(ToolbarFunction.textReplacement.rawValue == "textReplacement")
+		#expect(AppDefaults.Key.toolbarFnTextReplacementTop == "toolbarFnTextReplacementTop")
+		#expect(AppDefaults.Key.toolbarFnTextReplacementTopOverflow == "toolbarFnTextReplacementTopOverflow")
+		#expect(AppDefaults.Key.toolbarFnTextReplacementBottom == "toolbarFnTextReplacementBottom")
+		#expect(AppDefaults.Key.toolbarFnTextReplacementBottomOverflow == "toolbarFnTextReplacementBottomOverflow")
+		#expect(AppDefaults.Key.textReplacementDisabledBookKeys == "textReplacementDisabledBookKeys")
+	}
+
+	@Test func textReplacementIsIncludedInDefaultTopOverflow() {
+		let topDefault = ToolbarBarConfiguration.defaultConfiguration(for: .top)
+		#expect(topDefault.overflow.contains(.textReplacement))
+	}
+
+	@Test func textReplacementDisabledBookKeysIsolatesPerWork() {
+		let original = AppDefaults.shared.textReplacementDisabledBookKeys
+		defer { AppDefaults.shared.textReplacementDisabledBookKeys = original }
+
+		let bookA = "test-book-a-\(UUID().uuidString)"
+		let bookB = "test-book-b-\(UUID().uuidString)"
+
+		#expect(!AppDefaults.shared.isTextReplacementDisabled(forBookKey: bookA))
+		#expect(!AppDefaults.shared.isTextReplacementDisabled(forBookKey: bookB))
+
+		let toggledOn = AppDefaults.shared.toggleTextReplacementDisabled(forBookKey: bookA)
+		#expect(toggledOn == true)
+		#expect(AppDefaults.shared.isTextReplacementDisabled(forBookKey: bookA))
+		#expect(!AppDefaults.shared.isTextReplacementDisabled(forBookKey: bookB))
+
+		let toggledOff = AppDefaults.shared.toggleTextReplacementDisabled(forBookKey: bookA)
+		#expect(toggledOff == false)
+		#expect(!AppDefaults.shared.isTextReplacementDisabled(forBookKey: bookA))
 	}
 
 	@Test func hideAuthorStyleFunctionKeysAreBackedUp() {

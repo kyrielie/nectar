@@ -196,6 +196,10 @@ final class AppDefaults: Sendable {
 		static let toolbarFnHideAuthorStyleTopOverflow = "toolbarFnHideAuthorStyleTopOverflow"
 		static let toolbarFnHideAuthorStyleBottom = "toolbarFnHideAuthorStyleBottom"
 		static let toolbarFnHideAuthorStyleBottomOverflow = "toolbarFnHideAuthorStyleBottomOverflow"
+		static let toolbarFnTextReplacementTop = "toolbarFnTextReplacementTop"
+		static let toolbarFnTextReplacementTopOverflow = "toolbarFnTextReplacementTopOverflow"
+		static let toolbarFnTextReplacementBottom = "toolbarFnTextReplacementBottom"
+		static let toolbarFnTextReplacementBottomOverflow = "toolbarFnTextReplacementBottomOverflow"
 		/// Whether each bar collapses its overflow-flagged functions into
 		/// a single trailing menu icon. Two independent switches (top and
 		/// bottom no longer share one Bool) -- replaces the pre-unification
@@ -247,6 +251,7 @@ final class AppDefaults: Sendable {
 		/// scoped to category 3 (reader-insert names) only -- see that
 		/// type's own header comment.
 		static let textReplacementPerWorkOverride = "textReplacementPerWorkOverride"
+		static let textReplacementDisabledBookKeys = "textReplacementDisabledBookKeys"
 		// MARK: - Refresh, theme, and state restoration
 		static let lastRefresh = "lastRefresh"
 		static let useSystemBrowser = "useSystemBrowser"
@@ -357,6 +362,7 @@ final class AppDefaults: Sendable {
 		Key.textReplacementReaderInsertTable,
 		Key.textReplacementCustomTable,
 		Key.textReplacementPerWorkOverride,
+		Key.textReplacementDisabledBookKeys,
 		Key.hideNotchInFullScreen,
 		Key.pageCounterDisplayMode,
 		Key.disableArticleLinks,

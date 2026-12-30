@@ -479,10 +479,34 @@ struct SmartAddSheetView: View {
 			switch result.outcome {
 			case .pending:
 				ProgressView()
-			case .subscribed:
-				Label("Subscribed", systemImage: "checkmark.circle.fill")
-					.font(.caption.weight(.medium))
-					.foregroundStyle(.green)
+			case .subscribed(let feed):
+				HStack(spacing: 8) {
+					Label("Subscribed", systemImage: "checkmark.circle.fill")
+						.font(.caption.weight(.medium))
+						.foregroundStyle(.green)
+					if let onOpenFeed {
+						Button("Open") {
+							onOpenFeed(feed)
+						}
+						.font(.caption.weight(.semibold))
+						.buttonStyle(.bordered)
+						.controlSize(.mini)
+					}
+				}
+			case .needsVerification(_, let feed):
+				HStack(spacing: 8) {
+					Label("Needs verification", systemImage: "exclamationmark.triangle.fill")
+						.font(.caption.weight(.medium))
+						.foregroundStyle(.orange)
+					if let onOpenFeed {
+						Button("Open") {
+							onOpenFeed(feed)
+						}
+						.font(.caption.weight(.semibold))
+						.buttonStyle(.bordered)
+						.controlSize(.mini)
+					}
+				}
 			case .pausedForRateLimit(let date):
 				Text("Paused until \(date.formatted(date: .omitted, time: .shortened))")
 					.font(.caption)

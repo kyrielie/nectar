@@ -237,16 +237,17 @@ import Articles
 	/// links "2" onward but represents "1" as the plain current-page
 	/// anchor with no href at all).
 	private static func url(for feed: any AO3SearchFeedPageTracking, page: Int) -> URL? {
-		guard let baseURL = URL(string: feed.url) else {
+		guard let parsedURL = AO3Link.parsePreservingExistingPercentEncoding(feed.url) ?? URL(string: feed.url) else {
 			return nil
 		}
+		let baseURL = AO3Link.isAO3Host(parsedURL) ? AO3Link.canonicalListingURL(from: parsedURL) : parsedURL
 		guard page != 1 else {
 			return baseURL
 		}
 		guard var components = URLComponents(url: baseURL, resolvingAgainstBaseURL: false) else {
 			return nil
 		}
-		var queryItems = (components.queryItems ?? []).filter { $0.name != "page" }
+		var queryItems = (components.queryItems ?? []).filter { $0.name.lowercased() != "page" }
 		queryItems.append(URLQueryItem(name: "page", value: String(page)))
 		components.queryItems = queryItems
 		return components.url

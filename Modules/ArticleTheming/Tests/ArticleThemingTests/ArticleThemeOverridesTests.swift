@@ -262,4 +262,16 @@ struct ArticleThemeOverridesTests {
 		#expect(css.contains("background: none !important;"))
 		#expect(css.contains("text-decoration: underline !important;"))
 	}
+
+	@Test func fontSizeOverrideUpdatesRootFontSizeForRemScaling() {
+		let overrides = ArticleThemeOverrides(fontSize: 20)
+		let css = overrides.cssOverrideBlock(themeCSS: nil)
+		#expect(css.contains(":root {"))
+		#expect(css.contains("--nnw-prose-size: 20.0px;"))
+		#expect(css.contains("font-size: 20.0px !important;"))
+
+		let noSize = ArticleThemeOverrides(lineHeight: 1.6)
+		let noSizeCSS = noSize.cssOverrideBlock(themeCSS: nil)
+		#expect(!noSizeCSS.contains(":root {"))
+	}
 }

@@ -22,8 +22,10 @@ function stripStylesFromElement(element, propertiesToStrip) {
 // unless the user enabled Hide Creator's Style (#nectarState[data-hide-author-style="true"]).
 function stripStyles() {
 	const hideAuthorStyle = document.getElementById("nectarState")?.dataset.hideAuthorStyle === "true";
+	let hasActiveWorkskinStyle = false;
 	document.getElementsByTagName("body")[0].querySelectorAll("style, link[rel=stylesheet]").forEach(element => {
 		if (!hideAuthorStyle && element.tagName === "STYLE" && (element.nextElementSibling?.id === "workskin" || element.closest("#workskin"))) {
+			hasActiveWorkskinStyle = true;
 			return;
 		}
 		element.remove();
@@ -31,9 +33,24 @@ function stripStyles() {
 	if (hideAuthorStyle) {
 		document.querySelectorAll("#workskin [style]").forEach(element => element.removeAttribute("style"));
 	}
-	// Removing "background" and "font" will also remove properties that would be reflected in them, e.g., "background-color" and "font-family"
+	document.getElementsByTagName("body")[0].querySelectorAll("font[size], font[face], font[color]").forEach(element => {
+		if (hasActiveWorkskinStyle && element.closest("#workskin")) {
+			return;
+		}
+		element.removeAttribute("size");
+		element.removeAttribute("face");
+		element.removeAttribute("color");
+	});
+	// Removing "background" and "font" will also remove properties that would be reflected in them, e.g., "background-color" and "font-family".
+	// Explicitly include "font-size" and "line-height" so standalone inline font declarations cannot override reader sizing.
 	// "aspect-ratio" is stripped too: the stylesheet forces images to height: auto, so an author aspect-ratio box can't be filled by its image -- content after the box ends up overlapping the overflowing image.
-	document.getElementsByTagName("body")[0].querySelectorAll("[style]").forEach(element => stripStylesFromElement(element, ["color", "background", "font", "max-width", "max-height", "position", "aspect-ratio"]));
+	document.getElementsByTagName("body")[0].querySelectorAll("[style]").forEach(element => {
+		if (hasActiveWorkskinStyle && element.closest("#workskin")) {
+			stripStylesFromElement(element, ["color", "background", "font", "max-width", "max-height", "position", "aspect-ratio"]);
+		} else {
+			stripStylesFromElement(element, ["color", "background", "font", "font-size", "line-height", "max-width", "max-height", "position", "aspect-ratio"]);
+		}
+	});
 }
 
 // Constrain the height of iframes whose heights are defined relative to the document body to be at most

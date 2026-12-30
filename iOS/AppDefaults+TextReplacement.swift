@@ -85,4 +85,33 @@ extension AppDefaults {
 		get { AppDefaults.decode(TextReplacementPerWorkOverride.self, key: Key.textReplacementPerWorkOverride, default: TextReplacementPerWorkOverride()) }
 		set { AppDefaults.encode(newValue, key: Key.textReplacementPerWorkOverride) }
 	}
+
+	/// Book keys for which automatic render-time text replacements are disabled
+	/// via the per-work reader toolbar toggle. Stored as a sorted array for
+	/// deterministic settings backup output.
+	var textReplacementDisabledBookKeys: Set<String> {
+		get { Set(AppDefaults.decode([String].self, key: Key.textReplacementDisabledBookKeys, default: [])) }
+		set { AppDefaults.encode(Array(newValue).sorted(), key: Key.textReplacementDisabledBookKeys) }
+	}
+
+	func isTextReplacementDisabled(forBookKey bookKey: String) -> Bool {
+		textReplacementDisabledBookKeys.contains(bookKey)
+	}
+
+	func setTextReplacementDisabled(_ disabled: Bool, forBookKey bookKey: String) {
+		var keys = textReplacementDisabledBookKeys
+		if disabled {
+			keys.insert(bookKey)
+		} else {
+			keys.remove(bookKey)
+		}
+		textReplacementDisabledBookKeys = keys
+	}
+
+	@discardableResult
+	func toggleTextReplacementDisabled(forBookKey bookKey: String) -> Bool {
+		let nextDisabled = !isTextReplacementDisabled(forBookKey: bookKey)
+		setTextReplacementDisabled(nextDisabled, forBookKey: bookKey)
+		return nextDisabled
+	}
 }

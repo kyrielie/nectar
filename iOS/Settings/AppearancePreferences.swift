@@ -138,6 +138,8 @@ enum ToolbarFunction: String, CaseIterable, Sendable, Codable {
 	case workInfo
 	/// Quick toggle for Hide Creator's Style (AO3 author workskin suppression).
 	case hideAuthorStyle
+	/// Per-work toggle to disable or re-enable render-time text replacements.
+	case textReplacement
 }
 
 /// Single source of truth for each function's display name and icon --
@@ -193,6 +195,8 @@ extension ToolbarFunction {
 			return NSLocalizedString("Work Info", comment: "Toolbar function: show full metadata and actions for the current work")
 		case .hideAuthorStyle:
 			return NSLocalizedString("Creator's Style", comment: "Toolbar function: toggle AO3 author workskin")
+		case .textReplacement:
+			return NSLocalizedString("Text Replacement", comment: "Toolbar function: toggle render-time text replacement for the current work")
 		}
 	}
 
@@ -238,6 +242,7 @@ extension ToolbarFunction {
 		case .ignore: return UIImage(systemName: "eye.slash")
 		case .workInfo: return UIImage(systemName: "info.circle")
 		case .hideAuthorStyle: return UIImage(systemName: "doc.richtext")
+		case .textReplacement: return UIImage(systemName: "text.badge.checkmark")
 		}
 	}
 }

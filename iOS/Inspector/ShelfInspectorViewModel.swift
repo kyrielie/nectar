@@ -21,6 +21,8 @@ final class ShelfInspectorViewModel: ObservableObject {
 		let utf8ByteCount: Int
 		let isAO3Host: Bool
 		let detectedSortLabel: String?
+		let canonicalURLString: String?
+		let didStripPageParameter: Bool
 	}
 
 	let feed: Feed
@@ -282,32 +284,53 @@ final class ShelfInspectorViewModel: ObservableObject {
 		let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
 		let byteCount = trimmed.utf8.count
 		guard !trimmed.isEmpty,
-		      let url = URL(string: trimmed),
-		      let scheme = url.scheme?.lowercased(),
+		      let parsedURL = AO3Link.parsePreservingExistingPercentEncoding(trimmed),
+		      let scheme = parsedURL.scheme?.lowercased(),
 		      scheme == "http" || scheme == "https",
-		      url.host?.isEmpty == false else {
+		      parsedURL.host?.isEmpty == false else {
 			return URLValidationResult(
 				isValid: false,
 				errorMessage: NSLocalizedString("Enter a valid http:// or https:// URL.", comment: "Edit shelf URL validation"),
 				utf8ByteCount: byteCount,
 				isAO3Host: false,
-				detectedSortLabel: nil
+				detectedSortLabel: nil,
+				canonicalURLString: nil,
+				didStripPageParameter: false
 			)
 		}
 
-		let isAO3 = AO3Link.isAO3Host(url)
-		if isAO3 && AO3FilterURLLength.exceedsLimit(url) {
+		let isAO3 = AO3Link.isAO3Host(parsedURL)
+		let canonicalURL = isAO3 ? AO3Link.canonicalListingURL(from: parsedURL) : parsedURL
+		let canonicalString = canonicalURL.absoluteString
+		let canonicalByteCount = canonicalString.utf8.count
+		let didStripPage = isAO3 && (URLComponents(url: parsedURL, resolvingAgainstBaseURL: false)?.queryItems?.contains { $0.name.lowercased() == "page" } ?? false)
+
+		if isAO3 && AO3FilterURLLength.exceedsLimit(canonicalURL) {
 			return URLValidationResult(
 				isValid: false,
 				errorMessage: NSLocalizedString("Exceeds AO3's 4,096-byte filter URL limit.", comment: "Edit shelf URL AO3 length validation"),
-				utf8ByteCount: byteCount,
+				utf8ByteCount: canonicalByteCount,
 				isAO3Host: true,
-				detectedSortLabel: nil
+				detectedSortLabel: nil,
+				canonicalURLString: canonicalString,
+				didStripPageParameter: didStripPage
+			)
+		}
+
+		if let existing = feed.account?.existingFeed(withURL: canonicalString), existing !== feed {
+			return URLValidationResult(
+				isValid: false,
+				errorMessage: NSLocalizedString("Another shelf already uses this URL.", comment: "Edit shelf URL duplicate validation"),
+				utf8ByteCount: canonicalByteCount,
+				isAO3Host: isAO3,
+				detectedSortLabel: nil,
+				canonicalURLString: canonicalString,
+				didStripPageParameter: didStripPage
 			)
 		}
 
 		let detectedLabel: String?
-		if let inferred = AO3Link.inferredSortOrder(for: url) {
+		if let inferred = AO3Link.inferredSortOrder(for: canonicalURL) {
 			let field: ArticleSorter.SortField
 			switch inferred.column {
 			case .author: field = .author
@@ -329,21 +352,27 @@ final class ShelfInspectorViewModel: ObservableObject {
 		return URLValidationResult(
 			isValid: true,
 			errorMessage: nil,
-			utf8ByteCount: byteCount,
+			utf8ByteCount: canonicalByteCount,
 			isAO3Host: isAO3,
-			detectedSortLabel: detectedLabel
+			detectedSortLabel: detectedLabel,
+			canonicalURLString: canonicalString,
+			didStripPageParameter: didStripPage
 		)
 	}
 
 	func commitEditedURL() {
 		let trimmed = editedURLString.trimmingCharacters(in: .whitespacesAndNewlines)
 		let validation = validateURL(trimmed)
-		guard validation.isValid, trimmed != feed.url else {
+		let targetURLString = validation.canonicalURLString ?? trimmed
+		guard validation.isValid, targetURLString != feed.url else {
 			editedURLString = feed.url
 			return
 		}
 		refreshError = nil
-		feed.account?.repointFeed(feed, to: trimmed)
+		editedURLString = targetURLString
+		fetchedAO3Pages = []
+		totalAO3Pages = nil
+		feed.account?.repointFeed(feed, to: targetURLString)
 		if sortMode == .fromURL && !feed.supportsURLInferredSort {
 			sortMode = .global
 		}
@@ -480,7 +509,7 @@ final class ShelfInspectorViewModel: ObservableObject {
 	nonisolated static func formatFetchedPages(_ pages: [Int], totalPages: Int?) -> String {
 		let sorted = Array(Set(pages)).sorted()
 		guard !sorted.isEmpty else {
-			return NSLocalizedString("None fetched yet", comment: "AO3 pages: none")
+			return NSLocalizedString("None", comment: "AO3 pages: none")
 		}
 		var ranges: [String] = []
 		var start = sorted[0]
