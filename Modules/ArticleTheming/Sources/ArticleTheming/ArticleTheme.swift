@@ -28,8 +28,8 @@ public struct ArticleTheme: Equatable, Sendable {
 
 	/// Identifies this theme's measurable content for the color cache: SHA-256 over the
 	/// raw `stylesheet.css`, raw `template.html` and the probe version. Excludes `core.css`
-	/// (the cache tracks that separately) and identity fields (`ThemeIdentifier`, `Version`,
-	/// bundle name), because only content can change colors and authors forget to bump `Version`.
+	/// and identity fields (`ThemeIdentifier`, `Version`, bundle name), because only content
+	/// can change colors and authors forget to bump `Version`.
 	public let colorCacheKey: String
 
 	/// The theme's own CSS after `@import` extraction and before `core.css` is prepended.
@@ -75,7 +75,7 @@ public struct ArticleTheme: Equatable, Sendable {
 		let rawStylesheet = Self.stringAtPath(stylesheetPath)!
 		let extraction = CSSImportExtractor.extract(from: rawStylesheet)
 		self.importCSS = extraction.importCSS.nilIfEmpty
-		self.css = Self.stringAtPath(corePath)! + "\n" + extraction.remainingCSS
+		self.css = Self.composeStylesheet(coreCSS: Self.stringAtPath(corePath)!, themeCSS: extraction.remainingCSS)
 		self.ownStylesheet = extraction.remainingCSS
 
 		let templatePath = Bundle.main.path(forResource: "template", ofType: "html")!
@@ -100,7 +100,7 @@ public struct ArticleTheme: Equatable, Sendable {
 		if let stylesheetCSS = rawStylesheet {
 			let extraction = CSSImportExtractor.extract(from: stylesheetCSS)
 			self.importCSS = extraction.importCSS.nilIfEmpty
-			self.css = Self.stringAtPath(coreURL.path)! + "\n" + extraction.remainingCSS
+			self.css = Self.composeStylesheet(coreCSS: Self.stringAtPath(coreURL.path)!, themeCSS: extraction.remainingCSS)
 			self.ownStylesheet = extraction.remainingCSS
 		} else {
 			self.importCSS = nil
@@ -120,6 +120,22 @@ public struct ArticleTheme: Equatable, Sendable {
 		// here, which hid the theme from the list entirely.
 		let infoURL = url.appendingPathComponent("Info.plist")
 		self.info = (try? Data(contentsOf: infoURL)).flatMap { ArticleThemePlist.lenient(from: $0) }
+	}
+
+	/// Combines `core.css` with a theme's stylesheet wrapped in `@layer theme`
+	/// so `@layer core-base < @layer theme < @layer nectar-chrome` prevents
+	/// theme prose link rules from clobbering Nectar interactive button chrome.
+	public static func composeStylesheet(coreCSS: String, themeCSS: String) -> String {
+		let trimmedTheme = themeCSS.trimmingCharacters(in: .whitespacesAndNewlines)
+		guard !trimmedTheme.isEmpty else {
+			return coreCSS
+		}
+		return """
+		\(coreCSS)
+		@layer theme {
+		\(trimmedTheme)
+		}
+		"""
 	}
 
 	/// nil for nil, empty and whitespace-only strings.

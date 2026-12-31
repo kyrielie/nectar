@@ -53,7 +53,7 @@ p:has(> .versalCap:first-child)::first-letter{font-family:var(--fh);float:left;f
 .t9 .ao3SeriesPrefaceEntry{margin-right:.5em}
 .t9 .ao3SeriesPrefaceLinks{display:block;margin-top:.2em;font-size:.95em}
 .t9 .ao3SeriesNavDisabled{opacity:.45}
-.t9 #bodyContainer [role="article"] a{background:#ffe14d;color:#1a1209;text-decoration:none;padding:0 .35em;border:2px solid #1a1209;padding:0 .2em}
+.t9 #bodyContainer [role="article"] a:not(.nectarButton){background:#ffe14d;color:#1a1209;text-decoration:none;padding:0 .35em;border:2px solid #1a1209;padding:0 .2em}
 @media (prefers-color-scheme: dark){
 :root{--nnw-bg:#1c1410;--nnw-ink:#f1e4c3;--nnw-link:#ff7a4d;--a:#ff7a4d;--b:#6fa2e8;}
 }
@@ -71,4 +71,18 @@ html{font:-apple-system-body}
 }
 @supports not (-webkit-touch-callout: none){
 :root{--gx:48px;--u:1px}
+}
+
+/* Pass 14/15: Tailored AO3 card and button tokens */
+:root {
+	--ao3-card-background-color: color-mix(in srgb, currentColor 5%, transparent);
+	--ao3-card-border-color: color-mix(in srgb, currentColor 16%, transparent);
+	--ao3-card-border-width: 1px;
+	--ao3-card-radius: 6px;
+	--ao3-button-background-color: color-mix(in srgb, var(--nnw-link) 10%, transparent);
+	--ao3-button-background-hover-color: color-mix(in srgb, var(--nnw-link) 18%, transparent);
+	--ao3-button-border-color: color-mix(in srgb, var(--nnw-link) 34%, transparent);
+	--ao3-button-border-width: 1px;
+	--ao3-button-text-color: var(--nnw-link);
+	--ao3-button-radius: 6px;
 }

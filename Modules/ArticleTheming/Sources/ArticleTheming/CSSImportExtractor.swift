@@ -32,7 +32,14 @@ public enum CSSImportExtractor {
 				continue
 			}
 
-			if let importEnd = scanImport(in: css, from: index) {
+			if let charsetEnd = scanLeadingAtRule(named: "@charset", in: css, from: index) {
+				index = charsetEnd
+				importBlockEnd = index
+				foundImport = true
+				continue
+			}
+
+			if let importEnd = scanLeadingAtRule(named: "@import", in: css, from: index) {
 				index = importEnd
 				importBlockEnd = index
 				foundImport = true
@@ -78,12 +85,12 @@ private extension CSSImportExtractor {
 		return endRange.upperBound
 	}
 
-	static func scanImport(in css: String, from index: String.Index) -> String.Index? {
-		guard css[index...].prefix("@import".count).lowercased() == "@import" else {
+	static func scanLeadingAtRule(named keyword: String, in css: String, from index: String.Index) -> String.Index? {
+		guard css[index...].prefix(keyword.count).lowercased() == keyword else {
 			return nil
 		}
 
-		var current = css.index(index, offsetBy: "@import".count)
+		var current = css.index(index, offsetBy: keyword.count)
 		guard current == css.endIndex || isCSSIdentifierBoundary(css[current]) else {
 			return nil
 		}

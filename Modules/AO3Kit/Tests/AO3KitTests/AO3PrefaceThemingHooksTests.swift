@@ -45,4 +45,25 @@ struct AO3PrefaceThemingHooksTests {
 		#expect(footer.contains("<span class='ao3SeriesNavSep' aria-hidden='true'> · </span>"))
 		#expect(footer.contains("<span class='ao3SeriesNavDisabled'>Next</span>"))
 	}
+
+	@Test("Preface series nav uses inline ao3SeriesNavLink without nectarButton")
+	func prefaceSeriesNavOmitsNectarButton() throws {
+		let seriesEntry = AO3TagEntry(
+			text: "Chronicles",
+			href: "https://archiveofourown.org/series/1001",
+			prefix: "Part 2 of ",
+			ao3ID: "1001",
+			previousWorkURL: "https://archiveofourown.org/works/111",
+			nextWorkURL: nil,
+			index: 2
+		)
+		let data = AO3PrefaceData(
+			rows: [AO3PrefaceRow(label: "Series:", values: [seriesEntry], isSeriesNavigation: true, kind: "series")],
+			statsRows: []
+		)
+
+		let html = try #require(AO3PrefaceRenderer.html(id: "ao3Preface", data: data))
+		#expect(html.contains("class='ao3SeriesNavLink' href='nectar-series:first?ao3id=1001'"))
+		#expect(!html.contains("nectarButton"))
+	}
 }

@@ -340,3 +340,17 @@ img, figure, video, object {
 .articleBody {
 	color: var(--nnw-ink);
 }
+
+/* Pass 14/15: Tailored AO3 card and button tokens */
+:root {
+	--ao3-card-background-color: color-mix(in srgb, currentColor 5%, transparent);
+	--ao3-card-border-color: color-mix(in srgb, currentColor 16%, transparent);
+	--ao3-card-border-width: 1px;
+	--ao3-card-radius: 2px;
+	--ao3-button-background-color: color-mix(in srgb, var(--nnw-link) 10%, transparent);
+	--ao3-button-background-hover-color: color-mix(in srgb, var(--nnw-link) 18%, transparent);
+	--ao3-button-border-color: color-mix(in srgb, var(--nnw-link) 34%, transparent);
+	--ao3-button-border-width: 1px;
+	--ao3-button-text-color: var(--nnw-link);
+	--ao3-button-radius: 2px;
+}

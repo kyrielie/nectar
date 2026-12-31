@@ -392,12 +392,6 @@ a.footnote:hover,
 }
 
 .ao3ChapterFetchNotice {
-	margin: 0 0 1em 0;
-	padding: 0.6em 0.8em;
-	border-left: 3px solid #000000;
-	background: #F5F5F5;
-	font-size: 0.9em;
-	font-style: italic;
 	color: var(--header-color);
 }
 
@@ -504,4 +498,18 @@ a.footnote:hover,
 
 .articleBody a {
 	color: var(--nnw-link);
+}
+
+/* Pass 14/15: Tailored AO3 card and button tokens */
+:root {
+	--ao3-card-background-color: color-mix(in srgb, currentColor 5%, transparent);
+	--ao3-card-border-color: color-mix(in srgb, currentColor 16%, transparent);
+	--ao3-card-border-width: 1px;
+	--ao3-card-radius: 6px;
+	--ao3-button-background-color: color-mix(in srgb, var(--nnw-link) 10%, transparent);
+	--ao3-button-background-hover-color: color-mix(in srgb, var(--nnw-link) 18%, transparent);
+	--ao3-button-border-color: color-mix(in srgb, var(--nnw-link) 34%, transparent);
+	--ao3-button-border-width: 1px;
+	--ao3-button-text-color: var(--nnw-link);
+	--ao3-button-radius: 6px;
 }

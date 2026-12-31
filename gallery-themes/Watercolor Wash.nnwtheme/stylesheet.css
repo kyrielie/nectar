@@ -53,7 +53,7 @@ p:has(> .versalCap:first-child)::first-letter{font-family:var(--fh);float:left;f
 .t9 .ao3SeriesPrefaceEntry{margin-right:.5em}
 .t9 .ao3SeriesPrefaceLinks{display:block;margin-top:.2em;font-size:.95em}
 .t9 .ao3SeriesNavDisabled{opacity:.45}
-.t9 #bodyContainer [role="article"] a{color:var(--nnw-ink);text-decoration:none;background:linear-gradient(100deg,rgba(224,98,127,.28),rgba(74,149,201,.28));padding:0 .25em;border-radius:40% 60% 50% 50%/60% 40% 60% 40%}
+.t9 #bodyContainer [role="article"] a:not(.nectarButton){color:var(--nnw-ink);text-decoration:none;background:linear-gradient(100deg,rgba(224,98,127,.28),rgba(74,149,201,.28));padding:0 .25em;border-radius:40% 60% 50% 50%/60% 40% 60% 40%}
 @media (prefers-color-scheme: dark){
 :root{--nnw-bg:#14131f;--nnw-ink:#e8e4f0;--nnw-link:#cfa8e6;--a:#cfa8e6;--w1:rgba(214,98,140,.38);--w2:rgba(90,150,210,.38);--w3:rgba(90,170,120,.34);--w4:rgba(220,150,80,.34);--c1:#f08aa8;--c2:#79b6e8;--c3:#7cc08a;--c4:#f2a85e;}
 }
@@ -67,4 +67,18 @@ html{font:-apple-system-body}
 }
 @supports not (-webkit-touch-callout: none){
 :root{--gx:48px;--u:1px}
+}
+
+/* Pass 14/15: Tailored AO3 card and button tokens */
+:root {
+	--ao3-card-background-color: color-mix(in srgb, currentColor 5%, transparent);
+	--ao3-card-border-color: color-mix(in srgb, currentColor 16%, transparent);
+	--ao3-card-border-width: 1px;
+	--ao3-card-radius: 8px;
+	--ao3-button-background-color: color-mix(in srgb, var(--nnw-link) 10%, transparent);
+	--ao3-button-background-hover-color: color-mix(in srgb, var(--nnw-link) 18%, transparent);
+	--ao3-button-border-color: color-mix(in srgb, var(--nnw-link) 34%, transparent);
+	--ao3-button-border-width: 1px;
+	--ao3-button-text-color: var(--nnw-link);
+	--ao3-button-radius: 8px;
 }

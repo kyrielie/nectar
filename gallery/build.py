@@ -35,6 +35,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 CORE_CSS = ROOT / "Shared" / "Article Rendering" / "core.css"
 TEMPLATE = Path(__file__).resolve().parent / "index.template.html"
+FRIEZE = ROOT / "landing" / "frieze.html"
+TEXTURE = ROOT / "landing" / "texture.txt"
 
 # Themes that ship inside the app (everything in Themes/) and are never published
 # to the gallery. Anything else, i.e. everything in gallery-themes/, is published.
@@ -319,8 +321,8 @@ def check_release_identity(base_ref, src_dirs, root=ROOT):
 
 
 def split_imports(css):
-    """Lift line-leading @import rules out (they are invalid once core.css is prepended)."""
-    pat = re.compile(r"^@import\s+url\(.+?\)[^;]*;[ \t]*$", re.M)
+    """Lift line-leading @charset and @import rules out (invalid once core.css or @layer wraps the stylesheet)."""
+    pat = re.compile(r"^(?:@charset\s+[^;]+;|@import\s+url\(.+?\)[^;]*;)[ \t]*$", re.M | re.I)
     return "\n".join(pat.findall(css)), pat.sub("", css)
 
 
@@ -473,7 +475,15 @@ def main():
     data = {"base": args.base_url, "scheme": "nectar", "themes": themes}
     payload = json.dumps(data, ensure_ascii=False).replace("</", "<\\/")
     core = json.dumps(CORE_CSS.read_text(encoding="utf-8")).replace("</", "<\\/")
-    html = TEMPLATE.read_text(encoding="utf-8").replace("__DATA__", payload).replace("__CORE__", core)
+    frieze = FRIEZE.read_text(encoding="utf-8").strip()
+    texture = TEXTURE.read_text(encoding="utf-8").strip()
+    html = (
+        TEMPLATE.read_text(encoding="utf-8")
+        .replace("__FRIEZE__", frieze)
+        .replace("__TEXTURE__", texture)
+        .replace("__DATA__", payload)
+        .replace("__CORE__", core)
+    )
     (out / "index.html").write_text(html, encoding="utf-8")
     (out / ".nojekyll").write_text("")
     print(f"built {len(themes)} themes -> {out}")

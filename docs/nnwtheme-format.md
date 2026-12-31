@@ -354,12 +354,13 @@ optionally in `@media (prefers-color-scheme: dark)`):
 	--ao3-card-border-width: 1px;
 	--ao3-card-radius: 0.4em;
 
-	/* Shared button tokens (used by .nectarButton in fetch notices, comment boxes, and endcards) */
-	--ao3-button-background-color: color-mix(in srgb, currentColor 7%, transparent);
-	--ao3-button-background-hover-color: color-mix(in srgb, currentColor 12%, transparent);
-	--ao3-button-border-color: color-mix(in srgb, currentColor 20%, transparent);
+	/* Shared button tokens (used by .nectarButton in fetch notices, comment boxes, and endcards;
+	   auto-derived from --nnw-link when omitted) */
+	--ao3-button-background-color: color-mix(in srgb, var(--nnw-link, currentColor) 10%, transparent);
+	--ao3-button-background-hover-color: color-mix(in srgb, var(--nnw-link, currentColor) 18%, transparent);
+	--ao3-button-border-color: color-mix(in srgb, var(--nnw-link, currentColor) 34%, transparent);
 	--ao3-button-border-width: 1px;
-	--ao3-button-text-color: inherit;
+	--ao3-button-text-color: var(--nnw-link, inherit);
 	--ao3-button-radius: 6px;
 
 	/* Preface-specific overrides (fall back to --ao3-card-* above) */
@@ -371,6 +372,11 @@ optionally in `@media (prefers-color-scheme: dark)`):
 }
 ```
 
+- **Cascade layers**: `ArticleTheme` composes styles in explicit CSS layers
+  (`@layer core-base, theme, nectar-chrome;`), with user font/color overrides
+  appended unlayered so they always win. Theme prose rules inside `@layer theme`
+  can freely override `core-base` typography and preface layout without
+  accidentally clobbering `.nectarButton` or card chrome in `@layer nectar-chrome`.
 - **Vanilla `.nnwtheme` auto-adaptation**: all default borders, fills, and
   disabled states in `core.css` use `color-mix(in srgb, currentColor ..., transparent)`
   rather than hardcoded light-only `rgba(0, 0, 0, ...)`. Standard `.nnwtheme`
@@ -519,7 +525,7 @@ style it. Verified against `Shared/Article Rendering/template.html`,
 | Preface | `.ao3Preface` (`#ao3Preface` fetched / `#ao3SyntheticPreface` pre-fetch), `dl.tags`, `dt`, `dd`, `dt.wide`, `dd.wide` | generated (`AO3PrefaceRenderer`) | Structure and defaults live in `core.css`; themes restyle through `--ao3-preface-*` / `--ao3-card-*`. `.wide` rows span the full preface width on their own line. Rows carry `data-kind` (see "Nectar state hooks"). Ambrosia items may carry their own embedded preface markup instead and get no hooks. |
 | Nectar state marker | `#nectarState[data-starred]`, `[data-loved]`, `[data-restricted]` | generated (`ArticleRenderer.nectarStateMarkerHTML`) | Hidden, empty `<span>` first in the body, only for a real article. Select preface styling from it with sibling selectors; see "Nectar state hooks". |
 | Preface row kinds | `dt[data-kind]`, `dd[data-kind]`, `[data-value]` on category values | generated (`AO3PrefaceRenderer`) | Row type for per-type colors; absent on prefaces stored before the hook existed. |
-| Preface series row | `.ao3SeriesPrefaceEntry`, `.ao3SeriesPrefaceLinks`, `.ao3SeriesNavLink.nectarButton`, `.ao3SeriesNavSep`, `.ao3SeriesNavDisabled` | generated | One `dt`/`dd` pair per series entry; the First/Previous/Next links sit on a block line under the name and share `.nectarButton`. |
+| Preface series row | `.ao3SeriesPrefaceEntry`, `.ao3SeriesPrefaceLinks`, `.ao3SeriesNavLink`, `.ao3SeriesNavSep`, `.ao3SeriesNavDisabled` | generated | One `dt`/`dd` pair per series entry; the First/Previous/Next links sit on a block line under the name as inline hyperlinks matching surrounding tags (unlike `#ao3SeriesFooter`, they omit `.nectarButton`). |
 | Author work skin | `#workskin`, plus the author's own `<style>` ahead of it | generated | Author markup and rules are left untouched on purpose; do not restyle `#workskin` descendants broadly. |
 | Work summary | `.summary.module`, `h3.heading`, `blockquote.userstuff` | generated | Inside the work-level `div.preface.group`. |
 | Start / end notes | `.notes.module`, `.end.notes.module`, `h3.heading`, `blockquote.userstuff` | generated | Biblioteca and Kelmscott style `.end.notes.module` explicitly. |

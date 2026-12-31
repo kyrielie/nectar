@@ -1,3 +1,7 @@
+/* Explicit cascade order: core defaults < theme stylesheet < Nectar UI chrome < unlayered user overrides. */
+@layer core-base, theme, nectar-chrome;
+
+@layer core-base {
 /* This makes the leading edge of the article stable.
    <https://discourse.netnewswire.com/t/account-for-layout-shift-from-macos-scrollbar-in-themes/328>
 */
@@ -278,8 +282,45 @@ a.footnote {
 	margin-right: 0.5em;
 }
 
-/* AO3 stub status / error banner and inline Fetch/Retry button -- kept in
-   core.css alongside the preface rules so custom themes style it too. */
+/* Preface series nav keeps an inline hyperlink style matching the
+   surrounding tags (AO3PrefaceRenderer omits .nectarButton in the preface). */
+.ao3SeriesPrefaceLinks {
+	display: block;
+	margin-top: 0.2em;
+	font-size: 0.95em;
+}
+.ao3SeriesPrefaceLinks .ao3SeriesNavLink {
+	padding: 0 1px;
+	font-weight: 500;
+	text-decoration: underline;
+	text-decoration-color: color-mix(in srgb, currentColor 45%, transparent);
+	text-decoration-thickness: 1px;
+	text-underline-offset: 2.5px;
+	border-radius: 2px;
+}
+.ao3SeriesPrefaceLinks .ao3SeriesNavLink:hover,
+.ao3SeriesPrefaceLinks .ao3SeriesNavLink:active {
+	background: color-mix(in srgb, currentColor 10%, transparent);
+	text-decoration-color: currentColor;
+}
+.ao3SeriesNavDisabled {
+	color: var(--ao3-series-nav-disabled-color, color-mix(in srgb, currentColor 42%, transparent));
+}
+/* Phase 4e: applied by main_ios.js's updateNectarSeriesLink() to a
+   First/Previous/Next link while its tap is in flight -- same muted
+   treatment as .ao3SeriesNavDisabled. */
+.nectarSeriesLinkLoading {
+	color: var(--ao3-series-nav-disabled-color, color-mix(in srgb, currentColor 42%, transparent));
+	pointer-events: none;
+}
+}
+
+/* Nectar interactive UI chrome sits in @layer nectar-chrome (above @layer theme),
+   so theme prose link rules (e.g. [role="article"] a) cannot accidentally
+   clobber button borders, underlines, or italics. Themes customize these
+   elements through :root --ao3-card-* / --ao3-button-* tokens or --nnw-link. */
+@layer nectar-chrome {
+/* AO3 stub status / error banner and inline Fetch/Retry button. */
 .ao3ChapterFetchNotice {
 	margin: 0 0 1em 0;
 	padding: 0.65em 0.85em;
@@ -298,6 +339,7 @@ a.footnote {
 	font-style: italic;
 	flex: 1 1 12em;
 }
+.nectarButton,
 .ao3ChapterFetchButton,
 .ao3SeriesFooterLinks .ao3SeriesNavLink,
 .ao3ChapterCommentBox a.nectarButton {
@@ -306,59 +348,28 @@ a.footnote {
 	justify-content: center;
 	padding: 0.28em 0.7em;
 	border-radius: var(--ao3-button-radius, 6px);
-	border: var(--ao3-button-border-width, 1px) solid var(--ao3-button-border-color, color-mix(in srgb, currentColor 20%, transparent));
-	background-color: var(--ao3-button-background-color, color-mix(in srgb, currentColor 7%, transparent));
-	color: var(--ao3-button-text-color, inherit);
+	border: var(--ao3-button-border-width, 1px) solid var(--ao3-button-border-color, color-mix(in srgb, var(--nnw-link, currentColor) 34%, transparent));
+	background-color: var(--ao3-button-background-color, color-mix(in srgb, var(--nnw-link, currentColor) 10%, transparent));
+	color: var(--ao3-button-text-color, var(--nnw-link, inherit));
 	font-style: normal;
 	font-weight: 600;
 	font-size: 0.92em;
 	line-height: 1.25;
 	text-decoration: none;
+	text-shadow: none;
 	white-space: nowrap;
 }
+.nectarButton:hover,
 .ao3ChapterFetchButton:hover,
 .ao3SeriesFooterLinks .ao3SeriesNavLink:hover,
 .ao3ChapterCommentBox a.nectarButton:hover {
-	background-color: var(--ao3-button-background-hover-color, color-mix(in srgb, currentColor 12%, transparent));
+	background-color: var(--ao3-button-background-hover-color, color-mix(in srgb, var(--nnw-link, currentColor) 18%, transparent));
 }
+.nectarButton:active,
 .ao3ChapterFetchButton:active,
 .ao3SeriesFooterLinks .ao3SeriesNavLink:active,
 .ao3ChapterCommentBox a.nectarButton:active {
-	background-color: var(--ao3-button-background-hover-color, color-mix(in srgb, currentColor 16%, transparent));
-}
-/* No white-space: nowrap here (unlike .ao3SeriesFooterLinks below): the
-   preface row sits in the narrow 1fr value column of the dl.tags grid
-   (now full-width via dt/dd.wide, but still only as wide as the preface
-   container), and CSS grid tracks don't clip nowrap content by default --
-   a long First / Previous / Next cluster forced onto one line pushed the
-   row, and the preface with it, past the container's width. The footer's
-   own .ao3SeriesFooterLinks doesn't share this failure mode (its
-   .ao3SeriesFooterEntry container already wraps via flex-wrap), so it
-   keeps nowrap. */
-.ao3SeriesPrefaceLinks {
-	display: block;
-	margin-top: 0.2em;
-	font-size: 0.95em;
-}
-/* Preface series nav keeps an inline hyperlink style matching the
-   surrounding tags, even though the markup keeps .nectarButton for
-   theme-override exclusions and shared renderer output. */
-.ao3SeriesPrefaceLinks .ao3SeriesNavLink {
-	display: inline;
-	padding: 0 1px;
-	border: none;
-	background: transparent;
-	font-weight: 500;
-	text-decoration: underline;
-	text-decoration-color: color-mix(in srgb, currentColor 45%, transparent);
-	text-decoration-thickness: 1px;
-	text-underline-offset: 2.5px;
-	border-radius: 2px;
-}
-.ao3SeriesPrefaceLinks .ao3SeriesNavLink:hover,
-.ao3SeriesPrefaceLinks .ao3SeriesNavLink:active {
-	background: color-mix(in srgb, currentColor 10%, transparent);
-	text-decoration-color: currentColor;
+	background-color: var(--ao3-button-background-hover-color, color-mix(in srgb, var(--nnw-link, currentColor) 22%, transparent));
 }
 .ao3SeriesFooterLinks {
 	display: inline-flex;
@@ -377,22 +388,10 @@ a.footnote {
 	justify-content: center;
 	padding: 0.28em 0.7em;
 	border-radius: var(--ao3-button-radius, 6px);
-	border: var(--ao3-button-border-width, 1px) solid color-mix(in srgb, var(--ao3-button-border-color, currentColor) 50%, transparent);
+	border: var(--ao3-button-border-width, 1px) solid color-mix(in srgb, var(--ao3-button-border-color, var(--nnw-link, currentColor)) 50%, transparent);
 	background-color: transparent;
 	font-size: 0.92em;
 	line-height: 1.25;
-}
-.ao3SeriesNavDisabled {
-	color: var(--ao3-series-nav-disabled-color, color-mix(in srgb, currentColor 42%, transparent));
-}
-/* Phase 4e: applied by main_ios.js's updateNectarSeriesLink() to a
-   First/Previous/Next link while its tap is in flight -- same muted
-   treatment as .ao3SeriesNavDisabled (still an <a>, not swapped out for
-   a <span>, so the same element gets its label/state restored on
-   completion rather than being torn down and rebuilt). */
-.nectarSeriesLinkLoading {
-	color: var(--ao3-series-nav-disabled-color, color-mix(in srgb, currentColor 42%, transparent));
-	pointer-events: none;
 }
 #ao3SeriesFooter {
 	margin: 1.5em 0 0 0;
@@ -420,8 +419,7 @@ a.footnote {
 	font-weight: 500;
 }
 
-/* AO3 "Works inspired by this one:" module and optional per-chapter comment boxes.
-   Styled as subtle rounded cards matching .ao3SeriesFooterEntry above. */
+/* AO3 "Works inspired by this one:" module and optional per-chapter comment boxes. */
 #children.children.module {
 	margin: 1.5em 0 0 0;
 	padding: 0.65em 0.85em;
@@ -451,10 +449,9 @@ a.footnote {
 	font-size: var(--ao3-series-footer-font-size, 0.9em);
 	text-align: center;
 }
-.ao3ChapterCommentBox a {
-	font-weight: 500;
 }
 
+@layer core-base {
 /* Annotations (highlights + notes) -- persisted <mark> wraps drawn by
    annotations.js's renderAnnotations/addAnnotationHighlight. Colors are
    stored as a palette key (e.g. "yellow"), not a raw hex value, and
@@ -652,4 +649,5 @@ span.nnw-edit-only {
 }
 span.nnw-edit-only.nnw-highlight-flash {
 	animation: nnw-highlight-flash 1.5s ease-out;
+}
 }

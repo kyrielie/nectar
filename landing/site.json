@@ -7,8 +7,8 @@
   "themes_url": "https://kyrielie.github.io/nectar/themes/",
   "description": "Nectar is a free, open-source iOS reader for Archive of Our Own. Saved reading position, offline caching, notes and highlights, reading stats and themes.",
 
-  "min_ios": "",
-  "devices": "",
+  "min_ios": "iOS 16 or later",
+  "devices": "Runs on iPhone and iPad (Widgets require iOS 17 or later).",
   "install_time": "",
   "install_step_images": [],
 

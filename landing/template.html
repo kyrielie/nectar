@@ -48,6 +48,8 @@ a{color:inherit}
 .bar nav::-webkit-scrollbar{display:none}
 .bar nav a{color:var(--mut);text-decoration:none;padding:2px 0}
 .bar nav a:hover{color:var(--gold-ink);text-decoration:underline;text-decoration-color:var(--gold);text-underline-offset:.22em}
+.bar .mode{display:inline-flex;align-items:center;background:none;border:0;color:var(--mut);cursor:pointer;padding:2px;flex-shrink:0}
+.bar .mode:hover{color:var(--gold-ink)}
 /* hero */
 .hero{display:grid;grid-template-columns:1.1fr .9fr;gap:clamp(24px,5vw,64px);align-items:center;padding:clamp(28px,6vw,72px) 0 clamp(36px,6vw,72px)}
 .kick{font-style:italic;color:var(--gold-ink);font-size:clamp(1.05rem,2.4vw,1.35rem);margin:0 0 .4rem;letter-spacing:.02em}
@@ -94,7 +96,8 @@ h2{font-size:clamp(2rem,5.6vw,3.4rem);line-height:1;margin:0}
 /* themes */
 .themes{background:var(--tint);border-block:3px double var(--gold)}
 .swatches{display:grid;grid-template-columns:repeat(6,1fr);gap:12px;margin:0 0 26px}
-.sw{padding:5px;background:var(--plate);border:1px solid var(--gold);outline:1px solid var(--gold);outline-offset:2px;margin:3px}
+.sw{display:block;text-decoration:none;padding:5px;background:var(--plate);border:1px solid var(--gold);outline:1px solid var(--gold);outline-offset:2px;margin:3px;transition:transform .12s}
+.sw:hover{transform:translateY(-2px)}
 .sw div{height:92px;padding:9px;font-size:2rem;line-height:1;border:1px solid var(--rule)}
 .sw div i{display:block;height:3px;margin:6px 0 0;opacity:.55;background:currentColor}
 .sw div i+i{width:70%;margin-top:4px}
@@ -154,7 +157,7 @@ footer a{color:var(--gold-ink)}
 </head>
 <body>
 {{frieze}}
-<div class="bar"><div class="wrap in"><b>Nectar</b><nav aria-label="Sections">{{nav}}</nav></div></div>
+<div class="bar"><div class="wrap in"><b>Nectar</b><nav aria-label="Sections">{{nav}}</nav><button class="mode" id="pagemode" type="button"></button></div></div>
 
 <main id="top" class="wrap">
 <div class="hero">
@@ -164,7 +167,7 @@ footer a{color:var(--gold-ink)}
 <p class="tag">Read fanfiction the way you read books. As in a messy pile with tons of annotations and open face down to save your spot.</p>
 <p class="lede">Nectar is an iOS app that opens any AO3 work, automatically downloads it and saves your reading position. Every work is always waiting where you left it and you can fetch updates too. AO3 author styling is sort of supported. Do you annotate fanfiction, because yes you can edit grammar and add highlights to your heart's desire. Also track stats and themes and such internet staples.</p>
 <div class="cta" id="herocta">
-<a class="btn" href="{{alt_url}}">Add to AltStore</a>
+<a class="btn" href="{{alt_url}}">Add to AltStore / SideStore</a>
 <a class="btn alt" href="{{repo_url}}">View on GitHub</a>
 </div>
 <p class="fine">{{hero_fine}}</p>
@@ -219,13 +222,13 @@ footer a{color:var(--gold-ink)}
 <section class="themes" id="themes">
 <div class="wrap">
 <div class="head"><h2>Dress the page</h2><p>Retint the app with an accent colour and surface palette, and pick a reader theme.</p></div>
-<div class="swatches" aria-hidden="true">
-<div class="sw"><div style="background:#ffffff;color:#000000">Aa<i></i><i></i></div><span>System</span></div>
-<div class="sw"><div style="background:#333333;color:#eeeeee">Aa<i></i><i></i></div><span>Reversi</span></div>
-<div class="sw"><div style="background:#1d1d1d;color:#d3c5c8">Aa<i></i><i></i></div><span>Duskbloom</span></div>
-<div class="sw"><div style="background:#1a2735;color:#b3b3b3">Aa<i></i><i></i></div><span>Midnight Blue</span></div>
-<div class="sw"><div style="background:#f6f1e6;color:#231c14">Aa<i></i><i></i></div><span>Nectar</span></div>
-<div class="sw"><div style="background:#000000;color:#ffffff">Aa<i></i><i></i></div><span>High Contrast</span></div>
+<div class="swatches">
+<a class="sw" href="{{themes_url}}"><div style="background:#ffffff;color:#000000">Aa<i></i><i></i></div><span>System</span></a>
+<a class="sw" href="{{themes_url}}"><div style="background:#333333;color:#eeeeee">Aa<i></i><i></i></div><span>Reversi</span></a>
+<a class="sw" href="{{themes_url}}"><div style="background:#1d1d1d;color:#d3c5c8">Aa<i></i><i></i></div><span>Duskbloom</span></a>
+<a class="sw" href="{{themes_url}}"><div style="background:#1a2735;color:#b3b3b3">Aa<i></i><i></i></div><span>Midnight Blue</span></a>
+<a class="sw" href="{{themes_url}}"><div style="background:#f6f1e6;color:#231c14">Aa<i></i><i></i></div><span>Nectar</span></a>
+<a class="sw" href="{{themes_url}}"><div style="background:#000000;color:#ffffff">Aa<i></i><i></i></div><span>High Contrast</span></a>
 </div>
 <p class="center" style="margin:0 0 20px">Themes are standard NetNewsWire <code style="font-size:.9em">.nnwtheme</code> bundles. Many more live on the theme gallery, one tap to install.</p>
 <div class="center"><a class="btn" href="{{themes_url}}">Browse the theme gallery</a></div>
@@ -273,7 +276,7 @@ footer a{color:var(--gold-ink)}
 <div class="reel" style="margin-top:22px">
 {{install_reel}}</div>
 <!--/?install_step_images-->
-<div class="cta" style="justify-content:center;margin-top:28px"><a class="btn" href="{{alt_url}}">Add to AltStore</a><a class="btn alt" href="{{repo_url}}/releases/latest">Download the IPA</a></div>
+<div class="cta" style="justify-content:center;margin-top:28px"><a class="btn" href="{{alt_url}}">Add to AltStore / SideStore</a><a class="btn alt" href="{{repo_url}}/releases/latest">Download the IPA</a></div>
 <div class="trouble faq">
 <details><summary>Widgets are missing after installing</summary><div class="a">When SideStore or AltStore asks whether to keep or remove app extensions during installation, choose <strong>Keep App Extensions</strong> so Nectar's Widgets extension is registered. On a free Apple ID (10 App IDs per 7 days), Nectar plus Widgets uses 2 App IDs.</div></details>
 <details><summary>It stopped opening after a week</summary><div class="a">With a free Apple ID, a sideloaded app's signature expires after about 7 days. If you installed with Sideloadly, reinstall the same IPA and it opens again, with no rebuild needed. A paid Apple Developer account extends this to a year.</div></details>
@@ -308,12 +311,12 @@ footer a{color:var(--gold-ink)}
 <div class="wrap"><footer>
 <div class="fleuron" aria-hidden="true"><i></i></div>
 <p>Set in Sorts Mill Goudy. Nectar is a fork of <a href="https://github.com/Ranchero-Software/NetNewsWire">NetNewsWire</a> and is not affiliated with or supported by that project.</p>
-<p>MIT licensed, with some Reading Stats files under GPL-3.0. <a href="{{repo_url}}">Source on GitHub</a></p>
+<p>MIT licensed, with some Reading Stats files under GPL-3.0. <a href="{{themes_url}}">Theme gallery</a> · <a href="{{repo_url}}">Source on GitHub</a></p>
 <p>Press assets: {{press}}</p>
 <!--?press_contact--><p>Press contact: <a href="mailto:{{press_contact}}">{{press_contact}}</a></p><!--/?press_contact-->
 </footer></div>
 
-<div class="dock" id="dock"><a class="btn" href="{{alt_url}}">Add to AltStore</a></div>
+<div class="dock" id="dock"><a class="btn" href="{{alt_url}}">Add to AltStore / SideStore</a></div>
 
 <script>
 (function(){
@@ -329,6 +332,10 @@ if(l&&window.fetch){fetch("https://api.github.com/repos/{{repo_slug}}/releases?p
 var r=j&&j[0];if(!r||!r.tag_name)return;var a=document.createElement("a");a.href=r.html_url;a.textContent=r.tag_name;
 var when="";try{when=" ("+new Date(r.published_at).toLocaleDateString(undefined,{year:"numeric",month:"short",day:"numeric"})+")"}catch(e){}
 l.textContent="Latest release: ";l.appendChild(a);l.appendChild(document.createTextNode(when));l.hidden=false}).catch(function(){})}
+var pm=document.getElementById("pagemode"),PK="nectar-page-mode",LK="nectar-gallery-page-mode",sd=matchMedia("(prefers-color-scheme:dark)").matches;
+function getPM(){try{var s=localStorage.getItem(PK)||localStorage.getItem(LK);return s==="light"||s==="dark"?s:(sd?"dark":"light")}catch(e){return sd?"dark":"light"}}
+function setPM(m){document.documentElement.setAttribute("data-theme",m);if(!pm)return;var sun='<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4.5"/><path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/></svg>';var moon='<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="currentColor"><path d="M20.5 14.7A8.5 8.5 0 0 1 9.3 3.5a.5.5 0 0 0-.6-.7 9.5 9.5 0 1 0 12.5 12.5.5.5 0 0 0-.7-.6Z"/></svg>';pm.innerHTML=m==="dark"?moon:sun;pm.setAttribute("aria-label",m==="dark"?"Dark page":"Light page");pm.setAttribute("aria-pressed",m==="dark")}
+if(pm){pm.addEventListener("click",function(){var n=getPM()==="dark"?"light":"dark";try{localStorage.setItem(PK,n)}catch(e){}setPM(n)});addEventListener("storage",function(e){if(e.key===PK||e.key===null)setPM(getPM())});setPM(getPM())}
 })();
 </script>
 </body>

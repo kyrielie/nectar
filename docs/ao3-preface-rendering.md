@@ -134,9 +134,9 @@ state. It requires `article.bookKey` to have the
 
 CSS for the preface (`#ao3SyntheticPreface`/`#ao3Preface`, `dl.tags`
 grid layout with `dt`/`dd` on the same row) now lives in `Shared/Article
-Rendering/core.css`, not `stylesheet.css`. `ArticleTheme.init(url:
-isAppTheme:)` builds a custom theme's CSS as `core.css` + that theme's own
-`stylesheet.css` (from its `.nnwtheme` bundle under `Themes/`) —
+Rendering/core.css`, not `stylesheet.css`. `ArticleTheme.composeStylesheet(coreCSS:themeCSS:)` builds a theme's CSS as
+`core.css` (`@layer core-base` and `@layer nectar-chrome`) + `@layer theme { ... }`
+wrapping the theme's `stylesheet.css` (from its `.nnwtheme` bundle under `Themes/`) —
 `core.css` is the one file guaranteed to load for every theme, default or
 custom, where `Shared/Article Rendering/stylesheet.css` only loads for the
 default theme. Moving the rules fixes the same-line `dt`/`dd` grid layout

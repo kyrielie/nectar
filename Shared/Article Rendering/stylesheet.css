@@ -37,7 +37,12 @@ a:hover {
 	cursor: default;
 }
 
-/* .ao3ChapterFetchNotice moved to core.css so custom themes also style it. */
+/* AO3 direct-reading support -- shown inline, above the feed-derived
+   summary, when the on-demand chapter fetch didn't persist new content.
+   Deliberately not .systemMessage: that class is absolutely positioned for
+   full-page placeholder states (loading, no selection), which would
+   misplace this notice inside real article body content. */
+/* .ao3ChapterFetchNotice uses core.css card styling matching preface/endcard. */
 
 /* AO3 preface rules (#ao3SyntheticPreface/#ao3Preface, dl.tags, dt, dd)
    moved to core.css in full -- core.css loads for every theme, custom or
@@ -319,7 +324,7 @@ figure {
 
 figcaption {
 	margin-top: 0.5em;
-	font-size: 0.85em;
+	font-size: 14px;
 	line-height: 1.3em;
 }
 
@@ -612,4 +617,28 @@ a.footnote:hover,
 		padding: 10px;
 	}
 
+}
+
+/* Pass 14: Tailored AO3 card and button tokens */
+:root {
+	--ao3-card-background-color: var(--ao3-preface-background-color, rgba(0, 0, 0, 0.03));
+	--ao3-card-border-color: rgba(0, 0, 0, 0.14);
+	--ao3-card-border-width: 1px;
+	--ao3-card-radius: 8px;
+	--ao3-button-background-color: rgba(0, 122, 255, 0.09);
+	--ao3-button-background-hover-color: rgba(0, 122, 255, 0.16);
+	--ao3-button-border-color: rgba(0, 122, 255, 0.28);
+	--ao3-button-border-width: 1px;
+	--ao3-button-text-color: #007aff;
+	--ao3-button-radius: 8px;
+}
+@media (prefers-color-scheme: dark) {
+	:root {
+		--ao3-card-background-color: var(--ao3-preface-background-color, rgba(255, 255, 255, 0.08));
+		--ao3-card-border-color: rgba(255, 255, 255, 0.20);
+		--ao3-button-background-color: rgba(10, 132, 255, 0.14);
+		--ao3-button-background-hover-color: rgba(10, 132, 255, 0.24);
+		--ao3-button-border-color: rgba(10, 132, 255, 0.35);
+		--ao3-button-text-color: #4da3ff;
+	}
 }

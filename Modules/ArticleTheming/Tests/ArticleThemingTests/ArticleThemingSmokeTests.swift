@@ -58,4 +58,26 @@ struct ArticleThemingSmokeTests {
 		#expect(decoded.family == "Dracula")
 		#expect(decoded.familyVariant == "Purple")
 	}
+
+	@Test("composeStylesheet wraps non-empty theme CSS in @layer theme")
+	func composeStylesheetWrapsThemeInLayer() {
+		let composed = ArticleTheme.composeStylesheet(
+			coreCSS: "@layer core-base, theme, nectar-chrome;",
+			themeCSS: "body { color: #111; }"
+		)
+		#expect(composed.contains("@layer theme {"))
+		#expect(composed.contains("body { color: #111; }"))
+
+		let empty = ArticleTheme.composeStylesheet(coreCSS: "/* core */", themeCSS: "   \n\t  ")
+		#expect(empty == "/* core */")
+	}
+
+	@Test("CSSImportExtractor extracts leading @charset alongside @import")
+	func cssImportExtractorHandlesCharset() {
+		let css = "@charset \"UTF-8\";\n@import url(\"fonts.css\");\nbody { color: #222; }"
+		let result = CSSImportExtractor.extract(from: css)
+		#expect(result.importCSS.contains("@charset"))
+		#expect(result.importCSS.contains("@import"))
+		#expect(result.remainingCSS.trimmingCharacters(in: .whitespacesAndNewlines) == "body { color: #222; }")
+	}
 }

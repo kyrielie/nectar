@@ -173,7 +173,7 @@ public enum AO3PrefaceRenderer {
 		for entry in row.values {
 			let nameHTML = renderedEntry(entry)
 			guard !nameHTML.isEmpty else { continue }
-			let linksHTML = seriesNavigationLinksHTML(ao3ID: entry.ao3ID, index: entry.index, previousWorkURL: entry.previousWorkURL, nextWorkURL: entry.nextWorkURL)
+			let linksHTML = seriesNavigationLinksHTML(ao3ID: entry.ao3ID, index: entry.index, previousWorkURL: entry.previousWorkURL, nextWorkURL: entry.nextWorkURL, asButton: false)
 			// class='wide', same as every other multi-value tag row (Fandom/
 			// Relationships/Characters/Additional Tags, see the generic branch
 			// above): drops this row to its own full-width line below the
@@ -314,35 +314,36 @@ public enum AO3PrefaceRenderer {
 	/// appearing once per row that names it -- so this is deliberately
 	/// `querySelectorAll`-shaped (repaint every match), not a single-id
 	/// lookup.
-	static func seriesNavigationLinksHTML(ao3ID: String?, index: Int, previousWorkURL: String?, nextWorkURL: String?) -> String {
+	static func seriesNavigationLinksHTML(ao3ID: String?, index: Int, previousWorkURL: String?, nextWorkURL: String?, asButton: Bool = true) -> String {
 		var parts: [String] = []
 
 		if let ao3ID, index != 1 {
-			parts.append(link(label: "First", href: "nectar-series:first?ao3id=\(percentEncodedQueryValue(ao3ID))", seriesKey: seriesNavKey(ao3ID: ao3ID, direction: "first")))
+			parts.append(link(label: "First", href: "nectar-series:first?ao3id=\(percentEncodedQueryValue(ao3ID))", seriesKey: seriesNavKey(ao3ID: ao3ID, direction: "first"), asButton: asButton))
 		} else {
 			parts.append(disabledLabel("First"))
 		}
 
-		parts.append(directionLink(label: "Previous", direction: "previous", ao3ID: ao3ID, workURL: previousWorkURL))
-		parts.append(directionLink(label: "Next", direction: "next", ao3ID: ao3ID, workURL: nextWorkURL))
+		parts.append(directionLink(label: "Previous", direction: "previous", ao3ID: ao3ID, workURL: previousWorkURL, asButton: asButton))
+		parts.append(directionLink(label: "Next", direction: "next", ao3ID: ao3ID, workURL: nextWorkURL, asButton: asButton))
 
 		return parts.joined(separator: "<span class='ao3SeriesNavSep' aria-hidden='true'> · </span>")
 	}
 
-	private static func directionLink(label: String, direction: String, ao3ID: String?, workURL: String?) -> String {
+	private static func directionLink(label: String, direction: String, ao3ID: String?, workURL: String?, asButton: Bool) -> String {
 		guard let ao3ID, let workURL else {
 			return disabledLabel(label)
 		}
 		let href = "nectar-series:\(direction)?ao3id=\(percentEncodedQueryValue(ao3ID))&workurl=\(percentEncodedQueryValue(workURL))"
-		return link(label: label, href: href, seriesKey: seriesNavKey(ao3ID: ao3ID, direction: direction))
+		return link(label: label, href: href, seriesKey: seriesNavKey(ao3ID: ao3ID, direction: direction), asButton: asButton)
 	}
 
 	private static func seriesNavKey(ao3ID: String, direction: String) -> String {
 		"\(ao3ID)|\(direction)"
 	}
 
-	private static func link(label: String, href: String, seriesKey: String) -> String {
-		"<a class='nectarButton ao3SeriesNavLink' href='\(escapeAttribute(href))' data-nectar-series-key='\(escapeAttribute(seriesKey))'>\(escape(label))</a>"
+	private static func link(label: String, href: String, seriesKey: String, asButton: Bool) -> String {
+		let classes = asButton ? "nectarButton ao3SeriesNavLink" : "ao3SeriesNavLink"
+		return "<a class='\(classes)' href='\(escapeAttribute(href))' data-nectar-series-key='\(escapeAttribute(seriesKey))'>\(escape(label))</a>"
 	}
 
 	private static func disabledLabel(_ label: String) -> String {
