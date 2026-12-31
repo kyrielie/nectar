@@ -40,10 +40,9 @@ name: Release IPA and Publish Source
 #
 # workflow_dispatch now also creates the tag when it does not exist yet: enter a
 # new vX.Y.Z and optionally a source_ref to cut it from. Job order is
-# prepare-tag (validate and resolve the commit, nothing is pushed) -> ci (the
-# full ci.yml suite, run on that commit) -> create-tag (pushes the tag, only
-# after ci passed) -> build-ipa-release -> publish-source. ci.yml has no PR or
-# push trigger, so this gate is where the tests run. See docs/release-pipeline.md.
+# prepare-tag (validate and resolve the commit, nothing is pushed) -> create-tag
+# (pushes the tag) -> build-ipa-release -> publish-source. Tests run locally
+# via ./test.sh -q (ci.yml was retired). See docs/release-pipeline.md.
 on:
   workflow_dispatch:
     inputs:

@@ -20,10 +20,17 @@ name: Publish site (landing page and theme gallery)
 # The file keeps its old name (gallery.yml) so existing references stay valid.
 
 on:
-  # The demo feed's item dates are relative to publish time (demo-feeds/build.py)
-  # because the app ignores articles older than 90 days. Republish daily so the
-  # feed never ages out. This means one small commit to gh-pages per day (the
-  # dates change), while the landing page and themes stay unchanged.
+  push:
+    branches: [main]
+    paths:
+      - "landing/**"
+      - "gallery/**"
+      - "gallery-themes/**"
+      - "Themes/**"
+      - "Shared/Article Rendering/core.css"
+      - "appstore/screenshots/**"
+      - "demo-feeds/**"
+      - ".github/workflows/gallery.yml"
   workflow_dispatch:
 
 permissions:
@@ -50,6 +57,9 @@ jobs:
         with:
           ref: gh-pages
           path: pages
+
+      - name: Validate gallery and upstream pins
+        run: python3 -m unittest discover -s main/gallery -p 'test_*.py'
 
       - name: Build landing page
         run: python3 main/landing/build.py --out build-landing
