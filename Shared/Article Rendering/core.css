@@ -351,8 +351,9 @@ a.footnote {
 	border: var(--ao3-button-border-width, 1px) solid var(--ao3-button-border-color, color-mix(in srgb, var(--nnw-link, currentColor) 34%, transparent));
 	background-color: var(--ao3-button-background-color, color-mix(in srgb, var(--nnw-link, currentColor) 10%, transparent));
 	color: var(--ao3-button-text-color, var(--nnw-link, inherit));
+	box-shadow: var(--ao3-button-shadow, none);
 	font-style: normal;
-	font-weight: 600;
+	font-weight: var(--ao3-button-font-weight, 600);
 	font-size: 0.92em;
 	line-height: 1.25;
 	text-decoration: none;
@@ -360,16 +361,26 @@ a.footnote {
 	white-space: nowrap;
 }
 .nectarButton:hover,
+.nectarButton:focus-visible,
 .ao3ChapterFetchButton:hover,
+.ao3ChapterFetchButton:focus-visible,
 .ao3SeriesFooterLinks .ao3SeriesNavLink:hover,
-.ao3ChapterCommentBox a.nectarButton:hover {
+.ao3SeriesFooterLinks .ao3SeriesNavLink:focus-visible,
+.ao3ChapterCommentBox a.nectarButton:hover,
+.ao3ChapterCommentBox a.nectarButton:focus-visible {
 	background-color: var(--ao3-button-background-hover-color, color-mix(in srgb, var(--nnw-link, currentColor) 18%, transparent));
+	border-color: var(--ao3-button-border-hover-color, var(--ao3-button-border-color, color-mix(in srgb, var(--nnw-link, currentColor) 34%, transparent)));
+	color: var(--ao3-button-text-hover-color, var(--ao3-button-text-color, var(--nnw-link, inherit)));
+	box-shadow: var(--ao3-button-shadow-hover, var(--ao3-button-shadow, none));
 }
 .nectarButton:active,
 .ao3ChapterFetchButton:active,
 .ao3SeriesFooterLinks .ao3SeriesNavLink:active,
 .ao3ChapterCommentBox a.nectarButton:active {
-	background-color: var(--ao3-button-background-hover-color, color-mix(in srgb, var(--nnw-link, currentColor) 22%, transparent));
+	background-color: var(--ao3-button-background-active-color, var(--ao3-button-background-hover-color, color-mix(in srgb, var(--nnw-link, currentColor) 22%, transparent)));
+	border-color: var(--ao3-button-border-active-color, var(--ao3-button-border-color, color-mix(in srgb, var(--nnw-link, currentColor) 34%, transparent)));
+	color: var(--ao3-button-text-active-color, var(--ao3-button-text-color, var(--nnw-link, inherit)));
+	box-shadow: var(--ao3-button-shadow-active, var(--ao3-button-shadow, none));
 }
 .ao3SeriesFooterLinks {
 	display: inline-flex;
