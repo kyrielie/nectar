@@ -86,21 +86,16 @@ struct ArticleThemeColorStoreTests {
 
 	// MARK: Lookup order
 
-	@Test func lookupPrefersMemoryThenDiskThenBundled() throws {
+	@Test func lookupPrefersMemoryThenDisk() throws {
 		let file = tempFile()
 		defer { try? FileManager.default.removeItem(at: file) }
-		try writeEnvelope(ThemeColorCacheEnvelope(probeVersion: ArticleThemeColorProbe.version, coreCSSHash: "h",
+		try writeEnvelope(ThemeColorCacheEnvelope(probeVersion: ArticleThemeColorProbe.version,
 												  entries: ["both": measurement(page: "#D00001"), "disk": measurement(page: "#D00002")]),
 						  to: file)
-		let bundled = [
-			"both": measurement(page: "#B00001"),
-			"disk": measurement(page: "#B00002"),
-			"bundledOnly": measurement(page: "#B00003")
-		]
-		let core = ThemeColorStoreCore(fileURL: file, bundledLoader: { bundled })
+		let core = ThemeColorStoreCore(fileURL: file)
 
 		#expect(core.measurement(forKey: "both")?.pageLight == "#D00001")
-		#expect(core.measurement(forKey: "bundledOnly")?.pageLight == "#B00003")
+		#expect(core.measurement(forKey: "disk")?.pageLight == "#D00002")
 		#expect(core.measurement(forKey: "absent") == nil)
 
 		core.store(measurement(page: "#A00001"), forKey: "both")
@@ -113,15 +108,15 @@ struct ArticleThemeColorStoreTests {
 		let file = tempFile()
 		defer { try? FileManager.default.removeItem(at: file) }
 		try Data("not json {".utf8).write(to: file)
-		let core = ThemeColorStoreCore(fileURL: file, bundledLoader: { ["k": self.measurement(page: "#B00001")] })
-		#expect(core.measurement(forKey: "k")?.pageLight == "#B00001")
+		let core = ThemeColorStoreCore(fileURL: file)
+		#expect(core.measurement(forKey: "k") == nil)
 		#expect(!core.isPersistedCacheStale())
 	}
 
 	@Test func successIsPersistedAsAnEnvelope() async throws {
 		let file = tempFile()
 		defer { try? FileManager.default.removeItem(at: file) }
-		let core = ThemeColorStoreCore(fileURL: file, bundledLoader: nil)
+		let core = ThemeColorStoreCore(fileURL: file)
 		core.store(measurement(page: "#123456"), forKey: "k")
 		let data = try #require(await waitForFile(file))
 		let envelope = try JSONDecoder().decode(ThemeColorCacheEnvelope.self, from: data)
@@ -132,7 +127,7 @@ struct ArticleThemeColorStoreTests {
 	@Test func failureIsNotPersistedAndIsCounted() async throws {
 		let file = tempFile()
 		defer { try? FileManager.default.removeItem(at: file) }
-		let core = ThemeColorStoreCore(fileURL: file, bundledLoader: nil)
+		let core = ThemeColorStoreCore(fileURL: file)
 		core.recordFailure(forKey: "k")
 		core.recordFailure(forKey: "k")
 		#expect(core.attempts(forKey: "k") == 2)
@@ -143,27 +138,23 @@ struct ArticleThemeColorStoreTests {
 
 	// MARK: Staleness
 
-	@MainActor @Test func versionOrCoreHashMismatchIsStale() throws {
+	@MainActor @Test func versionMismatchIsStale() throws {
 		let file = tempFile()
 		defer { try? FileManager.default.removeItem(at: file) }
-		try writeEnvelope(ThemeColorCacheEnvelope(probeVersion: ArticleThemeColorProbe.version, coreCSSHash: "old", entries: [:]), to: file)
+		try writeEnvelope(ThemeColorCacheEnvelope(probeVersion: ArticleThemeColorProbe.version, entries: [:]), to: file)
 
-		let hashChanged = ThemeColorStoreCore(fileURL: file, bundledLoader: nil)
-		hashChanged.setEnvironment(environment(coreHash: "new"))
-		#expect(hashChanged.isPersistedCacheStale())
-
-		let same = ThemeColorStoreCore(fileURL: file, bundledLoader: nil)
+		let same = ThemeColorStoreCore(fileURL: file)
 		same.setEnvironment(environment(coreHash: "old"))
 		#expect(!same.isPersistedCacheStale())
 
-		try writeEnvelope(ThemeColorCacheEnvelope(probeVersion: ArticleThemeColorProbe.version + 1, coreCSSHash: "old", entries: [:]), to: file)
-		let versionChanged = ThemeColorStoreCore(fileURL: file, bundledLoader: nil)
+		try writeEnvelope(ThemeColorCacheEnvelope(probeVersion: ArticleThemeColorProbe.version + 1, entries: [:]), to: file)
+		let versionChanged = ThemeColorStoreCore(fileURL: file)
 		versionChanged.setEnvironment(environment(coreHash: "old"))
 		#expect(versionChanged.isPersistedCacheStale())
 	}
 
 	@MainActor @Test func noFileOrNoEnvironmentIsNotStale() {
-		let missing = ThemeColorStoreCore(fileURL: tempFile(), bundledLoader: nil)
+		let missing = ThemeColorStoreCore(fileURL: tempFile())
 		missing.setEnvironment(environment(coreHash: "x"))
 		#expect(!missing.isPersistedCacheStale())
 	}
@@ -171,49 +162,20 @@ struct ArticleThemeColorStoreTests {
 	@Test func storingIntoAStaleFileKeepsItStale() async throws {
 		let file = tempFile()
 		defer { try? FileManager.default.removeItem(at: file) }
-		try writeEnvelope(ThemeColorCacheEnvelope(probeVersion: 0, coreCSSHash: "old", entries: [:]), to: file)
-		let core = ThemeColorStoreCore(fileURL: file, bundledLoader: nil)
+		try writeEnvelope(ThemeColorCacheEnvelope(probeVersion: 0, entries: [:]), to: file)
+		let core = ThemeColorStoreCore(fileURL: file)
 		core.store(measurement(page: "#123456"), forKey: "k")
 		try await Task.sleep(for: .milliseconds(300))
 		let envelope = try JSONDecoder().decode(ThemeColorCacheEnvelope.self, from: Data(contentsOf: file))
 		#expect(envelope.probeVersion == 0)
-		#expect(envelope.coreCSSHash == "old")
 	}
 
-	// MARK: Bundled table and conversion
-
-	@Test func bundledTableIsKeyedByCacheKey() throws {
-		let table = ThemeColorBundledTable(probeVersion: 1, coreCSSHash: "h",
-										   themes: ["Sepia": .init(key: "abc", measurement: measurement(page: "#F4ECD8"))])
-		let map = ThemeColorStoreCore.bundledMeasurements(from: try JSONEncoder().encode(table))
-		#expect(map["abc"]?.pageLight == "#F4ECD8")
-		#expect(ThemeColorStoreCore.bundledMeasurements(from: Data("junk".utf8)).isEmpty)
-	}
-
-	@Test func bundledTableGeneratedAgainstAnotherCoreCSSIsNotTrusted() async {
-		let bundled = ["k": measurement(page: "#B00001")]
-		let core = ThemeColorStoreCore(fileURL: nil, bundledLoader: { bundled }, bundledCoreCSSHashLoader: { "table-hash" })
-
-		// No environment yet, so the hash cannot be compared and the table is used.
-		#expect(core.measurement(forKey: "k")?.pageLight == "#B00001")
-
-		core.setEnvironment(await environment(coreHash: "different-hash"))
-		#expect(core.measurement(forKey: "k") == nil)
-
-		core.setEnvironment(await environment(coreHash: "table-hash"))
-		#expect(core.measurement(forKey: "k")?.pageLight == "#B00001")
-	}
-
-	@Test func bundledCoreCSSHashIsReadFromTheTable() throws {
-		let table = ThemeColorBundledTable(probeVersion: 1, coreCSSHash: "h", themes: [:])
-		#expect(ThemeColorStoreCore.bundledCoreCSSHash(from: try JSONEncoder().encode(table)) == "h")
-		#expect(ThemeColorStoreCore.bundledCoreCSSHash(from: Data("junk".utf8)) == nil)
-	}
+	// MARK: Ordering and conversion
 
 	@Test func writesLandInTheOrderTheyWereRequested() async throws {
 		let file = tempFile()
 		defer { try? FileManager.default.removeItem(at: file) }
-		let core = ThemeColorStoreCore(fileURL: file, bundledLoader: nil)
+		let core = ThemeColorStoreCore(fileURL: file)
 		for index in 0..<25 {
 			core.store(measurement(page: String(format: "#%06X", index)), forKey: "k\(index)")
 		}

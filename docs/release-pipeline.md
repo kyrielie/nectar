@@ -98,7 +98,7 @@ Consequences:
 - What the simulator test job runs: the `Nectar-CI` plan with coverage off
   (`-enableCodeCoverage NO`; the plan keeps it on for local runs, nothing in the repo reads it).
   The theme suites (`ArticleThemeCheckMatrixTests`, `ArticleThemeSmokeTests`,
-  `ArticleThemeRenderDiffTests`, `ArticleThemeColorProbeTests`, `ThemeColorTableGuardTests`) are skipped
+  `ArticleThemeRenderDiffTests`, `ArticleThemeColorProbeTests`) are skipped
   unless the manual `theme_suites` input is true (default false, including from `release.yml`); the 31 XCTest
   performance tests are not in the plan. See `theme-testing.md` ("CI scope"). The separate `ios-simulator-build`
   job that compiled the app a second time was removed (and `buildscripts/fail_on_warnings.sh` has since been

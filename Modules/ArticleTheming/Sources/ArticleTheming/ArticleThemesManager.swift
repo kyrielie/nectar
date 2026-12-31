@@ -442,7 +442,7 @@ extension ArticleThemesManager {
 		state.withLock { $0.settleTask = task }
 	}
 
-	/// When the persisted cache predates the current probe version or `core.css`,
+	/// When the persisted cache predates the current probe version,
 	/// re-measure the installed themes at utility priority. Entries stay in use meanwhile.
 	func remeasureInstalledThemesIfStale() {
 		guard ArticleThemeColorStore.activeCore.isPersistedCacheStale() else {

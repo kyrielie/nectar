@@ -67,7 +67,8 @@ final class PreloadedWebView: WKWebView {
 		// backdrop); getting that exactly right would need each theme to
 		// expose its own background color.
 		isOpaque = false
-		backgroundColor = .systemBackground
+		backgroundColor = .clear
+		scrollView.backgroundColor = .clear
 		underPageBackgroundColor = .systemBackground
 		observeFullscreenState()
 	}

@@ -200,8 +200,7 @@ or absent).
   `template.html`, the bundled templates and the gallery templates no longer carry
   `[[avatar_src]]` except Birdsite and Watch Later (so `Themes/System.nnwtheme` still equals
   the built-in template, as `gallery/test_build.py` requires), and the strip step only matters
-  for imported themes. The edit bumped each changed bundle's `Version` and re-keyed the
-  Default, System, Duskbloom and Midnight Blue entries of `ThemeColorTable.json`. See `nnwtheme-format.md`.
+  for imported themes. The edit bumped each changed bundle's `Version`. See `nnwtheme-format.md`.
 
 - **`Article.isRestricted`.** Nectar adds a nullable `isRestricted` (AO3 archive lock) to
   `Article` (`Modules/Articles`), `ParsedItem` (`Modules/RSParser`) and the `articles` table

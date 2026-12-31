@@ -10,7 +10,7 @@ import HexColor
 import AppChrome
 
 /// Precedence: explicit override (if set) -> the theme's measured color
-/// (`ArticleThemeColorStore`: memory, disk cache, bundled table) -> the neutral
+/// (`ArticleThemeColorStore`: memory, disk cache) -> the neutral
 /// black/white fallback below. Shared by `WebViewController.resolvedArticleColors(isDark:)`
 /// (real reader, reads the persisted override) and `ArticleThemePreviewWebView.updateUIView()`
 /// (Settings preview, reads in-progress unsaved override state) so both agree on the same
@@ -39,7 +39,7 @@ public enum ArticleResolvedColors {
 
 /// Neutral fallback colors and dark-block detection behind `ArticleThemeColorStore`.
 /// Real theme colors are measured by `ArticleThemeColorProbe` and served from
-/// `ArticleThemeColorStore` (memory, disk cache, or bundled `ThemeColorTable.json`).
+/// `ArticleThemeColorStore` (session memory and `ThemeColorCache/ThemeColors.json`).
 /// The legacy regex CSS color scanner was retired once the probe pipeline stabilized
 /// (see `docs/article-color-pipeline.md`).
 public enum ArticleThemeColorExtractor {

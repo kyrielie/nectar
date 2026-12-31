@@ -83,7 +83,7 @@ import UIKit
 		let themesDir = FileManager.default.temporaryDirectory.appendingPathComponent("Themes-\(UUID().uuidString)", isDirectory: true)
 		let storage = StubNameStorage()
 		storage.currentThemeName = storedName
-		let scopedCore = ThemeColorStoreCore(fileURL: file, bundledLoader: nil)
+		let scopedCore = ThemeColorStoreCore(fileURL: file)
 
 		let manager = ArticleThemesManager(folderPath: themesDir.path, nameStorage: storage)
 		manager.updateThemeNames()

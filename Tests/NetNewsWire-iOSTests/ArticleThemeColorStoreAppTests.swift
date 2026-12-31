@@ -92,7 +92,7 @@ final class ThemeColorStoreTestLock: @unchecked Sendable {
 		body: () async throws -> Void
 	) async rethrows {
 		let url = file ?? FileManager.default.temporaryDirectory.appendingPathComponent("ThemeColors-\(UUID().uuidString).json")
-		let scopedCore = ThemeColorStoreCore(fileURL: url, bundledLoader: nil)
+		let scopedCore = ThemeColorStoreCore(fileURL: url)
 		defer { try? FileManager.default.removeItem(at: url) }
 		try await ArticleThemeColorStore.$scopedCore.withValue(scopedCore) {
 			try await ArticleThemeColorStore.$scopedMeasurer.withValue(measurer) {
@@ -238,13 +238,10 @@ final class ThemeColorStoreTestLock: @unchecked Sendable {
 	@Test func staleCacheIsRemeasuredReplacedAndReported() async throws {
 		let theme = try Self.theme("LightOnly")
 		let file = FileManager.default.temporaryDirectory.appendingPathComponent("ThemeColors-\(UUID().uuidString).json")
-		let stale = ThemeColorCacheEnvelope(probeVersion: ArticleThemeColorProbe.version, coreCSSHash: "old",
+		let stale = ThemeColorCacheEnvelope(probeVersion: ArticleThemeColorProbe.version - 1,
 											entries: [theme.colorCacheKey: Self.measurement(page: "#111111"), "gone": Self.measurement(page: "#222222")])
 		try JSONEncoder().encode(stale).write(to: file)
 		await Self.withIsolatedStore(file: file, measurer: { _ in Self.measurement(page: "#333333") }, body: {
-			ArticleThemeColorStore.configure(ArticleThemeProbeEnvironment(
-				pageHTML: "", styleSubstitutions: [:], lang: "en", coreCSSHash: "new",
-				makePagePreferences: { WKWebpagePreferences() }))
 			// Entries stay in use until the re-measure finishes.
 			#expect(ArticleThemeColorStore.activeCore.measurement(forKey: theme.colorCacheKey)?.pageLight == "#111111")
 			let changed = await ArticleThemeColorStore.remeasureIfStale([theme])
@@ -255,13 +252,35 @@ final class ThemeColorStoreTestLock: @unchecked Sendable {
 		})
 	}
 
+	@Test func legacyEnvelopeWithCoreCSSHashStillDecodesAndStaysFresh() async throws {
+		let theme = try Self.theme("LightOnly")
+		let file = FileManager.default.temporaryDirectory.appendingPathComponent("ThemeColors-\(UUID().uuidString).json")
+		let legacyJSON = """
+		{
+			"probeVersion": \(ArticleThemeColorProbe.version),
+			"coreCSSHash": "legacy-hash-ignored",
+			"entries": {
+				"\(theme.colorCacheKey)": {
+					"pageLight": "#111111", "pageDark": "#000000",
+					"inkLight": "#111111", "inkDark": "#EEEEEE",
+					"linkLight": "#0000CC", "linkDark": "#99CCFF",
+					"pageWasPaintedLight": true, "pageWasPaintedDark": true,
+					"hasDarkModeVariant": true
+				}
+			}
+		}
+		"""
+		try Data(legacyJSON.utf8).write(to: file)
+		await Self.withIsolatedStore(file: file) {
+			#expect(ArticleThemeColorStore.activeCore.measurement(forKey: theme.colorCacheKey)?.pageLight == "#111111")
+			#expect(!ArticleThemeColorStore.activeCore.isPersistedCacheStale())
+		}
+	}
+
 	@Test func freshCacheIsNotRemeasured() async throws {
 		let theme = try Self.theme("LightOnly")
 		let calls = Counter()
 		await Self.withIsolatedStore(measurer: { _ in calls.value += 1; return Self.measurement(page: "#333333") }, body: {
-			ArticleThemeColorStore.configure(ArticleThemeProbeEnvironment(
-				pageHTML: "", styleSubstitutions: [:], lang: "en", coreCSSHash: "same",
-				makePagePreferences: { WKWebpagePreferences() }))
 			#expect(await ArticleThemeColorStore.remeasureIfStale([theme]).isEmpty)
 			#expect(calls.value == 0)
 		})

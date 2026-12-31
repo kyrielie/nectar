@@ -63,7 +63,6 @@
 		218AC1C85EECFA4EC7BADE9C /* AppDefaults+ArticleDisplay.swift in Sources */ = {isa = PBXBuildFile; fileRef = DB9A1DC76923D1B75849C4FC /* AppDefaults+ArticleDisplay.swift */; };
 		2232928330B011A8419E445F /* TestDefaultsIsolation.swift in Sources */ = {isa = PBXBuildFile; fileRef = A05F55974C187B1FD8572CED /* TestDefaultsIsolation.swift */; };
 		230103A6A86E443B70B11D1D /* WidgetSnapshotTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5014972E15FDD5653CDBB3F /* WidgetSnapshotTests.swift */; };
-		238DAE0FF31E55B936149974 /* ThemeColorTable.json in Resources */ = {isa = PBXBuildFile; fileRef = 7284E40A06E9D8C3BD8787F1 /* ThemeColorTable.json */; };
 		23C1D9096A753EE6B3FE4C56 /* AO3WorkInfoViewModelTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C41CE3DF18CFFBF9C78AC5C /* AO3WorkInfoViewModelTests.swift */; };
 		245C1A2CA7ABF4793A42D034 /* HexColor in Frameworks */ = {isa = PBXBuildFile; productRef = 14513D98D0E8F5EBEB42FA54 /* HexColor */; };
 		256DF5882A655EE1AA08F556 /* WidgetStylePalette.swift in Sources */ = {isa = PBXBuildFile; fileRef = C4354B2FA9930623EEF8F978 /* WidgetStylePalette.swift */; };
@@ -188,7 +187,6 @@
 		643BB3740F96443AC96B7563 /* WidgetAppGroup.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6BBE057471A2F7A3A1CFB12C /* WidgetAppGroup.swift */; };
 		6483B100DB8F2C96D7D114E9 /* AccentColorAssetsResolutionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D6ACAC362F96FA3FE13CE52E /* AccentColorAssetsResolutionTests.swift */; };
 		64CD2408A3A64C491EFE8C0E /* SettingsModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 612DF9D3EB2EEC71DDA0C4AB /* SettingsModel.swift */; };
-		689B75E62FCF9874D8FD0288 /* ThemeColorTableTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 163DE2F34A4B0B812A3549E0 /* ThemeColorTableTests.swift */; };
 		69090766A36958B9702CF751 /* AppNotifications.swift in Sources */ = {isa = PBXBuildFile; fileRef = 634024D7DB275B29230F60F5 /* AppNotifications.swift */; };
 		693BA2878B6BBC3454A0DDF9 /* WidgetProgressBar.swift in Sources */ = {isa = PBXBuildFile; fileRef = A4F76A8939566FD814B7539B /* WidgetProgressBar.swift */; };
 		699EF4D9B0507CC9B686FB17 /* SidebarTreeControllerDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2A2CEA9E5E12154C49D84EF1 /* SidebarTreeControllerDelegate.swift */; };
@@ -553,7 +551,6 @@
 		16019B83487EA2F900C64BE3 /* blank.html */ = {isa = PBXFileReference; lastKnownFileType = text.html; path = blank.html; sourceTree = "<group>"; };
 		16041D264569E10AB01010A0 /* ArticleRenderer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ArticleRenderer.swift; sourceTree = "<group>"; };
 		16088948844690329D209D4A /* ReaderAO3LinkCoordinatorTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReaderAO3LinkCoordinatorTests.swift; sourceTree = "<group>"; };
-		163DE2F34A4B0B812A3549E0 /* ThemeColorTableTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ThemeColorTableTests.swift; sourceTree = "<group>"; };
 		16DAF3D88694E16A39BEC437 /* ReadingInsightsWidget.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReadingInsightsWidget.swift; sourceTree = "<group>"; };
 		1726724C3DBE9D04EB629F8C /* AO3WorkInfoViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AO3WorkInfoViewModel.swift; sourceTree = "<group>"; };
 		1750E93026BC13F09F692030 /* PreloadedWebView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PreloadedWebView.swift; sourceTree = "<group>"; };
@@ -733,7 +730,6 @@
 		6ED26E5EBFAD827088C11837 /* AppDefaults+TextReplacement.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AppDefaults+TextReplacement.swift"; sourceTree = "<group>"; };
 		70EFBF7E445D78286A58FECA /* ReadingTimePieIndicatorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReadingTimePieIndicatorView.swift; sourceTree = "<group>"; };
 		714F4781FD830853627123C0 /* AnnotationCSVExporter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AnnotationCSVExporter.swift; sourceTree = "<group>"; };
-		7284E40A06E9D8C3BD8787F1 /* ThemeColorTable.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = ThemeColorTable.json; sourceTree = "<group>"; };
 		72F2E1704E43D65BF36E4984 /* ArticleThemeSmokeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ArticleThemeSmokeTests.swift; sourceTree = "<group>"; };
 		73709DCFAED61717A969329A /* TextReplacementWorkSheetView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TextReplacementWorkSheetView.swift; sourceTree = "<group>"; };
 		740384DB4E8C2C325B020727 /* ArticleThemeColorStoreAppTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ArticleThemeColorStoreAppTests.swift; sourceTree = "<group>"; };
@@ -1375,7 +1371,6 @@
 				D0382813E8E7DB538C434FDB /* TagBlocklistViewModelTests.swift */,
 				A05F55974C187B1FD8572CED /* TestDefaultsIsolation.swift */,
 				F4F05AFEB354A1C80F1B6F00 /* TextReplacementViewModelsTests.swift */,
-				163DE2F34A4B0B812A3549E0 /* ThemeColorTableTests.swift */,
 				E1131AC6CD60A71F96D32E15 /* TimelineCustomizerCellAccentTintTests.swift */,
 				D4E2ADFB7FDD20801F297052 /* TimelineMarkAllAndScrollGuardTests.swift */,
 				B6BEA6D5FCFD4890557A5237 /* ToolbarFunctionTests.swift */,
@@ -1630,7 +1625,6 @@
 				C06760FF56DDF1A29C7BA2A4 /* page.html */,
 				891918D29FDF1B23C4EE6166 /* PrivacyInfo.xcprivacy */,
 				A717FA6334C142D41B535687 /* Thanks.rtf */,
-				7284E40A06E9D8C3BD8787F1 /* ThemeColorTable.json */,
 			);
 			path = Resources;
 			sourceTree = "<group>";
@@ -2183,7 +2177,6 @@
 				EBC8CA5EE8F9ED07F4F662B8 /* PrivacyInfo.xcprivacy in Resources */,
 				020523D0002AD92A7C4914FE /* SidebarKeyboardShortcuts.plist in Resources */,
 				C72A57D10E174D84437CA709 /* Thanks.rtf in Resources */,
-				238DAE0FF31E55B936149974 /* ThemeColorTable.json in Resources */,
 				7CAA2A034C48057DB61628F3 /* Themes in Resources */,
 				8ED12C1BC67095900FF0F335 /* TimelineKeyboardShortcuts.plist in Resources */,
 				92C363C7AA0B767E6882E4B9 /* annotations.js in Resources */,
@@ -2592,7 +2585,6 @@
 				8FC12284AD8C1A6DE1D6453B /* TagBlocklistViewModelTests.swift in Sources */,
 				2232928330B011A8419E445F /* TestDefaultsIsolation.swift in Sources */,
 				FAFA677EB663DA2F8E152B58 /* TextReplacementViewModelsTests.swift in Sources */,
-				689B75E62FCF9874D8FD0288 /* ThemeColorTableTests.swift in Sources */,
 				5762A9C29875C984347305CC /* TimelineCustomizerCellAccentTintTests.swift in Sources */,
 				522711654BD901E24EEAD4B7 /* TimelineMarkAllAndScrollGuardTests.swift in Sources */,
 				71068C503DE73C124520FD20 /* ToolbarFunctionTests.swift in Sources */,

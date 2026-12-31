@@ -47,7 +47,6 @@ THEME_SKIP_ARGS=(
   -skip-testing:Nectar-iOSTests/ArticleThemeSmokeTests
   -skip-testing:Nectar-iOSTests/ArticleThemeRenderDiffTests
   -skip-testing:Nectar-iOSTests/ArticleThemeColorProbeTests
-  -skip-testing:Nectar-iOSTests/ThemeColorTableGuardTests
 )
 
 # Reset app container for UI tests

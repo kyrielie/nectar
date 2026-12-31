@@ -38,7 +38,7 @@ task**, not this whole index cover-to-cover.
 - **Creating a new theme (start here), required names, bundle checklist** → `creating-a-theme.md`
 - **`.nnwtheme` bundle format / authoring reference / theme families** → `nnwtheme-format.md`
 - **Why themes need no top padding for the full-screen notch cover, the cleanup record, the leftover-rule lint in `gallery/build.py`** → `theme-fullscreen-audit.md`, `nnwtheme-format.md`
-- **Theme color probe/store tests, check matrix, article fixtures, `nnwdump`, regenerating `ThemeColorTable.json`, when to bump the probe version** → `theme-testing.md`
+- **Theme color probe/store tests, check matrix, article fixtures, `nnwdump`, when to bump the probe version** → `theme-testing.md`
 - **Theme mockups, review page, title check, mockup-to-bundle conversion history** → `theme-mockups.md`
 - **The theme gallery (`gallery/`), its build pipeline, or the install deep link** → `theme-gallery.md`
 - **Landing page (`landing/`), its `site.json` config and optional sections** → `landing-page.md`
@@ -175,8 +175,8 @@ it's trusted by default. Specifically:
 | `TraitChangeObserving.swift`, `EmptyStateView.swift`, `ViewAvailability.swift`, iOS 16 minimum deployment target | `module-layout.md`, `upstream-drift.md` |
 | `SurfacePalette`, `AccentColor`, `SurfacePaletteNavigationBarAware`, `ToolbarStyle`/`toolbarStyle`, `BadgeColorPalette`, `BadgeColorTable` | `app-chrome-palette.md` |
 | `.nnwtheme` bundles, `ArticleTheme`, `ArticleThemesManager`, `core.css`/`stylesheet.css` structure | `theme-system.md` |
-| `iOS/Resources/ThemeColorTable.json`, `ThemeColorTableGeneratorTests`/`ThemeColorTableGuardTests`, `ArticleThemeColorProbe.version`, editing `core.css` or a bundled theme's `stylesheet.css`/`template.html` (the table must be regenerated) | `theme-testing.md` (and `article-color-pipeline.md`) 
-| `ArticleThemeCheckMatrixTests`, `ArticleThemeSmokeTests`, `ArticleThemeRenderDiffTests`, `ThemeCheckColumns`, `Tests/NetNewsWire-iOSTests/Fixtures/ThemeCheck/` (article fixtures, `upstream-core.css`), the `nnwdump` capture command, which suites CI skips (`ci.yml`'s `theme_suites` input), `scripts/regenerate-theme-colors.sh`, `.github/workflows/theme-color-table.yml`, `Nectar-Performance.xctestplan` | `theme-testing.md` (and `module-layout.md`, `release-pipeline.md` for the plans and the gate) |
+| `ArticleThemeColorProbe.version`, `ThemeColorCache/ThemeColors.json`, `ArticleThemeColorStore` | `theme-testing.md` (and `article-color-pipeline.md`) |
+| `ArticleThemeCheckMatrixTests`, `ArticleThemeSmokeTests`, `ArticleThemeRenderDiffTests`, `ThemeCheckColumns`, `Tests/NetNewsWire-iOSTests/Fixtures/ThemeCheck/` (article fixtures, `upstream-core.css`), the `nnwdump` capture command, which suites CI skips (`ci.yml`'s `theme_suites` input), `Nectar-Performance.xctestplan` | `theme-testing.md` (and `module-layout.md`, `release-pipeline.md` for the plans and the gate) |
 | `.nnwtheme` bundle-file layout, `Info.plist` `CreatorName`/`License.md` (description, attribution), per-theme fonts, theme families, `template.html` conventions, styleable blocks and ornament placement, the `#nectarState` marker and `data-kind`/`data-value` preface hooks (`setNectarState` in `main.js`), full-screen title spacing, AO3 preface styling variables, `--nnw-*` color tokens and the page-color rule | `nnwtheme-format.md` |
 | `WebViewController.hideBars()` top safe-area handling, `notchCoverView`, the retired 68px clearance rule and its cleanup record | `theme-fullscreen-audit.md`, `nnwtheme-format.md` |
 | Creating a new theme end to end, required file/key/selector names, `buildscripts/theme-generation/theme_inventory.py` (current bundle counts) | `creating-a-theme.md` |

@@ -3,9 +3,9 @@
 //  ArticleTheming
 //
 //  Where measured theme colors live. `colors(for:)` is synchronous and never
-//  blocks: session memory, then the persisted cache, then the bundled table,
-//  then the neutral black/white fallback. Measuring (`ensureMeasured`) is
-//  separate, async, and coalesced per theme. See docs/article-color-pipeline.md.
+//  blocks: session memory, then the persisted cache, then the neutral
+//  black/white fallback. Measuring (`ensureMeasured`) is separate, async,
+//  and coalesced per theme. See docs/article-color-pipeline.md.
 //
 
 import UIKit
@@ -96,7 +96,7 @@ public enum ArticleThemeColorStore {
 		currentCore.inFlight[key] = nil
 	}
 
-	/// When the persisted cache was written under a different probe version or `core.css`,
+	/// When the persisted cache was written under a different probe version,
 	/// re-measure the given installed themes one at a time and replace the cache with the
 	/// results. Entries stay in use meanwhile (no flash). Returns the keys whose values changed,
 	/// so the caller can repost the current-theme notification.
@@ -145,24 +145,13 @@ public enum ArticleThemeColorStore {
 	}
 }
 
-// MARK: - Core (state, disk, bundled table)
+// MARK: - Core (state, disk)
 
-/// The persisted file's shape.
+/// The persisted file's shape. Older files on disk that still carry a `coreCSSHash`
+/// key decode cleanly because `JSONDecoder` ignores unknown keys.
 struct ThemeColorCacheEnvelope: Codable, Equatable, Sendable {
 	var probeVersion: Int
-	var coreCSSHash: String
 	var entries: [String: ArticleThemeColorMeasurement]
-}
-
-/// The bundled table's shape (`iOS/Resources/ThemeColorTable.json`).
-struct ThemeColorBundledTable: Codable, Equatable, Sendable {
-	struct Entry: Codable, Equatable, Sendable {
-		var key: String
-		var measurement: ArticleThemeColorMeasurement
-	}
-	var probeVersion: Int
-	var coreCSSHash: String
-	var themes: [String: Entry]
 }
 
 final class ThemeColorStoreCore: Sendable {
@@ -174,24 +163,15 @@ final class ThemeColorStoreCore: Sendable {
 		var disk = [String: ArticleThemeColorMeasurement]()
 		var diskLoaded = false
 		var persistedProbeVersion: Int?
-		var persistedCoreCSSHash: String?
-		var bundled: [String: ArticleThemeColorMeasurement]?
-		var bundledLoader: (@Sendable () -> [String: ArticleThemeColorMeasurement])?
-		var bundledCoreCSSHashLoader: (@Sendable () -> String?)?
-		var bundledCoreCSSHash: String?
 		var attempts = [String: Int]()
 	}
 
 	private let state: OSAllocatedUnfairLock<State>
 	@MainActor var inFlight = [String: Task<Void, Never>]()
 
-	init(fileURL: URL? = ThemeColorStoreCore.defaultFileURL(),
-	     bundledLoader: (@Sendable () -> [String: ArticleThemeColorMeasurement])? = ThemeColorStoreCore.loadBundledFromMainBundle,
-	     bundledCoreCSSHashLoader: (@Sendable () -> String?)? = ThemeColorStoreCore.loadBundledCoreCSSHashFromMainBundle) {
+	init(fileURL: URL? = ThemeColorStoreCore.defaultFileURL()) {
 		var initial = State()
 		initial.fileURL = fileURL
-		initial.bundledLoader = bundledLoader
-		initial.bundledCoreCSSHashLoader = bundledCoreCSSHashLoader
 		state = OSAllocatedUnfairLock(initialState: initial)
 	}
 
@@ -204,40 +184,6 @@ final class ThemeColorStoreCore: Sendable {
 		return URL(fileURLWithPath: folder).appendingPathComponent("ThemeColors.json")
 	}
 
-	/// Reads `ThemeColorTable.json` from the main bundle, keyed by cache key. Empty if absent or unreadable.
-	@Sendable static func loadBundledFromMainBundle() -> [String: ArticleThemeColorMeasurement] {
-		guard let url = Bundle.main.url(forResource: "ThemeColorTable", withExtension: "json"),
-			  let data = try? Data(contentsOf: url) else {
-			return [:]
-		}
-		return bundledMeasurements(from: data)
-	}
-
-	/// The `core.css` hash the bundled table was generated against, or nil if there is no
-	/// readable table.
-	@Sendable static func loadBundledCoreCSSHashFromMainBundle() -> String? {
-		guard let url = Bundle.main.url(forResource: "ThemeColorTable", withExtension: "json"),
-			  let data = try? Data(contentsOf: url) else {
-			return nil
-		}
-		return bundledCoreCSSHash(from: data)
-	}
-
-	static func bundledCoreCSSHash(from data: Data) -> String? {
-		(try? JSONDecoder().decode(ThemeColorBundledTable.self, from: data))?.coreCSSHash
-	}
-
-	static func bundledMeasurements(from data: Data) -> [String: ArticleThemeColorMeasurement] {
-		guard let table = try? JSONDecoder().decode(ThemeColorBundledTable.self, from: data) else {
-			return [:]
-		}
-		var result = [String: ArticleThemeColorMeasurement]()
-		for entry in table.themes.values {
-			result[entry.key] = entry.measurement
-		}
-		return result
-	}
-
 	// MARK: Configuration
 
 	var environment: ArticleThemeProbeEnvironment? {
@@ -248,17 +194,15 @@ final class ThemeColorStoreCore: Sendable {
 		state.withLock { $0.environment = environment }
 	}
 
-	/// Resets everything and points the core at a new file and bundled loader. For tests.
-	func resetForTesting(fileURL: URL?, bundledLoader: (@Sendable () -> [String: ArticleThemeColorMeasurement])?, bundledCoreCSSHashLoader: (@Sendable () -> String?)? = nil) {
+	/// Resets everything and points the core at a new file. For tests.
+	func resetForTesting(fileURL: URL?) {
 		state.withLock {
 			$0 = State()
 			$0.fileURL = fileURL
-			$0.bundledLoader = bundledLoader
-			$0.bundledCoreCSSHashLoader = bundledCoreCSSHashLoader
 		}
 	}
 
-	// MARK: Lookup (memory, disk, bundled)
+	// MARK: Lookup (memory, disk)
 
 	func measurement(forKey key: String) -> ArticleThemeColorMeasurement? {
 		state.withLock { s in
@@ -266,22 +210,7 @@ final class ThemeColorStoreCore: Sendable {
 				return hit
 			}
 			Self.loadDiskIfNeeded(&s)
-			if let hit = s.disk[key] {
-				return hit
-			}
-			if s.bundled == nil {
-				s.bundled = s.bundledLoader?() ?? [:]
-				s.bundledCoreCSSHash = s.bundledCoreCSSHashLoader?()
-			}
-			// The cache key covers a theme's own files and the probe version but not
-			// `core.css`, so a table generated against a different `core.css` is stale. The
-			// guard test catches that in CI; this keeps a stale table from being trusted in
-			// the app. Until the environment is configured the hash cannot be compared, and
-			// the table is used.
-			if let tableHash = s.bundledCoreCSSHash, let environment = s.environment, tableHash != environment.coreCSSHash {
-				return nil
-			}
-			return s.bundled?[key]
+			return s.disk[key]
 		}
 	}
 
@@ -310,28 +239,26 @@ final class ThemeColorStoreCore: Sendable {
 
 	// MARK: Staleness
 
-	/// True when a persisted file exists and was written under a different probe version
-	/// or `core.css` than the current ones. No file, or no configured environment: not stale.
+	/// True when a persisted file exists and was written under a different probe version.
+	/// No file: not stale.
 	func isPersistedCacheStale() -> Bool {
 		state.withLock { s in
 			Self.loadDiskIfNeeded(&s)
-			guard let version = s.persistedProbeVersion, let hash = s.persistedCoreCSSHash,
-				  let environment = s.environment else {
+			guard let version = s.persistedProbeVersion else {
 				return false
 			}
-			return version != ArticleThemeColorProbe.version || hash != environment.coreCSSHash
+			return version != ArticleThemeColorProbe.version
 		}
 	}
 
 	/// Replaces the persisted entries (and session memory for those keys) and stamps the
-	/// file with the current probe version and `core.css` hash.
+	/// file with the current probe version.
 	func replacePersistedEntries(with entries: [String: ArticleThemeColorMeasurement]) {
 		let pending: (URL, Data)? = state.withLock { s in
 			Self.loadDiskIfNeeded(&s)
 			s.disk = entries
 			s.memory.merge(entries) { _, new in new }
 			s.persistedProbeVersion = ArticleThemeColorProbe.version
-			s.persistedCoreCSSHash = s.environment?.coreCSSHash ?? ""
 			return Self.encodedEnvelope(&s)
 		}
 		Self.write(pending)
@@ -353,24 +280,19 @@ final class ThemeColorStoreCore: Sendable {
 		}
 		s.disk = envelope.entries
 		s.persistedProbeVersion = envelope.probeVersion
-		s.persistedCoreCSSHash = envelope.coreCSSHash
 	}
 
 	/// Encodes the file as it will be written. A file that already exists keeps its own
-	/// probe version and `core.css` hash (so a stale file stays stale until it is re-measured);
-	/// a new file is stamped with the current ones.
+	/// probe version (so a stale file stays stale until it is re-measured); a new file is
+	/// stamped with the current version.
 	private static func encodedEnvelope(_ s: inout State) -> (URL, Data)? {
 		guard let url = s.fileURL else {
 			return nil
 		}
-		if s.persistedProbeVersion == nil || s.persistedCoreCSSHash == nil {
+		if s.persistedProbeVersion == nil {
 			s.persistedProbeVersion = ArticleThemeColorProbe.version
-			if let configuredHash = s.environment?.coreCSSHash {
-				s.persistedCoreCSSHash = configuredHash
-			}
 		}
 		let envelope = ThemeColorCacheEnvelope(probeVersion: s.persistedProbeVersion ?? ArticleThemeColorProbe.version,
-											   coreCSSHash: s.persistedCoreCSSHash ?? "",
 											   entries: s.disk)
 		guard let data = try? JSONEncoder().encode(envelope) else {
 			return nil
