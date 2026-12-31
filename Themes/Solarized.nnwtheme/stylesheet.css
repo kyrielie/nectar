@@ -57,7 +57,7 @@ p:has(> .versalCap:first-child)::first-letter{font-family:var(--fh);float:left;f
 .t1 .ao3SeriesPrefaceEntry{margin-right:.5em}
 .t1 .ao3SeriesPrefaceLinks{display:block;margin-top:.2em;font-size:.95em}
 .t1 .ao3SeriesNavDisabled{opacity:.45}
-.t1 #bodyContainer [role="article"] a{color:var(--a);text-decoration:none;border-bottom:1px solid var(--a)}
+.t1 #bodyContainer [role="article"] a:not(.nectarButton){color:var(--a);text-decoration:none;border-bottom:1px solid var(--a)}
 @media (prefers-color-scheme: dark){
 :root{--nnw-bg:#002b36;--sf:#073642;--nnw-ink:#93a1a1;--nnw-link:#268bd2;--h:#eee8d5;--a:#268bd2;}
 }
@@ -75,7 +75,7 @@ html{font:-apple-system-body}
 
 /* Pass 14: Tailored AO3 card and button tokens */
 :root {
-	--ao3-card-background-color: var(--ao3-preface-background-color, var(--sf, #eee8d5));
+	--ao3-card-background-color: var(--sf, #eee8d5);
 	--ao3-card-border-color: rgba(88, 110, 117, 0.25);
 	--ao3-card-border-width: 1px;
 	--ao3-card-radius: 4px;
@@ -88,7 +88,7 @@ html{font:-apple-system-body}
 }
 @media (prefers-color-scheme: dark) {
 	:root {
-		--ao3-card-background-color: var(--ao3-preface-background-color, var(--sf, #073642));
+		--ao3-card-background-color: var(--sf, #073642);
 		--ao3-card-border-color: rgba(147, 161, 161, 0.24);
 		--ao3-button-background-color: rgba(38, 139, 210, 0.12);
 		--ao3-button-background-hover-color: rgba(38, 139, 210, 0.22);

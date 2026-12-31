@@ -348,7 +348,6 @@ a.footnote {
 	padding: 0 1px;
 	border: none;
 	background: transparent;
-	color: var(--ao3-button-text-color, inherit);
 	font-weight: 500;
 	text-decoration: underline;
 	text-decoration-color: color-mix(in srgb, currentColor 45%, transparent);
@@ -427,7 +426,7 @@ a.footnote {
 	margin: 1.5em 0 0 0;
 	padding: 0.65em 0.85em;
 	background-color: var(--ao3-card-background-color, var(--ao3-preface-background-color, color-mix(in srgb, currentColor 5%, transparent)));
-	border: 1px solid var(--ao3-card-border-color, transparent);
+	border: var(--ao3-card-border-width, 1px) solid var(--ao3-card-border-color, transparent);
 	border-radius: var(--ao3-card-radius, 0.4em);
 	font-size: var(--ao3-series-footer-font-size, 0.9em);
 }
@@ -447,7 +446,7 @@ a.footnote {
 	margin: 1.5em 0 0.75em 0;
 	padding: 0.55em 0.85em;
 	background-color: var(--ao3-card-background-color, var(--ao3-preface-background-color, color-mix(in srgb, currentColor 5%, transparent)));
-	border: 1px solid var(--ao3-card-border-color, transparent);
+	border: var(--ao3-card-border-width, 1px) solid var(--ao3-card-border-color, transparent);
 	border-radius: var(--ao3-card-radius, 0.4em);
 	font-size: var(--ao3-series-footer-font-size, 0.9em);
 	text-align: center;

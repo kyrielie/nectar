@@ -339,7 +339,7 @@ the code path is in `theme-system.md`.
 #### AO3 preface, cards, and Nectar buttons
 
 The AO3 work preface (`#ao3SyntheticPreface` / `#ao3Preface`, both carrying
-`.ao3Preface`), stub fetch notice (`p.ao3ChapterFetchNotice`), and interactive
+`.ao3Preface`), stub fetch notice (`div.ao3ChapterFetchNotice`), and interactive
 Nectar buttons (`.nectarButton`, shared by `.ao3SeriesNavLink`,
 `.ao3ChapterCommentButton`, and `.ao3ChapterFetchButton`) are styled from
 `Shared/Article Rendering/core.css` so every theme gets a usable layout out of
@@ -348,17 +348,19 @@ optionally in `@media (prefers-color-scheme: dark)`):
 
 ```css
 :root {
-	/* Shared card tokens (used by .ao3Preface, .ao3ChapterFetchNotice) */
-	--ao3-card-background-color: transparent;
-	--ao3-card-border-color: color-mix(in srgb, currentColor 15%, transparent);
-	--ao3-card-border-radius: 6px;
+	/* Shared card tokens (used by .ao3ChapterFetchNotice, .ao3SeriesFooterEntry, #children, .ao3ChapterCommentBox) */
+	--ao3-card-background-color: var(--ao3-preface-background-color, color-mix(in srgb, currentColor 5%, transparent));
+	--ao3-card-border-color: transparent;
+	--ao3-card-border-width: 1px;
+	--ao3-card-radius: 0.4em;
 
-	/* Shared button tokens (used by .nectarButton) */
+	/* Shared button tokens (used by .nectarButton in fetch notices, comment boxes, and endcards) */
 	--ao3-button-background-color: color-mix(in srgb, currentColor 7%, transparent);
 	--ao3-button-background-hover-color: color-mix(in srgb, currentColor 12%, transparent);
 	--ao3-button-border-color: color-mix(in srgb, currentColor 20%, transparent);
+	--ao3-button-border-width: 1px;
 	--ao3-button-text-color: inherit;
-	--ao3-button-border-radius: 6px;
+	--ao3-button-radius: 6px;
 
 	/* Preface-specific overrides (fall back to --ao3-card-* above) */
 	--ao3-preface-border-color: var(--ao3-card-border-color);
@@ -513,7 +515,7 @@ style it. Verified against `Shared/Article Rendering/template.html`,
 | Dateline | `.articleDateline` or `.articleDatelineTitle` | template (`[[dateline_style]]`) | Which class is used depends on whether the article has a title. |
 | External link | `.externalLink` | template | |
 | Body container | `#bodyContainer.articleBody` | template | Hard constraint: keep the id and the `articleBody` class. Everything below is inside it. |
-| Fetch notice | `p.ao3ChapterFetchNotice`, `.ao3ChapterFetchButton.nectarButton` | generated (`ArticleRenderer`) | "Full text unavailable: ..." notice prepended to the body when `contentHTML` is nil, styled via `--ao3-card-*` and `--ao3-button-*`. |
+| Fetch notice | `div.ao3ChapterFetchNotice`, `.ao3ChapterFetchButton.nectarButton` | generated (`ArticleRenderer`) | Stub or fetch-error notice rendered below the synthetic preface for stubs (or top of body for cached update failures), styled via `--ao3-card-*` and `--ao3-button-*`. |
 | Preface | `.ao3Preface` (`#ao3Preface` fetched / `#ao3SyntheticPreface` pre-fetch), `dl.tags`, `dt`, `dd`, `dt.wide`, `dd.wide` | generated (`AO3PrefaceRenderer`) | Structure and defaults live in `core.css`; themes restyle through `--ao3-preface-*` / `--ao3-card-*`. `.wide` rows span the full preface width on their own line. Rows carry `data-kind` (see "Nectar state hooks"). Ambrosia items may carry their own embedded preface markup instead and get no hooks. |
 | Nectar state marker | `#nectarState[data-starred]`, `[data-loved]`, `[data-restricted]` | generated (`ArticleRenderer.nectarStateMarkerHTML`) | Hidden, empty `<span>` first in the body, only for a real article. Select preface styling from it with sibling selectors; see "Nectar state hooks". |
 | Preface row kinds | `dt[data-kind]`, `dd[data-kind]`, `[data-value]` on category values | generated (`AO3PrefaceRenderer`) | Row type for per-type colors; absent on prefaces stored before the hook existed. |

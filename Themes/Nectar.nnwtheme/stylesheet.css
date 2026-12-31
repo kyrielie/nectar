@@ -54,7 +54,7 @@ html{font:-apple-system-body}
 
 /* Pass 14: Tailored AO3 card and button tokens */
 :root {
-	--ao3-card-background-color: var(--ao3-preface-background-color, var(--plate, #fffdf8));
+	--ao3-card-background-color: var(--plate, #fffdf8);
 	--ao3-card-border-color: rgba(166, 124, 31, 0.38);
 	--ao3-card-border-width: 1px;
 	--ao3-card-radius: 0.5px;
@@ -67,7 +67,7 @@ html{font:-apple-system-body}
 }
 @media (prefers-color-scheme: dark) {
 	:root {
-		--ao3-card-background-color: var(--ao3-preface-background-color, var(--plate, #241c22));
+		--ao3-card-background-color: var(--plate, #241c22);
 		--ao3-card-border-color: rgba(207, 168, 95, 0.28);
 		--ao3-button-background-color: rgba(207, 168, 95, 0.10);
 		--ao3-button-background-hover-color: rgba(207, 168, 95, 0.20);
