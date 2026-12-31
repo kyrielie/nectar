@@ -4,8 +4,8 @@
 //
 //  Where measured theme colors live. `colors(for:)` is synchronous and never
 //  blocks: session memory, then the persisted cache, then the bundled table,
-//  then the legacy scanner. Measuring (`ensureMeasured`) is separate, async,
-//  and coalesced per theme. See docs/article-color-pipeline.md.
+//  then the neutral black/white fallback. Measuring (`ensureMeasured`) is
+//  separate, async, and coalesced per theme. See docs/article-color-pipeline.md.
 //
 
 import UIKit
@@ -52,10 +52,9 @@ public enum ArticleThemeColorStore {
 	}
 
 	/// Never blocks. A measured theme gets its measured colors; any other theme gets the
-	/// legacy scanner's, with `hasDarkModeVariant` taken from the theme's own stylesheet.
+	/// neutral black/white fallback, with `hasDarkModeVariant` taken from the theme's own stylesheet.
 	public static func colors(for theme: ArticleTheme) -> ArticleThemeColorExtractor.ThemeColors {
-		if ArticleThemeColorProbe.isEnabled,
-		   let measurement = activeCore.measurement(forKey: theme.colorCacheKey),
+		if let measurement = activeCore.measurement(forKey: theme.colorCacheKey),
 		   let colors = themeColors(from: measurement) {
 			return colors
 		}
@@ -65,9 +64,6 @@ public enum ArticleThemeColorStore {
 	}
 
 	public static func hasMeasurement(for theme: ArticleTheme) -> Bool {
-		guard ArticleThemeColorProbe.isEnabled else {
-			return false
-		}
 		return activeCore.measurement(forKey: theme.colorCacheKey) != nil
 	}
 
@@ -75,9 +71,6 @@ public enum ArticleThemeColorStore {
 	/// Concurrent callers for the same theme share one measurement. Successes are persisted;
 	/// failures are remembered for the session only.
 	@MainActor public static func ensureMeasured(_ theme: ArticleTheme) async {
-		guard ArticleThemeColorProbe.isEnabled else {
-			return
-		}
 		let currentCore = activeCore
 		let key = theme.colorCacheKey
 		if currentCore.measurement(forKey: key) != nil {

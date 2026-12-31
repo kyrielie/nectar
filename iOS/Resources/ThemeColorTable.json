@@ -1,5 +1,5 @@
 {
-  "coreCSSHash" : "dfc79c33aec54cc7ed7c35aa59bb15eb030e26885815a8c9a9337d9724f3df68",
+  "coreCSSHash" : "65304376b72de3736c056993ffe74e591518bc2a45cc88fe26a169390fc277d8",
   "probeVersion" : 1,
   "themes" : {
     "Dark Academia" : {
@@ -17,7 +17,7 @@
       }
     },
     "Default" : {
-      "key" : "fda290829c890dd71c1d1f95a9f73bb2b7cf0dd42f371f4734297da29b6c0f87",
+      "key" : "d7f0ae93f0218b784c9846374f510fb4197601cae44c5d439396de8db3afd5b2",
       "measurement" : {
         "hasDarkModeVariant" : true,
         "inkDark" : "#FFFFFF",

@@ -753,7 +753,7 @@ extension ArticleRenderer {
 			let canRetry = AO3FetchPolicy.canCheckForUpdates(for: article) && AO3FetchPolicy.isNetworkRequestAllowed(for: article)
 			if canRetry {
 				let retryLabel = NSLocalizedString("Retry", comment: "Button in notice to retry checking for updates").escapingSpecialXMLCharacters
-				return "<div class='ao3ChapterFetchNotice'><p>\(escapedMessage)</p><a class='ao3ChapterFetchButton' href='nectar-ao3-fetch://retry'>\(retryLabel)</a></div>"
+				return "<div class='ao3ChapterFetchNotice'><p>\(escapedMessage)</p><a class='nectarButton ao3ChapterFetchButton' href='nectar-ao3-fetch://retry'>\(retryLabel)</a></div>"
 			}
 			return "<div class='ao3ChapterFetchNotice'><p>\(escapedMessage)</p></div>"
 		}
@@ -785,7 +785,7 @@ extension ArticleRenderer {
 		let escapedMessage = message.escapingSpecialXMLCharacters
 		if let action {
 			let escapedLabel = action.label.escapingSpecialXMLCharacters
-			return "<div class='ao3ChapterFetchNotice'><p>\(escapedMessage)</p><a class='ao3ChapterFetchButton' href='\(action.href)'>\(escapedLabel)</a></div>"
+			return "<div class='ao3ChapterFetchNotice'><p>\(escapedMessage)</p><a class='nectarButton ao3ChapterFetchButton' href='\(action.href)'>\(escapedLabel)</a></div>"
 		}
 		return "<div class='ao3ChapterFetchNotice'><p>\(escapedMessage)</p></div>"
 	}

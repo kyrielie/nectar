@@ -213,7 +213,7 @@ a.footnote {
 #ao3Preface {
 	margin: 0 0 1.5em 0;
 	padding-bottom: 1em;
-	border-bottom: 1px solid var(--ao3-preface-border-color, rgba(0, 0, 0, 0.15));
+	border-bottom: 1px solid var(--ao3-preface-border-color, color-mix(in srgb, currentColor 18%, transparent));
 	background-color: var(--ao3-preface-background-color, transparent);
 	font-size: var(--ao3-preface-font-size, 0.9em);
 	color: var(--ao3-preface-text-color, inherit);
@@ -283,8 +283,8 @@ a.footnote {
 .ao3ChapterFetchNotice {
 	margin: 0 0 1em 0;
 	padding: 0.65em 0.85em;
-	border-left: 3px solid var(--ao3-notice-border-color, rgba(0, 0, 0, 0.3));
-	background: var(--ao3-notice-background-color, rgba(0, 0, 0, 0.05));
+	border-left: 3px solid var(--ao3-notice-border-color, color-mix(in srgb, currentColor 32%, transparent));
+	background: var(--ao3-notice-background-color, color-mix(in srgb, currentColor 5%, transparent));
 	font-size: 0.9em;
 	display: flex;
 	flex-wrap: wrap;
@@ -300,8 +300,10 @@ a.footnote {
 .ao3ChapterFetchButton {
 	display: inline-block;
 	padding: 0.3em 0.75em;
-	border-radius: 6px;
-	border: 1px solid var(--ao3-notice-border-color, rgba(0, 0, 0, 0.25));
+	border-radius: var(--ao3-button-radius, 6px);
+	border: 1px solid var(--ao3-button-border-color, var(--ao3-notice-border-color, color-mix(in srgb, currentColor 28%, transparent)));
+	background-color: var(--ao3-button-background-color, transparent);
+	color: var(--ao3-button-text-color, inherit);
 	font-style: normal;
 	font-weight: 600;
 	font-size: 0.92em;
@@ -327,7 +329,7 @@ a.footnote {
 	font-size: 0.95em;
 }
 .ao3SeriesNavDisabled {
-	color: var(--ao3-series-nav-disabled-color, rgba(0, 0, 0, 0.4));
+	color: var(--ao3-series-nav-disabled-color, color-mix(in srgb, currentColor 42%, transparent));
 }
 /* Phase 4e: applied by main_ios.js's updateNectarSeriesLink() to a
    First/Previous/Next link while its tap is in flight -- same muted
@@ -335,13 +337,13 @@ a.footnote {
    a <span>, so the same element gets its label/state restored on
    completion rather than being torn down and rebuilt). */
 .nectarSeriesLinkLoading {
-	color: var(--ao3-series-nav-disabled-color, rgba(0, 0, 0, 0.4));
+	color: var(--ao3-series-nav-disabled-color, color-mix(in srgb, currentColor 42%, transparent));
 	pointer-events: none;
 }
 #ao3SeriesFooter {
 	margin: 1.5em 0 0 0;
 	padding-top: 1em;
-	border-top: 1px solid var(--ao3-preface-border-color, rgba(0, 0, 0, 0.15));
+	border-top: 1px solid var(--ao3-preface-border-color, color-mix(in srgb, currentColor 18%, transparent));
 	font-size: var(--ao3-series-footer-font-size, 0.9em);
 }
 .ao3SeriesFooterHeading {
@@ -356,8 +358,9 @@ a.footnote {
 	gap: 0.5em;
 	padding: 0.5em 0.75em;
 	margin-bottom: 0.4em;
-	background-color: var(--ao3-preface-background-color, rgba(0, 0, 0, 0.03));
-	border-radius: 0.4em;
+	background-color: var(--ao3-card-background-color, var(--ao3-preface-background-color, color-mix(in srgb, currentColor 5%, transparent)));
+	border: 1px solid var(--ao3-card-border-color, transparent);
+	border-radius: var(--ao3-card-radius, 0.4em);
 }
 .ao3SeriesFooterName {
 	font-weight: 500;
@@ -368,8 +371,9 @@ a.footnote {
 #children.children.module {
 	margin: 1.5em 0 0 0;
 	padding: 0.65em 0.85em;
-	background-color: var(--ao3-preface-background-color, rgba(0, 0, 0, 0.03));
-	border-radius: 0.4em;
+	background-color: var(--ao3-card-background-color, var(--ao3-preface-background-color, color-mix(in srgb, currentColor 5%, transparent)));
+	border: 1px solid var(--ao3-card-border-color, transparent);
+	border-radius: var(--ao3-card-radius, 0.4em);
 	font-size: var(--ao3-series-footer-font-size, 0.9em);
 }
 #children.children.module h3.heading {
@@ -387,8 +391,9 @@ a.footnote {
 .ao3ChapterCommentBox {
 	margin: 1.5em 0 0.75em 0;
 	padding: 0.55em 0.85em;
-	background-color: var(--ao3-preface-background-color, rgba(0, 0, 0, 0.03));
-	border-radius: 0.4em;
+	background-color: var(--ao3-card-background-color, var(--ao3-preface-background-color, color-mix(in srgb, currentColor 5%, transparent)));
+	border: 1px solid var(--ao3-card-border-color, transparent);
+	border-radius: var(--ao3-card-radius, 0.4em);
 	font-size: var(--ao3-series-footer-font-size, 0.9em);
 	text-align: center;
 }

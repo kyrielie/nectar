@@ -237,15 +237,11 @@ struct ConsecutiveNilBreaker {
 		let root = UIViewController()
 		window.rootViewController = root
 		root.view.addSubview(webView)
-		// Same host as the probe: a hidden window never flipped `prefers-color-scheme` on the CI
-		// simulator, so follow the probe's switch and keep the window technically visible.
-		if ArticleThemeColorProbe.useVisibleHostFallback {
-			window.alpha = 0.01
-			webView.alpha = 0.01
-			window.isHidden = false
-		} else {
-			window.isHidden = true
-		}
+		// Same host as the probe: keep the window technically visible at near-zero alpha
+		// so WebKit flips `prefers-color-scheme` reliably on simulator and device.
+		window.alpha = 0.01
+		webView.alpha = 0.01
+		window.isHidden = false
 		return window
 	}
 
@@ -543,7 +539,7 @@ struct ConsecutiveNilBreaker {
 
 		print("ThemeCheckMatrix \(folder): \(pages) pages in \(ContinuousClock.now - started)\(aborted ? " (aborted by circuit breaker)" : "")")
 		#expect(!aborted, "\(breaker.limit) consecutive pages did not report back in \(folder); the run was aborted. This points at the harness (hidden window, WebKit), not at one theme.")
-		#expect(appearanceMismatches == 0, "\(appearanceMismatches) page(s) did not get the requested prefers-color-scheme; the hidden window did not flip it (see ArticleThemeColorProbe.useVisibleHostFallback)")
+		#expect(appearanceMismatches == 0, "\(appearanceMismatches) page(s) did not get the requested prefers-color-scheme; the host window did not flip it")
 		#expect(failures.isEmpty, "\(failures.count) failure(s):\n\(failures.prefix(60).joined(separator: "\n"))")
 	}
 

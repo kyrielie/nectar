@@ -395,14 +395,14 @@ extension ArticleThemesManager {
 	// MARK: Gate
 
 	/// Native colors are derived from the theme, so a theme with no measurement would paint
-	/// scanner colors first and visibly correct itself. The gate avoids that where it can:
-	/// - measured theme (or the probe is disabled): assign synchronously;
-	/// - the stored theme at launch: assign synchronously with scanner colors, then measure
+	/// fallback colors first and visibly correct itself. The gate avoids that where it can:
+	/// - measured theme: assign synchronously;
+	/// - the stored theme at launch: assign synchronously with fallback colors, then measure
 	///   in the background (see `measureCurrentThemeAndCorrect`);
 	/// - anything else: measure first, assign afterwards, and drop the result if the
 	///   selection changed meanwhile.
 	private func assignOrMeasure(_ theme: ArticleTheme, named themeName: String, isStart: Bool) {
-		if isStart || !ArticleThemeColorProbe.isEnabled || ArticleThemeColorStore.hasMeasurement(for: theme) {
+		if isStart || ArticleThemeColorStore.hasMeasurement(for: theme) {
 			currentTheme = theme
 			return
 		}
@@ -418,11 +418,11 @@ extension ArticleThemesManager {
 	}
 
 	/// For a current theme that was assigned without a measurement: measure it in the
-	/// background and, if its colors differ from the scanner colors already on screen,
+	/// background and, if its colors differ from the fallback colors already on screen,
 	/// repost the current-theme notification once so every native surface updates.
 	func measureCurrentThemeAndCorrect() {
 		let theme = currentTheme
-		guard ArticleThemeColorProbe.isEnabled, !ArticleThemeColorStore.hasMeasurement(for: theme) else {
+		guard !ArticleThemeColorStore.hasMeasurement(for: theme) else {
 			return
 		}
 		let task = Task { @MainActor in
@@ -445,7 +445,7 @@ extension ArticleThemesManager {
 	/// When the persisted cache predates the current probe version or `core.css`,
 	/// re-measure the installed themes at utility priority. Entries stay in use meanwhile.
 	func remeasureInstalledThemesIfStale() {
-		guard ArticleThemeColorProbe.isEnabled, ArticleThemeColorStore.activeCore.isPersistedCacheStale() else {
+		guard ArticleThemeColorStore.activeCore.isPersistedCacheStale() else {
 			return
 		}
 		Task(priority: .utility) { @MainActor in
@@ -462,9 +462,6 @@ extension ArticleThemesManager {
 	/// Measures a newly installed or changed theme ahead of selection. Coalesced by theme
 	/// name here and by cache key in the store, so repeated callbacks do nothing.
 	func prewarmTheme(named themeName: String) {
-		guard ArticleThemeColorProbe.isEnabled else {
-			return
-		}
 		state.withLock { s in
 			guard s.prewarmTasks[themeName] == nil else {
 				return

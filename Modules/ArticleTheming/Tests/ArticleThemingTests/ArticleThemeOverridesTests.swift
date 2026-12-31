@@ -191,6 +191,11 @@ struct ArticleThemeOverridesTests {
 		}
 	}
 
+	@Test func linkRulesExcludeNectarButtons() {
+		let css = ArticleThemeOverrides(linkColorHex: "#0000ff").cssOverrideBlock(themeCSS: nil)
+		#expect(css.contains(":not(.nectarButton)"))
+	}
+
 	@Test func noSelectorIsABareAnchor() {
 		var overrides = ArticleThemeOverrides(linkColorHex: "#0000ff", linkColorDarkHex: "#8888ff")
 		overrides.textColorHex = "#111111"

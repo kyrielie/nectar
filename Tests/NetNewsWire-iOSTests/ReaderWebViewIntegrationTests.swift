@@ -268,4 +268,67 @@ struct ReaderWebViewIntegrationTests {
 		let restoredText = try await webView.evaluateJavaScript("document.querySelector('.articleBody .userstuff p').textContent") as? String
 		#expect(restoredText == "Hello (Y/N), welcome to Chapter 1.")
 	}
+
+	@Test("Vanilla dark nnwtheme without ao3 variables auto-adapts preface, cards, and disabled nav")
+	func vanillaDarkThemeAutoAdaptsNectarElements() async throws {
+		let frame = CGRect(x: 0, y: 0, width: 390, height: 844)
+		let window = UIWindow(frame: frame)
+		let config = WKWebViewConfiguration()
+		config.websiteDataStore = .nonPersistent()
+		let webView = WKWebView(frame: frame, configuration: config)
+		window.addSubview(webView)
+		window.isHidden = false
+		defer { window.isHidden = true }
+
+		let css = Self.loadCoreCSS()
+		let html = """
+		<!doctype html>
+		<html>
+		<head>
+			<style>
+				\(css)
+				body { background-color: #111111; color: #eeeeee; }
+			</style>
+		</head>
+		<body>
+			<div id="ao3Preface" class="ao3Preface"><dl class="tags"><dt>Rating:</dt><dd>General</dd></dl></div>
+			<div class="ao3ChapterFetchNotice"><p>Stub</p><a class="nectarButton ao3ChapterFetchButton" href="nectar-ao3-fetch://fetch">Fetch</a></div>
+			<div class="ao3ChapterCommentBox"><a class="nectarButton ao3ChapterCommentButton" href="#comments">Comment</a></div>
+			<div id="ao3SeriesFooter"><div class="ao3SeriesFooterEntry"><span class="ao3SeriesFooterName">Part 1</span><span class="ao3SeriesFooterLinks"><span class="ao3SeriesNavDisabled">Previous</span></span></div></div>
+		</body>
+		</html>
+		"""
+
+		let waiter = NavigationWaiter()
+		webView.navigationDelegate = waiter
+		webView.loadHTMLString(html, baseURL: nil)
+		try await waiter.waitForFinish()
+
+		let probeJS = """
+		(() => {
+			const redChannel = (str) => {
+				const rgbMatch = /rgba?\\(\\s*(\\d+(?:\\.\\d+)?)/.exec(str || "");
+				if (rgbMatch) {
+					return parseFloat(rgbMatch[1]);
+				}
+				const srgbMatch = /color\\(srgb\\s+(\\d+(?:\\.\\d+)?)/.exec(str || "");
+				if (srgbMatch) {
+					return parseFloat(srgbMatch[1]) * 255;
+				}
+				return -1;
+			};
+			const prefaceBorder = getComputedStyle(document.getElementById("ao3Preface")).borderBottomColor;
+			const footerBg = getComputedStyle(document.querySelector(".ao3SeriesFooterEntry")).backgroundColor;
+			const commentBg = getComputedStyle(document.querySelector(".ao3ChapterCommentBox")).backgroundColor;
+			const disabledColor = getComputedStyle(document.querySelector(".ao3SeriesNavDisabled")).color;
+			return [redChannel(prefaceBorder), redChannel(footerBg), redChannel(commentBg), redChannel(disabledColor)];
+		})()
+		"""
+		let channels = try #require(try await webView.evaluateJavaScript(probeJS) as? [NSNumber]).map(\.doubleValue)
+		#expect(channels.count == 4)
+		#expect(channels[0] > 180, "Expected light-tinted preface border on dark theme, got red=\(channels[0])")
+		#expect(channels[1] > 180, "Expected light-tinted series footer card on dark theme, got red=\(channels[1])")
+		#expect(channels[2] > 180, "Expected light-tinted comment box on dark theme, got red=\(channels[2])")
+		#expect(channels[3] > 180, "Expected light muted disabled nav label on dark theme, got red=\(channels[3])")
+	}
 }

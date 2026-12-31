@@ -29,21 +29,8 @@ import RSCore
 	/// which the cache tracks through its own hash).
 	public nonisolated static let version = 1
 
-	/// Rollback switch. When false the store never measures and never serves a
-	/// measurement, and the theme gate assigns synchronously with scanner colors, which
-	/// restores the pre-probe behavior without touching any call site.
-	public nonisolated static let isEnabled = true
-
 	/// Seconds to wait for the read-back message from one pass.
 	static let passTimeout: Duration = .seconds(5)
-
-	/// Pre-decided fallback if the hidden window does not flip `prefers-color-scheme`
-	/// (acceptance test 1): keep the window and the web view in it, but make both
-	/// technically visible at near-zero alpha. Never switch to `evaluateJavaScript`.
-	/// Now true: the first CI run of the probe suites (iPhone 17 simulator, iOS 26.3.1)
-	/// got no read-back at all from the hidden-window host (every measurement nil, 84
-	/// matrix pages without the requested appearance).
-	static let useVisibleHostFallback = true
 
 	static let messageHandlerName = "themeColorProbe"
 
@@ -340,13 +327,11 @@ import RSCore
 		let root = UIViewController()
 		window.rootViewController = root
 		root.view.addSubview(webView)
-		if useVisibleHostFallback {
-			window.alpha = 0.01
-			webView.alpha = 0.01
-			window.isHidden = false
-		} else {
-			window.isHidden = true
-		}
+		// Keep the host window technically visible at near-zero alpha so WebKit
+		// evaluates `prefers-color-scheme` reliably on both device and simulator.
+		window.alpha = 0.01
+		webView.alpha = 0.01
+		window.isHidden = false
 		return window
 	}
 }

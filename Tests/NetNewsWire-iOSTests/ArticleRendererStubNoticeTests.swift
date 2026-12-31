@@ -83,6 +83,7 @@ import AO3Kit
 		let html = ArticleRenderer.ao3StubNoticeHTML(for: article, isFetching: false)
 		#expect(html?.contains("Showing feed summary stub") == true)
 		#expect(html?.contains("href='nectar-ao3-fetch://fetch'") == true)
+		#expect(html?.contains("class='nectarButton ao3ChapterFetchButton'") == true)
 	}
 }
 

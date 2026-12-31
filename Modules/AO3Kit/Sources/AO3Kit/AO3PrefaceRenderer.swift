@@ -153,7 +153,7 @@ public enum AO3PrefaceRenderer {
 		guard !rowsHTML.isEmpty else {
 			return nil
 		}
-		return "<div id='\(escapeAttribute(id))'><dl class='tags'>\(rowsHTML)</dl></div>"
+		return "<div id='\(escapeAttribute(id))' class='ao3Preface'><dl class='tags'>\(rowsHTML)</dl></div>"
 	}
 
 	/// One `<dt>Series:</dt><dd>...</dd>` pair per entry, not the generic
@@ -326,7 +326,7 @@ public enum AO3PrefaceRenderer {
 		parts.append(directionLink(label: "Previous", direction: "previous", ao3ID: ao3ID, workURL: previousWorkURL))
 		parts.append(directionLink(label: "Next", direction: "next", ao3ID: ao3ID, workURL: nextWorkURL))
 
-		return parts.joined(separator: " · ")
+		return parts.joined(separator: "<span class='ao3SeriesNavSep' aria-hidden='true'> · </span>")
 	}
 
 	private static func directionLink(label: String, direction: String, ao3ID: String?, workURL: String?) -> String {
@@ -342,7 +342,7 @@ public enum AO3PrefaceRenderer {
 	}
 
 	private static func link(label: String, href: String, seriesKey: String) -> String {
-		"<a href='\(escapeAttribute(href))' data-nectar-series-key='\(escapeAttribute(seriesKey))'>\(escape(label))</a>"
+		"<a class='nectarButton ao3SeriesNavLink' href='\(escapeAttribute(href))' data-nectar-series-key='\(escapeAttribute(seriesKey))'>\(escape(label))</a>"
 	}
 
 	private static func disabledLabel(_ label: String) -> String {

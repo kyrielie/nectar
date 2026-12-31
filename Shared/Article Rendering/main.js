@@ -393,6 +393,7 @@ function injectAO3ChapterCommentLinks() {
 		var box = document.createElement("div");
 		box.className = "ao3ChapterCommentBox";
 		var link = document.createElement("a");
+		link.className = "nectarButton ao3ChapterCommentButton";
 		link.href = baseHref + "#comments";
 		link.textContent = "Leave a comment on Chapter " + chapterNum;
 		box.appendChild(link);

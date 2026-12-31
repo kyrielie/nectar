@@ -111,10 +111,7 @@ import WebKit
 		let light = await ArticleThemeColorProbe.runPass(html: html, dark: false, environment: environment)
 		let dark = await ArticleThemeColorProbe.runPass(html: html, dark: true, environment: environment)
 		#expect(light?.dark == false, "Light pass must report matchMedia dark == false")
-		#expect(dark?.dark == true, """
-			Dark pass must report matchMedia dark == true. If this fails with the hidden window, \
-			change ArticleThemeColorProbe.useVisibleHostFallback to true; do not switch to evaluateJavaScript.
-			""")
+		#expect(dark?.dark == true, "Dark pass must report matchMedia dark == true; do not switch to evaluateJavaScript.")
 	}
 
 	@Test func probePageHasNoColorSchemeMetaOrCSP() throws {
@@ -189,49 +186,7 @@ import WebKit
 		#expect(m.pageDark == "#101010")
 	}
 
-	// MARK: 3. Agreement with the legacy scanner
-
-	@Test(.timeLimit(.minutes(5))) func probeAgreesWithScannerWhereScannerFoundAValue() async throws {
-		var mismatches = [String]()
-		var breaker = ConsecutiveNilBreaker()
-		for url in try Self.bundles(in: "Themes") {
-			let theme = try ArticleTheme(url: url, isAppTheme: false)
-			let measured = await ThemeProbeMeasurementCache.measure(theme)
-			breaker.record(isNil: measured == nil)
-			guard let m = measured else {
-				mismatches.append("\(theme.name): probe returned nil")
-				if breaker.isTripped {
-					mismatches.append("aborted after \(breaker.limit) consecutive nil results")
-					break
-				}
-				continue
-			}
-			let scanner = ArticleThemeColorExtractor.colors(for: theme)
-			// ThemeColors does not say whether a value was found, so a value equal to the
-			// scanner's own fallback (white/black page, black/white ink) is skipped.
-			func check(_ label: String, _ scanned: UIColor, fallback: UIColor, _ measured: String) {
-				let s = Self.bytes(scanned)
-				guard s != Self.bytes(fallback) else {
-					return
-				}
-				let p = Self.bytes(measured)
-				if abs(s.r - p.r) > 1 || abs(s.g - p.g) > 1 || abs(s.b - p.b) > 1 {
-					mismatches.append("\(theme.name) \(label): scanner \(s) probe \(measured)")
-				}
-			}
-			// The scanner cannot resolve the `Canvas` system color (Biblioteca sets it on iOS), so it
-			// reads the non-iOS value. The probe measures what WebKit paints, so skip the page colors.
-			if !(theme.css ?? "").contains("Canvas") {
-				check("pageLight", scanner.backgroundColor, fallback: .white, m.pageLight)
-				check("pageDark", scanner.backgroundColorDark, fallback: .black, m.pageDark)
-			}
-			check("inkLight", scanner.textColor, fallback: .black, m.inkLight)
-			check("inkDark", scanner.textColorDark, fallback: .white, m.inkDark)
-		}
-		#expect(mismatches.isEmpty, "Probe and scanner disagree: \(mismatches.joined(separator: "; "))")
-	}
-
-	// MARK: 4. Sanity floor
+	// MARK: 3. Sanity floor
 	// The all-themes sanity check is `ArticleThemeSmokeTests` (heavy, skipped by default in CI).
 
 	@Test func inkEqualToPageIsRejected() async throws {
