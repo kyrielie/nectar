@@ -492,3 +492,17 @@ a.footnote:hover,
 	.xlargeText { font-size: 20px; }
 	.xxlargeText { font-size: 22px; }
 }
+
+/* Pass 14: Tailored AO3 card and button tokens (dark-only) */
+:root {
+	--ao3-card-background-color: var(--ao3-preface-background-color, #2c2c2c);
+	--ao3-card-border-color: var(--rv-rule, #555555);
+	--ao3-card-border-width: 1px;
+	--ao3-card-radius: 5px;
+	--ao3-button-background-color: #3d3d3d;
+	--ao3-button-background-hover-color: #4a4a4a;
+	--ao3-button-border-color: #666666;
+	--ao3-button-border-width: 1px;
+	--ao3-button-text-color: #ffffff;
+	--ao3-button-radius: 5px;
+}

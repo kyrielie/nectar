@@ -72,3 +72,27 @@ html{font:-apple-system-body}
 @supports not (-webkit-touch-callout: none){
 :root{--gx:48px;--u:1px}
 }
+
+/* Pass 14: Tailored AO3 card and button tokens */
+:root {
+	--ao3-card-background-color: var(--ao3-preface-background-color, var(--sf, #eee8d5));
+	--ao3-card-border-color: rgba(88, 110, 117, 0.25);
+	--ao3-card-border-width: 1px;
+	--ao3-card-radius: 4px;
+	--ao3-button-background-color: rgba(31, 108, 168, 0.08);
+	--ao3-button-background-hover-color: rgba(31, 108, 168, 0.16);
+	--ao3-button-border-color: rgba(31, 108, 168, 0.32);
+	--ao3-button-border-width: 1px;
+	--ao3-button-text-color: #1f6ca8;
+	--ao3-button-radius: 4px;
+}
+@media (prefers-color-scheme: dark) {
+	:root {
+		--ao3-card-background-color: var(--ao3-preface-background-color, var(--sf, #073642));
+		--ao3-card-border-color: rgba(147, 161, 161, 0.24);
+		--ao3-button-background-color: rgba(38, 139, 210, 0.12);
+		--ao3-button-background-hover-color: rgba(38, 139, 210, 0.22);
+		--ao3-button-border-color: rgba(38, 139, 210, 0.38);
+		--ao3-button-text-color: #5aaee8;
+	}
+}

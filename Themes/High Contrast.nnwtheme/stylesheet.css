@@ -239,8 +239,8 @@ th {
 }
 
 .ao3ChapterFetchNotice {
-	border-left: 4px solid var(--hc-rule);
-	background: var(--ao3-preface-background-color);
+	background-color: var(--ao3-preface-background-color);
+	border: 2px solid var(--ao3-preface-border-color);
 	color: var(--nnw-ink);
 	font-style: normal;
 }
@@ -273,5 +273,29 @@ th {
 		margin-bottom: 64px;
 		padding-left: 48px;
 		padding-right: 48px;
+	}
+}
+
+/* Pass 14: Tailored AO3 card and button tokens */
+:root {
+	--ao3-card-background-color: var(--ao3-preface-background-color, #f2f2f2);
+	--ao3-card-border-color: var(--ao3-preface-border-color, #000000);
+	--ao3-card-border-width: 2px;
+	--ao3-card-radius: 4px;
+	--ao3-button-background-color: #ffffff;
+	--ao3-button-background-hover-color: #e6e6ff;
+	--ao3-button-border-color: #000000;
+	--ao3-button-border-width: 2px;
+	--ao3-button-text-color: #0000cc;
+	--ao3-button-radius: 4px;
+}
+@media (prefers-color-scheme: dark) {
+	:root {
+		--ao3-card-background-color: var(--ao3-preface-background-color, #1a1a1a);
+		--ao3-card-border-color: var(--ao3-preface-border-color, #ffffff);
+		--ao3-button-background-color: #000000;
+		--ao3-button-background-hover-color: #1f2e3d;
+		--ao3-button-border-color: #ffffff;
+		--ao3-button-text-color: #99ccff;
 	}
 }

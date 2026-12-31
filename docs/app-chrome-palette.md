@@ -21,7 +21,7 @@
 
 How native UIKit chrome (icons, bars, list/settings backgrounds) gets
 tinted, independent of the article-reader theme pipeline documented in
-`article-color-pipeline.md` — a "Slate" surface palette and a light
+`theme-system.md` — a "Slate" surface palette and a light
 article theme can legitimately show different chrome colors at the same
 time, that's intended, not a bug to reconcile.
 
@@ -136,7 +136,7 @@ article).
 **Surface Palette** (`.surfaceTintDidChange`): `ArticleSearchBar`, which
 bakes `barBackground` into a `CGColor` once in `didMoveToSuperview()` and so
 needs its own observer to repaint on a live change (added as part of the
-same fix that gave the article pipeline (`article-color-pipeline.md`) its
+same fix that gave the article pipeline (`theme-system.md`) its
 own live-invalidation hook — same underlying shape, "new machinery added
 without the free live-update behavior a dynamic system color would have
 given it"); `MainFeedCollectionViewController`, which repaints
@@ -390,7 +390,7 @@ view/window reference, called from places like
 `ArticleSearchBar.didMoveToSuperview()` that aren't among those blessed
 contexts. This is flagged as theoretical fragility in a doc comment on
 `barBackground`, not yet confirmed as a reproducing bug on-device. The
-article-background pipeline (`article-color-pipeline.md`) avoids the same
+article-background pipeline (`theme-system.md`) avoids the same
 trap by reading a real view's `.traitCollection`
 (`WebViewController.applyResolvedBackgroundColors`
 reads `webView.traitCollection`) rather than the ambient current one — any

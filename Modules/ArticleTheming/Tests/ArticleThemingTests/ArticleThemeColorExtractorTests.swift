@@ -61,4 +61,17 @@ struct ArticleThemeColorExtractorTests {
 		#expect(stripped.contains("body { color: #111; }"))
 		#expect(stripped.contains("a { color: #00f; }"))
 	}
+
+	@Test func stripBraceBlocksIgnoresSupportsNotWithoutSpace() {
+		let css = "@supportsnot(color: red) { body { color: red; } }"
+		let stripped = ArticleThemeColorExtractor.stripBraceBlocks(css)
+		#expect(stripped == css)
+	}
+
+	@Test func stripBraceBlocksRemovesCompoundCondition() {
+		let css = "@supports (color: red) and (not (color: green)) { body { color: red; } }"
+		let stripped = ArticleThemeColorExtractor.stripBraceBlocks(css)
+		#expect(!stripped.contains("@supports"))
+		#expect(!stripped.contains("color: red"))
+	}
 }

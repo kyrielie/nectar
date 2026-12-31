@@ -31,13 +31,13 @@ task**, not this whole index cover-to-cover.
 - **Folder drag-reorder, or folders nested inside folders (up to 3 levels)** → `nested-folders.md` (and `feed-reordering.md` for the shared `OrderedSet` mechanism)
 - **A feed's address changing / OPML repoint** → `feed-repointing.md`
 - **Refresh not firing, firing too often, or background refresh** → `refresh-throttling.md`
-- **Article background/notch color, or webview appearance live-update** → `article-color-pipeline.md`
+- **Article background/notch color, or webview appearance live-update** → `theme-system.md`
 - **Accent Color / Surface Palette / nav bar tinting (app chrome)** → `app-chrome-palette.md`
 - **Badge Colors (timeline rating/category/warning pill tinting)** → `app-chrome-palette.md`
 - **Article theme (`.nnwtheme`) system itself** → `theme-system.md`
 - **Creating a new theme (start here), required names, bundle checklist** → `creating-a-theme.md`
 - **`.nnwtheme` bundle format / authoring reference / theme families** → `nnwtheme-format.md`
-- **Why themes need no top padding for the full-screen notch cover, the cleanup record, the leftover-rule lint in `gallery/build.py`** → `theme-fullscreen-audit.md`, `nnwtheme-format.md`
+- **Why themes need no top padding for the full-screen notch cover, the cleanup record, the leftover-rule lint in `gallery/build.py`** → `nnwtheme-format.md`
 - **Theme color probe/store tests, check matrix, article fixtures, `nnwdump`, when to bump the probe version** → `theme-testing.md`
 - **Theme mockups, review page, title check, mockup-to-bundle conversion history** → `theme-mockups.md`
 - **The theme gallery (`gallery/`), its build pipeline, or the install deep link** → `theme-gallery.md`
@@ -171,14 +171,14 @@ it's trusted by default. Specifically:
 | `AO3WorksNeedingAttentionView`, `AO3WorksNeedingAttentionViewModel`, `ArticleAttentionInfo`, `fetchAO3AttentionInfo` | `ao3-works-needing-attention.md` |
 | `LibraryCleanupView`, `LibraryCleanupViewModel`, `LibraryCleanupReport`, `LibraryHealthViews` (`StaleWIPsView`, `SeriesGapsView`), `StalledWorkInfo`, `DinosaursViewModel` (Stalled Works mode) | `library-health.md` |
 | `AO3SessionStore`, `AO3AuthenticatedFetcher`, `AO3AuthenticatedWebViewController`, `AO3ChallengeSessionStore`, `AO3KudosManager`, `AO3AccountSettingsView`, or any `NectarAppGroupUserDefaults`-backed AO3 preference | `ao3-authenticated-reading.md` |
-| `ArticleThemeColorExtractor`, `ArticleResolvedColors`, `WebViewController.applyResolvedBackgroundColors`/`observeTraits` | `article-color-pipeline.md` |
+| `ArticleThemeColorExtractor`, `ArticleResolvedColors`, `WebViewController.applyResolvedBackgroundColors`/`observeTraits` | `theme-system.md` |
 | `TraitChangeObserving.swift`, `EmptyStateView.swift`, `ViewAvailability.swift`, iOS 16 minimum deployment target | `module-layout.md`, `upstream-drift.md` |
 | `SurfacePalette`, `AccentColor`, `SurfacePaletteNavigationBarAware`, `ToolbarStyle`/`toolbarStyle`, `BadgeColorPalette`, `BadgeColorTable` | `app-chrome-palette.md` |
 | `.nnwtheme` bundles, `ArticleTheme`, `ArticleThemesManager`, `core.css`/`stylesheet.css` structure | `theme-system.md` |
-| `ArticleThemeColorProbe.version`, `ThemeColorCache/ThemeColors.json`, `ArticleThemeColorStore` | `theme-testing.md` (and `article-color-pipeline.md`) |
+| `ArticleThemeColorProbe.version`, `ThemeColorCache/ThemeColors.json`, `ArticleThemeColorStore` | `theme-testing.md` (and `theme-system.md`) |
 | `ArticleThemeCheckMatrixTests`, `ArticleThemeSmokeTests`, `ArticleThemeRenderDiffTests`, `ThemeCheckColumns`, `Tests/NetNewsWire-iOSTests/Fixtures/ThemeCheck/` (article fixtures, `upstream-core.css`), the `nnwdump` capture command, which suites CI skips (`ci.yml`'s `theme_suites` input), `Nectar-Performance.xctestplan` | `theme-testing.md` (and `module-layout.md`, `release-pipeline.md` for the plans and the gate) |
 | `.nnwtheme` bundle-file layout, `Info.plist` `CreatorName`/`License.md` (description, attribution), per-theme fonts, theme families, `template.html` conventions, styleable blocks and ornament placement, the `#nectarState` marker and `data-kind`/`data-value` preface hooks (`setNectarState` in `main.js`), full-screen title spacing, AO3 preface styling variables, `--nnw-*` color tokens and the page-color rule | `nnwtheme-format.md` |
-| `WebViewController.hideBars()` top safe-area handling, `notchCoverView`, the retired 68px clearance rule and its cleanup record | `theme-fullscreen-audit.md`, `nnwtheme-format.md` |
+| `WebViewController.hideBars()` top safe-area handling, `notchCoverView`, the retired 68px clearance rule and its cleanup record | `nnwtheme-format.md` |
 | Creating a new theme end to end, required file/key/selector names, `buildscripts/theme-generation/theme_inventory.py` (current bundle counts) | `creating-a-theme.md` |
 | Theme mockups (fixed page layout, sample text, review page, title check), mockup-to-bundle conversion, `buildscripts/theme-mockups/` (not in this checkout) | `theme-mockups.md` |
 | `gallery/build.py` (zip naming, bundle checks, `--check-release-identity`), `gallery/test_build.py`, `gallery/test_upstream_pins.py`, `gallery/index.template.html`, `BUNDLED`/`BUNDLED_ID_PREFIXES`, `.github/workflows/gallery.yml`, the `theme-gallery` and `upstream-compat` jobs in `.github/workflows/ci.yml`, `gallery/upstream-compatible.txt`, `gallery/upstream_compat.py`, `gallery/test_upstream_compat.py` | `theme-gallery.md` |

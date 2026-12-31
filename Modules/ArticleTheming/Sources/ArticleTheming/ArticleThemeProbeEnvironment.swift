@@ -3,7 +3,7 @@
 //  ArticleTheming
 //
 //  Everything the color probe needs from the app target, which this package
-//  cannot see (`page.html`, the reader's webpage preferences, `core.css`).
+//  cannot see (`page.html`, the reader's webpage preferences).
 //  The app builds one at launch and hands it to the color store.
 //
 
@@ -17,8 +17,6 @@ public struct ArticleThemeProbeEnvironment: Sendable {
 	public var styleSubstitutions: [String: String]
 	/// The same expression the reader uses for `<html lang>`.
 	public var lang: String
-	/// SHA-256 of the bundled `core.css`, recorded in the persisted cache.
-	public var coreCSSHash: String
 	/// The reader's page preferences (content JavaScript off). A closure
 	/// because `WKWebpagePreferences` is not `Sendable`.
 	public var makePagePreferences: @MainActor @Sendable () -> WKWebpagePreferences
@@ -26,12 +24,10 @@ public struct ArticleThemeProbeEnvironment: Sendable {
 	public init(pageHTML: String,
 	            styleSubstitutions: [String: String],
 	            lang: String,
-	            coreCSSHash: String,
 	            makePagePreferences: @escaping @MainActor @Sendable () -> WKWebpagePreferences) {
 		self.pageHTML = pageHTML
 		self.styleSubstitutions = styleSubstitutions
 		self.lang = lang
-		self.coreCSSHash = coreCSSHash
 		self.makePagePreferences = makePagePreferences
 	}
 }

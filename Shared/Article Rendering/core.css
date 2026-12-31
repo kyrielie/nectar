@@ -283,8 +283,9 @@ a.footnote {
 .ao3ChapterFetchNotice {
 	margin: 0 0 1em 0;
 	padding: 0.65em 0.85em;
-	border-left: 3px solid var(--ao3-notice-border-color, color-mix(in srgb, currentColor 32%, transparent));
-	background: var(--ao3-notice-background-color, color-mix(in srgb, currentColor 5%, transparent));
+	background-color: var(--ao3-card-background-color, var(--ao3-preface-background-color, color-mix(in srgb, currentColor 5%, transparent)));
+	border: var(--ao3-card-border-width, 1px) solid var(--ao3-card-border-color, transparent);
+	border-radius: var(--ao3-card-radius, 0.4em);
 	font-size: 0.9em;
 	display: flex;
 	flex-wrap: wrap;
@@ -297,18 +298,33 @@ a.footnote {
 	font-style: italic;
 	flex: 1 1 12em;
 }
-.ao3ChapterFetchButton {
-	display: inline-block;
-	padding: 0.3em 0.75em;
+.ao3ChapterFetchButton,
+.ao3SeriesFooterLinks .ao3SeriesNavLink,
+.ao3ChapterCommentBox a.nectarButton {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	padding: 0.28em 0.7em;
 	border-radius: var(--ao3-button-radius, 6px);
-	border: 1px solid var(--ao3-button-border-color, var(--ao3-notice-border-color, color-mix(in srgb, currentColor 28%, transparent)));
-	background-color: var(--ao3-button-background-color, transparent);
+	border: var(--ao3-button-border-width, 1px) solid var(--ao3-button-border-color, color-mix(in srgb, currentColor 20%, transparent));
+	background-color: var(--ao3-button-background-color, color-mix(in srgb, currentColor 7%, transparent));
 	color: var(--ao3-button-text-color, inherit);
 	font-style: normal;
 	font-weight: 600;
 	font-size: 0.92em;
+	line-height: 1.25;
 	text-decoration: none;
 	white-space: nowrap;
+}
+.ao3ChapterFetchButton:hover,
+.ao3SeriesFooterLinks .ao3SeriesNavLink:hover,
+.ao3ChapterCommentBox a.nectarButton:hover {
+	background-color: var(--ao3-button-background-hover-color, color-mix(in srgb, currentColor 12%, transparent));
+}
+.ao3ChapterFetchButton:active,
+.ao3SeriesFooterLinks .ao3SeriesNavLink:active,
+.ao3ChapterCommentBox a.nectarButton:active {
+	background-color: var(--ao3-button-background-hover-color, color-mix(in srgb, currentColor 16%, transparent));
 }
 /* No white-space: nowrap here (unlike .ao3SeriesFooterLinks below): the
    preface row sits in the narrow 1fr value column of the dl.tags grid
@@ -324,9 +340,48 @@ a.footnote {
 	margin-top: 0.2em;
 	font-size: 0.95em;
 }
+/* Preface series nav keeps an inline hyperlink style matching the
+   surrounding tags, even though the markup keeps .nectarButton for
+   theme-override exclusions and shared renderer output. */
+.ao3SeriesPrefaceLinks .ao3SeriesNavLink {
+	display: inline;
+	padding: 0 1px;
+	border: none;
+	background: transparent;
+	color: var(--ao3-button-text-color, inherit);
+	font-weight: 500;
+	text-decoration: underline;
+	text-decoration-color: color-mix(in srgb, currentColor 45%, transparent);
+	text-decoration-thickness: 1px;
+	text-underline-offset: 2.5px;
+	border-radius: 2px;
+}
+.ao3SeriesPrefaceLinks .ao3SeriesNavLink:hover,
+.ao3SeriesPrefaceLinks .ao3SeriesNavLink:active {
+	background: color-mix(in srgb, currentColor 10%, transparent);
+	text-decoration-color: currentColor;
+}
 .ao3SeriesFooterLinks {
+	display: inline-flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 0.35em;
 	white-space: nowrap;
 	font-size: 0.95em;
+}
+.ao3SeriesFooterLinks .ao3SeriesNavSep {
+	display: none;
+}
+.ao3SeriesFooterLinks .ao3SeriesNavDisabled {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	padding: 0.28em 0.7em;
+	border-radius: var(--ao3-button-radius, 6px);
+	border: var(--ao3-button-border-width, 1px) solid color-mix(in srgb, var(--ao3-button-border-color, currentColor) 50%, transparent);
+	background-color: transparent;
+	font-size: 0.92em;
+	line-height: 1.25;
 }
 .ao3SeriesNavDisabled {
 	color: var(--ao3-series-nav-disabled-color, color-mix(in srgb, currentColor 42%, transparent));
@@ -359,7 +414,7 @@ a.footnote {
 	padding: 0.5em 0.75em;
 	margin-bottom: 0.4em;
 	background-color: var(--ao3-card-background-color, var(--ao3-preface-background-color, color-mix(in srgb, currentColor 5%, transparent)));
-	border: 1px solid var(--ao3-card-border-color, transparent);
+	border: var(--ao3-card-border-width, 1px) solid var(--ao3-card-border-color, transparent);
 	border-radius: var(--ao3-card-radius, 0.4em);
 }
 .ao3SeriesFooterName {

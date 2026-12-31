@@ -5,7 +5,7 @@
 //  Where measured theme colors live. `colors(for:)` is synchronous and never
 //  blocks: session memory, then the persisted cache, then the neutral
 //  black/white fallback. Measuring (`ensureMeasured`) is separate, async,
-//  and coalesced per theme. See docs/article-color-pipeline.md.
+//  and coalesced per theme. See docs/theme-system.md.
 //
 
 import UIKit

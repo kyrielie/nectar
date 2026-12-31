@@ -22,7 +22,7 @@ For every `.nnwtheme` bundle under `--src` (default: `Themes/` and
    (required `Info.plist` keys, `#bodyContainer`/`articleBody` in
    `template.html`, an overflow guard in the CSS) -- a validation failure
    fails the build (`sys.exit(1)`), a missing overflow guard only warns. A leftover full-screen clearance rule (`Full-screen clearance` comment or
-   `html{padding-top:Npx}`) also only warns; see `theme-fullscreen-audit.md`.
+   `html{padding-top:Npx}`) also only warns; see `nnwtheme-format.md` ("Full-screen reading").
 2. Writes `dist/zips/<BundleStem>.nnwtheme.zip` (`<BundleStem>` is the bundle
    folder name without `.nnwtheme`, e.g. `Ink and Mist.nnwtheme.zip`). The zip
    contains exactly one top-level `<BundleStem>.nnwtheme` folder holding the
@@ -116,7 +116,7 @@ field), driving the gallery's "Light mode"/"Dark mode"/"All" filter chips:
   lum < 0.4` is false when `lum` is `None`).
 
 This is deliberately a much simpler heuristic than
-`ArticleThemeColorExtractor.colors(css:)` (`article-color-pipeline.md`) --
+`ArticleThemeColorProbe` (`theme-system.md`) --
 it only needs a light/dark bucket for the filter UI, not the actual resolved
 colors the app renders, and it works from plain regex rather than the
 extractor's brace-block/variable-resolution machinery (which lives in the
@@ -356,8 +356,7 @@ waiting on the probe check described in `theme-testing.md`.
 After an intentional bundle change, run `python3 gallery/test_upstream_pins.py --print`
 and paste the output over `INTENTIONAL_DELTAS`. Moving the upstream pin means
 regenerating `UPSTREAM` from the new commit by hand; the test does not fetch anything.
-Editing any of these bundles' CSS or template also requires regenerating
-`ThemeColorTable.json` (see `theme-testing.md`).
+Editing any of these bundles' CSS or template automatically updates its `colorCacheKey`.
 
 ## `gallery.yml`
 

@@ -1,8 +1,7 @@
 # Theme testing
 
-How the theme color probe, store and bundled color table are tested, and what
-to do when a guard test fails. Cross-references: `article-color-pipeline.md`
-(what the probe, store and gate do), `theme-system.md`, `nnwtheme-format.md`.
+How the theme color probe, store and check matrix are tested. Cross-references: `theme-system.md`
+(what the probe, store and gate do), `nnwtheme-format.md`.
 
 The probe's own fixture themes (`Tests/NetNewsWire-iOSTests/Fixtures/ThemeColorProbe/`)
 are not described here yet; the check matrix, the article fixtures and the lldb
@@ -11,7 +10,7 @@ capture command are below.
 ## Where tests live
 
 - Anything that needs a `WKWebView` or `Bundle.main` resources (`core.css`,
-  the bundled themes, `ThemeColorTable.json`) is in `Tests/NetNewsWire-iOSTests`.
+  the bundled themes) is in `Tests/NetNewsWire-iOSTests`.
   The package test target cannot see `Bundle.main`.
 - Pure logic (cache key hashing, store lookup order, the persisted file,
   staleness, probe sanity math) is in
@@ -36,98 +35,19 @@ Relevant suites: `ArticleThemeColorProbeTests` (rendering),
 `ArticleThemeSmokeTests` (every bundle passes the probe's sanity check),
 `ArticleThemeColorStoreAppTests` and the package's `ArticleThemeColorStoreTests`
 (store), `ArticleThemesManagerGateTests` (gate and prewarm),
-`ThemeColorTableGeneratorTests` and `ThemeColorTableGuardTests` (bundled table),
 `ArticleThemeCheckMatrixTests` (overflow, image and footnote checks over every theme),
 `ArticleThemeRenderDiffTests` (report against upstream `core.css`),
 `ArticleThemeCheckFixtureTests` (the article fixtures' macro keys).
 
-## The bundled color table
+## When to bump `ArticleThemeColorProbe.version`
 
-`iOS/Resources/ThemeColorTable.json` is the cold-start color source for every
-theme that ships in the app: each `Themes/*.nnwtheme` plus the Default theme
-(stored under the key `Default`). Gallery themes are not tabulated. Shape:
-`{ probeVersion, coreCSSHash, themes: { name: { key, measurement } } }`, where
-`key` is `ArticleTheme.colorCacheKey`. The store reads it last before the
-scanner (`ThemeColorStoreCore.loadBundledFromMainBundle`).
-
-The Default theme's key hashes the raw `Shared/Article Rendering/template.html`
-(and the default `stylesheet.css`), so editing that file, even only its header
-comment, changes the key and needs a regeneration of the table (the colors do not
-change, only the key). `Themes/System.nnwtheme` has a `stylesheet.css` and `template.html`
-byte-identical to the Default theme's, so the two share one key: the table has one more entry
-than it has distinct keys, and the store's loader keeps one measurement per key.
-
-`ThemeColorTableGuardTests` always runs and fails when:
-
-- the table is not in the app bundle or does not decode;
-- its `probeVersion` differs from `ArticleThemeColorProbe.version`;
-- its `coreCSSHash` differs from the SHA-256 of the bundled `core.css`;
-- a shipped theme has no entry, or its entry's `key` no longer matches the
-  theme's stylesheet and template, or the table names a theme that no longer ships;
-- an entry holds a color the store cannot parse.
-
-The failure message says what to do. Editing `core.css`, any bundled theme's
-`stylesheet.css` or `template.html`, or the Default theme's files means
-regenerating the table in the same change.
-
-### Regenerating
-
-Shortcut: `scripts/regenerate-theme-colors.sh` runs the steps below and verifies the result. The manual
-`Regenerate theme color table` workflow (`.github/workflows/theme-color-table.yml`) runs the script on a
-macOS runner and opens a pull request with the JSON.
-
-`ThemeColorTableGeneratorTests.regenerateTable` measures every shipped theme with
-the probe and rewrites the file in the repo checkout (located through
-`#filePath`, so run it from the simulator against this checkout). It is skipped
-unless `REGENERATE_THEME_COLOR_TABLE=1` reaches the test process. With
-`xcodebuild`, variables prefixed `TEST_RUNNER_` are passed to the test runner, so:
-
-```sh
-TEST_RUNNER_REGENERATE_THEME_COLOR_TABLE=1 xcodebuild \
-  -project NetNewsWire.xcodeproj -scheme Nectar-iOS \
-  -only-testing:Nectar-iOSTests/ThemeColorTableGeneratorTests \
-  -xcconfig .github/ios-ci-no-signing.xcconfig \
-  -destination 'platform=iOS Simulator,name=iPhone 17' \
-  test
-```
-
-(Scheme, xcconfig and destination are the ones `test.sh` uses.) If any theme
-fails the probe's sanity check the test fails and writes nothing; investigate
-the theme or the probe, do not lower the floor. After it writes the file, run
-the normal tests once more so the app is rebuilt with the new table, then commit
-the JSON. A new file under `iOS/` is bundled by the next project generation
-(`project.yml` bundles everything under `iOS`); `tableIsBundledAndDecodes` is the
-check that this actually happened.
-
-### Regenerating step by step
-
-1. `xcodegen generate` if `NetNewsWire.xcodeproj` is missing or older than `project.yml`
-   (the project is generated; see `project.yml`).
-2. Run the `xcodebuild` command above. The suite hosts a simulator `WKWebView` and
-   takes a few minutes for a full set of themes. Look for `Wrote N themes to ...` in the
-   output, where N is the number of `Themes/` bundles plus one for Default.
-3. Confirm `iOS/Resources/ThemeColorTable.json` exists and `git diff` shows only that
-   file. If the test failed, nothing was written: the failure message names the theme
-   that did not pass the probe's sanity check.
-4. `xcodegen generate` again so the new file is part of the app target.
-5. Run `ThemeColorTableGuardTests` (add
-   `-only-testing:Nectar-iOSTests/ThemeColorTableGuardTests` to the same command
-   without the environment variable), then commit the JSON.
-
-From the Xcode UI instead: select the Nectar-iOS scheme, open the test navigator, run
-`ThemeColorTableGeneratorTests` > `regenerateTable`, and give the test process
-`REGENERATE_THEME_COLOR_TABLE=1` as an environment variable in the scheme's Test action
-(or in the active test plan's configuration, if the scheme uses one). The `TEST_RUNNER_`
-prefix is only for `xcodebuild`. Remove the variable afterwards, or the test rewrites the
-file on every run.
-
-### When to bump `ArticleThemeColorProbe.version`
-
-Only when the probe's own logic changes (what it reads, how it normalizes, the
-sanity rules), so that every cached and tabulated measurement becomes invalid.
-Do not bump it for a `core.css` change (the cache tracks that through its own
-hash) or for theme edits (the cache key tracks content). Bumping it changes
-every `colorCacheKey`, so regenerate the table in the same change.
+Bump `ArticleThemeColorProbe.version` when the probe's own logic changes (what it
+reads, how it normalizes, the sanity rules) or when `core.css` changes base
+`body`/`.articleBody`/`a` colors in a way that alters measured theme colors.
+Do not bump it for layout/component edits in `core.css` or for individual theme
+edits (each theme's `colorCacheKey` already hashes its own `stylesheet.css` and
+`template.html`). Bumping `version` triggers background re-measurement of
+persisted `ThemeColors.json` entries on next launch without flashing.
 
 ## Smoke test over all themes
 
@@ -135,9 +55,7 @@ every `colorCacheKey`, so regenerate the table in the same change.
 `Themes/` and `gallery-themes/` bundle, stores nothing, fails if any measurement
 is rejected, and prints a median probe time. It lives in its own suite so CI can skip it, see "CI scope". Measurements go
 through `ThemeProbeMeasurementCache` (keyed by `ArticleTheme.colorCacheKey`, declared in
-`ArticleThemeColorProbeTests.swift`), so
-`probeAgreesWithScannerWhereScannerFoundAValue` and this test load a bundle once per test
-process. The old warm-timing loop was deleted; the printed median now mixes real loads and
+`ArticleThemeColorProbeTests.swift`), so suites in the same test process load a bundle once. The old warm-timing loop was deleted; the printed median now mixes real loads and
 cache hits.
 
 ## CI scope
@@ -145,9 +63,9 @@ cache hits.
 The Nectar-CI plan runs everything except the theme suites and the performance tests:
 
 - **Theme suites, skipped in CI by default**: `ArticleThemeCheckMatrixTests`,
-  `ArticleThemeSmokeTests`, `ArticleThemeRenderDiffTests`, `ArticleThemeColorProbeTests` and
-  `ThemeColorTableGuardTests`. The `ios-simulator-test` job in `ci.yml` passes
-  `-skip-testing:Nectar-iOSTests/<Suite>` for all five unless the `theme_suites` input is true.
+  `ArticleThemeSmokeTests`, `ArticleThemeRenderDiffTests`, and `ArticleThemeColorProbeTests`.
+  The `ios-simulator-test` job in `ci.yml` passes `-skip-testing:Nectar-iOSTests/<Suite>` for
+  all four unless the `theme_suites` input is true.
   The input defaults to false for both `release.yml`'s call and a manual `workflow_dispatch`, so the
   release gate never runs them. They take 10+ minutes, so run them locally before a release that
   touches themes. The old "did a theme file change since the last tag" decision step was removed.
@@ -160,19 +78,14 @@ The Nectar-CI plan runs everything except the theme suites and the performance t
   `./test.sh performance` or by choosing that plan in Xcode. Nothing runs them
   automatically. If a performance test is added or renamed, update both plans.
 
-Because the guard tests are skipped in CI, a stale or missing `ThemeColorTable.json` is no longer
-caught by the release gate. Regenerate it with `scripts/regenerate-theme-colors.sh` (or the
-`Regenerate theme color table` workflow, which opens a pull request) after theme or `core.css` edits.
-
-Locally, `./test.sh` runs the whole Nectar-CI plan including the theme suites. To skip them
-the same way CI does, add the five `-skip-testing:` flags to the `xcodebuild` command. To run
+Locally, `./test.sh` skips the four heavy theme suites by default (pass `--theme-suites` to include them). To run
 only them: `-only-testing:Nectar-iOSTests/ArticleThemeCheckMatrixTests` (and the others).
 Whether Xcode 26.3 accepts a Swift Testing suite name in `-skip-testing:` and
 `-only-testing:` in the `Nectar-iOSTests/<Suite>` form has not been confirmed in a CI run;
 if a suite still runs, check the log for its name.
 
 Both heavy suites also have time limits (`.timeLimit(.minutes(n))`: matrix 15, footnotes
-10, smoke 10, render diff 5, probe/scanner agreement 5) and a circuit breaker
+10, smoke 10, render diff 5) and a circuit breaker
 (`ConsecutiveNilBreaker`, 5 pages or themes in a row that did not report back) so a
 systemic failure ends the run early instead of costing one timeout per page. A tripped
 breaker fails the test with a message pointing at the harness.
@@ -225,8 +138,7 @@ Each run prints a `ThemeCheckMatrix <folder>: N pages in <time>` line.
   `clientWidth`, no tolerance) and on any `.articleBody img` that failed to load
   or renders at zero size (images with an empty `src` or `display: none` are
   skipped). It also fails if a page did not get the requested
-  `prefers-color-scheme`, which would make the dark column meaningless; the
-  remedy is `ArticleThemeColorProbe.useVisibleHostFallback`.
+  `prefers-color-scheme`, which would make the dark column meaningless.
 - `footnoteMarkersAreLegibleForThemesThatStyleThem` (`ArticleThemeCheckMatrixTests`) ports the numeral checks of
   `nnw-theme`'s `assets/footnotes.js` for themes whose own stylesheet mentions
   `footnote`: each marker resolves to a

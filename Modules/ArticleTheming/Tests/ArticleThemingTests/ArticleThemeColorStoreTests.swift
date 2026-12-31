@@ -32,8 +32,8 @@ struct ArticleThemeColorStoreTests {
 		try JSONEncoder().encode(envelope).write(to: url)
 	}
 
-	@MainActor private func environment(coreHash: String) -> ArticleThemeProbeEnvironment {
-		ArticleThemeProbeEnvironment(pageHTML: "", styleSubstitutions: [:], lang: "en", coreCSSHash: coreHash,
+	@MainActor private func environment() -> ArticleThemeProbeEnvironment {
+		ArticleThemeProbeEnvironment(pageHTML: "", styleSubstitutions: [:], lang: "en",
 									 makePagePreferences: { WKWebpagePreferences() })
 	}
 
@@ -144,18 +144,18 @@ struct ArticleThemeColorStoreTests {
 		try writeEnvelope(ThemeColorCacheEnvelope(probeVersion: ArticleThemeColorProbe.version, entries: [:]), to: file)
 
 		let same = ThemeColorStoreCore(fileURL: file)
-		same.setEnvironment(environment(coreHash: "old"))
+		same.setEnvironment(environment())
 		#expect(!same.isPersistedCacheStale())
 
 		try writeEnvelope(ThemeColorCacheEnvelope(probeVersion: ArticleThemeColorProbe.version + 1, entries: [:]), to: file)
 		let versionChanged = ThemeColorStoreCore(fileURL: file)
-		versionChanged.setEnvironment(environment(coreHash: "old"))
+		versionChanged.setEnvironment(environment())
 		#expect(versionChanged.isPersistedCacheStale())
 	}
 
-	@MainActor @Test func noFileOrNoEnvironmentIsNotStale() {
+	@MainActor @Test func noFileIsNotStale() {
 		let missing = ThemeColorStoreCore(fileURL: tempFile())
-		missing.setEnvironment(environment(coreHash: "x"))
+		missing.setEnvironment(environment())
 		#expect(!missing.isPersistedCacheStale())
 	}
 

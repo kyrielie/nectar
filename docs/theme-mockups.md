@@ -223,9 +223,8 @@ bundle:
 
 **Page color.** The converted `body` rule should paint the page with `background-color:
 var(--nnw-bg)`. The app measures the rendered page, so the `background` shorthand also
-works now; `background-color` stays preferred because the legacy scanner fallback (used
-until a measurement exists) can only read that property, and it is what the 66 Route A
-bundles already use. See `article-color-pipeline.md`. The converter and `kit.py`
+works now; `background-color` stays preferred because it is what the 66 Route A
+bundles already use. See `theme-system.md`. The converter and `kit.py`
 are outside this repo.
 
 Other rules that mention `.b` are dropped. A converted title therefore sits 12px higher than

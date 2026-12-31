@@ -4,7 +4,7 @@
 //
 //  Regression coverage for the "notch/webview background color goes stale
 //  one appearance-toggle behind" bug fixed in applyResolvedBackgroundColors()
-//  (see the BUG FIX comment there and docs/article-color-pipeline.md).
+//  (see the BUG FIX comment there and docs/theme-system.md).
 //
 //  Pre-fix, applyResolvedBackgroundColors() read isDark off webView.traitCollection
 //  -- the pooled PreloadedWebView, which can lag one trait-change cycle behind

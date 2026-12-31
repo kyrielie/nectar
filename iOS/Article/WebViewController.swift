@@ -329,7 +329,7 @@ final class WebViewController: UIViewController {
 		// still nil, so updateNotchAndPageCounterVisibility has nothing to reuse and
 		// the cover would show the surrounding chrome instead of the theme background.
 		// Reading self.traitCollection is safe here since the view is loaded (see
-		// article-color-pipeline.md).
+		// theme-system.md).
 		configureLoadingOverlayView()
 		let initialColors = Self.resolvedArticleColors(isDark: traitCollection.userInterfaceStyle == .dark)
 		view.backgroundColor = initialColors.background
@@ -355,7 +355,7 @@ final class WebViewController: UIViewController {
 	// read disagrees with WKWebView's own prefers-color-scheme and nothing corrects
 	// it, since observeTraits only fires on a change. Most visible on
 	// themes with no explicit body background (e.g. Broadsheet), whose light and
-	// dark fallbacks are opposites; see article-color-pipeline.md.
+	// dark fallbacks are opposites; see theme-system.md.
 	//
 	// viewDidAppear is the first point guaranteed to run with the view on screen in
 	// a key window. Re-resolving here is a no-op when the earlier read was right.
@@ -1378,7 +1378,7 @@ private extension WebViewController {
 	//
 	// Also re-run on its own (no reload) from the observeTraits handler in
 	// viewDidLoad, since these native colors otherwise go stale until the next
-	// renderPage. See article-color-pipeline.md.
+	// renderPage. See theme-system.md.
 	private func configureLoadingOverlayView() {
 		guard loadingOverlayView.superview == nil else { return }
 		view.addSubview(loadingOverlayView)
@@ -1445,7 +1445,7 @@ private extension WebViewController {
 
 		// Pin the web view's own interface style to the same value, so its prefers-color-scheme
 		// CSS and the native colors below come from one source instead of the pooled web view's
-		// inherited trait (docs/article-color-pipeline.md). Re-applied on every call, so a reused
+		// inherited trait (docs/theme-system.md). Re-applied on every call, so a reused
 		// pooled web view is re-pinned.
 		webView.overrideUserInterfaceStyle = isDark ? .dark : .light
 		webView.backgroundColor = colors.background
@@ -1593,7 +1593,7 @@ extension WebViewController {
 	/// private one, because members of a `private extension` can't be more accessible
 	/// than it. `nonisolated` because it touches no actor-isolated state; otherwise it
 	/// inherits @MainActor and can't be called from a synchronous test. See
-	/// article-color-pipeline.md.
+	/// theme-system.md.
 	nonisolated static func isDarkForColorResolution(selfTraitCollection: UITraitCollection, webViewTraitCollection: UITraitCollection) -> Bool {
 		return selfTraitCollection.userInterfaceStyle == .dark
 	}

@@ -136,8 +136,7 @@ and deletion. It is an `NSFilePresenter` on the Themes folder
 external changes to that folder (e.g. a Finder drag) trigger
 `presentedSubitemDidChange(at:)`, which re-scans and prewarms the changed
 theme's measured colors. Making a resolved theme current goes through a gate
-that can wait for a color measurement first; see the "Theme gate" section of
-`article-color-pipeline.md`.
+that can wait for a color measurement first; see the "Theme gate" subsection under "Color measurement and native backdrop pipeline" below.
 
 State is kept in an `OSAllocatedUnfairLock`-protected `State` struct
 (`currentTheme`, `themeNames`) rather than plain stored properties, since the
@@ -302,60 +301,97 @@ own `<style>` block ahead of everything else once `core.css` gets prepended
 to a theme's stylesheet (which would otherwise push a theme's own leading
 `@import` past the start of the combined string, invalidating it).
 
-## Color measurement: probe, store, composer
+## Color measurement and native backdrop pipeline
 
 Native colors (webview background, notch cover, Blend toolbars, page counter,
-override-picker defaults) are measured, not scanned. `ArticlePageComposer` builds
-the page the reader would build (real `page.html`, same six keys) from a theme
-and `ArticleThemeSampleContent`; `ArticleThemeColorProbe` renders it in a hidden
-`WKWebView`, light then dark, and reads back computed colors;
-`ArticleThemeColorStore` caches the result (memory, `ThemeColors.json`, the
-bundled `ThemeColorTable.json`) and serves it through `colors(for:)`;
-`ArticleThemesManager.updateCurrentTheme()` holds back an unmeasured theme until
-it has colors. The Settings preview uses the same composer and sample. All of
-this, including the cache key, the gate and the cold-start exception, is
-described in `article-color-pipeline.md`; testing and table regeneration are in
-`theme-testing.md`.
+loading overlay, and override-picker defaults) are measured from what the theme
+actually paints, not regex-scanned from CSS. There is no bundled
+`ThemeColorTable.json` and no `coreCSSHash` invalidation.
 
-## `ArticleThemeColorExtractor` (scanner fallback)
+### Probe (`ArticleThemeColorProbe`)
 
-`Modules/ArticleTheming`'s `ArticleThemeColorExtractor.swift` is the legacy, small,
-deliberately non-general CSS color scanner (regex-based, not a real CSS
-parser) that reads a theme's *effective* text/background/link colors — both
-light- and dark-mode — directly out of its compiled `css` string. This is
-used so the app's own chrome (webview background, the iOS notch/status-bar
-fill) and the theme-override UI can default to what a given theme actually
-looks like, rather than a generic system color. Callers do not use it
-directly: they go through `ArticleThemeColorStore.colors(for:)`, and this scanner
-is only the store's fallback when a theme has no measurement (see
-`article-color-pipeline.md`). Theme authors do not need to write CSS the scanner
-can read.
+`ArticleThemeColorProbe` (`Modules/ArticleTheming`) renders the theme through
+the reader's real `page.html` via `ArticlePageComposer` and
+`ArticleThemeSampleContent`, once in light and once in dark, inside a 1x1 host
+window at `alpha = 0.01` (`isHidden = false`) so WebKit evaluates
+`prefers-color-scheme` reliably on both simulator and device. Content JavaScript
+stays off (`WebViewConfiguration.makeReaderWebpagePreferences()`), so a theme's
+own scripts cannot alter the result.
 
-What it understands:
-- Literal `#hex`, `rgb()`/`rgba()`, and a modest hand-maintained table of
-  named CSS colors actually seen in shipped themes (not the full CSS
-  keyword list).
-- `var(--custom-property)`, resolved against that theme's own `:root`-style
-  declarations — light and dark variable scopes are tracked and resolved
-  separately, so a dark-mode redefinition of a variable can't leak into the
-  light-mode result.
-- A single `@media (prefers-color-scheme: dark)` block. `colors(css:)` still
-  reports its presence in the composed CSS as `hasDarkModeVariant`, but that is
-  always true once `core.css` is prepended; callers go through
-  `ArticleThemeColorStore.colors(for:)`, which recomputes it from
-  `ArticleTheme.ownStylesheet` via `declaresDarkBlock(_:)` (presence only, not
-  whether every color differs). See `article-color-pipeline.md`.
+- Page color is `background-color` only: `body`, else `html`, else the neutral
+  white/black fallback (gradients/images alone count as unpainted).
+- Ink is `.articleBody`'s `color`; link is the first `.articleBody a`; each is
+  normalized to opaque sRGB through a 2D canvas so `oklch()`, `light-dark()`, and
+  space-separated `rgb()` all work.
+- A pass whose `matchMedia` dark flag does not match, an unparsable color, ink
+  equal to the page, or ink/link under 1.5 WCAG contrast discards the measurement.
+- The app supplies inputs via `ArticleThemeProbeEnvironment.reader()`
+  (`iOS/Article/ArticleThemeProbeEnvironment+Reader.swift`) before
+  `ArticleThemesManager.shared.start()`.
 
-What it deliberately ignores: nested `@supports` conditional blocks (stripped
-out entirely via brace-depth matching in `stripBraceBlocks` before any
-scanning happens, since at least one shipped theme uses `@supports` to carry
-a CSS-4 system-color override this scanner can't resolve), CSS-4 system
-color keywords (`Canvas`, `CanvasText`, etc. — fall through as "not found"),
-and selector specificity beyond exact-string selector matching (`body`,
-`.articleBody`, `a`, `.articleBody a`).
+### Store (`ArticleThemeColorStore`)
 
-Falls back independently per-channel to black-on-white (light) /
-white-on-black (dark) when a color can't be resolved — never fails outright.
+`ArticleThemeColorStore` (`Modules/ArticleTheming`) is a synchronous two-tier
+lookup backed by async, coalesced measurement:
+
+1. Session memory dictionary.
+2. Persisted `ThemeColorCache/ThemeColors.json` (read synchronously on cold
+   restart so returning users see exact theme colors on frame 0 with no flash).
+3. Neutral fallback from `ArticleThemeColorExtractor.colors(for:)`.
+
+Each theme is keyed by `ArticleTheme.colorCacheKey` (SHA-256 over the
+length-prefixed raw `stylesheet.css`, raw `template.html`, and
+`ArticleThemeColorProbe.version`). Staleness is driven solely by
+`probeVersion != ArticleThemeColorProbe.version`; older `ThemeColors.json`
+files that still carry a `coreCSSHash` key decode cleanly because
+`JSONDecoder` ignores unknown keys. Failures are retried at most twice per launch
+and never persisted. `remeasureIfStale(_:)` keeps old entries live until fresh
+measurements finish.
+
+### Neutral fallback (`ArticleThemeColorExtractor` and `ArticleResolvedColors`)
+
+The legacy regex CSS color scanner in `ArticleThemeColorExtractor.swift` has
+been retired. `ArticleThemeColorExtractor` now keeps:
+
+- `ArticleResolvedColors.resolved(theme:isDark:overrideBackgroundColorHex:overrideBackgroundColorDarkHex:)`
+  (shared precedence: explicit override background -> measured theme color from
+  `ArticleThemeColorStore` -> neutral black-on-white / white-on-black fallback).
+  `ArticleResolvedColors.current(isDark:)` in
+  `iOS/Article/ArticleResolvedColors+Current.swift` wraps it with live defaults.
+- `ArticleThemeColorExtractor.ThemeColors` and neutral `.black`/`.white` /
+  `.systemBlue` fallback values used only before a theme has been measured.
+- `declaresDarkBlock(_:)`, `stripBraceBlocks(_:)`, and
+  `extractBraceBlocks(in:openerPattern:)` so `hasDarkModeVariant` checks the
+  theme's own stylesheet (after `@import` extraction, excluding comments and
+  `@supports` blocks) rather than the composed CSS with `core.css`.
+
+### Theme gate (`ArticleThemesManager.updateCurrentTheme`)
+
+A theme with a cached measurement is assigned synchronously. On launch, if the
+stored current theme is not yet in `ThemeColors.json`, it is assigned with
+fallback colors and measured in the background via
+`measureCurrentThemeAndCorrect()`, reposting
+`CurrentArticleThemeDidChangeNotification` once if measured colors differ. Any
+other unmeasured theme picked by the user is measured first and assigned
+afterwards (unless the selection changed meanwhile). `importTheme` and
+`presentedSubitemDidChange(at:)` prewarm affected themes.
+
+### Live appearance, cold launch, and `PreloadedWebView` anti-flash plumbing
+
+- `PreloadedWebView` sets `isOpaque = false`, `backgroundColor = .clear`, and
+  `scrollView.backgroundColor = .clear` so `WebViewController.view.backgroundColor`
+  shows through if a pooled web view attaches before the first color pass.
+- `SceneDelegate.scene(_:willConnectTo:options:)` calls
+  `updateUserInterfaceStyle()` before `SceneCoordinator.restoreWindowState()`.
+- `WebViewController.applyResolvedBackgroundColors()` runs on `renderPage()`,
+  from `observeTraits` (live appearance changes without reloading), and in
+  `viewDidAppear(_:)` (catches cold-launch restoration reads taken before the
+  window became key). It pins `webView.overrideUserInterfaceStyle` from the same
+  `isDark` value used for native chrome so the reused pooled web view's CSS
+  `prefers-color-scheme` and native colors always come from one source, and sets
+  `view.backgroundColor`, `loadingOverlayView`, `notchCoverView`,
+  `webView.backgroundColor`, `webView.underPageBackgroundColor`, and
+  `webView.scrollView.backgroundColor` together.
 
 ## `ArticleThemeOverrides`
 
@@ -392,6 +428,7 @@ theme's own specificity/declaration order — every declaration is
   nothing, and the settings screen shows that font toggle off. The system font keyword
   is written unquoted, because a quoted `-apple-system` is a family name lookup, not
   the system font.
+- **Button link exclusion.** `proseLinkExclusions` includes `:not(.nectarButton)` so custom link-color overrides never bleed onto series nav, comment, or stub fetch button links.
 - **Validation.** `cssOverrideBlock` interpolates persisted values, including ones
   restored from a backup, so it only emits colors that are `#` plus 3, 4, 6 or 8 hex
   digits and clamps every number to its `*Range`; anything else counts as unset. An

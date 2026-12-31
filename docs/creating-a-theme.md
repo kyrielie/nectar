@@ -1,8 +1,8 @@
 # Creating a theme
 
 The short, spec-only walk-through. For one table of every rule and who enforces it, see "Theme contract" in `nnwtheme-format.md`. The detail lives elsewhere: `nnwtheme-format.md` (bundle
-format and authoring rules), `theme-system.md` (the Swift side), `article-color-pipeline.md`
-(how the notch and webview color is read), `theme-mockups.md` (design previews and how the
+format and authoring rules), `theme-system.md` (the Swift side and color
+measurement pipeline), `theme-mockups.md` (design previews and how the
 older bundles were converted), and the skills in `.claude/skills/` (`nnwtheme-builder`,
 `nnwtheme-header-design`, `nnwtheme-porter`).
 
@@ -60,11 +60,12 @@ The gallery build fails on a missing required key. The app's loader is lenient a
   `.end.notes.module`, `h3.heading`, `blockquote.userstuff`, `h2.heading` and `h3.title`,
   `#ao3SyntheticPreface` and `#ao3Preface`, `dl.tags` (with `.wide` rows), `span.versalCap`,
   `mark.nnw-highlight`.
-- Color contract: `--nnw-bg`, `--nnw-ink`, `--nnw-link` as literal values in `:root` and in
-  the dark `:root`; page color written as `background-color` on `body` (never the `background`
-  shorthand). See "Color tokens and the page color" in `nnwtheme-format.md`.
-- Preface hooks `--ao3-preface-border-color`, `-background-color`, `-text-color`,
-  `-label-color`, `-font-size` (all read by `core.css`, each with a fallback).
+- Color tokens (optional): `--nnw-bg`, `--nnw-ink`, `--nnw-link`; page color written as
+  `background-color` on `body` (or `html`). See "Color tokens and the page color" in
+  `nnwtheme-format.md`.
+- Preface, card, and button hooks: `--ao3-card-*`, `--ao3-button-*`, `--ao3-preface-*`, and
+  `.nectarButton` (all optional; `core.css` supplies `color-mix()` fallbacks so vanilla
+  light and dark themes adapt automatically).
 - `img, figure, video, div, object { max-width: 100%; }`, required by
   `ArticleThemeOverflowSafetyTests` and warned about by the gallery build.
 - One `@media (prefers-color-scheme: dark)` block. The iOS and macOS `@supports` split,
@@ -86,7 +87,7 @@ The gallery build fails on a missing required key. The app's loader is lenient a
 - Put it in `gallery-themes/` (gallery only). Use `Themes/` only to ship it in the app
   (`project.yml` copies that folder; also see `BUNDLED` in `gallery/build.py`).
 - Swift suites that scan both folders: `ArticleThemeOverflowSafetyTests`,
-  `ArticleThemePlistFamilyTests`, `ArticleThemeColorExtractorTests`.
+  `ArticleThemePlistFamilyTests`.
 - Python, from `buildscripts/theme-generation`: `python3 -m unittest`.
   `gallery/build.py` fails on a missing plist key, a missing
   `#bodyContainer.articleBody`, a macro inside an HTML comment in `template.html`, a

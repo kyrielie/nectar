@@ -25,7 +25,7 @@ extension ArticleResolvedColors {
 	/// once `SurfacePaletteNavigationBarAware`'s `.blend` toolbar style needed
 	/// the exact same computation -- one shared definition rather than a
 	/// second copy that can drift out of sync with the webview/notch-cover
-	/// pipeline (see `article-color-pipeline.md`). Callers should pass
+	/// pipeline (see `theme-system.md`). Callers should pass
 	/// `traitCollection.userInterfaceStyle == .dark` from their own real
 	/// view's trait collection, not `UITraitCollection.current` -- see
 	/// `app-chrome-palette.md`'s note on that distinction.

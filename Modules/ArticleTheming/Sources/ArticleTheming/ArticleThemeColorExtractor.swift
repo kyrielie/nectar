@@ -41,7 +41,7 @@ public enum ArticleResolvedColors {
 /// Real theme colors are measured by `ArticleThemeColorProbe` and served from
 /// `ArticleThemeColorStore` (session memory and `ThemeColorCache/ThemeColors.json`).
 /// The legacy regex CSS color scanner was retired once the probe pipeline stabilized
-/// (see `docs/article-color-pipeline.md`).
+/// (see `docs/theme-system.md`).
 public enum ArticleThemeColorExtractor {
 
 	public struct ThemeColors {

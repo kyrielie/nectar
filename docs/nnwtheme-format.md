@@ -50,8 +50,8 @@ Bundles shipped in `Themes/` or the gallery are held to every level.
 | Space above the title for the notch | Not needed (the app keeps the page below the notch cover) | Nothing | Full-screen reading |
 | `stylesheet.css` present | Required for shipped bundles | Build and tests. App falls back to the default if missing | `stylesheet.css` |
 | `img, figure, video, div, object { max-width: 100% }` | Required in practice | Test (`ArticleThemeOverflowSafetyTests`); build only warns | `stylesheet.css` |
-| `--nnw-bg`, `--nnw-ink`, `--nnw-link` as literals in `:root` and the dark `:root`; page color as `background-color` on `body` | Required for shipped bundles | Docs only | Color tokens and the page color |
-| `--ao3-preface-*` variables | Optional | Nothing (`core.css` supplies fallbacks) | Styleable blocks |
+| `--nnw-bg`, `--nnw-ink`, `--nnw-link` in `:root` and the dark `:root`; page color as `background-color` on `body` | Optional convenience | Docs only | Color tokens and the page color |
+| `--ao3-preface-*`, `--ao3-card-*`, `--ao3-button-*` variables | Optional | Nothing (`core.css` supplies `color-mix()` fallbacks) | AO3 preface, cards, and Nectar buttons |
 | `#nectarState` attributes (`data-starred`, `data-loved`, `data-restricted`) and preface `data-kind`/`data-value` | Optional | Nothing | Nectar state hooks |
 | `@media (prefers-color-scheme: dark)` block | Optional | Nothing. Without it the gallery classifies by `body` background luminance | Color tokens and the page color |
 | `--gx`, `--u`, `--font-*`, the iOS and macOS `@supports` split | Convention | Nothing | `stylesheet.css` |
@@ -307,19 +307,19 @@ not a base64-embedded `@font-face`. `Hyperlegible.nnwtheme` is the reference pat
 The app measures a theme's page, ink and link colors by rendering it
 (`ArticleThemeColorProbe`) for the webview background, the full-screen notch cover, the
 page-counter text and the Blend nav bar. Tokens and selectors are therefore optional;
-the code path is in `article-color-pipeline.md`.
+the code path is in `theme-system.md`.
 
 - Write colors the way you like: on `html` or `body`, with the `background` shorthand,
   `light-dark()`, `oklch()`, space-separated `rgb()`, or a `color-scheme` with no explicit
   colors. The probe reads computed values.
 - `--nnw-bg`, `--nnw-ink` and `--nnw-link` are an optional convenience. Themes that use
-  them still get the user color override applied through the same variables. If you use
-  them, keep them literal and in the single dark `:root` block as before, which also keeps
-  the legacy scanner fallback accurate.
+  them still get the user color override applied through the same variables. The legacy
+  regex scanner has been retired; colors are measured directly by `ArticleThemeColorProbe`
+  (see `theme-system.md`).
 - The page color is `background-color` on `body`, else `html`. A gradient or image alone
   counts as unpainted, so also set a `background-color` near the gradient's top edge.
 - Ink must contrast with the page (WCAG 1.5 or more for ink and for links) and must not
-  equal it, or the measurement is rejected and the scanner fallback is used.
+  equal it, or the measurement is rejected and the neutral black/white fallback is used.
 - Content JavaScript never runs in the reader, so a script that recolors the page has no
   effect on the measurement.
 - Upstream-compatible subset: no `@import`, no scripts, `Name` equals the bundle name, no
@@ -336,40 +336,53 @@ the code path is in `article-color-pipeline.md`.
   adds `html, body { overflow-x: hidden }`, paragraph spacing and indent, the AO3 preface
   rules and the highlight rules. This is documented, not synced.
 
-#### AO3 preface styling
+#### AO3 preface, cards, and Nectar buttons
 
-The AO3 work preface (`#ao3SyntheticPreface` / `#ao3Preface` in
-`Shared/Article Rendering/core.css`, ~line 165) is styled from `core.css`,
-not `stylesheet.css` -- see the comment block above that rule for why (it
-loads ahead of every theme, bundled or custom, so a theme with no `dl`/`dt`/
-`dd` rules of its own still gets a usable grid layout instead of the
-browser's default `<dl>` box model). A theme customizes it entirely through
-CSS custom properties; there is no other override path.
+The AO3 work preface (`#ao3SyntheticPreface` / `#ao3Preface`, both carrying
+`.ao3Preface`), stub fetch notice (`p.ao3ChapterFetchNotice`), and interactive
+Nectar buttons (`.nectarButton`, shared by `.ao3SeriesNavLink`,
+`.ao3ChapterCommentButton`, and `.ao3ChapterFetchButton`) are styled from
+`Shared/Article Rendering/core.css` so every theme gets a usable layout out of
+the box. A theme customizes them through CSS custom properties in `:root` (and
+optionally in `@media (prefers-color-scheme: dark)`):
 
 ```css
 :root {
-	--ao3-preface-border-color: rgba(0, 0, 0, 0.15);
-	--ao3-preface-background-color: transparent;
+	/* Shared card tokens (used by .ao3Preface, .ao3ChapterFetchNotice) */
+	--ao3-card-background-color: transparent;
+	--ao3-card-border-color: color-mix(in srgb, currentColor 15%, transparent);
+	--ao3-card-border-radius: 6px;
+
+	/* Shared button tokens (used by .nectarButton) */
+	--ao3-button-background-color: color-mix(in srgb, currentColor 7%, transparent);
+	--ao3-button-background-hover-color: color-mix(in srgb, currentColor 12%, transparent);
+	--ao3-button-border-color: color-mix(in srgb, currentColor 20%, transparent);
+	--ao3-button-text-color: inherit;
+	--ao3-button-border-radius: 6px;
+
+	/* Preface-specific overrides (fall back to --ao3-card-* above) */
+	--ao3-preface-border-color: var(--ao3-card-border-color);
+	--ao3-preface-background-color: var(--ao3-card-background-color);
 	--ao3-preface-text-color: inherit;
 	--ao3-preface-label-color: inherit;
 	--ao3-preface-font-size: 0.9em;
 }
 ```
 
-- `core.css` reads all five variables (`border-color`, `background-color`, `text-color`,
-  `label-color`, `font-size`), each with a fallback, so a theme can set any of them.
-- `--ao3-preface-label-color` falls back to `--ao3-preface-text-color` when
-  unset, which itself falls back to the theme's normal body text color.
-- These must be declared as custom properties in the theme's own
-  `stylesheet.css`, in the same `:root` block the theme already uses for any
-  other custom property (see the font variables above). Declaring them
-  anywhere else, or as plain (non-custom-property) rules targeting
-  `#ao3Preface` directly, won't reach `core.css`'s rules -- `core.css` loads
-  first, so a theme's own `#ao3Preface` selector can only win a specificity
-  fight it shouldn't need to pick.
-- Every existing theme's preface renders byte-identical unless it opts in;
-  these are additive fallback variables, not a breaking change to the rule
-  block.
+- **Vanilla `.nnwtheme` auto-adaptation**: all default borders, fills, and
+  disabled states in `core.css` use `color-mix(in srgb, currentColor ..., transparent)`
+  rather than hardcoded light-only `rgba(0, 0, 0, ...)`. Standard `.nnwtheme`
+  bundles (including dark and custom-tinted themes) that never declare any
+  `--ao3-*` variable adapt automatically to their own body text color.
+- **Override isolation**: `ArticleThemeOverrides.proseLinkExclusions` includes
+  `:not(.nectarButton)`, so user custom link-color overrides in Settings never
+  bleed onto series nav, comment, or stub fetch button links.
+- `--ao3-preface-label-color` falls back to `--ao3-preface-text-color`, which
+  falls back to the theme's normal body text color.
+- Declare these custom properties in the theme's own `:root` block (and dark
+  `:root` block if desired). Targeting `.ao3Preface` or `.nectarButton` directly
+  also works for borders, padding, or typography because theme CSS loads after
+  `core.css`.
 
 #### Drop caps / versal treatments
 
@@ -474,10 +487,10 @@ height set on the divider div itself, so the size has to live on the pseudo-elem
 Liquid Glass Clear and Liquid Glass Aurora (`gallery-themes/`, family "Liquid Glass", shape B, `t308`/`t310`) are the reference for translucent themes. What the CSS was written against (not yet run on a device):
 
 - **Background on `body`, not `.t`.** The glass is blurred background, so the gradient has to sit behind the panels. It is set as `background-image` on `body` next to `background-color: var(--nnw-bg)`; the probe records `background-color` for the webview and notch cover and ignores `background-image`. Prefer `background-image` over the `background` shorthand on that selector so the flat color stays declared. `.t` is `background: none`.
-- **`--nnw-bg` should match the top of the gradient**, so the notch cover blends into the page. A user background override recolors only the flat color underneath, not the gradient (inferred from the override description in `article-color-pipeline.md`).
+- **`--nnw-bg` should match the top of the gradient**, so the notch cover blends into the page. A user background override recolors only the flat color underneath, not the gradient (inferred from the override description in `theme-system.md`).
 - **Tile the background.** An article can be tens of thousands of words tall; a single percent-positioned gradient would stretch across all of it. Both themes use `background-size: 100% <tile>px; background-repeat: repeat-y` with a tile that has no seam (Clear is a palindrome; Aurora keeps every blob clear of the tile edges). `background-attachment: fixed` is not used; its behavior in WKWebView was not checked.
 - **`body` spans the full width** (`max-width: none`, side padding of `max(0px, (100% - 44em) / 2)`) so its background reaches the edges on iPad/macOS. The macOS block uses body padding instead of margins for the same reason.
-- **Custom properties.** `cssCustomProperties` collects every `--name: value;` in the non-dark CSS regardless of selector and lets later declarations win, so never redeclare `--nnw-*` outside `:root` and the dark block. Palette, glass and gradient variables are all in `:root` with dark overrides in the one dark media block.
+- **Custom properties.** Palette, glass and gradient variables live in `:root` with dark overrides in the single dark media block.
 - **Blur and saturate only.** SVG filters inside `backdrop-filter` render in Chromium only, so none are used. Keep blur at 6px or more (Clear uses 6px, the rest 18px or more); Apple's Regular/Clear guidance and later user feedback both favor more opacity under text, so every glass theme carries a scrim or dim layer under the body text.
 - **One blurred layer per surface.** Only `.hd`, `.bd` and the two running-head capsules use `backdrop-filter`; the preface, summary, notes and chapter pills are flat tints.
 - **Unverified on device:** whether `backdrop-filter` in the real reader samples the `body` background correctly, the cost of a full-article-height `backdrop-filter` box, and how the glass layout looks with the notch cover now that the page starts below it.
@@ -500,11 +513,11 @@ style it. Verified against `Shared/Article Rendering/template.html`,
 | Dateline | `.articleDateline` or `.articleDatelineTitle` | template (`[[dateline_style]]`) | Which class is used depends on whether the article has a title. |
 | External link | `.externalLink` | template | |
 | Body container | `#bodyContainer.articleBody` | template | Hard constraint: keep the id and the `articleBody` class. Everything below is inside it. |
-| Fetch notice | `p.ao3ChapterFetchNotice` | generated (`ArticleRenderer`) | "Full text unavailable: ..." line prepended to the body when `contentHTML` is nil. |
-| Preface | `#ao3Preface` (fetched) / `#ao3SyntheticPreface` (pre-fetch), `dl.tags`, `dt`, `dd`, `dt.wide`, `dd.wide` | generated (`AO3PrefaceRenderer`) | Structure and defaults live in `core.css`; themes restyle through the `--ao3-preface-*` variables below. `.wide` rows span the full preface width on their own line. Rows carry `data-kind` (see "Nectar state hooks"). Ambrosia items may carry their own embedded preface markup instead and get no hooks. |
+| Fetch notice | `p.ao3ChapterFetchNotice`, `.ao3ChapterFetchButton.nectarButton` | generated (`ArticleRenderer`) | "Full text unavailable: ..." notice prepended to the body when `contentHTML` is nil, styled via `--ao3-card-*` and `--ao3-button-*`. |
+| Preface | `.ao3Preface` (`#ao3Preface` fetched / `#ao3SyntheticPreface` pre-fetch), `dl.tags`, `dt`, `dd`, `dt.wide`, `dd.wide` | generated (`AO3PrefaceRenderer`) | Structure and defaults live in `core.css`; themes restyle through `--ao3-preface-*` / `--ao3-card-*`. `.wide` rows span the full preface width on their own line. Rows carry `data-kind` (see "Nectar state hooks"). Ambrosia items may carry their own embedded preface markup instead and get no hooks. |
 | Nectar state marker | `#nectarState[data-starred]`, `[data-loved]`, `[data-restricted]` | generated (`ArticleRenderer.nectarStateMarkerHTML`) | Hidden, empty `<span>` first in the body, only for a real article. Select preface styling from it with sibling selectors; see "Nectar state hooks". |
 | Preface row kinds | `dt[data-kind]`, `dd[data-kind]`, `[data-value]` on category values | generated (`AO3PrefaceRenderer`) | Row type for per-type colors; absent on prefaces stored before the hook existed. |
-| Preface series row | `.ao3SeriesPrefaceEntry`, `.ao3SeriesPrefaceLinks`, `.ao3SeriesNavDisabled` | generated | One `dt`/`dd` pair per series entry; the First/Previous/Next links sit on a block line under the name. |
+| Preface series row | `.ao3SeriesPrefaceEntry`, `.ao3SeriesPrefaceLinks`, `.ao3SeriesNavLink.nectarButton`, `.ao3SeriesNavSep`, `.ao3SeriesNavDisabled` | generated | One `dt`/`dd` pair per series entry; the First/Previous/Next links sit on a block line under the name and share `.nectarButton`. |
 | Author work skin | `#workskin`, plus the author's own `<style>` ahead of it | generated | Author markup and rules are left untouched on purpose; do not restyle `#workskin` descendants broadly. |
 | Work summary | `.summary.module`, `h3.heading`, `blockquote.userstuff` | generated | Inside the work-level `div.preface.group`. |
 | Start / end notes | `.notes.module`, `.end.notes.module`, `h3.heading`, `blockquote.userstuff` | generated | Biblioteca and Kelmscott style `.end.notes.module` explicitly. |
@@ -512,7 +525,8 @@ style it. Verified against `Shared/Article Rendering/template.html`,
 | Chapter prose | `div.userstuff.module[role="article"]` (multi-chapter) or `div#chapters[role="article"]` (single chapter) | generated | Prose is never a direct child of `#bodyContainer`. |
 | AO3 series module | `#series.series.module`, `h3.heading`, `ul > li > span.series`, `a.previous`, `span.position`, `a.next` | generated by AO3 (shipped inside `#workskin`) | Not shown when `#ao3SeriesFooter` exists: `main.js` `removeAO3SeriesModule` removes it, and an `.afterword` it leaves empty. Works stored before the footer existed keep it. Previous/next order is previous, position, next. |
 | Works inspired by this one | `#children.children.module`, `h3.heading`, `ul > li` | generated by AO3 (shipped inside `#workskin`) | Last block in `.afterword`, after the end notes and series module. Nectar builds nothing for it; links open in the browser. Each `li` is `Work by author`, or the restricted or unrevealed variant (see `theme-anatomy.html`, note 13). |
-| Series footer | `#ao3SeriesFooter`, `.ao3SeriesFooterHeading`, `.ao3SeriesFooterEntry`, `.ao3SeriesFooterName`, `.ao3SeriesFooterLinks` | generated | Appended after the work; absent for works with no series. |
+| Series footer | `#ao3SeriesFooter`, `.ao3SeriesFooterHeading`, `.ao3SeriesFooterEntry`, `.ao3SeriesFooterName`, `.ao3SeriesFooterLinks`, `.ao3SeriesNavLink.nectarButton`, `.ao3SeriesNavSep` | generated | Appended after the work; absent for works with no series. |
+| Chapter comment button | `.ao3ChapterCommentButton.nectarButton` | generated (`main.js`) | Inserted below chapter headings when comment links are present; shares `.nectarButton` tokens and excludes user link-color overrides. |
 | Opt-in versal | `span.versalCap` | generated by `main.js` | Only when the template sets `data-versal-target`. |
 | Opt-in chapter divider | the class named by `data-chapter-divider-class` | generated by `main.js` | Only when the template sets the `data-chapter-divider*` attributes. |
 | Highlights | `mark.nnw-highlight`, `span.nnw-edit-only` | generated by `annotations.js` | Colors come from `--nnw-highlight-*` variables that `WebViewController` sets; see `annotations.md`. |
@@ -622,17 +636,23 @@ reading `WebViewController`):
   background color, covers the notch area when notch hiding is on (it is forced
   on whenever Page Counter is not Off). Content scrolling up passes under it.
 - The cover's color is the theme's measured page color (`ArticleThemeColorStore`),
-  which is `background-color` on `body`, else `html`; see `article-color-pipeline.md`.
+  which is `background-color` on `body`, else `html`; see `theme-system.md`.
 - No shared CSS compensates and none is needed: `env(safe-area-inset-top)` appears in no
   `core.css` or default `stylesheet.css` rule, and `page.html` has no `viewport-fit=cover`.
 
-History: earlier builds cancelled the top inset (`updateTopSafeAreaForFullScreen()`), which put
-page y=0 under the cover and forced every theme to add about 68px above the title. That
-function is gone. Bundles written under the old rule may still carry a trailing
-`html{padding-top:Npx}` "Full-screen clearance" rule, a `.t` or wrapper `padding-top` of 66 to
-76px, or a running head that was only there to supply the space; those are leftovers that now
-add blank space at the top of the page. Do not add them to a new theme. See
-`theme-fullscreen-audit.md` for the status of the cleanup.
+History and cleanup record:
+earlier builds cancelled the top inset (`updateTopSafeAreaForFullScreen()`), which put
+page y=0 under the cover (about 62pt on Dynamic Island iPhones, 59pt on earlier notch
+phones) and forced every theme to add about 68px above the title. That function is gone.
+Trailing `html{padding-top:Npx}` "Full-screen clearance" rules were removed from 32
+bundles (30 in `gallery-themes/`, plus Midnight Blue and Duskbloom in `Themes/`); `.t`
+top padding was lowered from 76px to 28px in the 29 spec-derived bundles, from 78px to
+26px in Upvote and Watch Later, and from 66px back to 18px in Nectar; the 68px
+`padding-top` rules were removed from Reversi and High Contrast. Upstream-pinned bundles
+(Appanoose, Biblioteca, NewsFax, Sepia, Tiqoe Dark) needed no change. About 155 bundles
+still carry running heads that were untouched. `buildscripts/theme-audit/check_fullscreen_top.py`
+and `intentional-bleed.txt` were removed; `gallery/build.py` warns on leftover clearance
+rules (`LeftoverClearanceWarning` in `gallery/test_build.py`).
 
 Requirements for every theme:
 
@@ -641,10 +661,10 @@ Requirements for every theme:
    space away.
 2. Do not rely on `env(safe-area-inset-top)`; it is 0 in the reader.
 
-Verify on a device with a notch or Dynamic Island: turn on Page Counter (forces notch
-hiding), open a long-titled work, enter full-screen reading, scroll to the top, and confirm
-the whole title is visible and sits just below the cover. This was changed by reading code and
-has not yet been confirmed on a device.
+Open device checks: confirm on both a Dynamic Island phone and a notch phone, with Page
+Counter on, that the title sits just below the cover in full-screen reading for stock
+Nectar, Midnight Blue, one spec-derived bundle, Watch Later, and Sepia (upstream-pinned),
+and check text selection right after entering full screen (`annotations.md`).
 
 ## Theme mockups and mockup-to-bundle conversion
 
@@ -670,8 +690,7 @@ title-clearance rule it fed is retired; see "Full-screen reading: space above th
   `Themes/`. Moving a theme between the directories means updating `BUNDLED`
   (and `SHIPPED` in `buildscripts/theme-generation/generate_ported_themes.py`
   for generated themes) in the same change.
-- Tests (`ArticleThemeOverflowSafetyTests`, `ArticleThemePlistFamilyTests`,
-  `ArticleThemeColorExtractorTests`) scan both directories, so a theme keeps full
+- Tests (`ArticleThemeOverflowSafetyTests`, `ArticleThemePlistFamilyTests`) scan both directories, so a theme keeps full
   test coverage wherever it lives.
 
 ## Theme families
