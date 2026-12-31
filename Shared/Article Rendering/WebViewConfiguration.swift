@@ -246,6 +246,7 @@ private extension WebViewConfiguration {
 
 			window.addEventListener("touchstart", cancelRestoreOnUserInput, { passive: true, once: true });
 			window.addEventListener("wheel", cancelRestoreOnUserInput, { passive: true, once: true });
+			window.addEventListener("nectar:cancelScrollRestore", cancelRestoreOnUserInput, { once: true });
 
 			function applyRestore() {
 				if (complete || userInteracted) { return; }

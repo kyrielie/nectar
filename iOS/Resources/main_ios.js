@@ -630,6 +630,7 @@ scrollToHeading = withEncodedArg(options => {
 	const nodes = tocNodes();
 	const el = nodes[options.tocIndex];
 	if (el) {
+		window.dispatchEvent(new window.Event('nectar:cancelScrollRestore'));
 		el.scrollIntoView({ behavior: 'instant', block: 'start' });
 	}
 });
@@ -642,6 +643,7 @@ scrollToAnchor = withEncodedArg(options => {
 	if (!el) {
 		return false;
 	}
+	window.dispatchEvent(new window.Event('nectar:cancelScrollRestore'));
 	el.scrollIntoView({ behavior: 'instant', block: 'start' });
 	return true;
 });
@@ -656,6 +658,7 @@ scrollToAnchor = withEncodedArg(options => {
 // section for the full scope decision (only explicit programmatic jumps
 // are tracked, not manual scrolling).
 scrollToWindowY = withEncodedArg(options => {
+	window.dispatchEvent(new window.Event('nectar:cancelScrollRestore'));
 	window.scrollTo({ top: options.y, behavior: 'instant' });
 });
 

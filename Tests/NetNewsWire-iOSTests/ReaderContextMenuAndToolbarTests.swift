@@ -56,13 +56,13 @@ struct ReaderContextMenuAndToolbarTests {
 		#expect(controller.toggleReadAction() == nil)
 		#expect(controller.shareAction().title == "Share")
 
-		controller.article = Self.makeArticle(read: false, starred: false, loved: false)
+		controller.setArticle(Self.makeArticle(read: false, starred: false, loved: false), updateView: false)
 		let markRead = try #require(controller.toggleReadAction())
 		#expect(markRead.title == "Mark as Read")
 		#expect(controller.toggleStarredAction().title == "Add to Read Later")
 		#expect(controller.toggleLovedAction().title == "Add to Loved")
 
-		controller.article = Self.makeArticle(read: false, starred: true, loved: true)
+		controller.setArticle(Self.makeArticle(read: false, starred: true, loved: true), updateView: false)
 		#expect(controller.toggleStarredAction().title == "Remove from Read Later")
 		#expect(controller.toggleLovedAction().title == "Remove from Loved")
 	}

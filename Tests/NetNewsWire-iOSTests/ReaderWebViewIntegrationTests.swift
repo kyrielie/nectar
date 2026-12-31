@@ -74,21 +74,23 @@ struct ReaderWebViewIntegrationTests {
 			</style>
 		</head>
 		<body>
-			<div class="articleTitle"><h1>Multi-Chapter Test Work</h1></div>
-			<div class="articleBody">
-				<div id="workskin">
-					<div class="chapter preface group"><h2 class="heading">Chapter 1</h2></div>
-					<div class="userstuff"><p>Hello (Y/N), welcome to Chapter 1.</p>\(chapterBody)</div>
-					<div class="chapter preface group"><h2 class="heading">Chapter 2</h2></div>
-					<div class="userstuff"><p>Chapter 2 opening.</p>\(chapterBody)</div>
-					<div class="chapter preface group"><h2 class="heading">Chapter 3</h2></div>
-					<div class="userstuff"><p>Chapter 3 opening.</p>\(chapterBody)</div>
-					<div class="chapter preface group"><h2 class="heading">Chapter 4</h2></div>
-					<div class="userstuff"><p>Chapter 4 target needle phrase.</p>\(chapterBody)</div>
-					<div class="chapter preface group"><h2 class="heading">Chapter 5</h2></div>
-					<div class="userstuff"><p>Chapter 5 second needle phrase.</p>\(chapterBody)<p id="end-notes">End notes section.</p></div>
+			<article>
+				<div class="articleTitle"><h1>Multi-Chapter Test Work</h1></div>
+				<div class="articleBody">
+					<div id="workskin">
+						<div class="chapter preface group"><h2 class="heading">Chapter 1</h2></div>
+						<div class="userstuff"><p>Hello (Y/N), welcome to Chapter 1.</p>\(chapterBody)</div>
+						<div class="chapter preface group"><h2 class="heading">Chapter 2</h2></div>
+						<div class="userstuff"><p>Chapter 2 opening.</p>\(chapterBody)</div>
+						<div class="chapter preface group"><h2 class="heading">Chapter 3</h2></div>
+						<div class="userstuff"><p>Chapter 3 opening.</p>\(chapterBody)</div>
+						<div class="chapter preface group"><h2 class="heading">Chapter 4</h2></div>
+						<div class="userstuff"><p>Chapter 4 target needle phrase.</p>\(chapterBody)</div>
+						<div class="chapter preface group"><h2 class="heading">Chapter 5</h2></div>
+						<div class="userstuff"><p>Chapter 5 second needle phrase.</p>\(chapterBody)<p id="end-notes">End notes section.</p></div>
+					</div>
 				</div>
-			</div>
+			</article>
 		</body>
 		</html>
 		"""
